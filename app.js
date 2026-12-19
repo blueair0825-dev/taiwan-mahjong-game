@@ -3083,8 +3083,11 @@
   function publishVoice(obj) {
     obj.from = state.clientId;
     obj.sid = state.voice.sid;
-    // hello 是週期訊息用 QoS0；offer/answer/ice 遺失會斷語音，維持 QoS1
-    mqttPublish(topicVoice(), obj, obj.kind === 'hello' ? 0 : 1);
+    // 廣播 hello 是週期訊息用 QoS0；但指定給某人的 hello 回覆是新朋友
+    // 配對的關鍵（20261219-24 連通優先退回抑制），遺失會讓那一對連不起來，
+    // 改 QoS1；offer/answer/ice 遺失會斷語音，維持 QoS1。
+    mqttPublish(topicVoice(), obj,
+      obj.kind === 'hello' && !obj.to ? 0 : 1);
   }
   function publishVoiceHello(to) {
     var msg = { kind: 'hello', name: state.nickname || '玩家', seat: state.mySeat,
@@ -3094,6 +3097,12 @@
     // 帶上我這邊看到的連線狀態：對方發現兩邊看法不一致（我說連通、
     // 他沒連上，或反過來）就能主動修復，不用等聲音消失才發現。
     msg.peers = Object.keys(state.voice.peers);
+    // 每對連線我這邊的狀態一起帶上：對方能看出「他跟我這對」在我這邊
+    // 是不是連通，兩邊看法不一致就主動修那一對（mesh 部分連通修復）。
+    msg.pcStates = {};
+    Object.keys(state.voice.peers).forEach(function (id) {
+      msg.pcStates[id] = state.voice.peers[id].pc.connectionState;
+    });
     if (to) {
       msg.to = to;
       var peer = state.voice.peers[to];
@@ -3392,22 +3401,29 @@
   function isVoiceOfferer(remoteId) { return state.clientId < remoteId; }
   // 請對方（指定發起方）做 ICE restart；自己不是發起方時用這個，
   // 不然只有一邊發現斷線、另一邊沒動作，聲音就一直回不來。
-  function requestVoiceRestart(peer) {
+  function requestVoiceRestart(peer, relay) {
     var now = Date.now();
-    if (peer.lastRestartRequestAt && now - peer.lastRestartRequestAt < 4000) return;
+    if (peer.lastRestartRequestAt && now - peer.lastRestartRequestAt < 4000 && !relay) return;
     peer.lastRestartRequestAt = now;
-    publishVoice({ kind: 'restart-request', to: peer.id });
+    publishVoice({ kind: 'restart-request', to: peer.id, relay: !!relay });
     publishVoiceHello(peer.id);
   }
   // 安排 ICE restart 重新協商：退避間隔、一輪上限次數；
   // 用完就整條連線重建，重建也失敗先顯示連不上，30 秒後自動再試一輪。
-  function scheduleVoiceRestart(peer, immediate) {
+  function scheduleVoiceRestart(peer, immediate, force) {
     var v = state.voice;
     if (!v.on || v.peers[peer.id] !== peer || peer.restartTimer) return;
-    if (peer.pc.connectionState === 'connected' && !peer.trackMuted) return;
+    // force：對方說他那邊沒連通（不對稱狀態）時，就算我這邊顯示已連通
+    // 也要修；舊版在這裡直接 return，老婆與朋友那一對就永遠修不回來。
+    if (!force && peer.pc.connectionState === 'connected' && !peer.trackMuted) return;
     var delay = MJ.voiceRestartDelayMs(peer.restartAttempts);
     if (delay === null) {
-      if (peer.recreations < 2) { recreateVoicePeer(peer.id); return; }
+      if (peer.recreations < 2) {
+        // 第二次重建直接強制走 TURN 中繼：直連穿不過去的那一對
+        // （例如同 WiFi 的老婆與外面的朋友）不要再試直連了。
+        recreateVoicePeer(peer.id, { relayOnly: peer.recreations >= 1 });
+        return;
+      }
       peer.gaveUp = true;
       peer.gaveUpUntil = Date.now() + 30000;
       peer.restarting = false;
@@ -3420,7 +3436,7 @@
     peer.restartTimer = setTimeout(function () {
       peer.restartTimer = null;
       if (!state.voice.on || state.voice.peers[peer.id] !== peer) return;
-      if (peer.pc.connectionState === 'connected' && !peer.trackMuted) {
+      if (!force && peer.pc.connectionState === 'connected' && !peer.trackMuted) {
         peer.restarting = false; return;
       }
       if (isVoiceOfferer(peer.id)) makeVoiceOffer(peer, true);
@@ -3446,21 +3462,25 @@
   // 整條連線重建（ICE restart 修不回來時）：保留名字/座位/session，
   // 新的 RTCPeerConnection 重新協商；對方收到新 offer 會照常回覆，
   // 若對方舊連線卡住，他那邊的看門狗也會重建。
-  function recreateVoicePeer(remoteId) {
+  function recreateVoicePeer(remoteId, opts) {
     var v = state.voice, old = v.peers[remoteId];
     if (!v.on || !old) return;
+    opts = opts || {};
     var keep = {
       sid: old.sid, name: old.name, seat: old.seat,
-      recreations: (old.recreations || 0) + 1, lastHelloAt: old.lastHelloAt
+      recreations: (old.recreations || 0) + 1, lastHelloAt: old.lastHelloAt,
+      firstSeenAt: old.firstSeenAt || old.createdAt,
+      relayOnly: !!(opts.relayOnly || old.relayOnly)
     };
     delete v.peers[remoteId];
     teardownVoicePeer(old);
-    var peer = ensureVoicePeer(remoteId, keep.sid);
+    var peer = ensureVoicePeer(remoteId, keep.sid,
+      { relayOnly: keep.relayOnly, firstSeenAt: keep.firstSeenAt });
     peer.name = keep.name; peer.seat = keep.seat;
     peer.recreations = keep.recreations; peer.lastHelloAt = keep.lastHelloAt;
     peer.restarting = true;
     if (isVoiceOfferer(remoteId)) makeVoiceOffer(peer);
-    else requestVoiceRestart(peer);
+    else requestVoiceRestart(peer, keep.relayOnly);
     v.uiSig = ''; updateVoiceUI();
   }
   function handleVoiceStateChange(peer) {
@@ -3513,6 +3533,7 @@
       if (peer.gaveUp) {
         if (now >= (peer.gaveUpUntil || 0)) {
           peer.gaveUp = false; peer.restartAttempts = 0; peer.recreations = 0;
+          peer.relayOnly = false; peer.firstSeenAt = now; peer.createdAt = now;
           scheduleVoiceRestart(peer, true);
         }
         return;
@@ -3526,6 +3547,26 @@
       if (peer.trackMuted && peer.trackMutedSince && now - peer.trackMutedSince > 6000) {
         peer.trackMutedSince = now; // 避免每 2 秒重複排程，退避會控制節奏
         scheduleVoiceRestart(peer, true);
+        return;
+      }
+      // 每對獨立監控（mesh 部分連通修復）：某一對卡在 connecting/checking
+      // 太久（有 remoteDescription 也算，舊版這種卡住永遠沒人修），
+      // 依序 ICE restart -> 整條重建 -> 強制 TURN 中繼重建。
+      var repair = MJ.voicePairRepairAction({
+        connectionState: st, iceState: ice, trackMuted: !!peer.trackMuted, trackMutedMs: peer.trackMutedSince ? Date.now() - peer.trackMutedSince : 0,
+        ageMs: now - (peer.createdAt || now),
+        totalAgeMs: now - (peer.firstSeenAt || peer.createdAt || now),
+        restartAttempts: peer.restartAttempts, recreations: peer.recreations,
+        relayOnly: !!peer.relayOnly, gaveUp: !!peer.gaveUp
+      });
+      if (repair === 'recreate-relay') { recreateVoicePeer(id, { relayOnly: true }); return; }
+      if (repair === 'recreate') { recreateVoicePeer(id); return; }
+      if (repair === 'restart' && st !== 'connected') {
+        // failed 已在上面處理；這裡處理 connecting 卡住，節奏由退避控制
+        if (!peer.restartTimer && now - (peer.lastRepairAt || 0) > 4000) {
+          peer.lastRepairAt = now;
+          scheduleVoiceRestart(peer, true);
+        }
         return;
       }
       // 信令遺失補救：一直沒拿到對方描述就重發 offer / 請對方發
@@ -3565,22 +3606,28 @@
         closeVoicePeer(id);
     });
   }
-  function ensureVoicePeer(remoteId, sid) {
+  function ensureVoicePeer(remoteId, sid, opts) {
     var v = state.voice;
+    opts = opts || {};
     var peer = v.peers[remoteId];
     if (peer && sid && peer.sid && sid !== peer.sid) { closeVoicePeer(remoteId); peer = null; }
     if (peer) return peer;
     // TURN 備援在 VOICE_ICE 裡（openrelay 80/443/TCP）；iceCandidatePoolSize
     // 讓瀏覽器提早收集候選（含 relay），重連時不用從零等收集。
-    var pc = new RTCPeerConnection({
+    // relayOnly：這一對直連修不回來時強制走 TURN 中繼（只影響這一對）。
+    var pcConfig = {
       iceServers: VOICE_ICE, iceCandidatePoolSize: 4,
       bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require'
-    });
+    };
+    if (opts.relayOnly) pcConfig.iceTransportPolicy = 'relay';
+    var pc = new RTCPeerConnection(pcConfig);
     peer = {
       id: remoteId, sid: sid || null, pc: pc, audio: null, analyser: null, source: null,
       speaking: false, makingOffer: false, makingOfferAt: 0, pendingIce: [],
       remoteStream: null, name: null, seat: null, audioBlocked: false,
-      createdAt: Date.now(), lastHelloAt: 0, lastOfferAt: 0,
+      createdAt: Date.now(), firstSeenAt: opts.firstSeenAt || Date.now(),
+      relayOnly: !!opts.relayOnly, lastRepairAt: 0, lastForcedRestartAt: 0,
+      lastHelloAt: 0, lastOfferAt: 0,
       restartAttempts: 0, recreations: 0, restarting: false, restartTimer: null,
       disconnectTimer: null, disconnectSince: null, gaveUp: false, gaveUpUntil: 0,
       trackMuted: false, trackMutedSince: null, playPending: false, audioRetryAt: 0,
@@ -3714,24 +3761,65 @@
       if (msg.seat != null) peer.seat = msg.seat;
       peer.pttSpeaking = !!msg.speaking;
       refreshAvatarVoiceClasses();
-      // 回應廣播讓對方知道我在語音裡，但不要每則 hello 都回（舊版 4 人語音
-      // 每 4 秒 16 則互相回覆，塞爆 broker）：新朋友/還沒連通/久沒回才回。
+      // hello 回覆（20261219-24 連通優先，退回部分抑制）：新朋友、這對
+      // 還沒連通、或對方名單裡還沒有我（他還沒發現我）都要回，抑制
+      // 只用在已連通且對方知道我的情況，避免新朋友配對被擋住。
       var peerConnected = peer.pc.connectionState === 'connected';
-      if (!msg.to && (isNewPeer || !peerConnected ||
-          Date.now() - (peer.lastHelloReplyAt || 0) > 20000)) {
+      var senderKnowsMe = !Array.isArray(msg.peers) ||
+        msg.peers.indexOf(state.clientId) >= 0;
+      if (!msg.to && MJ.voiceHelloShouldReply({
+        isNewPeer: isNewPeer, peerConnected: peerConnected,
+        senderKnowsMe: senderKnowsMe,
+        msSinceReply: Date.now() - (peer.lastHelloReplyAt || 0)
+      })) {
         peer.lastHelloReplyAt = Date.now();
         publishVoiceHello(msg.from);
       }
       var st = peer.pc.connectionState, ice = peer.pc.iceConnectionState;
       var connected = st === 'connected' || ice === 'connected' || ice === 'completed';
-      if (connected && !peer.trackMuted) {
-        // 已連通就什麼都不做。舊版每收到 hello（4 秒一次）就重新 offer，
-        // 反覆重新協商可能讓聲音突然中斷，這是這次修復的重點之一。
+      // 對方那邊看這對的狀態（廣播 pcStates 或指定 hello 的 pc）
+      var senderPc = msg.pc ||
+        (msg.pcStates && msg.pcStates[state.clientId]) || null;
+      // 剛連通時兩邊狀態可能差幾秒（connecting/new 先不算壞），
+      // 明確 failed/disconnected/closed 或卡超過 12 秒才算不對稱要修。
+      var senderNotConnected = senderPc && senderPc !== 'connected' &&
+        (senderPc === 'failed' || senderPc === 'disconnected' ||
+         senderPc === 'closed' ||
+         Date.now() - (peer.createdAt || Date.now()) > 12000);
+      if (connected && !peer.trackMuted && !senderNotConnected) {
+        // 兩邊都連通就什麼都不做，不要每收到 hello 就重新 offer。
+      } else if (connected && senderNotConnected) {
+        // 不對稱：我這邊連通、對方說沒連通。舊版直接忽略，對方永遠
+        // 聽不到。節流後強制修復這一對（發起方 ICE restart，
+        // 非發起方請對方 restart）。
+        if (Date.now() - (peer.lastForcedRestartAt || 0) > 10000) {
+          peer.lastForcedRestartAt = Date.now();
+          if (isVoiceOfferer(msg.from)) scheduleVoiceRestart(peer, true, true);
+          else requestVoiceRestart(peer);
+        }
       } else if (st === 'failed' || st === 'disconnected' || st === 'closed' ||
                  ice === 'failed' || ice === 'disconnected' || peer.trackMuted ||
-                 (msg.pc && msg.pc !== 'connected' && msg.pc !== 'connecting' && msg.pc !== 'new')) {
+                 senderNotConnected) {
         // 我這邊或對方那邊連線壞了：安排 ICE restart 修復
         scheduleVoiceRestart(peer);
+      } else if (MJ.voicePairRepairAction({
+        connectionState: st, iceState: ice, trackMuted: !!peer.trackMuted, trackMutedMs: peer.trackMutedSince ? Date.now() - peer.trackMutedSince : 0,
+        ageMs: Date.now() - (peer.createdAt || Date.now()),
+        totalAgeMs: Date.now() - (peer.firstSeenAt || peer.createdAt || Date.now()),
+        restartAttempts: peer.restartAttempts, recreations: peer.recreations,
+        relayOnly: !!peer.relayOnly, gaveUp: !!peer.gaveUp
+      }) !== 'none') {
+        // 卡在 connecting 太久：看門狗也會處理，hello 先觸發一輪
+        var act = MJ.voicePairRepairAction({
+          connectionState: st, iceState: ice, trackMuted: !!peer.trackMuted, trackMutedMs: peer.trackMutedSince ? Date.now() - peer.trackMutedSince : 0,
+          ageMs: Date.now() - (peer.createdAt || Date.now()),
+          totalAgeMs: Date.now() - (peer.firstSeenAt || peer.createdAt || Date.now()),
+          restartAttempts: peer.restartAttempts, recreations: peer.recreations,
+          relayOnly: !!peer.relayOnly, gaveUp: !!peer.gaveUp
+        });
+        if (act === 'recreate-relay') recreateVoicePeer(msg.from, { relayOnly: true });
+        else if (act === 'recreate') recreateVoicePeer(msg.from);
+        else scheduleVoiceRestart(peer, true);
       } else if (MJ.voiceNeedsOffer({
         isOfferer: isVoiceOfferer(msg.from), connectionState: st, iceState: ice,
         hasRemoteDescription: !!peer.pc.remoteDescription,
@@ -3747,10 +3835,27 @@
     } else if (msg.kind === 'restart-request') {
       var pr = ensureVoicePeer(msg.from, msg.sid);
       pr.lastHelloAt = Date.now();
-      if (isVoiceOfferer(msg.from)) scheduleVoiceRestart(pr, true);
+      if (msg.relay && !pr.relayOnly) {
+        // 對方那邊判定直連修不回來，請我這邊重建強制中繼這一對
+        recreateVoicePeer(msg.from, { relayOnly: true });
+      } else if (isVoiceOfferer(msg.from)) {
+        // 對方明確說他那邊沒連通：就算我這邊顯示已連通也要強制修，
+        // 舊版被 connected 檢查擋下，是部分連通修不回來的原因之一。
+        if (Date.now() - (pr.lastForcedRestartAt || 0) > 4000) {
+          pr.lastForcedRestartAt = Date.now();
+          scheduleVoiceRestart(pr, true, true);
+        }
+      }
     } else if (msg.kind === 'bye') {
+      // 舊 session 的 bye 不要誤殺新 session 的連線
+      var pb = v.peers[msg.from];
+      if (pb && msg.sid && pb.sid && msg.sid !== pb.sid) return;
       closeVoicePeer(msg.from);
     } else if (msg.kind === 'offer' && msg.sdp) {
+      // 舊 session 遲到的 offer/ice 不要誤殺新連線（ensureVoicePeer 會因
+      // sid 不同先關掉現有 peer）：sid 對不上就忽略這則舊訊息。
+      var pOld = v.peers[msg.from];
+      if (pOld && msg.sid && pOld.sid && msg.sid !== pOld.sid) return;
       var p2 = ensureVoicePeer(msg.from, msg.sid);
       p2.lastHelloAt = Date.now();
       var collision = p2.makingOffer || p2.pc.signalingState !== 'stable';
@@ -3770,6 +3875,7 @@
     } else if (msg.kind === 'answer' && msg.sdp) {
       var p3 = v.peers[msg.from];
       if (!p3) return;
+      if (msg.sid && p3.sid && msg.sid !== p3.sid) return; // 舊 session 忽略
       p3.lastHelloAt = Date.now();
       try {
         if (p3.pc.signalingState === 'have-local-offer') {
@@ -3778,6 +3884,8 @@
         }
       } catch (e) { scheduleVoiceRestart(p3); }
     } else if (msg.kind === 'ice' && msg.candidate) {
+      var p4old = v.peers[msg.from];
+      if (p4old && msg.sid && p4old.sid && msg.sid !== p4old.sid) return;
       var p4 = ensureVoicePeer(msg.from, msg.sid);
       p4.lastHelloAt = Date.now();
       if (p4.pc.remoteDescription) {

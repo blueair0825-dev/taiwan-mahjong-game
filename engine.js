@@ -497,6 +497,52 @@
     if (!opts.msSinceOffer) return true;
     return opts.msSinceOffer >= 4000;
   }
+  // 每對語音連線的修復判定（mesh 部分連通修復，20261219-24）：
+  // 三人語音是三條獨立連線，某一對卡在 connecting/checking（例如老婆與
+  // 外面朋友那一對 NAT 穿不過去）時，舊版看門狗只修 failed/disconnected
+  // 或沒拿到 remoteDescription 的，卡住那一對永遠沒人修，其他兩對卻正常。
+  // 這裡依「這條連線活了多久還沒連通」升級：先 ICE restart，仍不行整條
+  // 重建，再不行強制走 TURN 中繼重建（relayOnly），不要無限等下去。
+  // opts: {connectionState, iceState, trackMuted, ageMs（這條 pc 的年齡）,
+  //        totalAgeMs（這位朋友第一次出現至今，跨重建累計）,
+  //        restartAttempts, recreations, relayOnly, gaveUp}
+  // 回傳 'none' | 'restart' | 'recreate' | 'recreate-relay'
+  function voicePairRepairAction(opts) {
+    opts = opts || {};
+    var st = opts.connectionState, ice = opts.iceState;
+    var connected = st === 'connected' || ice === 'connected' || ice === 'completed';
+    if (connected && !opts.trackMuted) return 'none';
+    if (connected && opts.trackMuted)
+      return (opts.trackMutedMs || 0) >= 6000 ? 'restart' : 'none';
+    if (opts.gaveUp) return 'none'; // gaveUp 到期後由看門狗重置再試
+    var age = opts.ageMs || 0;
+    var totalAge = opts.totalAgeMs == null ? age : opts.totalAgeMs;
+    var attempts = opts.restartAttempts || 0;
+    var recreations = opts.recreations || 0;
+    // 已明確失敗/關閉：照既有退避 restart，次數用完由 schedule 改重建
+    if (st === 'failed' || ice === 'failed' || st === 'closed') return 'restart';
+    // 卡在 connecting/new/checking 太久（有沒有 remoteDescription 都算）：
+    // 第一次先 restart；restart 過還卡就重建；重建過還卡就強制中繼。
+    var stuckMs = totalAge > 30000 ? 6000 : 12000;
+    if (!connected && age >= stuckMs) {
+      if (recreations >= 1 && !opts.relayOnly) return 'recreate-relay';
+      if (attempts >= 2 && recreations < 2) return 'recreate';
+      return 'restart';
+    }
+    return 'none';
+  }
+  // hello 要不要回覆（20261219-24 退回部分抑制，連通優先）：
+  // 流暢度優化曾抑制 hello 回覆省訊息，但新朋友配對不能被擋：
+  // 新朋友、這對還沒連通、對方名單裡還沒有我（他還沒發現我）、
+  // 或久沒回覆，都要回；只有已連通且對方知道我時才抑制。
+  // opts: {isNewPeer, peerConnected, senderKnowsMe, msSinceReply}
+  function voiceHelloShouldReply(opts) {
+    opts = opts || {};
+    if (opts.isNewPeer) return true;
+    if (!opts.peerConnected) return true;
+    if (!opts.senderKnowsMe) return true;
+    return (opts.msSinceReply || 0) > 20000;
+  }
   // 每位玩家的語音狀態白話標籤，讓使用者知道發生什麼事
   function voiceStatusLabel(opts) {
     opts = opts || {};
@@ -1310,6 +1356,8 @@
     VOICE_MAX_RESTARTS: VOICE_MAX_RESTARTS,
     voiceRestartDelayMs: voiceRestartDelayMs,
     voiceNeedsOffer: voiceNeedsOffer,
+    voicePairRepairAction: voicePairRepairAction,
+    voiceHelloShouldReply: voiceHelloShouldReply,
     voiceStatusLabel: voiceStatusLabel,
     voiceMicConstraints: voiceMicConstraints,
     normalizeVoiceMode: normalizeVoiceMode,
