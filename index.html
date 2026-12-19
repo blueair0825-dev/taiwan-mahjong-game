@@ -7,12 +7,12 @@
 <title>歡樂台灣麻將</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261219-12">
+<link rel="stylesheet" href="style.css?v=20261219-13">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新：開啟時比對 version.txt，有新版自動重載到新版（保留邀請參數、防迴圈、對局中不打斷） */
 (function(){
-  var CURRENT='20261219-12';
+  var CURRENT='20261219-13';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){var h=document.getElementById('home');return h&&!h.classList.contains('hidden');}
@@ -50,8 +50,15 @@
     <p class="subtitle">TAIWAN MAHJONG</p></div>
     <div class="home-card">
       <div>
-        <label for="nickname">你的暱稱</label>
-        <input type="text" id="nickname" maxlength="10" value="主人">
+        <label for="nickname">你的暱稱與頭像</label>
+        <div class="nickname-row">
+          <button type="button" id="btn-avatar-select" aria-label="選擇頭像">
+            <span id="selected-avatar-preview"></span>
+            <span class="avatar-select-text">選頭像</span>
+            <span id="selected-avatar-label">帥哥</span>
+          </button>
+          <input type="text" id="nickname" maxlength="10" value="主人" aria-label="你的暱稱">
+        </div>
       </div>
       <div>
         <label for="match-length">比賽長度</label>
@@ -60,11 +67,24 @@
           <option value="4">完整一將（東南西北四圈）</option>
         </select>
       </div>
+      <div class="money-settings" aria-label="金額設定">
+        <div class="money-settings-title">金額設定 <span>每人初始資金 1000 元</span></div>
+        <div class="money-input-row">
+          <label for="money-base">底</label>
+          <input type="number" id="money-base" inputmode="numeric" pattern="[0-9]*" min="0" max="10000" step="1" value="50">
+          <span>元</span>
+          <label for="money-per-tai">一台</label>
+          <input type="number" id="money-per-tai" inputmode="numeric" pattern="[0-9]*" min="1" max="1000" step="1" value="20">
+          <span>元</span>
+        </div>
+        <p class="money-error hidden" id="money-error" role="alert"></p>
+      </div>
       <button class="btn btn-pink" id="btn-single">單人遊玩（跟阿伯、阿弟、阿姨）</button>
       <button class="btn btn-mint" id="btn-host">開房間邀請大家（最多 4 個真人）</button>
       <div class="home-row">
         <button class="btn btn-blue" id="btn-join-show">用邀請連結加入</button>
         <button class="btn btn-cream" id="btn-rules-home">玩法與台數</button>
+        <button class="btn btn-purple" id="btn-records">戰績</button>
       </div>
       <div id="join-box" class="hidden">
         <label for="join-link">貼上房主給你的邀請連結</label>
@@ -77,9 +97,10 @@
         <button class="small-btn" id="toggle-announce-home">語音播報：開</button>
         <button class="small-btn" id="toggle-zoom-home">出牌特寫：開</button>
       </div>
+      <button class="btn btn-hutest" id="btn-hu-test">胡牌測試（大三元聽牌，兩輪內自摸）</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時房主要把邀請連結傳給大家（最多再邀 3 個人），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261219-12</p>
+  <p class="version-tag">版本 20261219-13</p>
   </section>
 
   <!-- LOBBY -->
@@ -87,6 +108,21 @@
     <div class="lobby-card">
       <h2 id="lobby-title">等待大家進房間</h2>
       <div class="seat-list" id="seat-list"></div>
+      <div class="lobby-money" aria-label="本局金額設定">
+        <div class="money-summary" id="lobby-money-summary">底 50 元・一台 20 元・每人初始資金 1000 元</div>
+        <div class="money-settings lobby-money-host hidden" id="lobby-money-host">
+          <div class="money-settings-title">房主設定金額 <span>改好會同步給大家</span></div>
+          <div class="money-input-row">
+            <label for="lobby-money-base">底</label>
+            <input type="number" id="lobby-money-base" inputmode="numeric" pattern="[0-9]*" min="0" max="10000" step="1" value="50">
+            <span>元</span>
+            <label for="lobby-money-per-tai">一台</label>
+            <input type="number" id="lobby-money-per-tai" inputmode="numeric" pattern="[0-9]*" min="1" max="1000" step="1" value="20">
+            <span>元</span>
+          </div>
+          <p class="money-error hidden" id="lobby-money-error" role="alert"></p>
+        </div>
+      </div>
       <div id="host-tools">
         <label style="font-weight:900;font-size:.9rem;color:var(--brown)">邀請連結（傳給老婆和朋友）</label>
         <div class="link-box">
@@ -139,12 +175,13 @@
       <div id="status-line"></div>
     </div>
     <div id="discard-zoom" class="hidden" aria-live="polite"></div>
+    <div id="peek-overlay" class="hidden" aria-live="polite" aria-label="聽牌摸牌瞇牌動畫"></div>
     <div id="chi-options" class="hidden"></div>
     <div id="action-bar"></div>
     <div id="own-bar">
       <div id="own-avatar"></div>
       <div>
-        <div class="nameplate" id="own-plate"></div>
+        <div id="own-plate"></div>
         <div id="wait-hint"></div>
       </div>
       <div id="own-melds"></div>
@@ -159,6 +196,8 @@
 <div id="chat-panel">
   <h3>聊天室 <button class="small-btn" id="btn-close-chat">關閉</button></h3>
   <div id="chat-history"></div>
+  <div class="sticker-title">表情貼圖（點一下送出）</div>
+  <div class="sticker-row" id="sticker-row"></div>
   <div class="quick-row" id="quick-row"></div>
   <div style="display:flex;gap:7px;margin-top:10px">
     <input type="text" id="chat-panel-input" maxlength="80" placeholder="打字跟大家說話…" style="flex:1;padding:11px 15px;border-radius:999px;border:2.5px solid #d9b26a;font-size:.95rem;min-width:0">
@@ -182,6 +221,16 @@
   <div class="overlay-card dice-card" id="dice-card"></div>
 </div>
 
+<!-- AVATAR SELECT -->
+<div class="overlay hidden" id="avatar-overlay" role="dialog" aria-modal="true" aria-label="選擇頭像">
+  <div class="overlay-card avatar-card">
+    <h2>選你的頭像</h2>
+    <p class="avatar-help">點一張大圖就選好了，選中的會有金色框框；下次打開會記住。</p>
+    <div id="avatar-grid" aria-label="頭像選項"></div>
+    <button class="btn btn-pink" id="btn-close-avatar">選好了</button>
+  </div>
+</div>
+
 <!-- RULES -->
 <div class="overlay hidden" id="rules-overlay">
   <div class="overlay-card">
@@ -191,6 +240,22 @@
   </div>
 </div>
 
+<!-- RECORDS -->
+<div class="overlay hidden" id="records-overlay" role="dialog" aria-modal="true" aria-label="戰績紀錄">
+  <div class="overlay-card records-card">
+    <h2>我的戰績</h2>
+    <div id="records-summary"></div>
+    <div id="records-list"></div>
+    <div class="records-actions">
+      <button class="btn btn-cream" id="btn-clear-records">清除戰績</button>
+      <button class="btn btn-pink" id="btn-close-records">關閉</button>
+    </div>
+  </div>
+</div>
+
+<!-- HU ANIMATION：全畫面胡牌/自摸，點一下跳過進結算 -->
+<div id="hu-overlay" class="hidden" role="dialog" aria-label="胡牌動畫，點一下跳過"></div>
+
 <!-- SETTLEMENT -->
 <div class="overlay hidden" id="settle-overlay">
   <div class="overlay-card" id="settle-card"></div>
@@ -198,8 +263,8 @@
 
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261219-12"></script>
-<script src="tiles-data.js?v=20261219-12"></script>
-<script src="app.js?v=20261219-12"></script>
+<script src="engine.js?v=20261219-13"></script>
+<script src="tiles-data.js?v=20261219-13"></script>
+<script src="app.js?v=20261219-13"></script>
 </body>
 </html>

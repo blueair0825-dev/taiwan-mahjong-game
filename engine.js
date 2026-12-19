@@ -6,6 +6,31 @@
   'use strict';
   // Tile ids: 0-8 萬, 9-17 筒, 18-26 條, 27-30 東南西北, 31-33 中發白, 34-41 花(春夏秋冬梅蘭菊竹)
   var WINDS = ['東', '南', '西', '北'];
+  /* 頭像目錄：8 款原創漫畫人物＋4 款動物。只同步 id，不傳圖片；
+     房主會用白名單驗證客人送來的 id，避免任意字串進畫面。 */
+  var AVATARS = [
+    { id: 'handsome', label: '帥哥' }, { id: 'beauty', label: '美女' },
+    { id: 'uncle', label: '阿伯' }, { id: 'aunt', label: '阿姨' },
+    { id: 'brother', label: '阿弟' }, { id: 'sister', label: '阿妹' },
+    { id: 'glasses', label: '眼鏡男' }, { id: 'cap', label: '帽子男' },
+    { id: 'cat', label: '貓咪' }, { id: 'dog', label: '狗狗' },
+    { id: 'panda', label: '熊貓' }, { id: 'rabbit', label: '兔子' }
+  ];
+  var AVATAR_IDS = AVATARS.map(function (a) { return a.id; });
+  function normalizeAvatarId(id, fallback) {
+    if (AVATAR_IDS.indexOf(id) >= 0) return id;
+    if (AVATAR_IDS.indexOf(fallback) >= 0) return fallback;
+    return 'handsome';
+  }
+  function defaultAvatarForName(name) {
+    name = String(name || '');
+    if (name.indexOf('阿伯') >= 0) return 'uncle';
+    if (name.indexOf('阿姨') >= 0) return 'aunt';
+    if (name.indexOf('阿弟') >= 0) return 'brother';
+    if (name.indexOf('阿妹') >= 0) return 'sister';
+    if (name.indexOf('老婆') >= 0) return 'beauty';
+    return 'handsome';
+  }
   var NUM_CN = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
   var FLOWER_NAMES = ['春', '夏', '秋', '冬', '梅', '蘭', '菊', '竹'];
   function tileName(t) {
@@ -97,6 +122,23 @@
   /* ---------- shanten (standard hand, no seven pairs) ----------
      Per-suit decomposition: each suit yields Pareto (mentsu, taatsu, pair)
      options; combining 3 suits + honors is tiny and fast enough for AI. */
+  // 聽牌瞇牌判定：摸牌前（手牌去掉摸進那張）是否已聽牌、摸進後是否自摸。
+  // 前端（單人/房主/連線客人）都只用自己的手牌本地判定，不需別人資料。
+  function peekDrawInfo(handTiles, drawnTile, meldCount) {
+    var hand = (handTiles || []).slice();
+    var idx = hand.indexOf(drawnTile);
+    if (idx < 0 || drawnTile == null)
+      return { tenpai: false, waits: [], tsumo: false };
+    var before = hand.slice();
+    before.splice(idx, 1);
+    var waits = waitingTiles(before, meldCount || 0);
+    return {
+      tenpai: waits.length > 0,
+      waits: waits,
+      tsumo: waits.indexOf(drawnTile) >= 0 && isWinningHand(hand, meldCount || 0)
+    };
+  }
+
   var suitPatternCache = {};
   function suitPatterns(c9) {
     var key = c9.join('');
@@ -353,9 +395,29 @@
   }
 
   /* ---------- game state machine (host-authoritative core) ---------- */
-  var BASE = 100, PER_TAI = 20, START_SCORE = 10000;
+  // 金額設定：預設底 50 元、一台 20 元、每人初始資金 1000 元；房主可自訂底與一台。
+  var BASE = 50, PER_TAI = 20, START_SCORE = 1000;
+  var MONEY_LIMITS = { baseMin: 0, baseMax: 10000, perTaiMin: 1, perTaiMax: 1000, startScore: START_SCORE };
+  function normalizeMoneySettings(input) {
+    input = input || {};
+    var base = input.base == null ? BASE : Number(input.base);
+    var perTai = input.perTai == null ? PER_TAI : Number(input.perTai);
+    if (!Number.isInteger(base) || base < MONEY_LIMITS.baseMin || base > MONEY_LIMITS.baseMax)
+      return { ok: false, error: '底要填 0 到 10000 的整數喔' };
+    if (!Number.isInteger(perTai) || perTai < MONEY_LIMITS.perTaiMin || perTai > MONEY_LIMITS.perTaiMax)
+      return { ok: false, error: '一台要填 1 到 1000 的整數喔' };
+    return { ok: true, base: base, perTai: perTai, startScore: START_SCORE };
+  }
+  function moneyAmount(money, totalTai) {
+    var m = normalizeMoneySettings(money);
+    if (!m.ok) m = normalizeMoneySettings(null);
+    return m.base + m.perTai * totalTai;
+  }
   function Game(opts) {
     opts = opts || {};
+    var money = normalizeMoneySettings(opts.money || { base: opts.base, perTai: opts.perTai });
+    this.money = money.ok ? { base: money.base, perTai: money.perTai, startScore: START_SCORE }
+                          : { base: BASE, perTai: PER_TAI, startScore: START_SCORE };
     this.rng = opts.rng || Math.random;
     this.roundsTotal = opts.roundsTotal || 1;
     this.players = [];
@@ -363,10 +425,11 @@
       var p = (opts.players || [])[i] || {};
       this.players.push({
         name: p.name || ('玩家' + (i + 1)), isAI: !!p.isAI,
+        avatar: normalizeAvatarId(p.avatar, defaultAvatarForName(p.name)),
         // 代打（託管）：真人暫時離開時由電腦代打，isAI 維持 false（身分不變）
         autoplay: !!p.autoplay,
         hand: [], melds: [], flowers: [], discards: [],
-        score: START_SCORE, connected: true
+        score: this.money.startScore, connected: true
       });
     }
     // 起始莊家由開局擲骰決定（opts.startDealer）；一圈打完回到起始莊家才換下一圈
@@ -380,12 +443,18 @@
     this.claimOptions = {}; this.claimResponses = {};
     this.pendingRobKong = null; this.settlement = null; this.lastEvent = null;
     this.discardCount = 0;
+    // 胡牌測試局（主選單「胡牌測試」）：安排好的大三元聽牌，兩輪內必自摸，
+    // 用來測試瞇牌/心跳/胡牌動畫與結算；不計戰績（前端擋下），正式對局不用。
+    this.testMode = !!opts.testMode;
+    this.testSeat = opts.testSeat || 0;
+    this.testDrawCount = 0;
   }
   Game.prototype.seatWind = function (seat) { return (seat - this.dealer + 4) % 4; };
   Game.prototype.event = function (type, seat, tile, text) {
     this.lastEvent = { type: type, seat: seat, tile: tile, text: text || '' };
   };
   Game.prototype.startHand = function () {
+    this.testMode = false; this.testDrawCount = 0; // 正式新局不沿用測試安排
     this.handNumber++;
     this.wall = buildWall(this.rng);
     this.settlement = null; this.lastDiscard = null; this.discardCount = 0;
@@ -417,8 +486,99 @@
     this.phase = 'discard';
     this.event('start', this.dealer, null, WINDS[this.prevailingWind] + '圈・' + this.players[this.dealer].name + ' 做莊');
   };
+  /* 胡牌測試局安排（自己做莊）：
+     門前已碰中、發、白（大三元），手牌二三四萬、二三四筒、東風＋九條，
+     打掉九條就單聽東風。牌牆安排好：自己第一輪摸五條（瞇牌沒自摸，
+     打掉五條續聽），第二輪摸東風必自摸。AI 手牌沒有東風/中發白/花牌，
+     測試局也不吃碰槓胡攔截（computeClaims/stepAI 有擋），保證流程不被打斷。
+     結算：大三元 8＋莊家 1＋自摸 1＋獨聽 1＝11 台。 */
+  Game.prototype.startHuTestHand = function (seat) {
+    seat = ((seat || 0) % 4 + 4) % 4;
+    this.testMode = true; this.testSeat = seat; this.testDrawCount = 0;
+    this.dealer = seat; this.prevailingWind = 0; this.dealerStreak = 0;
+    this.roundStartDealer = seat; this.handNumber = 1;
+    this.settlement = null; this.lastDiscard = null; this.discardCount = 0;
+    this.drawnTile = null; this.kongDraw = false; this.lastDrawHaitei = false;
+    this.claimOptions = {}; this.claimResponses = {}; this.pendingRobKong = null;
+    this.players.forEach(function (p) { p.hand = []; p.melds = []; p.flowers = []; p.discards = []; });
+    // 整副牌池，逐張扣掉安排好的牌，保證 144 張守恆、不重複超量
+    var pool = [];
+    for (var t = 0; t < 34; t++) for (var i = 0; i < 4; i++) pool.push(t);
+    for (var f = 34; f < 42; f++) pool.push(f);
+    function take(tile) {
+      var idx = pool.indexOf(tile);
+      if (idx < 0) throw new Error('hu test tile unavailable: ' + tile);
+      pool.splice(idx, 1);
+      return tile;
+    }
+    var me = this.players[seat];
+    [31, 32, 33].forEach(function (dragon, k) { // 中、發、白碰在門前
+      take(dragon); take(dragon); take(dragon);
+      me.melds.push({ type: 'pong', tiles: [dragon, dragon, dragon],
+        from: (seat + k + 1) % 4, claimed: dragon });
+    });
+    // 二三四萬、二三四筒、東風、九條（打九條單聽東風）
+    me.hand = sortTiles([1, 2, 3, 10, 11, 12, 27, 26].map(take));
+    // 之後摸牌順序（pop 順序）：AI、AI、AI、自己五條、AI、AI、AI、自己東風
+    var scripted = [8, 17, 26, 22, 8, 17, 26, 27].map(take);
+    // AI 手牌只用剩下的萬筒條（沒有東風/中發白/花牌，不會搶先胡或補花亂序）
+    var suited = pool.filter(function (x) { return x < 27; });
+    var rest = pool.filter(function (x) { return x >= 27; });
+    for (var j = suited.length - 1; j > 0; j--) {
+      var k2 = Math.floor(this.rng() * (j + 1));
+      var tmp = suited[j]; suited[j] = suited[k2]; suited[k2] = tmp;
+    }
+    for (var s = 0; s < 4; s++) {
+      if (s === seat) continue;
+      this.players[s].hand = sortTiles(suited.splice(0, 16));
+    }
+    var wall = suited.concat(rest);
+    for (var w = wall.length - 1; w > 0; w--) {
+      var k3 = Math.floor(this.rng() * (w + 1));
+      var tmp2 = wall[w]; wall[w] = wall[k3]; wall[k3] = tmp2;
+    }
+    this.wall = wall.concat(scripted.slice().reverse()); // pop 先拿到 scripted[0]
+    this.current = seat;
+    this.phase = 'discard';
+    this.event('start', seat, null, '胡牌測試：大三元聽牌，兩輪內自摸');
+    return this;
+  };
+  // 測試局摸牌安排：把想要的牌移到牌牆頂（陣列尾端，pop 會拿到）
+  Game.prototype.arrangeTestDraw = function (seat) {
+    if (!this.testMode || !this.wall.length) return;
+    var wall = this.wall;
+    function moveToTop(pred) {
+      for (var i = wall.length - 1; i >= 0; i--) {
+        if (pred(wall[i])) {
+          var t = wall.splice(i, 1)[0];
+          wall.push(t);
+          return true;
+        }
+      }
+      return false;
+    }
+    if (seat !== this.testSeat) {
+      // AI 不摸花牌（免補花亂序）、不摸東風（免自己被迫胡牌攔截）
+      if (isFlower(wall[wall.length - 1]) || wall[wall.length - 1] === 27)
+        moveToTop(function (t) { return t < 27; });
+      return;
+    }
+    this.testDrawCount++;
+    var p = this.players[seat];
+    var waits = waitingTiles(p.hand, p.melds.length);
+    if (this.testDrawCount >= 2 && waits.length) {
+      // 第二輪起必摸到胡牌（優先東風）；就算玩家前一張打錯，只要還聽牌就成立
+      if (!moveToTop(function (t) { return t === 27 && waits.indexOf(t) >= 0; }))
+        moveToTop(function (t) { return waits.indexOf(t) >= 0; });
+    } else if (this.testDrawCount === 1) {
+      // 第一輪摸沒胡的牌（優先五條），讓玩家先看一次瞇牌沒自摸
+      if (!moveToTop(function (t) { return t === 22 && waits.indexOf(t) < 0; }))
+        moveToTop(function (t) { return t < 27 && waits.indexOf(t) < 0; });
+    }
+  };
   // draw one tile for seat (handles flowers); returns tile or null if wall empty
   Game.prototype.drawFor = function (seat, isKongReplacement) {
+    if (this.testMode && !isKongReplacement) this.arrangeTestDraw(seat);
     var p = this.players[seat];
     while (true) {
       if (!this.wall.length) return null;
@@ -523,6 +683,7 @@
   };
   Game.prototype.computeClaims = function () {
     this.claimOptions = {}; this.claimResponses = {};
+    if (this.testMode) return; // 胡牌測試：不吃碰槓胡攔截，保證兩輪內自摸流程
     var tile = this.lastDiscard.tile, from = this.lastDiscard.from;
     for (var s = 0; s < 4; s++) {
       if (s === from) continue;
@@ -647,7 +808,7 @@
       houtei: !!flags.houtei, kongDraw: selfDraw && this.kongDraw,
       robKong: !!flags.robKong
     });
-    var amount = BASE + PER_TAI * scored.total;
+    var amount = moneyAmount(this.money, scored.total);
     var payments = [0, 0, 0, 0];
     if (selfDraw) {
       for (var s = 0; s < 4; s++) if (s !== winner) { payments[s] = -amount; payments[winner] += amount; }
@@ -660,6 +821,7 @@
       type: 'win', winner: winner, winTile: winTile, selfDraw: selfDraw,
       discarder: discarder, items: scored.items, totalTai: scored.total,
       amount: amount, payments: payments,
+      money: { base: this.money.base, perTai: this.money.perTai, startScore: this.money.startScore },
       hand: sortTiles(p.hand), melds: JSON.parse(JSON.stringify(p.melds)),
       flowers: p.flowers.slice()
     };
@@ -776,6 +938,11 @@
     }
     if (game.phase === 'discard' && isAutoSeat(game, game.current)) {
       var seat = game.current, o = game.selfOptions(seat);
+      if (game.testMode && seat !== game.testSeat) {
+        // 胡牌測試：AI 正常打牌，但不自摸/槓搶先結束測試
+        game.discard(seat, aiChooseDiscard(game, seat));
+        return true;
+      }
       if (o.hu) { game.declareSelfHu(seat); return true; }
       if (o.ankong.length && game.rng() < 0.85) { game.declareAnkong(seat, o.ankong[0]); return true; }
       if (o.addkong.length && game.rng() < 0.8) { game.declareAddkong(seat, o.addkong[0]); return true; }
@@ -791,7 +958,7 @@
     var revealAll = this.phase === 'over' || this.phase === 'matchOver';
     var players = this.players.map(function (p, i) {
       return {
-        name: p.name, isAI: p.isAI, autoplay: !!p.autoplay,
+        name: p.name, isAI: p.isAI, avatar: p.avatar, autoplay: !!p.autoplay,
         connected: p.connected, score: p.score,
         seatWind: self.seatWind(i), isDealer: i === self.dealer,
         // 連莊數只標在莊家身上（名牌「連N」徽章用），其他人為 0
@@ -815,6 +982,7 @@
       seat: seat, phase: this.phase, current: this.current,
       dealer: this.dealer, prevailingWind: this.prevailingWind,
       dealerStreak: this.dealerStreak, handNumber: this.handNumber,
+      money: { base: this.money.base, perTai: this.money.perTai, startScore: this.money.startScore },
       dice: this.diceResult,
       wallRemaining: this.wall.length, players: players,
       myHand: sortTiles(me.hand), drawnTile: this.current === seat ? this.drawnTile : null,
@@ -882,11 +1050,15 @@
   return {
     WINDS: WINDS, meldDisplayTiles: meldDisplayTiles, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
     countsOf: countsOf, sortTiles: sortTiles, isWinningHand: isWinningHand,
-    waitingTiles: waitingTiles, shanten: shanten, ukeire: ukeire,
+    waitingTiles: waitingTiles, peekDrawInfo: peekDrawInfo, shanten: shanten, ukeire: ukeire,
     scoreHand: scoreHand, Game: Game, stepAI: stepAI, isAutoSeat: isAutoSeat,
     rollDealerDice: rollDealerDice,
     shuffleOrder: shuffleOrder, planMatchStart: planMatchStart,
     aiChooseDiscard: aiChooseDiscard, aiClaimResponse: aiClaimResponse,
-    BASE: BASE, PER_TAI: PER_TAI
+    BASE: BASE, PER_TAI: PER_TAI, START_SCORE: START_SCORE,
+    MONEY_LIMITS: MONEY_LIMITS, normalizeMoneySettings: normalizeMoneySettings,
+    moneyAmount: moneyAmount,
+    AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,
+    normalizeAvatarId: normalizeAvatarId, defaultAvatarForName: defaultAvatarForName
   };
 });

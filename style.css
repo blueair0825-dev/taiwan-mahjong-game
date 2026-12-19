@@ -228,6 +228,7 @@ h1.title .t2{color:#ff7043}
 .btn-blue{background:linear-gradient(180deg,#42a5f5,#1565c0)}
 .btn-cream{background:linear-gradient(180deg,#ffe082,#f4a942);color:#5d3405}
 .btn-purple{background:linear-gradient(180deg,#ab47bc,#6a1b9a)}
+.btn-hutest{background:linear-gradient(180deg,#ffd54f,#ff8f00);color:#5d2c00;border-color:#fff3c4}
 .small-btn{background:linear-gradient(180deg,#5d3a1e,#3e2412);color:#ffe9b8;border:2px solid #d4a017}
 .small-btn.off{opacity:.5}
 .seat-row{background:#fffdf4;border:2px solid #e3c07a;color:#4a2c14}
@@ -1102,3 +1103,451 @@ html,body{overflow-x:clip}
 .info-player.compact .tile-back.info-hand-back{width:20px;height:28px;border-radius:5px}
 .info-player.compact .tile-back.info-hand-back svg{width:12px;height:12px}
 .info-player.compact .info-hand-backs .tile{width:20px;height:28px;border-radius:5px}
+
+/* ===== 金額設定：底／一台（大字、數字鍵盤） ===== */
+.money-settings{background:#fffdf4;border:2.5px solid #d4a017;border-radius:20px;padding:12px 14px;color:#4a2c14}
+.money-settings-title{font-weight:900;font-size:1.08rem;color:#6d3b12;margin-bottom:9px}
+.money-settings-title span{font-size:.92rem;color:#8a5a1e}
+.money-input-row{display:grid;grid-template-columns:auto minmax(72px,1fr) auto auto minmax(72px,1fr) auto;align-items:center;gap:8px}
+.money-input-row label{font-weight:900;font-size:1.15rem;color:#6d3b12;white-space:nowrap}
+.money-input-row span{font-weight:900;font-size:1.05rem}
+.money-input-row input{width:100%;min-width:0;padding:10px 8px;border-radius:14px;border:2.5px solid #d9b26a;background:#fff;
+  color:#4a2c14;font-size:1.35rem;font-weight:900;text-align:center}
+.money-input-row input:focus{outline:3px solid #ffb300;border-color:#b8860b}
+.money-error{margin:9px 0 0;color:#b71c1c;font-size:1rem;font-weight:900;line-height:1.45}
+.lobby-money{display:flex;flex-direction:column;gap:9px}
+.money-summary{background:#123f2a;border:2.5px solid #d4a017;border-radius:18px;color:#ffe082;
+  font-size:1.12rem;font-weight:900;text-align:center;padding:11px 12px;line-height:1.45}
+.lobby-money-host{padding:11px 12px}
+.tai-table{font-size:1.08rem}
+.tai-table td{padding:7px 9px}
+.tai-table td:nth-child(2),.tai-table td:nth-child(3){text-align:right;white-space:nowrap}
+.tai-table .money-total td{font-size:1.18rem;font-weight:900;background:#fff3c4}
+.pay-row{font-size:1.08rem;padding:10px 14px}
+@media (orientation:landscape) and (max-height:520px){
+  .money-settings{padding:8px 11px}
+  .money-settings-title{font-size:.98rem;margin-bottom:6px}
+  .money-input-row input{padding:6px 6px;font-size:1.15rem}
+  .money-summary{font-size:1rem;padding:8px 10px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .home-card{gap:6px;padding:10px 14px}
+  .home-card input[type=text],.home-card select{padding:6px 11px}
+  .home-card .btn{padding:7px 12px;font-size:1rem}
+  .home-card .small-btn{padding:4px 9px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #home{padding:2px 10px}
+  .money-settings{padding:6px 10px}
+  .money-settings-title{font-size:.92rem;margin-bottom:4px}
+  .money-settings-title span{font-size:.85rem}
+  .money-input-row label{font-size:1rem}
+  .money-input-row input{padding:4px 6px;font-size:1.05rem}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .home-card .toggles{flex-wrap:nowrap;gap:5px}
+  .home-card .small-btn{font-size:.72rem;padding:4px 7px;white-space:nowrap}
+}
+
+@media (orientation:landscape) and (max-height:520px){.home-card{gap:5px;padding:8px 14px}}
+
+@media (orientation:landscape) and (max-height:520px){#home{padding:0 10px}}
+
+/* ===== 聽牌瞇牌動畫（20261219-13）：實際牌面 sprite＋大拇指指尖朝左、由牌下方往上滑 =====
+   牌面用遊戲同一張 tileHTML / tiles-data.js sprite；螢幕正中間大牌、立體厚度、
+   「聽」標籤與心跳聲。一開始牌面整張蓋住完全看不到，大拇指指尖朝左橫壓牌面、
+   從牌下方慢慢往上滑約 2.5 秒，牌面才由下往上慢慢露出全貌。 */
+#peek-overlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:48;
+  pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:10px;
+  --peek-delay:0s;filter:drop-shadow(0 18px 28px rgba(0,0,0,.45))}
+#peek-overlay.hidden{display:none}
+.peek-label{display:flex;align-items:center;gap:10px;background:linear-gradient(180deg,#ef5350,#b71c1c);
+  color:#fff;font-weight:900;font-size:clamp(1.45rem,6.5vw,2.15rem);letter-spacing:2px;line-height:1.2;
+  white-space:nowrap;padding:7px 26px 7px 12px;border-radius:999px;border:3px solid #ffd54f;
+  box-shadow:0 0 24px rgba(255,213,79,.85),0 8px 22px rgba(0,0,0,.55);
+  animation:peekLabelPulse .4s ease-in-out infinite alternate;animation-delay:var(--peek-delay)}
+.peek-ting{display:inline-flex;align-items:center;justify-content:center;width:1.45em;height:1.45em;
+  border-radius:50%;background:#fff59d;color:#b71c1c;border:3px solid #fff;letter-spacing:0;
+  box-shadow:inset 0 -3px 0 rgba(183,28,28,.22),0 3px 8px rgba(0,0,0,.35)}
+@keyframes peekLabelPulse{from{transform:scale(1)}to{transform:scale(1.05)}}
+.peek-stage{position:relative;width:min(56vw,224px);aspect-ratio:.72;perspective:700px;
+  animation:peekTileTilt 2.5s ease-in-out forwards;animation-delay:var(--peek-delay)}
+.peek-stage::before{content:"";position:absolute;inset:0;transform:translate(10px,13px) rotate(-1.5deg);
+  border-radius:20px;background:linear-gradient(135deg,#2e9e5b,#0b4a2c);
+  box-shadow:0 22px 34px rgba(0,0,0,.62),inset 0 0 0 3px rgba(255,255,255,.22)}
+.peek-stage::after{content:"";position:absolute;left:8%;right:-4%;bottom:-9%;height:12%;
+  border-radius:50%;background:rgba(0,0,0,.42);filter:blur(10px);z-index:0}
+@keyframes peekTileTilt{
+  0%,14%{transform:rotate(-4deg) scale(.96)} 45%{transform:rotate(-2deg) scale(1.01)}
+  78%{transform:rotate(-1deg) scale(1.035)} 100%{transform:rotate(0deg) scale(1.045)}}
+.peek-stage .tile.sz-peek{position:absolute;inset:0;z-index:1;width:100%;height:100%;font-size:88px;
+  border-radius:20px;border:2.5px solid #d8c49a;border-bottom:11px solid #2e7d4f;
+  background:linear-gradient(180deg,#fffef8,#f3ead2);
+  box-shadow:0 0 0 4px rgba(255,213,79,.92),0 0 36px 9px rgba(255,190,40,.62),
+    inset 0 0 0 2px rgba(255,255,255,.75),0 18px 36px rgba(0,0,0,.6)}
+.peek-stage .tile.sz-peek .tile-sprite{position:absolute;inset:0;border-radius:inherit;
+  background-image:var(--tiles-img);background-size:900% 500%;background-repeat:no-repeat}
+.peek-fingers{position:absolute;z-index:0;left:-13%;top:17%;width:24%;height:64%;pointer-events:none}
+.peek-fingers::before,.peek-fingers::after{content:"";position:absolute;left:0;width:78%;height:42%;
+  border-radius:999px;background:linear-gradient(100deg,#ffd9b8,#eda06f);
+  border:2px solid rgba(146,84,45,.38);box-shadow:5px 8px 16px rgba(0,0,0,.38),
+  inset -7px -6px 13px rgba(146,84,45,.3),inset 6px 6px 12px rgba(255,255,255,.42)}
+.peek-fingers::before{top:0;transform:rotate(18deg)}
+.peek-fingers::after{top:43%;transform:rotate(7deg)}
+/* 遮罩一開始整張蓋住牌面（不透明綠色牌背，完全看不到花色）；
+   拇指指尖朝左、從牌下方往上滑，遮罩下緣跟著拇指往上退，牌面由下往上露出，
+   露出邊緣有一道金色亮線標示瞇到的位置。全程約 2.5 秒。 */
+.peek-veil{position:absolute;inset:0;z-index:2;border-radius:20px;pointer-events:none;
+  background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.20) 0 12%,transparent 30%),
+    linear-gradient(160deg,#35b866,#0d6e38 55%,#0a4d2e);
+  box-shadow:inset 0 0 0 5px rgba(255,255,255,.20),inset 0 0 0 11px rgba(6,51,30,.35),
+    inset 0 18px 24px rgba(255,255,255,.14);
+  filter:drop-shadow(0 3px 0 rgba(255,213,79,.95));
+  clip-path:inset(0 0 0 0);animation:peekVeil 2.5s ease-in-out forwards;animation-delay:var(--peek-delay)}
+@keyframes peekVeil{
+  0%,14%{clip-path:inset(0 0 0 0)} 38%{clip-path:inset(0 0 30% 0)}
+  62%{clip-path:inset(0 0 58% 0)} 82%{clip-path:inset(0 0 84% 0)}
+  92%,100%{clip-path:inset(0 0 100% 0)}}
+.peek-glint{position:absolute;inset:0;z-index:3;border-radius:20px;overflow:hidden;pointer-events:none;
+  background:linear-gradient(112deg,transparent 28%,rgba(255,255,255,.42) 47%,transparent 63%);
+  transform:translateX(-72%);animation:peekGlint 2.5s ease-in-out forwards;animation-delay:var(--peek-delay)}
+@keyframes peekGlint{0%,14%{transform:translateX(-72%)}72%{transform:translateX(38%)}100%{transform:translateX(78%);opacity:.25}}
+/* 大拇指：指尖朝左橫壓牌面（像真人右手拇指瞇牌），指甲在左端、
+   指身往右伸；一開始拇指在牌的下方、牌面整張蓋住，拇指慢慢往上滑，
+   牌面由下往上露出全貌，最後拇指往右上移開。
+   全程約 2.5 秒，跟遮罩露出邊緣與心跳聲同步。 */
+.peek-thumb{position:absolute;z-index:4;width:82%;height:28%;left:6%;top:0;pointer-events:none;
+  border-radius:52% 38% 40% 52%/58% 50% 50% 58%;
+  background:radial-gradient(ellipse at 20% 34%,#ffe2c4 0,#f7bd8d 42%,#e79a67 74%,#cf7d4e 100%);
+  border:2px solid rgba(146,84,45,.46);
+  box-shadow:-6px 14px 26px rgba(0,0,0,.48),inset -16px -10px 22px rgba(146,84,45,.34),
+    inset 12px 10px 20px rgba(255,255,255,.46);
+  transform-origin:18% 50%;animation:peekThumb 2.5s ease-in-out forwards;animation-delay:var(--peek-delay)}
+/* 指甲在左端，標明指尖朝左 */
+.peek-nail{position:absolute;left:4.5%;top:20%;width:19%;height:60%;
+  border-radius:54% 42% 42% 54%/50% 46% 46% 50%;
+  background:linear-gradient(100deg,#fff4ea,#f4c9a8);border:2px solid rgba(146,84,45,.3);
+  box-shadow:inset -6px 0 10px rgba(221,138,92,.42),0 2px 5px rgba(146,84,45,.22)}
+/* 指節紋：直紋，位在指身中段與靠右的指根處 */
+.peek-thumb::before,.peek-thumb::after{content:"";position:absolute;top:16%;bottom:16%;width:3.2%;
+  border-radius:999px;background:rgba(146,84,45,.28)}
+.peek-thumb::before{right:32%}.peek-thumb::after{right:19%;top:21%;bottom:21%}
+@keyframes peekThumb{
+  0%,14%{transform:translate(0,258%) rotate(-5deg)}
+  38%{transform:translate(1%,200%) rotate(-5deg)}
+  62%{transform:translate(2%,100%) rotate(-4deg)}
+  82%{transform:translate(4%,7%) rotate(-3deg)}
+  92%{transform:translate(26%,-72%) rotate(-12deg)}
+  100%{transform:translate(44%,-98%) rotate(-16deg);opacity:.97}}
+.peek-caption{background:rgba(38,20,4,.72);color:#ffe082;border:2px solid rgba(255,213,79,.85);
+  border-radius:999px;padding:3px 18px;font-size:1.08rem;font-weight:900;letter-spacing:2px}
+#peek-overlay.revealed .peek-veil,#peek-overlay.revealed .peek-glint{display:none}
+#peek-overlay.revealed .peek-thumb{animation:none;transform:translate(44%,-98%) rotate(-16deg);opacity:.97}
+#peek-overlay.revealed .peek-caption{visibility:hidden}
+#peek-overlay.tsumo .peek-veil,#peek-overlay.tsumo .peek-thumb,#peek-overlay.tsumo .peek-fingers,
+#peek-overlay.tsumo .peek-glint,#peek-overlay.tsumo .peek-caption{display:none}
+#peek-overlay.tsumo .peek-label{font-size:clamp(2rem,9vw,3rem);padding-right:38px;
+  animation:peekTsumoLabel .32s ease-in-out infinite alternate}
+@keyframes peekTsumoLabel{from{transform:scale(1) rotate(-1.5deg)}to{transform:scale(1.1) rotate(1.5deg)}}
+#peek-overlay.tsumo .peek-stage{animation:peekTsumoTile .42s ease-in-out infinite alternate}
+#peek-overlay.tsumo .tile.sz-peek{
+  box-shadow:0 0 0 5px #ffd54f,0 0 54px 20px rgba(255,190,40,.95),0 0 110px 42px rgba(255,213,79,.55),0 18px 36px rgba(0,0,0,.6)}
+@keyframes peekTsumoTile{from{transform:scale(1) rotate(-1deg)}to{transform:scale(1.07) rotate(1deg)}}
+#peek-overlay.frozen .peek-label,#peek-overlay.frozen .peek-stage,#peek-overlay.frozen .peek-veil,
+#peek-overlay.frozen .peek-thumb,#peek-overlay.frozen .peek-glint{animation-play-state:paused}
+#game.screen-shake{animation:screenShake .55s ease-in-out}
+@keyframes screenShake{
+  0%,100%{transform:translate(0,0)} 15%{transform:translate(-7px,3px) rotate(-.4deg)}
+  30%{transform:translate(7px,-3px) rotate(.4deg)} 45%{transform:translate(-6px,-2px)}
+  60%{transform:translate(6px,2px)} 75%{transform:translate(-3px,1px)} 88%{transform:translate(3px,-1px)}}
+@media (orientation:landscape) and (max-height:520px){
+  #peek-overlay{left:50%;top:50%;gap:6px}
+  .peek-stage{width:min(38vh,154px)}
+  .peek-stage .tile.sz-peek{font-size:50px;border-radius:14px}
+  .peek-veil,.peek-glint{border-radius:14px}
+  .peek-label{font-size:1.3rem;padding:5px 20px 5px 8px}
+  .peek-caption{font-size:.92rem;padding:2px 14px}
+  #peek-overlay.tsumo .peek-label{font-size:1.9rem;padding-right:30px}
+}
+/* 瞇牌期間手牌裡摸進那張先蓋住，避免先看到牌面劇透 */
+#hand .tile.peek-concealed{background:linear-gradient(180deg,#2e9e5b,#14663f);border-color:#d9f2df}
+#hand .tile.peek-concealed .tile-sprite{display:none}
+
+/* ===== 頭像選擇＋名牌單框＋聽牌/胡牌/戰績/表情（20261219-13） ===== */
+/* 名牌只留單一邊框；輪到時用金色光暈，不再 border＋outline 疊雙框。
+   自己名牌外層 #own-plate 已不是 .nameplate，避免巢狀雙框。 */
+.nameplate{border:2px solid #d4a017;outline:none}
+.nameplate.turn{
+  border-color:#b8860b;outline:none;
+  box-shadow:0 0 16px 4px rgba(255,213,79,.9),0 0 34px 10px rgba(255,160,0,.5);
+  animation:turnPlateGlow .55s ease-in-out infinite alternate}
+@keyframes turnPlateGlow{
+  from{transform:scale(1.03);box-shadow:0 0 12px 3px rgba(255,213,79,.8)}
+  to{transform:scale(1.08);box-shadow:0 0 24px 8px rgba(255,213,79,1),0 0 42px 14px rgba(255,160,0,.55)}}
+.avatar-wrap.turn-now{outline:4px solid #ffd54f;outline-offset:2px;
+  box-shadow:0 0 18px 5px rgba(255,213,79,.85);animation:turnGlow .55s ease-in-out infinite alternate}
+@keyframes turnGlow{
+  from{transform:scale(1.06);box-shadow:0 0 12px 3px rgba(255,213,79,.75)}
+  to{transform:scale(1.14);box-shadow:0 0 26px 9px rgba(255,213,79,1),0 0 44px 15px rgba(255,160,0,.55)}}
+.plate-overlay{inset:0}
+#own-plate{display:flex;align-items:center;min-width:0}
+.dice-seat-name .avatar{width:38px;height:38px;vertical-align:middle;margin-right:6px}
+
+/* 主畫面暱稱旁選頭像 */
+.nickname-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;align-items:stretch;margin-top:5px}
+#btn-avatar-select{background:#fffdf4;border:3px solid #d4a017;border-radius:20px;color:#6d3b12;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:5px 4px;
+  font-weight:900;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+#btn-avatar-select:active{transform:scale(.97)}
+#selected-avatar-preview{display:flex;line-height:0}
+#selected-avatar-preview .avatar{width:58px;height:58px}
+.avatar-select-text{font-size:1rem;line-height:1.15}
+#selected-avatar-label{font-size:.9rem;color:#b71c1c;line-height:1.15}
+.nickname-row input{min-width:0;font-size:1.2rem!important;font-weight:900}
+.avatar-card{width:min(620px,96vw);align-items:center}
+.avatar-help{margin:0;color:#6d3b12;font-size:1.05rem;font-weight:800;text-align:center;line-height:1.5}
+#avatar-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;width:100%}
+.avatar-option{position:relative;background:#fffdf4;border:4px solid #ead9ae;border-radius:24px;
+  padding:10px 6px 8px;display:flex;flex-direction:column;align-items:center;gap:4px;
+  color:#4a2c14;font-size:1.18rem;font-weight:900;min-height:142px}
+.avatar-option .avatar{width:92px;height:92px}
+.avatar-option.selected{border-color:#ffb300;background:#fff3c4;
+  box-shadow:0 0 0 3px #fff8e1,0 0 22px 6px rgba(255,193,7,.75)}
+.avatar-option.selected::after{content:"✓ 已選";position:absolute;top:7px;right:7px;
+  background:#ffb300;color:#4a2c14;border-radius:999px;padding:2px 9px;font-size:.9rem;font-weight:900}
+.avatar-card .btn{width:100%;padding:14px;font-size:1.2rem}
+@media (orientation:landscape) and (max-height:520px){
+  .nickname-row{grid-template-columns:76px minmax(0,1fr);gap:7px;margin-top:3px}
+  #selected-avatar-preview .avatar{width:40px;height:40px}
+  .avatar-select-text{font-size:.86rem}#selected-avatar-label{font-size:.8rem}
+  .avatar-card{width:min(900px,97vw);gap:7px;padding:12px 16px}
+  .avatar-help{font-size:.95rem}
+  #avatar-grid{grid-template-columns:repeat(6,1fr);gap:8px}
+  .avatar-option{min-height:104px;padding:6px 3px 5px;font-size:1rem;border-radius:18px}
+  .avatar-option .avatar{width:64px;height:64px}
+  .avatar-card .btn{padding:8px;font-size:1.05rem}
+}
+
+/* 自己聽牌：名牌旁大字標籤＋聽牌張數（只有自己畫面） */
+#wait-hint.tenpai-hint{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:4px}
+.tenpai-badge{background:linear-gradient(180deg,#ef5350,#b71c1c);color:#fff;border:3px solid #ffd54f;
+  border-radius:999px;padding:3px 16px;font-size:1.3rem;font-weight:900;letter-spacing:2px;line-height:1.25;
+  box-shadow:0 0 16px rgba(255,213,79,.8)}
+.tenpai-waits{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tenpai-wait{display:flex;align-items:center;gap:5px;background:#fff8e1;color:#4a2c14;
+  border:2.5px solid #d4a017;border-radius:14px;padding:3px 9px 3px 4px;
+  font-size:1rem;font-weight:900;line-height:1.2;white-space:nowrap}
+.tenpai-wait .tile.sz-wait{width:30px;height:42px;border-radius:6px}
+@media (orientation:landscape) and (max-height:520px){
+  .tenpai-badge{font-size:1.05rem;padding:2px 12px}
+  .tenpai-wait{font-size:.88rem;padding:2px 7px 2px 3px}
+  .tenpai-wait .tile.sz-wait{width:24px;height:34px}
+}
+
+/* 胡牌全畫面動畫 */
+#hu-overlay{position:fixed;inset:0;z-index:78;overflow:hidden;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 45%,rgba(255,213,79,.42),rgba(62,20,0,.72) 58%,rgba(25,8,0,.9));
+  animation:huBackdrop .35s ease-out}
+#hu-overlay.hidden{display:none}
+#hu-overlay.tsumo{background:radial-gradient(circle at 50% 45%,rgba(255,241,118,.72),rgba(191,54,12,.68) 55%,rgba(45,10,0,.92))}
+@keyframes huBackdrop{from{opacity:0}to{opacity:1}}
+.hu-rays{position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;transform:translate(-50%,-50%);
+  background:repeating-conic-gradient(from 0deg,rgba(255,213,79,.28) 0 7deg,transparent 7deg 15deg);
+  border-radius:50%;animation:huRays 7s linear infinite}
+#hu-overlay.tsumo .hu-rays{animation-duration:4s;background:repeating-conic-gradient(from 0deg,rgba(255,241,118,.42) 0 8deg,transparent 8deg 16deg)}
+@keyframes huRays{to{transform:translate(-50%,-50%) rotate(360deg)}}
+.hu-spark{position:absolute;border-radius:50%;opacity:0;pointer-events:none;
+  box-shadow:0 0 14px 4px currentColor;animation:huSpark 1.15s ease-out infinite}
+@keyframes huSpark{0%{opacity:0;transform:translateY(34px) scale(.35)}
+  28%{opacity:1}100%{opacity:0;transform:translateY(-92px) scale(1.35)}}
+.hu-card{position:relative;z-index:2;text-align:center;padding:24px 34px;border-radius:34px;
+  background:rgba(62,27,0,.38);border:4px solid rgba(255,213,79,.9);
+  box-shadow:0 0 44px 12px rgba(255,193,7,.65),0 18px 44px rgba(0,0,0,.55);
+  animation:huCard .55s cubic-bezier(.18,1.45,.35,1) both}
+#hu-overlay.tsumo .hu-card{animation:huCard .55s cubic-bezier(.18,1.45,.35,1) both,huPulse .5s .55s ease-in-out infinite alternate}
+@keyframes huCard{from{opacity:0;transform:scale(.55) rotate(-4deg)}to{opacity:1;transform:scale(1) rotate(0)}}
+@keyframes huPulse{from{transform:scale(1)}to{transform:scale(1.045)}}
+.hu-card .avatar{filter:drop-shadow(0 8px 16px rgba(0,0,0,.5))}
+.hu-title{font-size:clamp(4.2rem,17vw,8.5rem);line-height:1.05;font-weight:900;letter-spacing:.08em;
+  color:#fff59d;text-shadow:0 4px 0 #b71c1c,0 8px 0 #6d1b00,0 14px 34px rgba(0,0,0,.75),0 0 42px #ffb300}
+#hu-overlay.tsumo .hu-title{font-size:clamp(4.8rem,19vw,9.5rem);color:#fffde7}
+.hu-winner{font-size:clamp(1.35rem,5vw,2rem);font-weight:900;color:#fff;text-shadow:0 3px 8px #000}
+.hu-skip{margin-top:10px;font-size:1.05rem;font-weight:900;color:#ffe082;text-shadow:0 2px 6px #000}
+@media (orientation:landscape) and (max-height:520px){
+  .hu-card{padding:10px 28px}.hu-card .avatar{width:72px!important;height:72px!important}
+  .hu-title{font-size:4.6rem}#hu-overlay.tsumo .hu-title{font-size:5.2rem}
+  .hu-winner{font-size:1.3rem}.hu-skip{margin-top:4px}
+}
+
+/* 戰績 */
+.records-card{width:min(620px,96vw)}
+#records-summary{text-align:center;background:#123f2a;border:3px solid #d4a017;border-radius:22px;
+  color:#ffe082;padding:14px 12px}
+.records-total{display:inline-block;font-size:1.55rem;font-weight:900;margin:0 12px}
+.records-total.plus{color:#a5d6a7}.records-total.minus{color:#ffab91}
+.records-sub{font-size:1.15rem;font-weight:900;margin-top:5px}
+#records-list{display:flex;flex-direction:column;gap:9px;max-height:46dvh;overflow-y:auto;padding-right:2px}
+.record-row{background:#fffdf4;border:2.5px solid #d9b26a;border-radius:18px;padding:11px 14px;color:#4a2c14}
+.record-main,.record-detail{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.record-date{font-size:1.08rem;font-weight:900}.record-mode{font-size:1.05rem;font-weight:900;color:#6d3b12}
+.record-detail{margin-top:4px;font-size:1.25rem;font-weight:900}
+.record-detail .plus{color:#2e7d32}.record-detail .minus{color:#c62828}
+.records-empty{text-align:center;font-size:1.2rem;font-weight:900;color:#6d3b12;padding:22px 8px}
+.records-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.records-actions .btn{padding:13px;font-size:1.12rem}
+
+/* 表情貼圖：聊天大按鈕＋名牌固定槽顯示 */
+.sticker-title{font-size:1rem;font-weight:900;color:#6d3b12;margin-top:10px}
+.sticker-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+.sticker-btn{background:#fff8e1;border:3px solid #d4a017;border-radius:18px;color:#4a2c14;
+  display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 4px;
+  font-size:1.02rem;font-weight:900;min-height:58px}
+.sticker-btn:active{transform:scale(.96);background:#fff3c4}
+.sticker-btn-emoji{font-size:1.85rem;line-height:1}
+.chat-msg .avatar{width:36px;height:36px}
+.chat-sticker-emoji{font-size:2.1rem;vertical-align:middle;margin-right:7px}
+.chat-sticker-label{font-size:1.12rem;font-weight:900;vertical-align:middle}
+.sticker-overlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;
+  pointer-events:none;display:flex;align-items:center;gap:6px;width:max-content;max-width:min(210px,52vw);
+  background:linear-gradient(180deg,#fffde7,#ffe082);border:3px solid #ffb300;border-radius:999px;
+  padding:2px 14px 2px 8px;box-shadow:0 5px 16px rgba(0,0,0,.45);
+  animation:stickerPop .28s cubic-bezier(.18,1.5,.35,1) both}
+.sticker-emoji{font-size:2rem;line-height:1.15}
+.sticker-label{font-size:1.22rem;font-weight:900;color:#000;white-space:nowrap}
+@keyframes stickerPop{from{opacity:0;transform:translate(-50%,-50%) scale(.55)}
+  to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+.nameplate.rel-left .sticker-overlay{left:0;transform:translate(0,-50%)}
+.nameplate.rel-right .sticker-overlay{left:auto;right:0;transform:translate(0,-50%)}
+@media (orientation:landscape) and (max-height:520px){
+  .sticker-btn{min-height:48px;padding:5px 3px;font-size:.94rem}
+  .sticker-btn-emoji{font-size:1.55rem}
+  .sticker-emoji{font-size:1.65rem}.sticker-label{font-size:1.05rem}
+}
+
+/* ===== 20261219-13 截圖修正：主畫面/頭像/結算一屏、自己頭像不貼邊、瞇牌拇指比例 ===== */
+#own-bar{padding-left:7px}
+.avatar-card{padding:16px}
+.avatar-help{font-size:1rem;margin:4px 0 10px}
+.avatar-grid{gap:9px}
+.avatar-option{min-height:122px;padding:7px 4px}
+.avatar-option .avatar-art{width:76px;height:76px}
+.avatar-option-label{font-size:1.08rem;margin-top:3px}
+#settle-card{padding:16px 18px}
+#settle-card h2{font-size:1.65rem;margin:2px 0 6px}
+.settle-avatar .avatar-art{width:64px;height:64px}
+.settle-hand .tile{width:34px;height:47px}
+.tai-table{font-size:1.02rem;margin:8px 0}
+.tai-table th,.tai-table td{padding:4px 6px}
+.pay-row{padding:6px 12px;margin:5px 0;font-size:1.05rem}
+@media (orientation:portrait) and (max-height:900px){
+  #home{padding-top:8px}
+  .home-hero{gap:6px}
+  .home-hero .avatar-art{width:62px;height:62px}
+  .game-title{font-size:2.15rem}
+  .game-subtitle{font-size:.78rem;letter-spacing:5px}
+  .home-card{gap:9px;padding:14px 16px;margin-top:10px}
+  .field-label{font-size:1rem}
+  .avatar-select-btn{min-height:78px}
+  .avatar-select-btn .avatar-art{width:48px;height:48px}
+  .avatar-select-text{font-size:1rem}
+  .avatar-select-name{font-size:.92rem}
+  #nickname{min-height:78px;font-size:1.35rem;padding:10px 14px}
+  .length-select{min-height:48px;font-size:1.02rem}
+  .money-box{padding:10px 12px}
+  .money-title{font-size:1.05rem}
+  .money-row{margin-top:7px;font-size:1.08rem}
+  .money-row input{width:76px;min-height:46px;font-size:1.25rem}
+  .btn-big{min-height:54px;padding:11px 14px;font-size:1.18rem}
+  .home-row{gap:10px}
+  .btn-circle{width:94px;height:94px;font-size:1.02rem}
+  .home-toggles{margin-top:2px}
+}
+.avatar-option{min-height:108px}
+.avatar-option .avatar-art{width:68px;height:68px}
+.version-tag{right:8px;bottom:2px;font-size:.62rem;opacity:.72;pointer-events:none}
+@media (orientation:portrait) and (max-height:900px){
+  .home-toggles{padding-right:74px;justify-content:flex-start}
+}
+
+/* 20261219-13 最後一屏修正（正確 selector：.avatar） */
+.avatar-card{gap:8px;padding:14px 16px}
+.avatar-card h2{margin:0;font-size:1.55rem}
+.avatar-help{font-size:.96rem;line-height:1.35;margin:0}
+#avatar-grid{gap:8px}
+.avatar-option{min-height:104px;padding:6px 4px 5px;gap:2px;font-size:1.05rem}
+.avatar-option .avatar{width:66px;height:66px}
+.avatar-card .btn{padding:11px;font-size:1.12rem}
+.version-tag{top:6px;right:9px;bottom:auto}
+#settle-card{padding:13px 16px}
+#settle-card h2{font-size:1.48rem;margin:0 0 4px}
+.settle-avatar .avatar{width:52px;height:52px}
+.settle-hand{gap:2px}
+.settle-hand .tile{width:29px;height:40px}
+.tai-table{font-size:.98rem;margin:6px 0}
+.tai-table th,.tai-table td{padding:2.5px 6px}
+.pay-row{padding:5px 11px;margin:4px 0;font-size:1rem}
+@media (orientation:landscape) and (max-height:520px){
+  .avatar-option{min-height:96px}
+  .avatar-option .avatar{width:58px;height:58px}
+}
+
+/* 結算卡：下一局按鈕黏在卡片底部，明細可捲但按鈕永遠看得到 */
+#settle-card{gap:8px}
+#settle-card .btn{position:sticky;bottom:-13px;z-index:2;flex:none;
+  box-shadow:0 -8px 18px rgba(255,250,242,.92),0 6px 16px rgba(0,0,0,.22)}
+.settle-avatar .avatar,#settle-card>div>.avatar{width:48px;height:48px}
+.settle-hand .tile{width:27px;height:37px}
+
+/* 胡牌測試按鈕在主選單最下面：直向手機一屏要看得到，不用捲 */
+@media (orientation:portrait) and (max-height:900px){
+  #home{gap:6px;padding-top:4px}
+  #home-cat svg{width:64px;height:64px}
+  h1.title{font-size:2rem}
+  .subtitle{margin:-4px 0 0;font-size:.72rem}
+  .home-card{gap:8px;padding:12px 14px}
+  .home-card .btn{padding:10px 12px;font-size:1.05rem}
+  .home-row .btn{padding:8px 6px;font-size:1rem}
+  #selected-avatar-preview .avatar{width:44px;height:44px}
+  .toggles{gap:6px}
+  .toggles .small-btn{padding:5px 9px;font-size:.85rem}
+  .home-note{display:none}
+}
+@media (orientation:landscape) and (max-height:900px){
+  #home .home-card{gap:6px;padding:10px 14px}
+  #home .home-card .btn{padding:7px 12px;font-size:1rem}
+  #home .home-row .btn{padding:6px;font-size:.95rem}
+  #selected-avatar-preview .avatar{width:38px;height:38px}
+  #home .toggles{gap:6px;flex-wrap:nowrap}
+  #home .toggles .small-btn{padding:4px 8px;font-size:.8rem;white-space:nowrap}
+  #home .money-settings{padding:7px 10px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #home .home-card{gap:5px;padding:8px 12px}
+  #home .home-card label{font-size:.78rem}
+  #home .home-card input[type=text],#home .home-card select{padding:5px 10px;font-size:.95rem}
+  #selected-avatar-preview .avatar{width:30px;height:30px}
+  .avatar-select-text{font-size:.82rem}.avatar-select-text+#selected-avatar-label{font-size:.75rem}
+  #home .money-input-row input{padding:4px 6px}
+  #home .home-card .btn{padding:6px 10px;font-size:.95rem}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .nickname-row{grid-template-columns:158px minmax(0,1fr);margin-top:2px}
+  #btn-avatar-select{flex-direction:row;gap:6px;padding:3px 8px;border-radius:14px}
+  #home .money-settings-title{font-size:.9rem}
+  #home .money-input-row{margin-top:3px}
+  #home .money-input-row input{height:34px;font-size:1.05rem}
+  #home .home-row .btn{padding:5px 4px}
+  #home .toggles .small-btn{padding:3px 7px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #home .money-settings{padding:5px 10px;border-radius:14px}
+  #home .money-settings-title{margin-bottom:2px;font-size:.86rem}
+  #home .money-input-row input{min-height:32px;height:32px;padding:2px 6px}
+  #match-length{height:34px;padding:3px 10px}
+  #nickname{height:40px;padding:5px 12px}
+  #home .home-card{gap:4px;padding:7px 12px}
+}
+#settle-card .settle-actions{position:sticky;bottom:-13px;z-index:2;display:flex;gap:10px;flex:none;
+  background:linear-gradient(180deg,rgba(255,248,230,0),#fff3d6 30%);padding-top:8px}
+#settle-card .settle-actions .btn{position:static;flex:1}

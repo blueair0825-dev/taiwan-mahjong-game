@@ -9,7 +9,20 @@
     document.documentElement.style.setProperty('--tiles-img', 'url("' + window.TILES_DATA + '")');
   }
   var AI_NAMES = ['阿伯', '阿弟', '阿姨'];
+  var AI_AVATARS = ['uncle', 'brother', 'aunt']; // AI 維持原角色頭像
+  var AVATAR_OPTIONS = MJ.AVATARS;
   var QUICK = ['好牌！', '等我一下', '哈哈哈', '不要打我啦', '碰！', '快胡了喔'];
+  var STICKERS = [
+    { id: 'laugh', emoji: '😂', label: '哈哈哈' },
+    { id: 'please', emoji: '🙏', label: '不要打我' },
+    { id: 'good', emoji: '👍', label: '好牌' },
+    { id: 'wait', emoji: '✋', label: '等我一下' },
+    { id: 'pong', emoji: '💥', label: '碰！' },
+    { id: 'almost', emoji: '🔥', label: '快胡了' }
+  ];
+  function stickerById(id) {
+    return STICKERS.filter(function (s) { return s.id === id; })[0] || null;
+  }
   var AI_LINES = ['這張我不要啦', '嘿嘿，我聽牌了喔', '好牌好牌！', '不要打我啦', '阿娘喂…', '穩住穩住', '這把我很有感覺喔'];
   var SEAT_COLORS = ['#f06292', '#3d9b7f', '#5aa9dd', '#9d7bd8'];
 
@@ -17,6 +30,8 @@
     mode: null, // single | host | guest
     mySeat: 0, game: null, view: null,
     nickname: localStorage.getItem('catmj-name') || '',
+    avatarId: MJ.normalizeAvatarId(localStorage.getItem('catmj-avatar'),
+      MJ.defaultAvatarForName(localStorage.getItem('catmj-name') || '')),
     clientId: localStorage.getItem('catmj-client-id') || '',
     mqtt: null, token: null, roomCode: null,
     lobbySeats: [], // host: [{clientId,name,connected}] index=身分編號(大廳順序), null=empty/AI
@@ -28,12 +43,18 @@
     chatHistory: [], unread: 0, chatOpen: false, lastChatAt: 0,
     selectedTileIdx: -1, aiTimer: null, pingTimer: null,
     myAutoplay: false, autoplayNextTimer: null, // 代打（託管）：自己座位由電腦代打
+    peek: { active: false, timer: null, key: null, tsumo: false, tile: null, revealing: false }, // 聽牌瞇牌動畫
+    huAnim: { active: false, timer: null, key: null, doneKey: null, frozen: false },
+    matchId: null, matchHuCounts: [0, 0, 0, 0], lastSettlementKey: null,
+    recordSavedFor: null,
+    huTest: false, // 胡牌測試局：大三元聽牌兩輪內自摸，不計戰績、不影響正式對局
     infoSeat: null, infoPrevClaim: false, // 門前牌面板：座位或 'all'
     discardHistory: [[], [], [], []], histKey: null, histPrevPools: null,
     musicOn: localStorage.getItem('catmj-music') !== '0',
     sfxOn: localStorage.getItem('catmj-sfx') !== '0',
     announceOn: localStorage.getItem('catmj-announce') !== '0',
     zoomOn: localStorage.getItem('catmj-discard-zoom') !== '0',
+    moneySettings: null, roomMoney: null, // 金額設定：底/一台（預設50/20），每人初始1000元
     voice: {
       on: false, muted: false, stream: null, sid: null, peers: {},
       speakingSelf: false, selfAnalyser: null, selfSource: null,
@@ -56,6 +77,92 @@
     var el = $('toast'); el.textContent = msg; el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+
+  /* ---------------- 金額設定：底／一台／初始資金 ----------------
+     預設底 50 元、一台 20 元、每人初始資金 1000 元。
+     單人由自己設定；連線由房主設定，大廳與開局同步給客人，客人不可改。 */
+  function defaultMoney() {
+    return { base: MJ.BASE, perTai: MJ.PER_TAI, startScore: MJ.START_SCORE };
+  }
+  function loadMoneySettings() {
+    var m = MJ.normalizeMoneySettings({
+      base: localStorage.getItem('catmj-money-base'),
+      perTai: localStorage.getItem('catmj-money-per-tai')
+    });
+    // localStorage 沒存過時 getItem 回 null，normalize 會用預設 50/20
+    return m.ok ? { base: m.base, perTai: m.perTai, startScore: m.startScore } : defaultMoney();
+  }
+  state.moneySettings = loadMoneySettings();
+  state.roomMoney = state.moneySettings;
+  function moneyText(money) {
+    var m = MJ.normalizeMoneySettings(money || state.roomMoney || state.moneySettings);
+    if (!m.ok) m = defaultMoney();
+    return '底 ' + m.base + ' 元・一台 ' + m.perTai + ' 元・每人初始資金 ' + m.startScore + ' 元';
+  }
+  function setMoneyInputs(prefix, money) {
+    var m = MJ.normalizeMoneySettings(money);
+    if (!m.ok) m = defaultMoney();
+    var baseEl = $(prefix + 'money-base'), perTaiEl = $(prefix + 'money-per-tai');
+    if (baseEl) baseEl.value = m.base;
+    if (perTaiEl) perTaiEl.value = m.perTai;
+  }
+  function showMoneyError(prefix, msg) {
+    var el = $(prefix + 'money-error');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.classList.toggle('hidden', !msg);
+  }
+  // prefix: ''=主畫面、'lobby-'=大廳房主設定。錯誤時白話提示並聚焦該欄位。
+  function readMoneySettings(prefix, focusOnError) {
+    var baseEl = $(prefix + 'money-base'), perTaiEl = $(prefix + 'money-per-tai');
+    var baseRaw = baseEl ? String(baseEl.value).trim() : '';
+    var perTaiRaw = perTaiEl ? String(perTaiEl.value).trim() : '';
+    var result;
+    if (!/^\d+$/.test(baseRaw))
+      result = { ok: false, error: '底要填 0 到 10000 的整數喔，例如 50', field: baseEl };
+    else if (!/^\d+$/.test(perTaiRaw))
+      result = { ok: false, error: '一台要填 1 到 1000 的整數喔，例如 20', field: perTaiEl };
+    else {
+      result = MJ.normalizeMoneySettings({ base: Number(baseRaw), perTai: Number(perTaiRaw) });
+      if (!result.ok)
+        result.field = result.error.indexOf('一台') === 0 ? perTaiEl : baseEl;
+    }
+    showMoneyError(prefix, result.ok ? '' : result.error);
+    if (!result.ok && focusOnError && result.field) result.field.focus();
+    return result;
+  }
+  function saveMoneySettings(money) {
+    var m = MJ.normalizeMoneySettings(money);
+    if (!m.ok) return null;
+    var saved = { base: m.base, perTai: m.perTai, startScore: m.startScore };
+    state.moneySettings = saved;
+    localStorage.setItem('catmj-money-base', String(saved.base));
+    localStorage.setItem('catmj-money-per-tai', String(saved.perTai));
+    setMoneyInputs('', saved);
+    setMoneyInputs('lobby-', saved);
+    return saved;
+  }
+  function updateLobbyMoneyUI() {
+    var summary = $('lobby-money-summary');
+    if (summary) summary.textContent = moneyText(state.roomMoney);
+    var hostBox = $('lobby-money-host');
+    if (hostBox) hostBox.classList.toggle('hidden', state.mode !== 'host');
+    if (state.mode === 'host') setMoneyInputs('lobby-', state.roomMoney);
+  }
+  function applyRoomMoney(money) {
+    var m = MJ.normalizeMoneySettings(money);
+    if (!m.ok) return;
+    state.roomMoney = { base: m.base, perTai: m.perTai, startScore: m.startScore };
+    updateLobbyMoneyUI();
+  }
+  function onMoneyInput(prefix) {
+    var result = readMoneySettings(prefix, false);
+    if (!result.ok) return;
+    var saved = saveMoneySettings(result);
+    state.roomMoney = saved;
+    updateLobbyMoneyUI();
+    if (prefix === 'lobby-' && state.mode === 'host') broadcastLobby();
   }
 
   /* ---------------- audio: happy BGM + cute SFX (WebAudio synth) ---------------- */
@@ -111,10 +218,53 @@
     else if (kind === 'pong' || kind === 'chi') { tone(784, t, 0.12, 'triangle', 0.3); tone(1046, t + 0.08, 0.14, 'triangle', 0.3); }
     else if (kind === 'kong') { [659, 784, 1046].forEach(function (f, i) { tone(f, t + i * 0.07, 0.16, 'triangle', 0.3); }); }
     else if (kind === 'hu') { [523, 659, 784, 1046, 1318].forEach(function (f, i) { tone(f, t + i * 0.1, 0.3, 'triangle', 0.32); }); }
+    else if (kind === 'firework') {
+      tone(90, t, 0.22, 'sine', 0.42); tone(1568, t + 0.03, 0.16, 'triangle', 0.18);
+      tone(2093, t + 0.09, 0.2, 'sine', 0.14);
+    }
     else if (kind === 'chat') tone(1568, t, 0.07, 'sine', 0.1);
     else if (kind === 'turn') { tone(1046, t, 0.12, 'triangle', 0.3); tone(1568, t + 0.1, 0.16, 'triangle', 0.3); }
     else if (kind === 'turn-mine') { [1046, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.09, 0.16, 'triangle', 0.34); }); }
     else if (kind === 'click') tone(1175, t, 0.05, 'sine', 0.1);
+    else if (kind === 'heartbeat') {
+      // 瞇牌心跳：跟拇指由下往上滑同步的「咚—咚」雙拍，
+      // 間隔越來越短、音量越來越大，越接近翻開越緊張。
+      // 全程約 2.5 秒：整張蓋住時先慢跳，拇指往上滑越接近翻開越快越大聲
+      var beats = [
+        { at: 0.00, gap: 0.15, vol: 0.36, freq: 56 },
+        { at: 0.48, gap: 0.14, vol: 0.46, freq: 58 },
+        { at: 0.90, gap: 0.13, vol: 0.56, freq: 60 },
+        { at: 1.26, gap: 0.12, vol: 0.66, freq: 63 },
+        { at: 1.56, gap: 0.11, vol: 0.76, freq: 66 },
+        { at: 1.82, gap: 0.10, vol: 0.85, freq: 68 },
+        { at: 2.04, gap: 0.10, vol: 0.92, freq: 70 },
+        { at: 2.22, gap: 0.09, vol: 0.98, freq: 72 }
+      ];
+      beats.forEach(function (b) {
+        [[0, 1, 1], [b.gap, 0.72, 1.18]].forEach(function (hit) {
+          var at = t + b.at + hit[0];
+          var o = AC.createOscillator(), g = AC.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(b.freq * hit[2], at);
+          o.frequency.exponentialRampToValueAtTime(38, at + 0.13);
+          g.gain.setValueAtTime(0, at);
+          g.gain.linearRampToValueAtTime(b.vol * hit[1], at + 0.018);
+          g.gain.exponentialRampToValueAtTime(0.0001, at + 0.15);
+          o.connect(g); g.connect(masterGain);
+          o.start(at); o.stop(at + 0.18);
+        });
+      });
+    }
+    else if (kind === 'tsumo-burst') {
+      // 瞇牌翻開自摸的爆發音：低音轟一聲＋上行琶音＋閃亮尾音
+      tone(65, t, 0.42, 'sine', 0.85);
+      tone(98, t + 0.02, 0.36, 'sine', 0.55);
+      [523, 659, 784, 1046, 1318, 1568].forEach(function (f, i) {
+        tone(f, t + 0.04 + i * 0.07, 0.34, 'triangle', 0.34);
+      });
+      tone(2093, t + 0.34, 0.28, 'sine', 0.2);
+      tone(2637, t + 0.42, 0.24, 'sine', 0.14);
+    }
   }
   function refreshToggles() {
     [['toggle-music', state.musicOn, '音樂'], ['toggle-music-home', state.musicOn, '音樂'],
@@ -282,6 +432,7 @@
   }
   function resetAnnouncer() {
     hideDiscardZoom();
+    cancelPeek(); state.peek.key = null;
     ann.prevDiscards = null; ann.prevMeldCount = 0;
     ann.discardSeq = 0; ann.meldSeq = 0;
     ann.lastTurnKey = null; ann.lastHandKey = null;
@@ -396,12 +547,12 @@
     var cls = compact ? 'sz-info-sm' : 'sz-info';
     var html = '<div class="info-player' + (compact ? ' compact' : '') + '">';
     html += '<button class="info-player-head" data-info-open="' + seat + '" title="點看這一家詳細">' +
-      avatarHTML(seat, compact ? 44 : 56, p.name, seat + 1) +
+      avatarHTML(seat, compact ? 44 : 56, p.name, p.avatar) +
       '<span class="info-name">' + esc(p.name) + (seat === state.mySeat ? '（你）' : '') + '</span>' +
       '<span class="info-meta">' + MJ.WINDS[p.seatWind] + '風' +
       (p.isDealer ? '・莊家' + (p.dealerStreak ? '連' + p.dealerStreak : '') : '') +
       (p.autoplay ? '・代打中' : '') +
-      '・' + p.score + ' 分</span>' +
+      '・' + p.score + ' 元</span>' +
       '<span class="info-hand-count">手牌 ' + p.handCount + ' 張</span></button>';
     // 手牌張數連牌背一起顯示：N 張綠色牌背排兩排，張數與實際一致；
     // 自己的面板顯示自己牌面，別人的只顯示牌背、不洩漏牌面
@@ -467,62 +618,191 @@
     $('player-info').classList.add('hidden');
   }
 
-  /* ---------------- cute cat avatars (inline SVG) ---------------- */
-  /* original comic human portraits: 0 主人 1 老婆 2 阿伯 3 阿弟 4 阿姨 */
-  function styleForName(name, fallback) {
-    if (!name) return fallback || 0;
-    if (name.indexOf('老婆') >= 0) return 1;
-    if (name.indexOf('阿伯') >= 0) return 2;
-    if (name.indexOf('阿弟') >= 0) return 3;
-    if (name.indexOf('阿姨') >= 0) return 4;
-    if (name.indexOf('主人') >= 0) return 0;
-    return fallback || 0;
+  /* ---------------- 頭像：12 款原創漫畫人物＋動物（inline SVG） ----------------
+     真人可在主畫面暱稱旁選頭像，localStorage 記住；連線只同步 avatar id，
+     大廳、擲骰、對局名牌、資訊面板、聊天與結算都用同一個 id 顯示。
+     AI 維持原角色：阿伯 uncle、阿弟 brother、阿姨 aunt。 */
+  function avatarLabel(id) {
+    var found = AVATAR_OPTIONS.filter(function (a) { return a.id === id; })[0];
+    return found ? found.label : '帥哥';
   }
-  function catSVG(styleIdx, size, name) {
-    var st = styleForName(name, styleIdx) % 5;
-    var skin = ['#ffd9b3', '#ffe3c2', '#f2c894', '#ffd9b3', '#ffe0bd'][st];
-    var shirt = ['#2456a6', '#c62828', '#7fb3d5', '#263238', '#8e44ad'][st];
-    var hair = '';
-    if (st === 0) hair = '<path d="M28 42 Q26 18 50 16 Q74 18 72 42 Q66 28 50 28 Q34 28 28 42Z" fill="#263238"/>';
-    else if (st === 1) hair = '<path d="M24 78 Q16 30 38 18 Q50 10 62 18 Q84 30 76 78 L64 78 Q70 44 62 34 Q50 26 38 34 Q30 44 36 78Z" fill="#212121"/>' +
-      '<circle cx="73" cy="56" r="3.4" fill="#f4b942"/>';
-    else if (st === 2) hair = '<path d="M28 40 Q30 20 50 19 Q70 20 72 40 Q64 29 50 29 Q36 29 28 40Z" fill="#616161"/>' +
-      '<path d="M34 66 Q50 76 66 66 L64 74 Q50 82 36 74Z" fill="#9e9e9e"/>';
-    else if (st === 3) hair = '<path d="M26 38 Q28 16 52 15 Q76 17 75 36 L88 40 Q90 46 82 46 L26 42Z" fill="#1565c0"/>' +
-      '<path d="M26 38 Q50 30 75 36 L75 42 L26 42Z" fill="#f5f5f5"/>';
-    else hair = '<circle cx="50" cy="15" r="9" fill="#4e342e"/>' +
-      '<path d="M28 42 Q27 20 50 19 Q73 20 72 42 Q65 29 50 29 Q35 29 28 42Z" fill="#4e342e"/>' +
-      '<circle cx="26" cy="58" r="3" fill="#f4b942"/><circle cx="74" cy="58" r="3" fill="#f4b942"/>';
-    var glasses = (st === 2 || st === 4)
+  function resolveAvatarId(avatar, name) {
+    if (typeof avatar === 'string') return MJ.normalizeAvatarId(avatar, MJ.defaultAvatarForName(name));
+    if (typeof avatar === 'number') {
+      var legacy = ['handsome', 'beauty', 'uncle', 'brother', 'aunt'];
+      return MJ.defaultAvatarForName(name) === 'handsome' && legacy[avatar]
+        ? legacy[avatar] : MJ.defaultAvatarForName(name);
+    }
+    return MJ.defaultAvatarForName(name);
+  }
+  function humanAvatarInner(id) {
+    var cfg = {
+      handsome: { skin: '#ffd9b3', shirt: '#2456a6', hair: '#263238', bg: '#ffe9b8' },
+      beauty: { skin: '#ffe3c2', shirt: '#c62828', hair: '#212121', bg: '#ffe0e6' },
+      uncle: { skin: '#f2c894', shirt: '#7fb3d5', hair: '#616161', bg: '#e3f2fd' },
+      aunt: { skin: '#ffe0bd', shirt: '#8e44ad', hair: '#4e342e', bg: '#f3e5f5' },
+      brother: { skin: '#ffd9b3', shirt: '#00897b', hair: '#5d4037', bg: '#d7f5e8' },
+      sister: { skin: '#ffe3c2', shirt: '#ec407a', hair: '#6d4c41', bg: '#ffe0ec' },
+      glasses: { skin: '#ffd9b3', shirt: '#2e7d32', hair: '#263238', bg: '#e0f2e3' },
+      cap: { skin: '#f2c894', shirt: '#37474f', hair: '#263238', bg: '#fff0c2' }
+    }[id];
+    var behind = '', hair = '', extra = '';
+    if (id === 'beauty') {
+      behind = '<path d="M23 84 Q14 28 38 16 Q50 9 62 16 Q86 28 77 84 L63 84 Q70 45 61 33 Q50 25 39 33 Q30 45 37 84Z" fill="' + cfg.hair + '"/>';
+      hair = '<path d="M27 39 Q31 17 50 16 Q69 17 73 39 Q64 27 50 28 Q36 27 27 39Z" fill="' + cfg.hair + '"/>';
+      extra = '<circle cx="24" cy="58" r="3.4" fill="#f4b942"/><circle cx="76" cy="58" r="3.4" fill="#f4b942"/>' +
+        '<path d="M40 79 Q50 86 60 79" fill="none" stroke="#f4b942" stroke-width="2.8"/><circle cx="50" cy="84" r="3.2" fill="#f4b942"/>';
+    } else if (id === 'sister') {
+      behind = '<ellipse cx="20" cy="58" rx="11" ry="27" fill="' + cfg.hair + '" transform="rotate(10 20 58)"/>' +
+        '<ellipse cx="80" cy="58" rx="11" ry="27" fill="' + cfg.hair + '" transform="rotate(-10 80 58)"/>';
+      hair = '<path d="M27 41 Q28 17 50 16 Q72 17 73 41 Q65 29 55 31 Q50 25 44 31 Q34 29 27 41Z" fill="' + cfg.hair + '"/>';
+      extra = '<g fill="#ff80ab" stroke="#c2185b" stroke-width="1.6">' +
+        '<path d="M25 25 L12 17 Q10 31 24 32Z"/><path d="M27 25 L39 16 Q42 30 28 32Z"/>' +
+        '<path d="M75 25 L88 17 Q90 31 76 32Z"/><path d="M73 25 L61 16 Q58 30 72 32Z"/></g>' +
+        '<circle cx="26" cy="26" r="4" fill="#ffd54f"/><circle cx="74" cy="26" r="4" fill="#ffd54f"/>';
+    } else if (id === 'uncle') {
+      hair = '<path d="M28 40 Q30 19 50 18 Q70 19 72 40 Q64 29 50 29 Q36 29 28 40Z" fill="' + cfg.hair + '"/>';
+      extra = '<path d="M33 63 Q50 79 67 63 L64 76 Q50 85 36 76Z" fill="#9e9e9e"/>' +
+        '<path d="M37 58 Q50 52 63 58 Q56 64 50 61 Q44 64 37 58Z" fill="#616161"/>';
+    } else if (id === 'aunt') {
+      hair = '<circle cx="50" cy="14" r="10" fill="' + cfg.hair + '"/>' +
+        '<path d="M27 42 Q27 19 50 18 Q73 19 73 42 Q65 29 50 29 Q35 29 27 42Z" fill="' + cfg.hair + '"/>';
+      extra = '<circle cx="25" cy="59" r="3.2" fill="#f4b942"/><circle cx="75" cy="59" r="3.2" fill="#f4b942"/>' +
+        '<circle cx="50" cy="82" r="3.6" fill="#f4b942"/>';
+    } else if (id === 'brother') {
+      hair = '<path d="M27 42 L31 22 L40 31 L45 15 L53 29 L61 16 L66 31 L74 24 L73 43 Q62 31 50 32 Q37 31 27 42Z" fill="' + cfg.hair + '"/>';
+      extra = '<path d="M38 84 L62 84" stroke="#b2dfdb" stroke-width="4" stroke-linecap="round"/>';
+    } else if (id === 'glasses') {
+      hair = '<path d="M27 41 Q28 17 52 16 Q74 18 73 40 Q66 27 49 28 Q35 29 27 41Z" fill="' + cfg.hair + '"/>' +
+        '<path d="M31 31 Q48 20 69 29" fill="none" stroke="#546e7a" stroke-width="3" stroke-linecap="round"/>';
+      extra = '<path d="M43 78 L50 87 L57 78" fill="none" stroke="#c8e6c9" stroke-width="3"/>';
+    } else if (id === 'cap') {
+      hair = '<path d="M27 45 Q27 31 36 27 L36 45Z M73 45 Q73 31 64 27 L64 45Z" fill="' + cfg.hair + '"/>' +
+        '<path d="M25 38 Q27 13 50 12 Q73 13 75 38Z" fill="#1565c0"/>' +
+        '<path d="M25 38 Q50 30 75 38 L88 43 Q90 50 80 50 L25 45Z" fill="#f9a825"/>' +
+        '<circle cx="50" cy="14" r="4" fill="#f9a825"/>';
+      extra = '<path d="M36 88 L64 88" stroke="#90caf9" stroke-width="4" stroke-linecap="round"/>';
+    } else { // handsome
+      hair = '<path d="M27 42 Q25 17 50 15 Q75 17 73 42 Q68 27 52 28 Q36 29 27 42Z" fill="' + cfg.hair + '"/>' +
+        '<path d="M34 27 Q50 18 67 27" fill="none" stroke="#546e7a" stroke-width="3" stroke-linecap="round"/>';
+      extra = '<path d="M34 92 L66 92" stroke="#f4b942" stroke-width="3.4" stroke-linecap="round"/>';
+    }
+    var glasses = (id === 'uncle' || id === 'aunt' || id === 'glasses')
       ? '<g fill="rgba(255,255,255,.18)" stroke="#263238" stroke-width="3"><circle cx="39" cy="48" r="9.5"/><circle cx="61" cy="48" r="9.5"/><path d="M48.5 46 L51.5 46" fill="none"/></g>' : '';
-    var eyes = st === 1
+    var eyes = (id === 'beauty' || id === 'sister')
       ? '<path d="M32 48 Q39 43 46 48" fill="none" stroke="#263238" stroke-width="3.4" stroke-linecap="round"/>' +
         '<ellipse cx="61" cy="48" rx="3.6" ry="4.6" fill="#263238"/><circle cx="62.4" cy="46.2" r="1.3" fill="#fff"/>'
       : '<ellipse cx="39" cy="48" rx="3.6" ry="4.6" fill="#263238"/><ellipse cx="61" cy="48" rx="3.6" ry="4.6" fill="#263238"/>' +
         '<circle cx="40.4" cy="46.2" r="1.3" fill="#fff"/><circle cx="62.4" cy="46.2" r="1.3" fill="#fff"/>';
-    var mouth = (st === 2 || st === 3)
-      ? '<path d="M36 60 Q50 74 64 60 Q50 66 36 60Z" fill="#c24040"/><path d="M39 61.5 Q50 66 61 61.5 L59 65 Q50 68.5 41 65Z" fill="#fff"/>'
-      : '<path d="M38 60 Q50 71 62 60 Q50 65 38 60Z" fill="#e11d48"/>';
-    var extra = '';
-    if (st === 1) extra = '<path d="M40 78 Q50 84 60 78" fill="none" stroke="#f4b942" stroke-width="2.6"/><circle cx="50" cy="82" r="3" fill="#f4b942"/>';
-    else if (st === 2) extra = '<path d="M38 57 Q50 52 62 57 Q56 62 50 60 Q44 62 38 57Z" fill="#616161"/>';
-    else if (st === 0) extra = '<path d="M34 92 L66 92" stroke="#f4b942" stroke-width="3" stroke-linecap="round"/>';
-    else if (st === 4) extra = '<circle cx="50" cy="80" r="3.4" fill="#f4b942"/>';
-    return '<svg class="avatar" viewBox="4 0 92 100" width="' + (size || 48) + '" height="' + (size || 48) + '" aria-hidden="true">' +
-      '<defs><radialGradient id="pbg' + st + '" cx="50%" cy="35%"><stop offset="0%" stop-color="#fff3d6"/><stop offset="100%" stop-color="#f7c873"/></radialGradient></defs>' +
-      '<circle cx="50" cy="50" r="48" fill="url(#pbg' + st + ')" stroke="#b8860b" stroke-width="3"/>' +
-      '<path d="M14 100 Q18 78 50 76 Q82 78 86 100Z" fill="' + shirt + '"/>' +
-      '<path d="M42 76 L50 86 L58 76 L54 74 L50 79 L46 74Z" fill="#fff" opacity=".85"/>' +
-      '<rect x="43" y="64" width="14" height="14" rx="5" fill="' + skin + '"/>' +
-      '<ellipse cx="50" cy="47" rx="25" ry="27" fill="' + skin + '"/>' +
-      '<ellipse cx="25" cy="50" rx="4.5" ry="6.5" fill="' + skin + '"/><ellipse cx="75" cy="50" rx="4.5" ry="6.5" fill="' + skin + '"/>' +
-      hair + eyes + glasses +
+    var mouth = (id === 'uncle' || id === 'brother' || id === 'cap')
+      ? '<path d="M36 61 Q50 75 64 61 Q50 67 36 61Z" fill="#c24040"/><path d="M39 62.5 Q50 67 61 62.5 L59 66 Q50 69.5 41 66Z" fill="#fff"/>'
+      : '<path d="M38 61 Q50 72 62 61 Q50 66 38 61Z" fill="#e11d48"/>';
+    return '<circle cx="50" cy="50" r="48" fill="' + cfg.bg + '" stroke="#b8860b" stroke-width="3"/>' +
+      '<ellipse cx="38" cy="28" rx="25" ry="16" fill="#fff" opacity=".38"/>' + behind +
+      '<path d="M13 100 Q17 78 50 76 Q83 78 87 100Z" fill="' + cfg.shirt + '"/>' +
+      '<path d="M42 76 L50 86 L58 76 L54 74 L50 79 L46 74Z" fill="#fff" opacity=".88"/>' +
+      '<rect x="43" y="64" width="14" height="14" rx="5" fill="' + cfg.skin + '"/>' +
+      '<ellipse cx="25" cy="50" rx="4.5" ry="6.5" fill="' + cfg.skin + '"/><ellipse cx="75" cy="50" rx="4.5" ry="6.5" fill="' + cfg.skin + '"/>' +
+      '<ellipse cx="50" cy="47" rx="25" ry="27" fill="' + cfg.skin + '"/>' + hair +
       '<path d="M32 40 Q39 36.5 46 40 M54 40 Q61 36.5 68 40" fill="none" stroke="#4e342e" stroke-width="3" stroke-linecap="round"/>' +
+      eyes + glasses +
       '<path d="M50 50 Q47.5 56.5 51.5 57.5" fill="none" stroke="#d99a63" stroke-width="2.2" stroke-linecap="round"/>' +
       mouth + extra +
-      '<ellipse cx="33" cy="58" rx="5" ry="3" fill="#ff9e9e" opacity=".65"/><ellipse cx="67" cy="58" rx="5" ry="3" fill="#ff9e9e" opacity=".65"/>' +
-      '</svg>';
+      '<ellipse cx="33" cy="58" rx="5" ry="3" fill="#ff9e9e" opacity=".6"/><ellipse cx="67" cy="58" rx="5" ry="3" fill="#ff9e9e" opacity=".6"/>';
   }
+  function animalAvatarInner(id) {
+    if (id === 'cat') return '<circle cx="50" cy="50" r="48" fill="#ffe0b2" stroke="#b8860b" stroke-width="3"/>' +
+      '<path d="M24 38 L20 12 L43 25Z M76 38 L80 12 L57 25Z" fill="#fb8c00"/>' +
+      '<path d="M27 33 L25 20 L38 27Z M73 33 L75 20 L62 27Z" fill="#ffccbc"/>' +
+      '<ellipse cx="50" cy="55" rx="31" ry="29" fill="#ffa726"/>' +
+      '<path d="M38 29 L41 39 M50 27 L50 38 M62 29 L59 39" stroke="#e65100" stroke-width="4" stroke-linecap="round"/>' +
+      '<ellipse cx="38" cy="52" rx="4" ry="5.5" fill="#263238"/><ellipse cx="62" cy="52" rx="4" ry="5.5" fill="#263238"/>' +
+      '<circle cx="39.5" cy="50" r="1.4" fill="#fff"/><circle cx="63.5" cy="50" r="1.4" fill="#fff"/>' +
+      '<ellipse cx="50" cy="68" rx="15" ry="10" fill="#fff3e0"/><path d="M45 63 Q50 60 55 63 Q52 68 50 68 Q48 68 45 63Z" fill="#e91e63"/>' +
+      '<path d="M50 68 Q50 73 43 74 M50 68 Q50 73 57 74" fill="none" stroke="#6d4c41" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path d="M12 62 L31 65 M14 73 L31 70 M88 62 L69 65 M86 73 L69 70" stroke="#8d6e63" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<path d="M28 88 Q50 98 72 88 L72 100 L28 100Z" fill="#00897b"/><circle cx="50" cy="93" r="5" fill="#ffd54f" stroke="#b8860b" stroke-width="2"/>';
+    if (id === 'dog') return '<circle cx="50" cy="50" r="48" fill="#d7ccc8" stroke="#b8860b" stroke-width="3"/>' +
+      '<ellipse cx="22" cy="52" rx="12" ry="28" fill="#6d4c41" transform="rotate(12 22 52)"/>' +
+      '<ellipse cx="78" cy="52" rx="12" ry="28" fill="#6d4c41" transform="rotate(-12 78 52)"/>' +
+      '<ellipse cx="50" cy="54" rx="30" ry="30" fill="#d7a86e"/>' +
+      '<ellipse cx="65" cy="42" rx="11" ry="13" fill="#8d6e63" opacity=".75"/>' +
+      '<ellipse cx="38" cy="50" rx="4" ry="5.5" fill="#263238"/><ellipse cx="62" cy="50" rx="4" ry="5.5" fill="#263238"/>' +
+      '<circle cx="39.5" cy="48" r="1.4" fill="#fff"/><circle cx="63.5" cy="48" r="1.4" fill="#fff"/>' +
+      '<ellipse cx="50" cy="68" rx="17" ry="12" fill="#fff8e1"/><ellipse cx="50" cy="62" rx="7" ry="5" fill="#263238"/>' +
+      '<path d="M50 67 L50 72 M50 72 Q42 78 36 73 M50 72 Q58 78 64 73" fill="none" stroke="#6d4c41" stroke-width="2.8" stroke-linecap="round"/>' +
+      '<path d="M43 76 Q50 80 57 76 L55 87 Q50 91 45 87Z" fill="#ff80ab"/>' +
+      '<path d="M27 90 Q50 100 73 90 L73 100 L27 100Z" fill="#c62828"/><circle cx="50" cy="95" r="4.5" fill="#ffd54f"/>';
+    if (id === 'panda') return '<circle cx="50" cy="50" r="48" fill="#e8f5e9" stroke="#b8860b" stroke-width="3"/>' +
+      '<circle cx="25" cy="25" r="14" fill="#263238"/><circle cx="75" cy="25" r="14" fill="#263238"/>' +
+      '<ellipse cx="50" cy="55" rx="33" ry="31" fill="#fff"/>' +
+      '<ellipse cx="37" cy="50" rx="9" ry="13" fill="#263238" transform="rotate(-18 37 50)"/>' +
+      '<ellipse cx="63" cy="50" rx="9" ry="13" fill="#263238" transform="rotate(18 63 50)"/>' +
+      '<circle cx="38" cy="49" r="3.6" fill="#fff"/><circle cx="62" cy="49" r="3.6" fill="#fff"/>' +
+      '<circle cx="38" cy="49" r="1.8" fill="#263238"/><circle cx="62" cy="49" r="1.8" fill="#263238"/>' +
+      '<ellipse cx="50" cy="64" rx="6" ry="4.5" fill="#263238"/>' +
+      '<path d="M50 68 Q50 73 43 74 M50 68 Q50 73 57 74" fill="none" stroke="#455a64" stroke-width="2.8" stroke-linecap="round"/>' +
+      '<ellipse cx="31" cy="65" rx="5" ry="3" fill="#ffab91" opacity=".75"/><ellipse cx="69" cy="65" rx="5" ry="3" fill="#ffab91" opacity=".75"/>' +
+      '<path d="M24 100 Q30 84 50 84 Q70 84 76 100Z" fill="#263238"/>' +
+      '<path d="M72 82 Q84 72 88 58 Q76 62 70 74Z" fill="#43a047"/><path d="M73 84 Q82 76 87 64" fill="none" stroke="#2e7d32" stroke-width="3"/>';
+    return '<circle cx="50" cy="50" r="48" fill="#fce4ec" stroke="#b8860b" stroke-width="3"/>' + // rabbit
+      '<ellipse cx="35" cy="24" rx="10" ry="24" fill="#eceff1" transform="rotate(-9 35 24)"/>' +
+      '<ellipse cx="65" cy="24" rx="10" ry="24" fill="#eceff1" transform="rotate(9 65 24)"/>' +
+      '<ellipse cx="35" cy="25" rx="5" ry="17" fill="#f8bbd0" transform="rotate(-9 35 25)"/>' +
+      '<ellipse cx="65" cy="25" rx="5" ry="17" fill="#f8bbd0" transform="rotate(9 65 25)"/>' +
+      '<ellipse cx="50" cy="62" rx="30" ry="27" fill="#fafafa"/>' +
+      '<ellipse cx="38" cy="58" rx="4" ry="5.5" fill="#263238"/><ellipse cx="62" cy="58" rx="4" ry="5.5" fill="#263238"/>' +
+      '<circle cx="39.5" cy="56" r="1.4" fill="#fff"/><circle cx="63.5" cy="56" r="1.4" fill="#fff"/>' +
+      '<path d="M45 67 Q50 64 55 67 Q52 71 50 71 Q48 71 45 67Z" fill="#ec407a"/>' +
+      '<path d="M50 71 L50 75 M50 75 Q43 79 38 75 M50 75 Q57 79 62 75" fill="none" stroke="#8d6e63" stroke-width="2.5" stroke-linecap="round"/>' +
+      '<rect x="45" y="76" width="10" height="9" rx="2" fill="#fff" stroke="#b0bec5" stroke-width="1.6"/><path d="M50 76 L50 85" stroke="#b0bec5" stroke-width="1.6"/>' +
+      '<ellipse cx="32" cy="69" rx="5" ry="3" fill="#ffab91" opacity=".8"/><ellipse cx="68" cy="69" rx="5" ry="3" fill="#ffab91" opacity=".8"/>' +
+      '<g fill="#ff80ab" stroke="#c2185b" stroke-width="1.5"><path d="M68 39 L55 31 Q53 44 67 45Z"/><path d="M70 39 L83 31 Q85 44 71 45Z"/></g><circle cx="69" cy="39" r="4" fill="#ffd54f"/>';
+  }
+  function avatarSVG(avatar, size, name) {
+    var id = resolveAvatarId(avatar, name);
+    var inner = ['cat', 'dog', 'panda', 'rabbit'].indexOf(id) >= 0
+      ? animalAvatarInner(id) : humanAvatarInner(id);
+    return '<svg class="avatar" data-avatar="' + id + '" viewBox="0 0 100 100" width="' +
+      (size || 48) + '" height="' + (size || 48) + '" role="img" aria-label="' + avatarLabel(id) + '頭像">' +
+      inner + '</svg>';
+  }
+  function catSVG(styleIdx, size, name) { return avatarSVG(styleIdx, size, name); }
+  function renderAvatarPicker() {
+    var grid = $('avatar-grid');
+    if (!grid) return;
+    grid.innerHTML = AVATAR_OPTIONS.map(function (opt) {
+      var selected = opt.id === state.avatarId;
+      return '<button type="button" class="avatar-option' + (selected ? ' selected' : '') +
+        '" data-avatar-option="' + opt.id + '" aria-pressed="' + selected + '" aria-label="選' + opt.label + '頭像">' +
+        avatarSVG(opt.id, 92) + '<span>' + opt.label + '</span></button>';
+    }).join('');
+    Array.prototype.forEach.call(grid.querySelectorAll('[data-avatar-option]'), function (btn) {
+      btn.addEventListener('click', function () { selectAvatar(btn.getAttribute('data-avatar-option')); });
+    });
+  }
+  function updateSelectedAvatarUI() {
+    var preview = $('selected-avatar-preview'), label = $('selected-avatar-label');
+    if (preview) preview.innerHTML = avatarSVG(state.avatarId, 72);
+    if (label) label.textContent = avatarLabel(state.avatarId);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-avatar-option]'), function (btn) {
+      var selected = btn.getAttribute('data-avatar-option') === state.avatarId;
+      btn.classList.toggle('selected', selected);
+      btn.setAttribute('aria-pressed', selected);
+    });
+  }
+  function selectAvatar(id) {
+    state.avatarId = MJ.normalizeAvatarId(id, state.avatarId);
+    localStorage.setItem('catmj-avatar', state.avatarId);
+    updateSelectedAvatarUI();
+    ensureAudio(); sfx('click');
+  }
+  function openAvatarPicker() {
+    ensureAudio(); sfx('click');
+    renderAvatarPicker(); updateSelectedAvatarUI();
+    $('avatar-overlay').classList.remove('hidden');
+  }
+  function closeAvatarPicker() { $('avatar-overlay').classList.add('hidden'); }
   function seatClientId(seat) {
     // seat 是遊戲座位；連線身分在大廳順序裡，要先換算（打亂座位後才對得上）
     if (seat === state.mySeat && state.mode !== 'single') return state.clientId;
@@ -547,10 +827,12 @@
     }
     return flags.join(' ');
   }
-  function avatarHTML(seat, size, name, styleIdx) {
+  function avatarHTML(seat, size, name, avatar) {
     var turnNow = state.view && state.view.phase === 'discard' && state.view.current === seat;
-    return '<span class="avatar-wrap ' + voiceSeatFlags(seat) + (turnNow ? ' turn-now' : '') + '" data-seat="' + seat + '">' +
-      catSVG(styleIdx == null ? seat : styleIdx, size, name) + '</span>';
+    var avatarId = resolveAvatarId(avatar, name);
+    return '<span class="avatar-wrap ' + voiceSeatFlags(seat) + (turnNow ? ' turn-now' : '') +
+      '" data-seat="' + seat + '" data-avatar="' + avatarId + '">' +
+      avatarSVG(avatarId, size, name) + '</span>';
   }
   function pawSVG() {
     return '<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="#dff5e3" stroke-width="2"><path d="M20 5 L33 20 L20 35 L7 20Z"/><path d="M20 13 L26 20 L20 27 L14 20Z"/></g></svg>';
@@ -605,8 +887,284 @@
     return '<div class="nameplate ' + relCls + (turn ? ' turn' : '') + '" data-plate-seat="' + seat + '">' +
       '<span class="wind' + (p.isDealer ? ' dealer' : '') + '">' + MJ.WINDS[p.seatWind] + '</span>' +
       '<span>' + esc(p.name) + (p.isDealer ? '・莊' : '') + (off ? '（離線）' : '') + '</span>' + streak + auto +
-      '<span class="score">' + p.score + ' 分</span>' +
+      '<span class="score">' + p.score + ' 元</span>' +
       '<span class="plate-overlay" data-overlay-seat="' + seat + '">' + plateOverlayHTML(seat) + '</span></div>';
+  }
+
+  /* ---------------- 聽牌瞇牌動畫 ----------------
+     自己聽牌時摸牌：一開始牌面整張蓋住完全看不到，大拇指從最下方
+     慢慢往上滑約 2.5 秒，牌面才由下往上慢慢露出全貌，
+     全程搭配越來越快、越來越大聲的心跳聲；
+     自摸金光＋「自摸！」＋畫面震動。未聽牌不播，不拖慢節奏。
+     代打中不播。連線客人用自己的手牌本地判定（view 已含 myHand/drawnTile）。 */
+  function vibrateDevice(pattern) {
+    try {
+      if (navigator.vibrate) navigator.vibrate(pattern);
+    } catch (e) { /* iPhone Safari 不支援震動：靠畫面震動＋音效代替 */ }
+  }
+  function hidePeekOverlay() {
+    var el = $('peek-overlay');
+    if (el) { el.classList.add('hidden'); el.classList.remove('tsumo', 'frozen', 'revealed'); }
+    $('game').classList.remove('screen-shake');
+  }
+  function cancelPeek() {
+    clearTimeout(state.peek.timer);
+    state.peek.active = false; state.peek.tsumo = false; state.peek.revealing = false;
+    hidePeekOverlay();
+  }
+  function finishPeek() {
+    if (!state.peek.active || state.peek.revealing) return;
+    state.peek.revealing = true;
+    var el = $('peek-overlay');
+    if (el) el.classList.add('revealed');
+    if (state.peek.tsumo && el) {
+      el.classList.add('tsumo');
+      var label = el.querySelector('.peek-label');
+      if (label) label.innerHTML = '<span class="peek-ting">聽</span>自摸！';
+      var game = $('game');
+      game.classList.remove('screen-shake'); void game.offsetWidth;
+      game.classList.add('screen-shake');
+      vibrateDevice([180, 80, 280]);
+      sfx('tsumo-burst');
+      state.peek.timer = setTimeout(function () {
+        state.peek.active = false; state.peek.tsumo = false; state.peek.revealing = false;
+        hidePeekOverlay();
+        if (state.view) render(); // 金光結束後顯示「自摸」按鈕讓玩家按
+      }, 1150);
+    } else {
+      var label2 = el && el.querySelector('.peek-label');
+      if (label2) label2.innerHTML = '<span class="peek-ting">聽</span>摸到' + waitTileName(state.peek.tile);
+      sfx('draw');
+      state.peek.timer = setTimeout(function () {
+        state.peek.active = false; state.peek.revealing = false;
+        hidePeekOverlay();
+        if (state.view) render(); // 完整翻開停一下，再歸位正常打牌
+      }, 320);
+    }
+  }
+  function maybeStartPeek(v) {
+    if (state.myAutoplay) { if (state.peek.active) cancelPeek(); return; }
+    if (!v || !v.myTurn || v.phase !== 'discard' || v.drawnTile == null) return;
+    var key = v.prevailingWind + '|' + v.handNumber + '|' + v.wallRemaining + '|' +
+      v.drawnTile + '|' + v.myHand.join(',');
+    if (state.peek.key === key) return; // 同一次摸牌重複 render 不重播
+    state.peek.key = key;
+    var meldCount = v.players[state.mySeat].melds.length;
+    var info = MJ.peekDrawInfo(v.myHand, v.drawnTile, meldCount);
+    if (!info.tenpai) return; // 未聽牌：一般速度，不瞇牌
+    state.peek.active = true;
+    state.peek.tsumo = info.tsumo;
+    state.peek.tile = v.drawnTile;
+    state.peek.revealing = false;
+    state.selectedTileIdx = -1;
+    var el = $('peek-overlay');
+    el.classList.remove('hidden', 'tsumo', 'frozen', 'revealed');
+    el.style.removeProperty('--peek-delay');
+    el.setAttribute('data-tile', v.drawnTile);
+    // 牌面直接用遊戲同一張 tileHTML / tiles-data.js sprite，不另外畫圖示；
+    // 大拇指指尖朝左橫壓牌面，一開始在牌下方慢慢往上滑，牌面由下往上露出，像真人瞇牌特寫。
+    el.innerHTML = '<div class="peek-label"><span class="peek-ting">聽</span>聽牌中，摸牌！</div>' +
+      '<div class="peek-stage"><div class="peek-fingers"></div>' +
+      tileHTML(v.drawnTile, 'sz-peek') +
+      '<div class="peek-veil"></div><div class="peek-glint"></div>' +
+      '<div class="peek-thumb"><span class="peek-nail"></span></div></div>' +
+      '<div class="peek-caption">慢慢瞇…</div>';
+    ensureAudio();
+    sfx('heartbeat'); // 全程約2.5秒心跳，節奏跟拇指上滑同步、越接近翻開越快越大聲
+    vibrateDevice([40, 300, 40, 260, 50, 220, 50, 180, 60, 150, 60, 120, 70, 100, 80]);
+    clearTimeout(state.peek.timer);
+    state.peek.timer = setTimeout(finishPeek, 2500);
+  }
+
+  /* ---------------- 自己聽牌提示（只有自己畫面，不進 view 同步） ---------------- */
+  function waitTileName(tile) {
+    if (tile >= 27 && tile <= 30) return MJ.WINDS[tile - 27] + '風';
+    if (tile === 31) return '紅中';
+    if (tile === 32) return '發財';
+    if (tile === 33) return '白板';
+    return MJ.tileName(tile);
+  }
+  function ownTenpaiInfo(v) {
+    if (!v || v.phase === 'over' || v.phase === 'matchOver') return null;
+    var me = v.players[state.mySeat];
+    if (!me) return null;
+    var waits = null;
+    if (v.myTurn && v.drawnTile != null) {
+      var peekInfo = MJ.peekDrawInfo(v.myHand, v.drawnTile, me.melds.length);
+      if (peekInfo.tenpai) waits = peekInfo.waits;
+    } else if (v.myHand.length % 3 === 1) {
+      waits = MJ.waitingTiles(v.myHand, me.melds.length);
+    }
+    if (!waits || !waits.length) return null;
+    var seen = new Array(34).fill(0);
+    v.myHand.forEach(function (t) { if (t < 34) seen[t]++; });
+    v.players.forEach(function (p) {
+      p.discards.forEach(function (t) { if (t < 34) seen[t]++; });
+      p.melds.forEach(function (m) {
+        (m.tiles || []).forEach(function (t) { if (t != null && t < 34) seen[t]++; });
+      });
+    });
+    return waits.map(function (tile) {
+      return { tile: tile, remaining: Math.max(0, 4 - seen[tile]) };
+    });
+  }
+  function renderTenpaiHint(v) {
+    var hint = $('wait-hint');
+    if (!hint) return;
+    var waits = ownTenpaiInfo(v);
+    if (waits && waits.length) {
+      hint.className = 'tenpai-hint';
+      hint.innerHTML = '<span class="tenpai-badge">聽牌</span><span class="tenpai-waits">' +
+        waits.map(function (w) {
+          return '<span class="tenpai-wait">' + tileHTML(w.tile, 'sz-wait') +
+            '<span>' + waitTileName(w.tile) + '<br>剩 ' + w.remaining + ' 張</span></span>';
+        }).join('') + '</span>';
+      return;
+    }
+    hint.className = '';
+    if (v.waitHint && v.waitHint.length && v.phase === 'discard' && v.myTurn) {
+      hint.innerHTML = '<span>打一張可聽：</span>' + v.waitHint.slice(0, 6).map(function (w) {
+        return tileHTML(w.tile, 'sz-wait') + '<span>×' + w.remaining + '</span>';
+      }).join('');
+    } else hint.innerHTML = '';
+  }
+
+  /* ---------------- 戰績紀錄（只存在自己裝置 localStorage） ---------------- */
+  var RECORDS_KEY = 'catmj-records-v1';
+  function loadRecords() {
+    try {
+      var list = JSON.parse(localStorage.getItem(RECORDS_KEY) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  }
+  function saveRecords(list) {
+    try { localStorage.setItem(RECORDS_KEY, JSON.stringify(list.slice(0, 100))); } catch (e) {}
+  }
+  function recordMatch(v) {
+    if (state.huTest) return; // 胡牌測試局不計入戰績
+    if (!v || v.phase !== 'matchOver') return;
+    var id = state.matchId || ('match-' + Date.now());
+    if (state.recordSavedFor === id) return;
+    var list = loadRecords();
+    if (list.some(function (r) { return r.id === id; })) { state.recordSavedFor = id; return; }
+    var me = v.players[state.mySeat];
+    var rank = 1 + v.players.filter(function (p) { return p.score > me.score; }).length;
+    var modeLabel = state.mode === 'host' ? '連線（房主）'
+      : state.mode === 'guest' ? '連線（客人）' : '單人';
+    list.unshift({
+      id: id, date: new Date().toISOString(), mode: modeLabel, rank: rank,
+      net: me.score - MJ.START_SCORE, score: me.score,
+      huCount: state.matchHuCounts[state.mySeat] || 0
+    });
+    saveRecords(list);
+    state.recordSavedFor = id;
+  }
+  function formatRecordDate(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso || '');
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '/' + pad(d.getMonth() + 1) + '/' + pad(d.getDate()) +
+      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function renderRecords(recordsOverride) {
+    var list = recordsOverride || loadRecords();
+    var totalNet = list.reduce(function (a, r) { return a + (Number(r.net) || 0); }, 0);
+    var firsts = list.filter(function (r) { return r.rank === 1; }).length;
+    var totalHu = list.reduce(function (a, r) { return a + (Number(r.huCount) || 0); }, 0);
+    $('records-summary').innerHTML =
+      '<div class="records-total">共 ' + list.length + ' 場</div>' +
+      '<div class="records-total ' + (totalNet >= 0 ? 'plus' : 'minus') + '">總輸贏 ' +
+      (totalNet > 0 ? '+' : '') + totalNet + ' 元</div>' +
+      '<div class="records-sub">拿第一 ' + firsts + ' 次・總共胡牌 ' + totalHu + ' 次</div>';
+    $('records-list').innerHTML = list.length ? list.map(function (r) {
+      var net = Number(r.net) || 0;
+      return '<div class="record-row"><div class="record-main">' +
+        '<span class="record-date">' + esc(formatRecordDate(r.date)) + '</span>' +
+        '<span class="record-mode">' + esc(r.mode || '單人') + '</span></div>' +
+        '<div class="record-detail"><span>第 ' + esc(r.rank) + ' 名</span>' +
+        '<span class="' + (net >= 0 ? 'plus' : 'minus') + '">' + (net > 0 ? '+' : '') + net + ' 元</span>' +
+        '<span>胡牌 ' + esc(r.huCount || 0) + ' 次</span></div></div>';
+    }).join('') : '<p class="records-empty">還沒有戰績，打完一場就會記在這裡。</p>';
+  }
+  function openRecords() {
+    ensureAudio(); sfx('click');
+    renderRecords();
+    $('records-overlay').classList.remove('hidden');
+  }
+  function closeRecords() { $('records-overlay').classList.add('hidden'); }
+
+  /* ---------------- 胡牌大動畫：煙火金光約2秒，點一下跳過進結算 ---------------- */
+  function settlementKey(v) {
+    if (!v || !v.settlement) return null;
+    var s = v.settlement;
+    return [state.matchId || '', v.prevailingWind, v.handNumber, v.dealer,
+      s.type, s.winner, s.amount, v.players.map(function (p) { return p.score; }).join(',')].join('|');
+  }
+  function observeSettlement(v) {
+    var key = settlementKey(v);
+    if (!key || key === state.lastSettlementKey) return;
+    state.lastSettlementKey = key;
+    if (v.settlement.type === 'win' && v.settlement.winner != null)
+      state.matchHuCounts[v.settlement.winner] = (state.matchHuCounts[v.settlement.winner] || 0) + 1;
+    if (v.phase === 'matchOver') recordMatch(v);
+  }
+  function cancelHuAnimation() {
+    clearTimeout(state.huAnim.timer);
+    (state.huAnim.popTimers || []).forEach(clearTimeout);
+    state.huAnim.active = false; state.huAnim.popTimers = [];
+    var el = $('hu-overlay');
+    if (el) el.classList.add('hidden');
+  }
+  function finishHuAnimation() {
+    if (!state.huAnim.active) return;
+    state.huAnim.doneKey = state.huAnim.key;
+    cancelHuAnimation();
+    if (state.view) render();
+  }
+  function startHuAnimation(v, key) {
+    var s = v.settlement, winner = v.players[s.winner];
+    var selfDraw = !!s.selfDraw;
+    state.huAnim.active = true; state.huAnim.key = key;
+    var colors = ['#ffd54f', '#ff7043', '#4fc3f7', '#81c784', '#f48fb1', '#fff176'];
+    var count = selfDraw ? 64 : 40;
+    var sparks = '';
+    for (var i = 0; i < count; i++) {
+      var left = (i * 37 + 11) % 100, top = (i * 53 + 7) % 88;
+      var delay = ((i * 29) % 110) / 100, size = 7 + (i % 4) * 3;
+      sparks += '<span class="hu-spark" style="left:' + left + '%;top:' + top +
+        '%;width:' + size + 'px;height:' + size + 'px;background:' + colors[i % colors.length] +
+        ';animation-delay:' + delay + 's"></span>';
+    }
+    var el = $('hu-overlay');
+    el.className = selfDraw ? 'tsumo' : '';
+    el.innerHTML = '<div class="hu-rays"></div>' + sparks +
+      '<div class="hu-card">' + avatarSVG(winner.avatar, selfDraw ? 118 : 96, winner.name) +
+      '<div class="hu-title">' + (selfDraw ? '自摸！' : '胡牌！') + '</div>' +
+      '<div class="hu-winner">' + esc(winner.name) + (selfDraw ? ' 自摸' : ' 胡牌') +
+      '・' + s.totalTai + ' 台・' + s.amount + ' 元</div>' +
+      '<div class="hu-skip">點一下跳過，看結算</div></div>';
+    el.classList.remove('hidden');
+    ensureAudio(); sfx('hu');
+    vibrateDevice(selfDraw ? [180, 80, 280] : [90, 60, 140]);
+    state.huAnim.popTimers = [250, 650, 1100, 1550].map(function (ms, i) {
+      return setTimeout(function () {
+        if (state.huAnim.active) { sfx('firework'); if (selfDraw && i % 2 === 0) sfx('hu'); }
+      }, ms);
+    });
+    clearTimeout(state.huAnim.timer);
+    if (!state.huAnim.frozen)
+      state.huAnim.timer = setTimeout(finishHuAnimation, 2000);
+  }
+  function maybeShowHuAnimation(v) {
+    if ((v.phase === 'over' || v.phase === 'matchOver') &&
+        v.settlement && v.settlement.type === 'win') {
+      var key = settlementKey(v);
+      if (state.huAnim.doneKey === key) return false;
+      if (!(state.huAnim.active && state.huAnim.key === key)) startHuAnimation(v, key);
+      return true;
+    }
+    if (state.huAnim.active) cancelHuAnimation();
+    return false;
   }
 
   /* ---------------- rendering ---------------- */
@@ -617,6 +1175,12 @@
   function render() {
     var v = state.view;
     if (!v) return;
+    if (v.money) applyRoomMoney(v.money);
+    if (v.matchId && v.matchId !== state.matchId) {
+      state.matchId = v.matchId; state.matchHuCounts = [0, 0, 0, 0];
+      state.lastSettlementKey = null; state.recordSavedFor = null;
+    }
+    observeSettlement(v);
     showScreen('game');
     $('round-info').textContent = MJ.WINDS[v.prevailingWind] + '圈・第 ' + v.handNumber + ' 局' +
       (v.dealerStreak ? '・連莊 ' + v.dealerStreak : '');
@@ -630,14 +1194,14 @@
     var tp = v.players[top];
     $('opp-top').setAttribute('data-info-seat', top);
     $('opp-top').title = '點看' + tp.name + '的門前牌';
-    $('opp-top').innerHTML = avatarHTML(top, 64, tp.name, top + 1) + plateHTML(tp, top, v) +
+    $('opp-top').innerHTML = avatarHTML(top, 64, tp.name, tp.avatar) + plateHTML(tp, top, v) +
       '<div class="opp-stack">' + backsHTML(tp.handCount) +
       '<div class="melds">' + tp.melds.map(function (m) { return meldHTML(m, top); }).join('') + flowersHTML(tp.flowers) + '</div></div>';
     [ ['opp-left', left], ['opp-right', right] ].forEach(function (pair) {
       var p = v.players[pair[1]];
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
       $(pair[0]).title = '點看' + p.name + '的門前牌';
-      $(pair[0]).innerHTML = avatarHTML(pair[1], 68, p.name, pair[1] + 1) + plateHTML(p, pair[1], v) +
+      $(pair[0]).innerHTML = avatarHTML(pair[1], 68, p.name, p.avatar) + plateHTML(p, pair[1], v) +
         backsHTML(p.handCount, true) +
         '<div class="melds">' + p.melds.map(function (m) { return meldHTML(m, pair[1]); }).join('') + flowersHTML(p.flowers) + '</div>';
     });
@@ -678,21 +1242,18 @@
       $(id).setAttribute('data-info-seat', state.mySeat);
       $(id).title = '點看自己的門前牌';
     });
-    $('own-avatar').innerHTML = avatarHTML(state.mySeat, 56, me.name);
+    $('own-avatar').innerHTML = avatarHTML(state.mySeat, 56, me.name, me.avatar);
     $('own-plate').innerHTML = plateHTML(me, state.mySeat, v);
     $('own-melds').innerHTML = me.melds.map(function (m) { return meldHTML(m, state.mySeat); }).join('') + flowersHTML(me.flowers);
-    var hint = $('wait-hint');
-    if (v.waitHint && v.waitHint.length && v.phase === 'discard') {
-      hint.innerHTML = '<span>聽牌等：</span>' + v.waitHint.slice(0, 6).map(function (w) {
-        return tileHTML(w.tile, 'sz-wait') + '<span>×' + w.remaining + '</span>';
-      }).join('');
-    } else hint.innerHTML = '';
+    renderTenpaiHint(v);
+    maybeStartPeek(v);
     renderHand(v);
     renderActions(v);
     var ab = $('btn-autoplay');
     ab.textContent = state.myAutoplay ? '取消代打' : '開啟代打';
     ab.classList.toggle('on', state.myAutoplay);
-    if ((v.phase === 'over' || v.phase === 'matchOver') && v.settlement) showSettlement(v);
+    var huShowing = maybeShowHuAnimation(v);
+    if (!huShowing && (v.phase === 'over' || v.phase === 'matchOver') && v.settlement) showSettlement(v);
     else $('settle-overlay').classList.add('hidden');
     updateVoiceUI();
     observeView(v);
@@ -713,6 +1274,7 @@
     state.renderedHand = hand;
     $('hand').innerHTML = hand.map(function (t, i) {
       return tileHTML(t, 'sz-hand' + (i === drawnIdx ? ' drawn' : '') +
+        (i === drawnIdx && state.peek.active ? ' peek-concealed' : '') +
         (i === state.selectedTileIdx ? ' selected' : ''), 'data-idx="' + i + '"');
     }).join('');
     Array.prototype.forEach.call($('hand').children, function (el) {
@@ -722,7 +1284,9 @@
   function renderActions(v) {
     var bar = $('action-bar'), html = '';
     $('chi-options').classList.add('hidden');
-    if (state.myAutoplay && v.phase !== 'over' && v.phase !== 'matchOver') {
+    if (state.peek.active) {
+      html = '<span class="rail-hint">聽牌中，摸牌…</span>';
+    } else if (state.myAutoplay && v.phase !== 'over' && v.phase !== 'matchOver') {
       // 代打中不顯示吃碰槓胡按鈕，電腦會自己判定；取消代打立即接手
       html = '<span class="rail-hint">電腦代打中…</span>';
     } else if (v.claimOptions) {
@@ -769,7 +1333,7 @@
   function onTileTap(idx) {
     ensureAudio(); sfx('click');
     var v = state.view;
-    if (!v || !v.myTurn || state.myAutoplay) return;
+    if (!v || !v.myTurn || state.myAutoplay || state.peek.active) return;
     if (state.selectedTileIdx === idx) {
       var tile = state.renderedHand[idx];
       state.selectedTileIdx = -1;
@@ -780,6 +1344,7 @@
     }
   }
   function onActionButton(btn) {
+    if (state.peek.active) return;
     ensureAudio(); sfx('click');
     var act = btn.getAttribute('data-act'), v = state.view;
     if (act === 'discard') {
@@ -816,37 +1381,53 @@
     if (v.phase === 'matchOver') {
       var ranked = v.players.map(function (p, i) { return { p: p, i: i }; })
         .sort(function (a, b) { return b.p.score - a.p.score; });
-      html += '<h2>比賽結束</h2><div style="text-align:center">' + catSVG(ranked[0].i, 84, ranked[0].p.name) +
+      html += '<h2>比賽結束</h2><div style="text-align:center">' + avatarSVG(ranked[0].p.avatar, 84, ranked[0].p.name) +
         '<div style="font-weight:900;font-size:1.15rem">歡樂麻將王：' + esc(ranked[0].p.name) + '</div></div>';
       html += ranked.map(function (r, i) {
-        return '<div class="pay-row"><span>第 ' + (i + 1) + ' 名 ' + esc(r.p.name) + '</span><span>' + r.p.score + ' 分</span></div>';
+        return '<div class="pay-row"><span>第 ' + (i + 1) + ' 名 ' + esc(r.p.name) + '</span><span>' + r.p.score + ' 元</span></div>';
       }).join('');
     } else if (s.type === 'draw') {
-      html += '<h2>流局</h2><p class="waiting-note">牌摸完了，這局不算分，莊家連莊再打一局。</p>';
+      html += '<h2>流局</h2><p class="waiting-note">牌摸完了，這局不算錢，莊家連莊再打一局。</p>';
     } else {
       var winner = v.players[s.winner];
       html += '<h2>' + esc(winner.name) + (s.selfDraw ? ' 自摸！' : ' 胡牌！') + '</h2>';
-      html += '<div style="text-align:center">' + catSVG(s.winner, 72, winner.name) + '</div>';
+      html += '<div style="text-align:center">' + avatarSVG(winner.avatar, 72, winner.name) + '</div>';
       html += '<div class="settle-hand">' + s.hand.map(function (t) {
         return tileHTML(t, t === s.winTile ? 'last' : '');
       }).join('') + '</div>';
       if (s.melds.length) html += '<div class="melds">' + s.melds.map(function (m) { return meldHTML(m, s.winner, true); }).join('') + '</div>';
       if (s.flowers.length) html += '<div class="melds">' + flowersHTML(s.flowers) + '</div>';
-      html += '<table class="tai-table">' + s.items.map(function (it) {
-        return '<tr><td>' + esc(it.name) + '</td><td>' + it.tai + ' 台</td></tr>';
-      }).join('') + '<tr><td><b>合計（底 100＋每台 20）</b></td><td>' + s.totalTai + ' 台・' + s.amount + ' 分</td></tr></table>';
+      var money = s.money || v.money || state.roomMoney || defaultMoney();
+      html += '<table class="tai-table"><tr><th>項目</th><th>台數</th><th>金額</th></tr>' +
+        '<tr><td>底</td><td>—</td><td>' + money.base + ' 元</td></tr>' +
+        s.items.map(function (it) {
+          return '<tr><td>' + esc(it.name) + '</td><td>' + it.tai + ' 台</td><td>' +
+            (it.tai * money.perTai) + ' 元</td></tr>';
+        }).join('') +
+        '<tr class="money-total"><td>合計（底 ' + money.base + '＋' + s.totalTai +
+        ' 台×' + money.perTai + '）</td><td>' + s.totalTai + ' 台</td><td>' +
+        s.amount + ' 元</td></tr></table>' +
+        '<p class="waiting-note">' + (s.selfDraw
+          ? '自摸：其他三家每人付 ' + s.amount + ' 元'
+          : '放槍的人付 ' + s.amount + ' 元') + '</p>';
       html += v.players.map(function (p, i) {
         var pay = s.payments[i];
         return '<div class="pay-row"><span>' + esc(p.name) + '</span><span class="' +
           (pay > 0 ? 'plus' : pay < 0 ? 'minus' : '') + '">' + (pay > 0 ? '+' : '') + pay +
-          '（共 ' + p.score + '）</span></div>';
+          ' 元（共 ' + p.score + ' 元）</span></div>';
       }).join('');
     }
-    if (state.mode === 'guest') {
+    if (state.huTest) {
+      html += '<p class="waiting-note">這是胡牌測試局，不計入戰績喔。</p>' +
+              '<div class="settle-actions">' +
+              '<button class="btn btn-pink" id="btn-hutest-again">再測一次</button>' +
+              '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
+    } else if (state.mode === 'guest') {
       html += '<p class="waiting-note">等房主開始下一局喔…</p>';
     } else if (v.phase === 'matchOver') {
-      html += '<button class="btn btn-pink" id="btn-rematch">再來一場</button>' +
-              '<button class="btn btn-cream" id="btn-settle-home">回首頁</button>';
+      html += '<div class="settle-actions">' +
+              '<button class="btn btn-pink" id="btn-rematch">再來一場</button>' +
+              '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
     } else {
       html += '<button class="btn btn-pink" id="btn-next-hand">下一局</button>';
     }
@@ -856,11 +1437,14 @@
     if (nb) nb.addEventListener('click', function () { ensureAudio(); hostNextHand(); });
     var rb = $('btn-rematch');
     if (rb) rb.addEventListener('click', function () { ensureAudio(); hostRematch(); });
+    var tb = $('btn-hutest-again');
+    if (tb) tb.addEventListener('click', function () { ensureAudio(); startHuTest(); });
     var hb = $('btn-settle-home');
     if (hb) hb.addEventListener('click', leaveToHome);
   }
-  var RULES_HTML =
-    '<b>開局</b>：比賽開始先把四家座位打亂，再由房主（單人時是你）擲三顆骰子，' +
+  function rulesHTML() {
+    var money = state.roomMoney || state.moneySettings || defaultMoney();
+    return     '<b>開局</b>：比賽開始先把四家座位打亂，再由房主（單人時是你）擲三顆骰子，' +
     '從擲骰的人算起依點數數，數到的人當莊家；之後座位固定，莊家連莊時名牌會顯示「連1、連2…」。' +
     '<b>怎麼玩</b>：台灣 16 張麻將，每人 16 張、莊家 17 張，湊滿 5 組面子＋1 對將眼就胡牌。' +
     '上家打出的牌可以「吃」，任何人打出的牌可以「碰／槓／胡」，優先順序是胡＞碰槓＞吃；' +
@@ -869,28 +1453,45 @@
     '<b>模式</b>：單人跟阿伯、阿弟、阿姨開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
     '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。邀請連結裡有長密鑰，沒拿到連結的人進不來；' +
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
+    '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 維持阿伯、阿弟、阿姨原角色。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
     '大廳和對局中都可以按「開啟語音」邊打邊聊（要允許麥克風，建議戴耳機避免回音）；' +
     '網路環境不同，語音偶爾可能連不上，那就先用文字聊天。' +
+    '自己聽牌時，名牌旁會大字顯示「聽牌」和聽哪幾張、每張剩幾張，只有自己看得到，不會洩漏給連線其他人。' +
+    '自己聽牌時摸牌會有瞇牌動畫：一開始牌面整張蓋住看不到，大拇指指尖朝左、從牌下方慢慢往上滑約 2.5 秒，牌面才慢慢露出全貌，全程有越來越快的心跳聲，自摸會金光大字加震動；未聽牌不播，不拖慢節奏，代打中也不播。' +
+    '主畫面最下面有「胡牌測試」：自己跟 3 個 AI，自己大三元聽牌、兩輪內必自摸，專門測試瞇牌、心跳、胡牌動畫與結算，不計入戰績。' +
+    '有人胡牌會全畫面大字加煙火金光約 2 秒（自摸更盛大），點一下可跳過進結算。聊天室有大表情貼圖，點一下就送出，會顯示在發送者名牌上約 2 秒。' +
+    '打完整場後，戰績會記在本機（主畫面「戰績」可看日期、模式、名次、輸贏金額、胡牌次數和總輸贏）。' +
     '暫時離開位置時可按上方「開啟代打」，電腦會幫你出牌、吃碰槓胡，名牌會顯示「代打中」；回來按「取消代打」立即接手。單人與連線都可以用，連線時由房主的電腦代打。<br>' +
-    '<b>計分</b>：虛擬分數，底 100 分、每台 20 分。自摸三家都付，放槍只有放槍的人付。' +
+    '<b>計分</b>：每人初始資金 1000 元。底和一台多少錢可以自己設定，預設底 50 元、一台 20 元；' +
+    '本局設定是底 ' + money.base + ' 元、一台 ' + money.perTai + ' 元。' +
+    '胡牌金額＝底＋台數×一台金額。自摸三家都付，放槍只有放槍的人付。' +
     '台數：莊家 1、連莊每連 1、自摸 1、門清 1、門清自摸 3、平胡 2、碰碰胡 4、混一色 4、清一色 8、字一色 8、' +
     '三元刻每組 1、小三元 4、大三元 8、風刻（碰到這一圈的風或自己座位的風，如「東風」1 台；' +
     '兩個都符合如「東風東」2 台）、' +
     '正花每張 1、花槓 2、全求人 2、半求人 1、' +
     '獨聽 1、海底撈月 1、河底撈魚 1、槓上開花 1、搶槓 1。結算時會逐項列出來。<br>' +
     '<b>牌面圖片</b>：傳統台灣麻將南部牌，裁切自 Wikimedia Commons《Mahjong eg TW South》（作者 Cangjie6，CC BY-SA 4.0）。';
+  }
 
   /* ---------------- chat ---------------- */
   function appendChat(msg, silent) {
+    var sticker = stickerById(msg.sticker);
+    if (sticker) { msg.sticker = sticker.id; msg.text = sticker.label; msg.emoji = sticker.emoji; }
+    msg.avatar = resolveAvatarId(msg.avatar, msg.name);
     state.chatHistory.push(msg);
     if (state.chatHistory.length > 120) state.chatHistory.shift();
     var hist = $('chat-history');
     var div = document.createElement('div');
-    div.className = 'chat-msg';
-    div.innerHTML = catSVG(msg.seat, 32, msg.name) +
+    div.className = 'chat-msg' + (sticker ? ' sticker-msg' : '');
+    div.setAttribute('data-avatar', msg.avatar);
+    if (sticker) div.setAttribute('data-sticker', sticker.id);
+    div.innerHTML = avatarSVG(msg.avatar, 36, msg.name) +
       '<div class="bubble"><div class="who" style="color:' + SEAT_COLORS[msg.seat % 4] + '">' +
-      esc(msg.name) + '</div>' + esc(msg.text) + '</div>';
+      esc(msg.name) + '</div>' + (sticker
+        ? '<span class="chat-sticker-emoji">' + sticker.emoji + '</span>' +
+          '<span class="chat-sticker-label">' + esc(sticker.label) + '</span>'
+        : esc(msg.text)) + '</div>';
     hist.appendChild(div);
     hist.scrollTop = hist.scrollHeight;
     showBubble(msg);
@@ -910,8 +1511,13 @@
       return '<span class="callout-overlay">' +
         (o.callout.tileId != null ? '<span class="tile sz-callout">' + tileFace(o.callout.tileId) + '</span>' : '') +
         '<span class="callout-text">' + esc(o.callout.text) + '</span></span>';
-    if (o.chat && o.chat.until > now)
+    if (o.chat && o.chat.until > now) {
+      var sticker = stickerById(o.chat.sticker);
+      if (sticker) return '<span class="sticker-overlay" data-sticker="' + sticker.id + '">' +
+        '<span class="sticker-emoji">' + sticker.emoji + '</span>' +
+        '<span class="sticker-label">' + esc(sticker.label) + '</span></span>';
       return '<span class="chat-overlay">' + esc(o.chat.text) + '</span>';
+    }
     return '';
   }
   function refreshSeatOverlay(seat) {
@@ -944,7 +1550,9 @@
       if (o.chat && o.chat.until > now) o.chat.until += 1500; // 聊天被喊牌蓋住，順延顯示
     } else {
       var start = (o.callout && o.callout.until > now) ? o.callout.until : now;
-      o.chat = { text: msg.text, until: start + 3600 };
+      var sticker = stickerById(msg.sticker);
+      o.chat = { text: sticker ? sticker.label : msg.text, sticker: sticker ? sticker.id : null,
+        until: start + (sticker ? 2000 : 3600) };
     }
     refreshSeatOverlay(seat);
     scheduleSeatOverlay(seat);
@@ -956,10 +1564,28 @@
     if (now - state.lastChatAt < 600) { toast('說太快了，休息一下下'); return; }
     state.lastChatAt = now;
     var myName = state.view ? state.view.players[state.mySeat].name : state.nickname;
-    var msg = { seat: state.mySeat, name: myName, text: text, ts: now };
+    var myAvatar = state.view ? state.view.players[state.mySeat].avatar : state.avatarId;
+    var msg = { seat: state.mySeat, name: myName, avatar: myAvatar, text: text, ts: now };
     appendChat(msg);
     if (state.mode === 'host') relayChat(msg, null);
     else if (state.mode === 'guest') mqttPublish(topicToHost(), { type: 'chat', clientId: state.clientId, text: text });
+    else maybeAIReply();
+  }
+  function sendSticker(stickerId) {
+    var sticker = stickerById(stickerId);
+    if (!sticker) return;
+    var now = Date.now();
+    if (now - state.lastChatAt < 600) { toast('說太快了，休息一下下'); return; }
+    state.lastChatAt = now;
+    ensureAudio(); sfx('click');
+    var myName = state.view ? state.view.players[state.mySeat].name : state.nickname;
+    var myAvatar = state.view ? state.view.players[state.mySeat].avatar : state.avatarId;
+    var msg = { seat: state.mySeat, name: myName, avatar: myAvatar,
+      sticker: sticker.id, emoji: sticker.emoji, text: sticker.label, ts: now };
+    appendChat(msg);
+    if (state.mode === 'host') relayChat(msg, null);
+    else if (state.mode === 'guest')
+      mqttPublish(topicToHost(), { type: 'chat', clientId: state.clientId, sticker: sticker.id });
     else maybeAIReply();
   }
   function relayChat(msg, exceptClientId) {
@@ -974,8 +1600,15 @@
       if (!state.view || state.mode !== 'single') return;
       var aiSeats = [1, 2, 3].filter(function (s) { return state.view.players[s].isAI; });
       var seat = aiSeats[Math.floor(Math.random() * aiSeats.length)];
-      appendChat({ seat: seat, name: state.view.players[seat].name,
-        text: AI_LINES[Math.floor(Math.random() * AI_LINES.length)], ts: Date.now() });
+      var ai = state.view.players[seat];
+      if (Math.random() < 0.55) {
+        var sticker = STICKERS[Math.floor(Math.random() * STICKERS.length)];
+        appendChat({ seat: seat, name: ai.name, avatar: ai.avatar, sticker: sticker.id,
+          emoji: sticker.emoji, text: sticker.label, ts: Date.now() });
+      } else {
+        appendChat({ seat: seat, name: ai.name, avatar: ai.avatar,
+          text: AI_LINES[Math.floor(Math.random() * AI_LINES.length)], ts: Date.now() });
+      }
     }, 900 + Math.random() * 1200);
   }
 
@@ -1011,7 +1644,7 @@
       var wind = MJ.WINDS[(seat - dice.dealer + 4) % 4];
       return '<div class="dice-seat' + (seat === dice.dealer ? ' is-dealer' : '') + '">' +
         '<span class="dice-seat-pos">' + relLabels[rel] + '</span>' +
-        '<span class="dice-seat-name">' + esc(seating[seat].name) +
+        '<span class="dice-seat-name">' + avatarSVG(seating[seat].avatar, 38, seating[seat].name) + esc(seating[seat].name) +
         (seating[seat].isAI ? '（AI）' : '') + '</span>' +
         '<span class="dice-seat-wind">' + wind + '風' + (seat === dice.dealer ? '・莊家' : '') + '</span></div>';
     }).join('');
@@ -1064,9 +1697,10 @@
   }
   function dicePayloadFor(identity) {
     return {
-      type: 'dice', dice: state.game.diceResult, yourSeat: gameSeatOfIdentity(identity),
+      type: 'dice', dice: state.game.diceResult, money: state.game.money,
+      matchId: state.matchId, yourSeat: gameSeatOfIdentity(identity),
       seating: state.game.players.map(function (p, seat) {
-        return { name: p.name, isAI: p.isAI, identity: state.identityOfGameSeat[seat] };
+        return { name: p.name, isAI: p.isAI, avatar: p.avatar, identity: state.identityOfGameSeat[seat] };
       })
     };
   }
@@ -1084,16 +1718,24 @@
     seatOverlay.forEach(function (o) { o.callout = null; o.chat = null; clearTimeout(o.timer); });
   }
   // playersByIdentity: 以身分編號為索引（0=自己/房主）；connectedByIdentity 可省略
-  function beginMatch(playersByIdentity, roundsTotal, connectedByIdentity) {
+  function beginMatch(playersByIdentity, roundsTotal, connectedByIdentity, money) {
+    state.huTest = false; // 正式比賽不是測試局
+    state.matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    state.matchHuCounts = [0, 0, 0, 0]; state.lastSettlementKey = null;
+    state.recordSavedFor = null; state.huAnim.doneKey = null; cancelHuAnimation();
     var prevIdentityOfSeat = state.identityOfGameSeat.slice();
     var plan = MJ.planMatchStart(playersByIdentity, Math.random, 0);
     remapChatSeats(prevIdentityOfSeat, plan.seatOfIdentity);
     state.identityOfGameSeat = plan.order.slice();
     state.gameSeatOfIdentity = plan.seatOfIdentity.slice();
     state.mySeat = plan.seatOfIdentity[0];
+    var moneySettings = MJ.normalizeMoneySettings(money || state.roomMoney || state.moneySettings);
+    state.roomMoney = moneySettings.ok
+      ? { base: moneySettings.base, perTai: moneySettings.perTai, startScore: moneySettings.startScore }
+      : defaultMoney();
     state.game = new MJ.Game({
       players: plan.players, roundsTotal: roundsTotal,
-      startDealer: plan.dice.dealer, dice: plan.dice
+      startDealer: plan.dice.dealer, dice: plan.dice, money: state.roomMoney
     });
     if (connectedByIdentity) {
       state.game.players.forEach(function (p, seat) {
@@ -1144,12 +1786,12 @@
       else if (t === 'hu') sfx('hu');
       else if (t === 'draw') sfx('draw');
     }
-    state.view = g.viewFor(state.mySeat);
+    state.view = g.viewFor(state.mySeat); state.view.matchId = state.matchId;
     render();
     if (state.mode === 'host') broadcastViews();
     // 房主/單人自己代打中：結算停留 4 秒自動下一局，不會卡在結算畫面
     clearTimeout(state.autoplayNextTimer);
-    if (state.myAutoplay && state.mode !== 'guest' && g.phase === 'over') {
+    if (state.myAutoplay && !state.huTest && state.mode !== 'guest' && g.phase === 'over') {
       state.autoplayNextTimer = setTimeout(function () {
         if (state.myAutoplay && state.game === g && g.phase === 'over') hostNextHand();
       }, 4000);
@@ -1161,6 +1803,7 @@
     ensureAudio(); sfx('click');
     if (!state.view || !state.inMatch) { toast('開始比賽後才能代打喔'); return; }
     var on = !state.myAutoplay;
+    if (on) cancelPeek(); // 代打中不播瞇牌動畫，直接打
     state.myAutoplay = on;
     state.selectedTileIdx = -1;
     if (state.mode === 'guest') {
@@ -1213,7 +1856,7 @@
     if (!g) return;
     $('settle-overlay').classList.add('hidden');
     var r = g.nextHand();
-    if (r === 'matchOver') { state.view = g.viewFor(state.mySeat); render(); if (state.mode === 'host') broadcastViews(); }
+    if (r === 'matchOver') { state.view = g.viewFor(state.mySeat); state.view.matchId = state.matchId; render(); if (state.mode === 'host') broadcastViews(); }
     else { afterStateChange(); pumpAI(); }
   }
   function hostRematch() {
@@ -1222,13 +1865,16 @@
     var playersByIdentity = [], connectedByIdentity = [];
     old.players.forEach(function (p, seat) {
       var identity = state.identityOfGameSeat[seat];
-      playersByIdentity[identity] = { name: p.name, isAI: p.isAI, autoplay: p.autoplay };
+      playersByIdentity[identity] = { name: p.name, isAI: p.isAI, avatar: p.avatar, autoplay: p.autoplay };
       connectedByIdentity[identity] = p.connected;
     });
     resetAnnouncer();
-    beginMatch(playersByIdentity, old.roundsTotal, connectedByIdentity);
+    beginMatch(playersByIdentity, old.roundsTotal, connectedByIdentity, old.money);
   }
   function startSingle() {
+    var money = readMoneySettings('', true);
+    if (!money.ok) { toast(money.error); return; }
+    state.roomMoney = saveMoneySettings(money);
     ensureAudio();
     stopVoice(true);
     resetAnnouncer();
@@ -1239,9 +1885,44 @@
     saveNickname(name);
     state.chatHistory = []; $('chat-history').innerHTML = '';
     beginMatch(
-      [{ name: name, isAI: false }].concat(AI_NAMES.map(function (n) { return { name: n, isAI: true }; })),
-      Number($('match-length').value));
+      [{ name: name, isAI: false, avatar: state.avatarId }].concat(
+        AI_NAMES.map(function (n, i) { return { name: n, isAI: true, avatar: AI_AVATARS[i] }; })),
+      Number($('match-length').value), null, state.roomMoney);
     toast('座位打亂了，先擲骰決定莊家');
+  }
+  /* 胡牌測試：自己＋3 AI，自己做莊、門前中發白大三元聽東風，
+     先打九條，第一輪摸五條瞇牌沒自摸（打掉續聽），第二輪摸東風必自摸。
+     不擲骰不打亂座位、不計戰績，結算可再測一次或回首頁。 */
+  function startHuTest() {
+    var money = readMoneySettings('', true);
+    if (!money.ok) { toast(money.error); return; }
+    state.roomMoney = saveMoneySettings(money);
+    ensureAudio();
+    stopVoice(true);
+    resetAnnouncer();
+    cancelPeek(); state.peek.key = null; cancelHuAnimation();
+    clearTimeout(state.aiTimer); clearTimeout(state.autoplayNextTimer);
+    state.mode = 'single';
+    state.huTest = true;
+    state.mySeat = 0;
+    state.identityOfGameSeat = [0, 1, 2, 3];
+    state.gameSeatOfIdentity = [0, 1, 2, 3];
+    state.matchId = 'hutest-' + Date.now().toString(36);
+    state.matchHuCounts = [0, 0, 0, 0]; state.lastSettlementKey = null;
+    state.recordSavedFor = null; state.huAnim.doneKey = null;
+    state.dicePending = false; state.inMatch = true; state.myAutoplay = false;
+    var name = $('nickname').value.trim() || '主人';
+    saveNickname(name);
+    state.chatHistory = []; $('chat-history').innerHTML = '';
+    state.game = new MJ.Game({
+      players: [{ name: name, isAI: false, avatar: state.avatarId }].concat(
+        AI_NAMES.map(function (n, i) { return { name: n, isAI: true, avatar: AI_AVATARS[i] }; })),
+      roundsTotal: 1, startDealer: 0, money: state.roomMoney, testMode: true, testSeat: 0
+    });
+    state.game.startHuTestHand(0);
+    $('settle-overlay').classList.add('hidden');
+    afterStateChange();
+    toast('胡牌測試：先打九條聽東風，兩輪內必自摸');
   }
   function saveNickname(name) {
     state.nickname = name;
@@ -1292,6 +1973,9 @@
     return base + '?room=' + state.roomCode + '&k=' + state.token;
   }
   function startHost() {
+    var money = readMoneySettings('', true);
+    if (!money.ok) { toast(money.error); return; }
+    state.roomMoney = saveMoneySettings(money);
     ensureAudio();
     var name = $('nickname').value.trim() || '主人';
     saveNickname(name);
@@ -1299,7 +1983,7 @@
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
     state.token = randomToken();
     state.roomCode = String(Math.floor(100000 + Math.random() * 900000));
-    state.lobbySeats = [{ clientId: state.clientId, name: name, connected: true }, null, null, null];
+    state.lobbySeats = [{ clientId: state.clientId, name: name, avatar: state.avatarId, connected: true }, null, null, null];
     state.chatHistory = []; $('chat-history').innerHTML = '';
     showScreen('lobby');
     $('host-tools').classList.remove('hidden');
@@ -1308,6 +1992,7 @@
     $('invite-link').value = inviteLink();
     $('room-code').textContent = state.roomCode;
     renderLobby();
+    updateLobbyMoneyUI();
     mqttConnect(function () {
       state.mqtt.subscribe(topicToHost(), { qos: 1 });
       toast('房間開好了，把邀請連結傳給大家');
@@ -1319,17 +2004,18 @@
       var label, st;
       if (s) { label = s.name + (i === 0 ? '（房主）' : ''); st = s.connected ? '已加入' : '離線中'; }
       else { label = AI_NAMES[i - 1] || 'AI'; st = '空位，開始後由 AI 補'; }
-      return '<div class="seat-row">' + avatarHTML(i, 48, label) +
+      return '<div class="seat-row">' + avatarHTML(i, 48, label, s ? s.avatar : AI_AVATARS[i - 1]) +
         '<div class="who">' + esc(label) + '</div><div class="st">' + st + '</div></div>';
     }).join('');
     $('seat-list').innerHTML = html;
+    updateLobbyMoneyUI();
   }
   function lobbyPayload() {
     return {
-      type: 'lobby', roomCode: state.roomCode,
+      type: 'lobby', roomCode: state.roomCode, money: state.roomMoney,
       seats: state.lobbySeats.map(function (s, i) {
-        return s ? { name: s.name, connected: s.connected, isHost: i === 0, clientId: s.clientId }
-                 : { name: AI_NAMES[i - 1] || 'AI', ai: true };
+        return s ? { name: s.name, avatar: s.avatar, connected: s.connected, isHost: i === 0, clientId: s.clientId }
+                 : { name: AI_NAMES[i - 1] || 'AI', avatar: AI_AVATARS[i - 1], ai: true };
       })
     };
   }
@@ -1341,6 +2027,7 @@
   }
   function viewForIdentity(identity) {
     var view = state.game.viewFor(gameSeatOfIdentity(identity));
+    view.matchId = state.matchId;
     view.seating = state.identityOfGameSeat.slice(); // 客人重連時還原座位身分對照
     return view;
   }
@@ -1369,12 +2056,21 @@
         }
         var name = String(msg.name || '客人').slice(0, 10);
         if (seat === 1 && (!msg.name || msg.name === '主人')) name = '老婆';
-        state.lobbySeats[seat] = { clientId: msg.clientId, name: name, connected: true };
+        state.lobbySeats[seat] = { clientId: msg.clientId, name: name,
+          avatar: MJ.normalizeAvatarId(msg.avatar, MJ.defaultAvatarForName(name)), connected: true };
         toast(name + ' 進房間了');
         sfx('pong');
       } else {
         state.lobbySeats[seat].connected = true;
-        if (state.game) state.game.players[gameSeatOfIdentity(seat)].connected = true;
+        var joinName = String(msg.name || state.lobbySeats[seat].name || '客人').slice(0, 10);
+        if (seat === 1 && (!msg.name || msg.name === '主人')) joinName = '老婆';
+        state.lobbySeats[seat].name = joinName;
+        state.lobbySeats[seat].avatar = MJ.normalizeAvatarId(msg.avatar,
+          state.lobbySeats[seat].avatar || MJ.defaultAvatarForName(joinName));
+        if (state.game) {
+          var gp = state.game.players[gameSeatOfIdentity(seat)];
+          gp.connected = true; gp.name = joinName; gp.avatar = state.lobbySeats[seat].avatar;
+        }
       }
       state.guestLastSeen[msg.clientId] = Date.now();
       mqttPublish(topicGuest(msg.clientId), {
@@ -1417,10 +2113,13 @@
     } else if (msg.type === 'chat') {
       var s4 = seatOfClient(msg.clientId);
       if (s4 < 0) return;
-      var text = String(msg.text || '').trim().slice(0, 80);
+      var sticker = stickerById(msg.sticker);
+      var text = sticker ? sticker.label : String(msg.text || '').trim().slice(0, 80);
       if (!text) return;
       var chatMsg = { seat: state.game ? gameSeatOfIdentity(s4) : s4,
-        name: state.lobbySeats[s4].name, text: text, ts: Date.now() };
+        name: state.lobbySeats[s4].name, avatar: state.lobbySeats[s4].avatar,
+        sticker: sticker ? sticker.id : null, emoji: sticker ? sticker.emoji : null,
+        text: text, ts: Date.now() };
       appendChat(chatMsg);
       relayChat(chatMsg, msg.clientId);
     } else if (msg.type === 'leave') {
@@ -1453,13 +2152,17 @@
     }, 4000);
   }
   function hostStartMatch() {
+    var money = readMoneySettings('lobby-', true);
+    if (!money.ok) { toast(money.error); return; }
+    state.roomMoney = saveMoneySettings(money);
+    broadcastLobby();
     var playersByIdentity = state.lobbySeats.map(function (s, i) {
-      return s ? { name: s.name, isAI: false }
-               : { name: AI_NAMES[i - 1] || 'AI', isAI: true };
+      return s ? { name: s.name, isAI: false, avatar: s.avatar }
+               : { name: AI_NAMES[i - 1] || 'AI', isAI: true, avatar: AI_AVATARS[i - 1] };
     });
     var connectedByIdentity = state.lobbySeats.map(function (s) { return s ? s.connected : true; });
     resetAnnouncer();
-    beginMatch(playersByIdentity, Number($('match-length').value), connectedByIdentity);
+    beginMatch(playersByIdentity, Number($('match-length').value), connectedByIdentity, state.roomMoney);
     toast('座位打亂了，先擲骰決定莊家');
   }
 
@@ -1484,12 +2187,13 @@
     state.chatHistory = []; $('chat-history').innerHTML = '';
     showScreen('lobby');
     $('host-tools').classList.add('hidden');
+    $('lobby-money-host').classList.add('hidden');
     $('guest-wait-note').classList.remove('hidden');
     $('lobby-title').textContent = '加入房間中…';
     $('seat-list').innerHTML = '<p class="waiting-note">連線中，請等一下下</p>';
     mqttConnect(function () {
       state.mqtt.subscribe(topicGuest(state.clientId), { qos: 1 }, function () {
-        mqttPublish(topicToHost(), { type: 'join', clientId: state.clientId, name: name });
+        mqttPublish(topicToHost(), { type: 'join', clientId: state.clientId, name: name, avatar: state.avatarId });
       });
     });
     state.lastHostSeen = Date.now();
@@ -1512,17 +2216,24 @@
       }
       toast('進房間了，你是第 ' + (msg.seat + 1) + ' 位');
     } else if (msg.type === 'lobby') {
+      if (msg.money) applyRoomMoney(msg.money);
       state.lobbySeats = msg.seats.map(function (s) {
-        return s.ai ? null : { clientId: s.clientId, name: s.name, connected: s.connected };
+        return s.ai ? null : { clientId: s.clientId, name: s.name, avatar: s.avatar, connected: s.connected };
       });
       if (!state.view && !state.inMatch) {
         $('seat-list').innerHTML = msg.seats.map(function (s, i) {
-          return '<div class="seat-row">' + avatarHTML(i, 48, s.name) +
+          return '<div class="seat-row">' + avatarHTML(i, 48, s.name, s.avatar) +
             '<div class="who">' + esc(s.name) + (s.isHost ? '（房主）' : '') + (i === state.mySeat ? '（你）' : '') +
             '</div><div class="st">' + (s.ai ? '空位，AI 補' : s.connected ? '已加入' : '離線中') + '</div></div>';
         }).join('');
       }
     } else if (msg.type === 'dice') {
+      if (msg.money) applyRoomMoney(msg.money);
+      if (msg.matchId && msg.matchId !== state.matchId) {
+        state.matchId = msg.matchId; state.matchHuCounts = [0, 0, 0, 0];
+        state.lastSettlementKey = null; state.recordSavedFor = null;
+        state.huAnim.doneKey = null; cancelHuAnimation();
+      }
       // 房主打亂座位＋擲骰結果同步：所有人看到相同座位安排與莊家，客人不能自己擲
       var prevIdentityOfSeat = state.identityOfGameSeat.slice();
       state.identityOfGameSeat = msg.seating.map(function (s) { return s.identity; });
@@ -1571,9 +2282,10 @@
     if (state.mode === 'guest')
       mqttPublish(topicToHost(), { type: 'leave', clientId: state.clientId });
     clearTimeout(state.aiTimer); clearInterval(state.pingTimer);
-    clearTimeout(state.autoplayNextTimer); state.myAutoplay = false;
+    clearTimeout(state.autoplayNextTimer); state.myAutoplay = false; cancelPeek(); state.peek.key = null; cancelHuAnimation();
     if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} state.mqtt = null; }
     state.mode = null; state.game = null; state.view = null; state.mySeat = 0;
+    state.huTest = false;
     state.dicePending = false; state.inMatch = false;
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
     hideDiceOverlay();
@@ -2008,8 +2720,20 @@
 
   /* ---------------- init ---------------- */
   function init() {
-    $('home-cat').innerHTML = catSVG(0, 88, '主人') + catSVG(1, 88, '老婆');
-    $('rules-text').innerHTML = RULES_HTML;
+    $('home-cat').innerHTML = avatarSVG('handsome', 88, '主人') + avatarSVG('beauty', 88, '老婆');
+    $('rules-text').innerHTML = rulesHTML();
+    setMoneyInputs('', state.moneySettings);
+    setMoneyInputs('lobby-', state.moneySettings);
+    updateLobbyMoneyUI();
+    renderAvatarPicker(); updateSelectedAvatarUI();
+    $('sticker-row').innerHTML = STICKERS.map(function (st) {
+      return '<button type="button" class="sticker-btn" data-sticker="' + st.id +
+        '" aria-label="送出表情 ' + st.label + '"><span class="sticker-btn-emoji">' + st.emoji +
+        '</span><span>' + st.label + '</span></button>';
+    }).join('');
+    Array.prototype.forEach.call($('sticker-row').children, function (btn) {
+      btn.addEventListener('click', function () { sendSticker(btn.getAttribute('data-sticker')); });
+    });
     $('quick-row').innerHTML = QUICK.map(function (q) {
       return '<button class="quick-btn">' + esc(q) + '</button>';
     }).join('');
@@ -2022,7 +2746,33 @@
     document.addEventListener('keydown', function () { unlockSpeech(); }, { once: true });
     if (speechSupported() && window.speechSynthesis.addEventListener)
       window.speechSynthesis.addEventListener('voiceschanged', pickZhVoice);
+    ['money-base', 'money-per-tai'].forEach(function (id) {
+      $(id).addEventListener('input', function () { onMoneyInput(''); });
+      $(id).addEventListener('change', function () { onMoneyInput(''); });
+    });
+    ['lobby-money-base', 'lobby-money-per-tai'].forEach(function (id) {
+      $(id).addEventListener('input', function () { onMoneyInput('lobby-'); });
+      $(id).addEventListener('change', function () { onMoneyInput('lobby-'); });
+    });
+    $('btn-avatar-select').addEventListener('click', openAvatarPicker);
+    $('btn-close-avatar').addEventListener('click', closeAvatarPicker);
+    $('avatar-overlay').addEventListener('click', function (e) {
+      if (e.target === $('avatar-overlay')) closeAvatarPicker();
+    });
+    $('btn-records').addEventListener('click', openRecords);
+    $('btn-close-records').addEventListener('click', closeRecords);
+    $('records-overlay').addEventListener('click', function (e) {
+      if (e.target === $('records-overlay')) closeRecords();
+    });
+    $('btn-clear-records').addEventListener('click', function () {
+      if (window.confirm('確定要清除全部戰績嗎？')) { saveRecords([]); renderRecords(); toast('戰績清除了'); }
+    });
+    $('hu-overlay').addEventListener('click', finishHuAnimation);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { closeAvatarPicker(); closeRecords(); }
+    });
     $('btn-single').addEventListener('click', startSingle);
+    $('btn-hu-test').addEventListener('click', startHuTest);
     $('btn-host').addEventListener('click', startHost);
     $('btn-join-show').addEventListener('click', function () { $('join-box').classList.toggle('hidden'); });
     $('btn-join').addEventListener('click', function () {
@@ -2039,8 +2789,12 @@
     $('btn-leave-lobby').addEventListener('click', leaveToHome);
     $('btn-exit').addEventListener('click', leaveToHome);
     $('btn-autoplay').addEventListener('click', toggleAutoplay);
-    $('btn-rules').addEventListener('click', function () { $('rules-overlay').classList.remove('hidden'); });
-    $('btn-rules-home').addEventListener('click', function () { $('rules-overlay').classList.remove('hidden'); });
+    function openRules() {
+      $('rules-text').innerHTML = rulesHTML();
+      $('rules-overlay').classList.remove('hidden');
+    }
+    $('btn-rules').addEventListener('click', openRules);
+    $('btn-rules-home').addEventListener('click', openRules);
     $('btn-close-rules').addEventListener('click', function () { $('rules-overlay').classList.add('hidden'); });
     ['toggle-music', 'toggle-music-home'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
     ['toggle-sfx', 'toggle-sfx-home'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
@@ -2125,7 +2879,10 @@
     // invite link in URL -> guest join screen prefilled
     var params = new URLSearchParams(location.search);
     if (params.get('k')) {
-      if (!state.nickname || state.nickname === '主人') $('nickname').value = '老婆';
+      if (!state.nickname || state.nickname === '主人') {
+        $('nickname').value = '老婆';
+        if (!localStorage.getItem('catmj-avatar')) { state.avatarId = 'beauty'; updateSelectedAvatarUI(); }
+      }
       $('join-box').classList.remove('hidden');
       $('join-link').value = location.href;
       toast('收到邀請了！確認暱稱後按「加入房間」');
@@ -2143,11 +2900,30 @@
         return ((t ^ t >>> 14) >>> 0) / 4294967296;
       };
     }
+    if (demo === 'avatar') {
+      state.avatarId = 'panda'; renderAvatarPicker(); updateSelectedAvatarUI();
+      $('avatar-overlay').classList.remove('hidden');
+      window.__demoReady = true; return;
+    }
+    if (demo === 'records') {
+      renderRecords([
+        { id: 'demo1', date: '2026-12-19T19:30:00+08:00', mode: '連線（房主）', rank: 1, net: 690, huCount: 3 },
+        { id: 'demo2', date: '2026-12-18T21:05:00+08:00', mode: '單人', rank: 2, net: 120, huCount: 2 },
+        { id: 'demo3', date: '2026-12-17T20:12:00+08:00', mode: '連線（客人）', rank: 4, net: -450, huCount: 1 }
+      ]);
+      $('records-overlay').classList.remove('hidden');
+      window.__demoReady = true; return;
+    }
     state.mode = 'single'; state.mySeat = 0;
+    state.matchId = 'demo-' + demo; state.matchHuCounts = [0, 0, 0, 0];
+    state.lastSettlementKey = null; state.huAnim.doneKey = null;
     state.game = new MJ.Game({
-      rng: mulberry32(20261219), roundsTotal: 1,
-      players: [{ name: '主人', isAI: false }, { name: '阿伯', isAI: true },
-                { name: '老婆', isAI: true }, { name: '阿弟', isAI: true }]
+      rng: mulberry32(20261219), roundsTotal: 1, money: state.moneySettings,
+      players: [
+        { name: '主人', isAI: false, avatar: ['avatargame','hu','hutsumo','tenpai','sticker'].indexOf(demo) >= 0 ? 'panda' : state.avatarId },
+        { name: '阿伯', isAI: true, avatar: 'uncle' },
+        { name: '老婆', isAI: demo !== 'avatargame', avatar: ['avatargame','hu','hutsumo','sticker'].indexOf(demo) >= 0 ? 'cat' : 'beauty' },
+        { name: '阿弟', isAI: true, avatar: 'brother' }]
     });
     var g = state.game;
     g.startHand();
@@ -2164,7 +2940,7 @@
       render();
       showDiceOverlay(
         { dice: [3, 5, 6], total: 14, dealer: 2, startSeat: 0 },
-        g.players.map(function (p) { return { name: p.name, isAI: p.isAI }; }),
+        g.players.map(function (p) { return { name: p.name, isAI: p.isAI, avatar: p.avatar }; }),
         { canStart: true, demo: true });
       window.__demoReady = true;
       return;
@@ -2178,7 +2954,65 @@
       g.current = 0; g.phase = 'discard'; g.drawnTile = 17;
       g.declareSelfHu(0);
       state.view = g.viewFor(0);
+      render(); finishHuAnimation();
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'hu' || demo === 'hutsumo') {
+      g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0;
+      g.players[0].melds = []; g.players[0].flowers = [];
+      g.players[0].hand = [0,1,2,3,4,5,6,7,8,9,10,11,22,23,24,27,27];
+      g.current = 0; g.phase = 'discard'; g.drawnTile = 27;
+      state.huAnim.frozen = true;
+      if (demo === 'hutsumo') g.declareSelfHu(0);
+      else g.finishWin(0, 27, false, 3, {});
+      state.view = g.viewFor(0); state.view.matchId = state.matchId;
       render();
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'tenpai') {
+      g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0;
+      g.players[0].melds = []; g.players[0].flowers = [];
+      g.players[0].hand = [0,1,2,3,4,5,6,7,8,9,10,11,20,21,27,27]; // 聽二條、五條
+      g.players[1].discards = [19, 4, 28];
+      g.players[2].discards = [22, 13];
+      g.players[3].discards = [30, 16];
+      g.current = 1; g.phase = 'discard'; g.drawnTile = null;
+      state.view = g.viewFor(0); state.view.matchId = state.matchId;
+      render();
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'peek' || demo === 'peekstart' || demo === 'peekopen' || demo === 'peektsumo' || demo === 'peeknone' || demo === 'peekauto') {
+      // 聽牌瞇牌示意：摸牌前只聽東風；peek=摸九條沒自摸，peektsumo=摸東風自摸
+      g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0;
+      g.players[0].melds = []; g.players[0].flowers = [];
+      var drawn = demo === 'peektsumo' ? 27 : 26;
+      g.players[0].hand = demo === 'peeknone'
+        ? [0,2,4,6,8,10,12,14,16,18,20,22,24,27,28,30,drawn] // 未聽牌：不瞇牌
+        : [0,1,2,3,4,5,6,7,8,9,10,11,22,23,24,27,drawn];
+      if (demo === 'peekauto') { g.setAutoplay(0, true); state.myAutoplay = true; } // 代打中不播
+      g.current = 0; g.phase = 'discard'; g.drawnTile = drawn;
+      state.view = g.viewFor(0);
+      render(); // render 觸發瞇牌動畫
+      if (demo === 'peek' || demo === 'peekstart') {
+        // 凍結截圖：peekstart=起始幀整張蓋住、拇指在最下方；
+        // peek=中間幀拇指往上推到一半、牌面下半露出（全程約2.5秒）
+        clearTimeout(state.peek.timer);
+        var el = $('peek-overlay');
+        el.style.setProperty('--peek-delay', demo === 'peekstart' ? '0s' : '-1.45s');
+        el.classList.add('frozen');
+      } else if (demo === 'peekopen') {
+        clearTimeout(state.peek.timer);
+        finishPeek(); // 完整翻開幀
+        clearTimeout(state.peek.timer);
+        $('peek-overlay').classList.add('frozen');
+      } else {
+        clearTimeout(state.peek.timer);
+        finishPeek(); // 直接進自摸金光幀
+        clearTimeout(state.peek.timer); // 停在金光畫面方便截圖
+      }
       window.__demoReady = true;
       return;
     }
@@ -2236,8 +3070,10 @@
       g.setAutoplay(0, true); g.players[2].isAI = false; g.setAutoplay(2, true);
       state.myAutoplay = true; state.inMatch = true;
     }
-    state.view = g.viewFor(0);
+    if (demo === 'avatargame' || demo === 'sticker') { g.current = 0; g.phase = 'discard'; }
+    state.view = g.viewFor(0); state.view.matchId = state.matchId;
     render();
+    if (demo === 'settle') finishHuAnimation();
     if (demo === 'info') openPlayerInfo(2);
     if (demo === 'infoall') openPlayerInfo('all');
     if (demo === 'discard') {
@@ -2259,9 +3095,12 @@
       };
       state.voice.uiSig = ''; updateVoiceUI();
     }
-    if (demo !== 'autoplay') {
-      appendChat({ seat: 2, name: '老婆', text: '好牌！', ts: Date.now() }, true);
-      appendChat({ seat: 1, name: '阿伯', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
+    if (demo === 'sticker') {
+      appendChat({ seat: 2, name: '老婆', avatar: 'cat', sticker: 'laugh', text: '哈哈哈', ts: Date.now() }, true);
+      appendChat({ seat: 0, name: '主人', avatar: 'panda', sticker: 'good', text: '好牌', ts: Date.now() }, true);
+    } else if (demo !== 'autoplay' && demo !== 'avatargame') {
+      appendChat({ seat: 2, name: '老婆', avatar: g.players[2].avatar, text: '好牌！', ts: Date.now() }, true);
+      appendChat({ seat: 1, name: '阿伯', avatar: 'uncle', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
     }
     if (demo === 'chat') { state.chatOpen = true; $('chat-panel').classList.add('open'); }
     window.__demoReady = true;
