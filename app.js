@@ -19,10 +19,15 @@
     nickname: localStorage.getItem('catmj-name') || '',
     clientId: localStorage.getItem('catmj-client-id') || '',
     mqtt: null, token: null, roomCode: null,
-    lobbySeats: [], // host: [{clientId,name,connected}] index=seat, null=empty/AI
+    lobbySeats: [], // host: [{clientId,name,connected}] index=身分編號(大廳順序), null=empty/AI
+    // 開局打亂座位後：identityOfGameSeat[遊戲座位]=身分編號，gameSeatOfIdentity[身分]=遊戲座位
+    // 身分編號：連線=大廳座位序（房主0），單人=0自己/1-3 AI。聊天/語音/連線都靠身分對照，不會亂。
+    identityOfGameSeat: [0, 1, 2, 3], gameSeatOfIdentity: [0, 1, 2, 3],
+    diceTimer: null, diceRollTimer: null, dicePending: false, inMatch: false,
     guestSeat: null, lastHostSeen: 0, guestLastSeen: {},
     chatHistory: [], unread: 0, chatOpen: false, lastChatAt: 0,
     selectedTileIdx: -1, aiTimer: null, pingTimer: null,
+    myAutoplay: false, autoplayNextTimer: null, // 代打（託管）：自己座位由電腦代打
     infoSeat: null, infoPrevClaim: false, // 門前牌面板：座位或 'all'
     discardHistory: [[], [], [], []], histKey: null, histPrevPools: null,
     musicOn: localStorage.getItem('catmj-music') !== '0',
@@ -330,6 +335,8 @@
     if (turnKey === ann.lastTurnKey) return;
     ann.lastTurnKey = turnKey;
     var mine = v.current === state.mySeat;
+    // 代打中輪到自己：電腦會打，不用語音催自己
+    if (mine && state.myAutoplay) return;
     // 換人不顯示文字橫幅（避免擋畫面）：靠語音、提示音、頭像名牌高亮與狀態文字
     sfx(mine ? 'turn-mine' : 'turn');
     speak(mine ? '換你打牌' : '換' + v.players[v.current].name + '打牌', 'turn');
@@ -391,7 +398,9 @@
     html += '<button class="info-player-head" data-info-open="' + seat + '" title="點看這一家詳細">' +
       avatarHTML(seat, compact ? 44 : 56, p.name, seat + 1) +
       '<span class="info-name">' + esc(p.name) + (seat === state.mySeat ? '（你）' : '') + '</span>' +
-      '<span class="info-meta">' + MJ.WINDS[p.seatWind] + '風' + (p.isDealer ? '・莊家' : '') +
+      '<span class="info-meta">' + MJ.WINDS[p.seatWind] + '風' +
+      (p.isDealer ? '・莊家' + (p.dealerStreak ? '連' + p.dealerStreak : '') : '') +
+      (p.autoplay ? '・代打中' : '') +
       '・' + p.score + ' 分</span></button>';
     html += '<div class="info-sec-title">門前牌（吃碰槓）</div>';
     if (p.melds.length)
@@ -503,9 +512,15 @@
       '</svg>';
   }
   function seatClientId(seat) {
+    // seat 是遊戲座位；連線身分在大廳順序裡，要先換算（打亂座位後才對得上）
     if (seat === state.mySeat && state.mode !== 'single') return state.clientId;
-    var s = state.lobbySeats[seat];
+    var identity = state.identityOfGameSeat[seat];
+    var s = state.lobbySeats[identity == null ? seat : identity];
     return s ? s.clientId : null;
+  }
+  function gameSeatOfIdentity(identity) {
+    var s = state.gameSeatOfIdentity[identity];
+    return s == null ? identity : s;
   }
   function voiceSeatFlags(seat) {
     var v = state.voice, flags = [];
@@ -567,9 +582,16 @@
     var turn = view.current === seat && (view.phase === 'discard');
     var off = !p.isAI && p.connected === false;
     var relCls = ['rel-bottom', 'rel-right', 'rel-top', 'rel-left'][(seat - state.mySeat + 4) % 4];
+    // 連莊徽章：莊家連莊時名牌上大字「連N」，自己與其他人視角都看得到；
+    // 徽章在名牌文字流內（不絕對定位），喊牌特寫蓋名牌時不互相擠壓版面。
+    var streak = (p.isDealer && p.dealerStreak > 0)
+      ? '<span class="streak-badge" title="莊家連莊 ' + p.dealerStreak + ' 次">連' + p.dealerStreak + '</span>' : '';
+    // 代打徽章：自己與其他人視角都看得到（view 同步 autoplay 旗標）
+    var auto = p.autoplay
+      ? '<span class="autoplay-badge" title="電腦代打中">代打中</span>' : '';
     return '<div class="nameplate ' + relCls + (turn ? ' turn' : '') + '" data-plate-seat="' + seat + '">' +
       '<span class="wind' + (p.isDealer ? ' dealer' : '') + '">' + MJ.WINDS[p.seatWind] + '</span>' +
-      '<span>' + esc(p.name) + (p.isDealer ? '・莊' : '') + (off ? '（離線）' : '') + '</span>' +
+      '<span>' + esc(p.name) + (p.isDealer ? '・莊' : '') + (off ? '（離線）' : '') + '</span>' + streak + auto +
       '<span class="score">' + p.score + ' 分</span>' +
       '<span class="plate-overlay" data-overlay-seat="' + seat + '">' + plateOverlayHTML(seat) + '</span></div>';
   }
@@ -587,7 +609,8 @@
       (v.dealerStreak ? '・連莊 ' + v.dealerStreak : '');
     $('pw-char').textContent = MJ.WINDS[v.prevailingWind];
     $('remain').textContent = '剩 ' + v.wallRemaining + ' 張';
-    $('dealer-info').textContent = '莊家 ' + v.players[v.dealer].name;
+    $('dealer-info').textContent = '莊家 ' + v.players[v.dealer].name +
+      (v.dealerStreak ? '・連' + v.dealerStreak : '');
     var rel = function (offset) { return (state.mySeat + offset) % 4; };
     var top = rel(2), left = rel(3), right = rel(1);
     // top opponent
@@ -627,6 +650,8 @@
     if (v.phase === 'over' && v.settlement) status = v.settlement.type === 'draw' ? '流局了，莊家連莊' :
       esc(v.players[v.settlement.winner].name) + (v.settlement.selfDraw ? ' 自摸！' : ' 胡牌！');
     else if (v.phase === 'matchOver') status = '比賽結束，看看誰是歡樂麻將王';
+    else if (state.myAutoplay && (v.phase === 'discard' || v.phase === 'claim' || v.phase === 'robkong'))
+      status = '電腦代打中，回來按「取消代打」就能接手';
     else if (v.claimOptions) status = '有人打出 <span class="hl">' + MJ.tileName(v.claimTile) + '</span>，你要嗎？';
     else if (v.myTurn) status = '輪到你了，點一張牌再點一次打出';
     else if (v.phase === 'claim' || v.phase === 'robkong') status = '等大家決定要不要…';
@@ -651,6 +676,9 @@
     } else hint.innerHTML = '';
     renderHand(v);
     renderActions(v);
+    var ab = $('btn-autoplay');
+    ab.textContent = state.myAutoplay ? '取消代打' : '開啟代打';
+    ab.classList.toggle('on', state.myAutoplay);
     if ((v.phase === 'over' || v.phase === 'matchOver') && v.settlement) showSettlement(v);
     else $('settle-overlay').classList.add('hidden');
     updateVoiceUI();
@@ -681,7 +709,10 @@
   function renderActions(v) {
     var bar = $('action-bar'), html = '';
     $('chi-options').classList.add('hidden');
-    if (v.claimOptions) {
+    if (state.myAutoplay && v.phase !== 'over' && v.phase !== 'matchOver') {
+      // 代打中不顯示吃碰槓胡按鈕，電腦會自己判定；取消代打立即接手
+      html = '<span class="rail-hint">電腦代打中…</span>';
+    } else if (v.claimOptions) {
       var o = v.claimOptions;
       html += '<button class="act-btn act-chi" data-act="chi" ' + (o.chi ? '' : 'disabled') + '>吃牌</button>';
       html += '<button class="act-btn act-pong" data-act="pong" ' + (o.pong ? '' : 'disabled') + '>碰牌</button>';
@@ -703,7 +734,7 @@
     } else if (state.mode === 'host' && v.phase !== 'over') {
       // host can convert disconnected human seats to AI
       v.players.forEach(function (p, i) {
-        if (i !== 0 && !p.isAI && p.connected === false)
+        if (i !== state.mySeat && !p.isAI && p.connected === false)
           html += '<button class="small-btn" data-act="toai" data-seat="' + i + '">' + esc(p.name) + ' 離線，改由 AI 代打</button>';
       });
     }
@@ -720,7 +751,7 @@
   function onTileTap(idx) {
     ensureAudio(); sfx('click');
     var v = state.view;
-    if (!v || !v.myTurn) return;
+    if (!v || !v.myTurn || state.myAutoplay) return;
     if (state.selectedTileIdx === idx) {
       var tile = state.renderedHand[idx];
       state.selectedTileIdx = -1;
@@ -811,6 +842,8 @@
     if (hb) hb.addEventListener('click', leaveToHome);
   }
   var RULES_HTML =
+    '<b>開局</b>：比賽開始先把四家座位打亂，再由房主（單人時是你）擲三顆骰子，' +
+    '從擲骰的人算起依點數數，數到的人當莊家；之後座位固定，莊家連莊時名牌會顯示「連1、連2…」。' +
     '<b>怎麼玩</b>：台灣 16 張麻將，每人 16 張、莊家 17 張，湊滿 5 組面子＋1 對將眼就胡牌。' +
     '上家打出的牌可以「吃」，任何人打出的牌可以「碰／槓／胡」，優先順序是胡＞碰槓＞吃；' +
     '兩個人同時胡時，離放槍者最近的人胡。摸到花牌會自動補花，槓牌後會補摸一張。加槓的牌可以被搶槓胡。' +
@@ -820,11 +853,13 @@
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
     '大廳和對局中都可以按「開啟語音」邊打邊聊（要允許麥克風，建議戴耳機避免回音）；' +
-    '網路環境不同，語音偶爾可能連不上，那就先用文字聊天。<br>' +
+    '網路環境不同，語音偶爾可能連不上，那就先用文字聊天。' +
+    '暫時離開位置時可按上方「開啟代打」，電腦會幫你出牌、吃碰槓胡，名牌會顯示「代打中」；回來按「取消代打」立即接手。單人與連線都可以用，連線時由房主的電腦代打。<br>' +
     '<b>計分</b>：虛擬分數，底 100 分、每台 20 分。自摸三家都付，放槍只有放槍的人付。' +
     '台數：莊家 1、連莊每連 1、自摸 1、門清 1、門清自摸 3、平胡 2、碰碰胡 4、混一色 4、清一色 8、字一色 8、' +
     '三元刻每組 1、小三元 4、大三元 8、圈風刻 1、門風刻 1、正花每張 1、花槓 2、全求人 2、半求人 1、' +
-    '獨聽 1、海底撈月 1、河底撈魚 1、槓上開花 1、搶槓 1。結算時會逐項列出來。';
+    '獨聽 1、海底撈月 1、河底撈魚 1、槓上開花 1、搶槓 1。結算時會逐項列出來。<br>' +
+    '<b>牌面圖片</b>：傳統台灣麻將南部牌，裁切自 Wikimedia Commons《Mahjong eg TW South》（作者 Cangjie6，CC BY-SA 4.0）。';
 
   /* ---------------- chat ---------------- */
   function appendChat(msg, silent) {
@@ -924,6 +959,136 @@
     }, 900 + Math.random() * 1200);
   }
 
+  /* ---------------- 開局：打亂座位 -> 擲骰決定莊家 ----------------
+     比賽一開始先把四家座位打亂（上下家不再固定），再由房主/自己
+     擲三顆骰子抓莊家。連線由房主規劃並同步，客人看到相同座位與骰子；
+     之後整場座位固定，輪莊/連莊照引擎規則，不再擲骰。 */
+  var DICE_PIPS = {
+    1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8]
+  };
+  function dieHTML(n, rolling) {
+    var pips = '';
+    for (var i = 0; i < 9; i++)
+      pips += '<span class="pip' + (DICE_PIPS[n].indexOf(i) >= 0 ? ' on' : '') +
+        (n === 1 && i === 4 ? ' big-red' : '') + '"></span>';
+    return '<div class="die' + (rolling ? ' rolling' : '') + '" data-face="' + n + '">' + pips + '</div>';
+  }
+  function hideDiceOverlay() {
+    clearTimeout(state.diceTimer); clearInterval(state.diceRollTimer);
+    state.diceTimer = null; state.diceRollTimer = null;
+    var el = $('dice-overlay');
+    if (el) el.classList.add('hidden');
+  }
+  // seating: 遊戲座位順序 [{name,isAI}]；dice: {dice:[a,b,c],total,dealer,startSeat}
+  function showDiceOverlay(dice, seating, opts) {
+    opts = opts || {};
+    hideDiceOverlay();
+    var dealerName = seating[dice.dealer].name;
+    var relLabels = ['你・下方', '下家・右邊', '對家・上方', '上家・左邊'];
+    var seatRows = [0, 1, 2, 3].map(function (rel) {
+      var seat = (state.mySeat + rel) % 4;
+      var wind = MJ.WINDS[(seat - dice.dealer + 4) % 4];
+      return '<div class="dice-seat' + (seat === dice.dealer ? ' is-dealer' : '') + '">' +
+        '<span class="dice-seat-pos">' + relLabels[rel] + '</span>' +
+        '<span class="dice-seat-name">' + esc(seating[seat].name) +
+        (seating[seat].isAI ? '（AI）' : '') + '</span>' +
+        '<span class="dice-seat-wind">' + wind + '風' + (seat === dice.dealer ? '・莊家' : '') + '</span></div>';
+    }).join('');
+    $('dice-card').innerHTML =
+      '<h2>座位打亂了，擲骰決定莊家</h2>' +
+      '<div class="dice-row" id="dice-row">' +
+        dice.dice.map(function (n) { return dieHTML(n, !opts.demo); }).join('') + '</div>' +
+      '<div class="dice-result" id="dice-result">' +
+        (opts.demo ? '共 ' + dice.total + ' 點，由「' + esc(dealerName) + '」當莊家' : '擲骰中…') + '</div>' +
+      '<div class="dice-seats">' + seatRows + '</div>' +
+      '<p class="waiting-note">' + (opts.canStart
+        ? '點一下畫面馬上開始，不點也會自動開始。'
+        : '等房主開始喔，點一下可以先關閉這個畫面。') + '</p>';
+    $('dice-overlay').classList.remove('hidden');
+    $('dice-overlay').onclick = function () {
+      ensureAudio();
+      if (opts.canStart) startFirstHand();
+      else if (!opts.demo) hideDiceOverlay();
+    };
+    if (opts.demo) return;
+    sfx('kong');
+    // 骰子滾動約 0.95 秒後定格，顯示總點數與莊家
+    state.diceRollTimer = setInterval(function () {
+      var row = $('dice-row');
+      if (!row) return;
+      row.innerHTML = [0, 1, 2].map(function () {
+        return dieHTML(1 + Math.floor(Math.random() * 6), true);
+      }).join('');
+    }, 90);
+    setTimeout(function () {
+      clearInterval(state.diceRollTimer); state.diceRollTimer = null;
+      var row = $('dice-row'), res = $('dice-result');
+      if (row) row.innerHTML = dice.dice.map(function (n) { return dieHTML(n, false); }).join('');
+      if (res) res.textContent = '共 ' + dice.total + ' 點，由「' + dealerName + '」當莊家';
+      sfx('hu');
+      speak('擲骰共' + dice.total + '點，由' + dealerName + '當莊家', 'turn');
+    }, 950);
+    if (opts.canStart) {
+      // 停留約 2.5 秒自動發牌開打（點一下可提前）
+      state.diceTimer = setTimeout(function () { startFirstHand(); }, 2500);
+    }
+  }
+  function startFirstHand() {
+    if (!state.dicePending || !state.game) { hideDiceOverlay(); return; }
+    state.dicePending = false;
+    hideDiceOverlay();
+    $('settle-overlay').classList.add('hidden');
+    state.game.startHand();
+    afterStateChange(); pumpAI();
+  }
+  function dicePayloadFor(identity) {
+    return {
+      type: 'dice', dice: state.game.diceResult, yourSeat: gameSeatOfIdentity(identity),
+      seating: state.game.players.map(function (p, seat) {
+        return { name: p.name, isAI: p.isAI, identity: state.identityOfGameSeat[seat] };
+      })
+    };
+  }
+  function broadcastDice() {
+    state.lobbySeats.forEach(function (s, identity) {
+      if (s && identity !== 0) mqttPublish(topicGuest(s.clientId), dicePayloadFor(identity));
+    });
+  }
+  // 聊天紀錄的座位跟著人走：舊座位 -> 身分 -> 新座位
+  function remapChatSeats(prevIdentityOfSeat, seatOfIdentity) {
+    state.chatHistory.forEach(function (m) {
+      var identity = prevIdentityOfSeat[m.seat];
+      if (identity != null && seatOfIdentity[identity] != null) m.seat = seatOfIdentity[identity];
+    });
+    seatOverlay.forEach(function (o) { o.callout = null; o.chat = null; clearTimeout(o.timer); });
+  }
+  // playersByIdentity: 以身分編號為索引（0=自己/房主）；connectedByIdentity 可省略
+  function beginMatch(playersByIdentity, roundsTotal, connectedByIdentity) {
+    var prevIdentityOfSeat = state.identityOfGameSeat.slice();
+    var plan = MJ.planMatchStart(playersByIdentity, Math.random, 0);
+    remapChatSeats(prevIdentityOfSeat, plan.seatOfIdentity);
+    state.identityOfGameSeat = plan.order.slice();
+    state.gameSeatOfIdentity = plan.seatOfIdentity.slice();
+    state.mySeat = plan.seatOfIdentity[0];
+    state.game = new MJ.Game({
+      players: plan.players, roundsTotal: roundsTotal,
+      startDealer: plan.dice.dealer, dice: plan.dice
+    });
+    if (connectedByIdentity) {
+      state.game.players.forEach(function (p, seat) {
+        p.connected = connectedByIdentity[state.identityOfGameSeat[seat]] !== false;
+      });
+    }
+    state.dicePending = true;
+    state.inMatch = true;
+    state.myAutoplay = !!state.game.players[state.mySeat].autoplay;
+    clearTimeout(state.autoplayNextTimer);
+    $('settle-overlay').classList.add('hidden');
+    if (state.mode === 'host') broadcastDice();
+    showDiceOverlay(plan.dice, plan.players, { canStart: true });
+  }
+
   /* ---------------- host / single-player driver ---------------- */
   function applyAction(seat, action) {
     var g = state.game;
@@ -962,6 +1127,34 @@
     state.view = g.viewFor(state.mySeat);
     render();
     if (state.mode === 'host') broadcastViews();
+    // 房主/單人自己代打中：結算停留 4 秒自動下一局，不會卡在結算畫面
+    clearTimeout(state.autoplayNextTimer);
+    if (state.myAutoplay && state.mode !== 'guest' && g.phase === 'over') {
+      state.autoplayNextTimer = setTimeout(function () {
+        if (state.myAutoplay && state.game === g && g.phase === 'over') hostNextHand();
+      }, 4000);
+    }
+  }
+  // 代打（託管）開關：暫時離開時電腦幫忙打（出牌、吃碰槓胡判定），回來取消立即接手。
+  // 連線客人通知房主，由房主端 AI 代打該座位；狀態經 view 同步到所有人名牌。
+  function toggleAutoplay() {
+    ensureAudio(); sfx('click');
+    if (!state.view || !state.inMatch) { toast('開始比賽後才能代打喔'); return; }
+    var on = !state.myAutoplay;
+    state.myAutoplay = on;
+    state.selectedTileIdx = -1;
+    if (state.mode === 'guest') {
+      mqttPublish(topicToHost(), { type: 'autoplay', clientId: state.clientId, on: on });
+      if (state.view.players[state.mySeat])
+        state.view.players[state.mySeat].autoplay = on; // 先本地顯示，房主 view 隨後確認
+      render();
+    } else if (state.game) {
+      state.game.setAutoplay(state.mySeat, on);
+      afterStateChange();
+      pumpAI();
+    }
+    toast(on ? '代打開啟，電腦幫你打；回來按「取消代打」接手'
+             : '取消代打，換你自己打了');
   }
   function pumpAI() {
     clearTimeout(state.aiTimer);
@@ -970,9 +1163,9 @@
     var needsAI = false;
     if (g.phase === 'claim' || g.phase === 'robkong') {
       needsAI = Object.keys(g.claimOptions).some(function (s) {
-        return g.players[s].isAI && !g.claimResponses[s];
+        return MJ.isAutoSeat(g, Number(s)) && !g.claimResponses[s];
       });
-    } else if (g.phase === 'discard' && g.players[g.current].isAI) needsAI = true;
+    } else if (g.phase === 'discard' && MJ.isAutoSeat(g, g.current)) needsAI = true;
     if (!needsAI) return;
     // 出牌特寫節奏：AI 要打牌前等特寫接近結束（約 2 秒一張）；
     // 吃碰槓回應維持原速度，人類操作按鈕也不受特寫影響。
@@ -980,7 +1173,7 @@
     if (g.phase === 'discard') delay = Math.max(delay, discardZoomRemaining() + 80);
     state.aiTimer = setTimeout(function () {
       if (state.game !== g) return;
-      if (g.phase === 'discard' && g.players[g.current].isAI && discardZoomRemaining() > 120) {
+      if (g.phase === 'discard' && MJ.isAutoSeat(g, g.current) && discardZoomRemaining() > 120) {
         pumpAI(); return; // 特寫還在（例如排隊的下一張），再等它結束
       }
       if (MJ.stepAI(g)) { afterStateChange(); pumpAI(); }
@@ -988,10 +1181,11 @@
   }
   function convertSeatToAI(seat) {
     var g = state.game;
-    if (!g || seat === 0) return;
+    if (!g || seat === state.mySeat) return;
     g.players[seat].isAI = true;
     toast(g.players[seat].name + ' 改由 AI 代打');
-    if (state.lobbySeats[seat]) state.lobbySeats[seat].converted = true;
+    var identity = state.identityOfGameSeat[seat];
+    if (state.lobbySeats[identity]) state.lobbySeats[identity].converted = true;
     afterStateChange(); pumpAI();
   }
   function hostNextHand() {
@@ -1004,29 +1198,30 @@
   }
   function hostRematch() {
     var old = state.game;
-    var players = old.players.map(function (p) { return { name: p.name, isAI: p.isAI }; });
+    // 身分不變（房主/自己仍是身分0），座位重新打亂、重新擲骰抓莊家
+    var playersByIdentity = [], connectedByIdentity = [];
+    old.players.forEach(function (p, seat) {
+      var identity = state.identityOfGameSeat[seat];
+      playersByIdentity[identity] = { name: p.name, isAI: p.isAI, autoplay: p.autoplay };
+      connectedByIdentity[identity] = p.connected;
+    });
     resetAnnouncer();
-    state.game = new MJ.Game({ players: players, roundsTotal: old.roundsTotal });
-    state.game.players.forEach(function (p, i) { p.connected = old.players[i].connected; });
-    $('settle-overlay').classList.add('hidden');
-    state.game.startHand();
-    afterStateChange(); pumpAI();
+    beginMatch(playersByIdentity, old.roundsTotal, connectedByIdentity);
   }
   function startSingle() {
     ensureAudio();
     stopVoice(true);
     resetAnnouncer();
-    state.mode = 'single'; state.mySeat = 0;
+    state.mode = 'single';
+    state.identityOfGameSeat = [0, 1, 2, 3];
+    state.gameSeatOfIdentity = [0, 1, 2, 3];
     var name = $('nickname').value.trim() || '主人';
     saveNickname(name);
-    state.game = new MJ.Game({
-      roundsTotal: Number($('match-length').value),
-      players: [{ name: name, isAI: false }].concat(AI_NAMES.map(function (n) { return { name: n, isAI: true }; }))
-    });
-    state.game.startHand();
     state.chatHistory = []; $('chat-history').innerHTML = '';
-    afterStateChange(); pumpAI();
-    toast('單人開打！跟阿伯、阿弟、阿姨開打');
+    beginMatch(
+      [{ name: name, isAI: false }].concat(AI_NAMES.map(function (n) { return { name: n, isAI: true }; })),
+      Number($('match-length').value));
+    toast('座位打亂了，先擲骰決定莊家');
   }
   function saveNickname(name) {
     state.nickname = name;
@@ -1080,7 +1275,8 @@
     ensureAudio();
     var name = $('nickname').value.trim() || '主人';
     saveNickname(name);
-    state.mode = 'host'; state.mySeat = 0;
+    state.mode = 'host'; state.mySeat = 0; state.inMatch = false; state.game = null; state.view = null;
+    state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
     state.token = randomToken();
     state.roomCode = String(Math.floor(100000 + Math.random() * 900000));
     state.lobbySeats = [{ clientId: state.clientId, name: name, connected: true }, null, null, null];
@@ -1123,12 +1319,17 @@
       if (s && i !== 0) mqttPublish(topicGuest(s.clientId), lobbyPayload());
     });
   }
+  function viewForIdentity(identity) {
+    var view = state.game.viewFor(gameSeatOfIdentity(identity));
+    view.seating = state.identityOfGameSeat.slice(); // 客人重連時還原座位身分對照
+    return view;
+  }
   function broadcastViews() {
     var g = state.game;
     if (!g) return;
-    state.lobbySeats.forEach(function (s, seat) {
-      if (s && seat !== 0 && !s.converted)
-        mqttPublish(topicGuest(s.clientId), { type: 'view', view: g.viewFor(seat) });
+    state.lobbySeats.forEach(function (s, identity) {
+      if (s && identity !== 0 && !s.converted)
+        mqttPublish(topicGuest(s.clientId), { type: 'view', view: viewForIdentity(identity) });
     });
   }
   function seatOfClient(clientId) {
@@ -1153,7 +1354,7 @@
         sfx('pong');
       } else {
         state.lobbySeats[seat].connected = true;
-        if (state.game) state.game.players[seat].connected = true;
+        if (state.game) state.game.players[gameSeatOfIdentity(seat)].connected = true;
       }
       state.guestLastSeen[msg.clientId] = Date.now();
       mqttPublish(topicGuest(msg.clientId), {
@@ -1162,28 +1363,44 @@
       });
       broadcastLobby();
       if (state.game) {
-        mqttPublish(topicGuest(msg.clientId), { type: 'view', view: state.game.viewFor(seat) });
-        afterStateChange();
+        // 擲骰中重連：補送同一份座位打亂＋骰子結果；已開打：補送牌局畫面
+        if (state.dicePending) mqttPublish(topicGuest(msg.clientId), dicePayloadFor(seat));
+        else mqttPublish(topicGuest(msg.clientId), { type: 'view', view: viewForIdentity(seat) });
+        if (!state.dicePending) afterStateChange();
       }
     } else if (msg.type === 'ping') {
       state.guestLastSeen[msg.clientId] = Date.now();
       var s2 = seatOfClient(msg.clientId);
       if (s2 > 0 && !state.lobbySeats[s2].connected) {
         state.lobbySeats[s2].connected = true;
-        if (state.game) { state.game.players[s2].connected = true; afterStateChange(); }
+        if (state.game) { state.game.players[gameSeatOfIdentity(s2)].connected = true; afterStateChange(); }
         broadcastLobby();
       }
       mqttPublish(topicGuest(msg.clientId), { type: 'pong' });
     } else if (msg.type === 'action') {
       var s3 = seatOfClient(msg.clientId);
-      if (s3 > 0 && state.game && !state.lobbySeats[s3].converted)
-        applyAction(s3, msg.action || {});
+      // 代打中的座位由房主端 AI 操作，忽略客人端手動動作避免衝突
+      if (s3 > 0 && state.game && !state.lobbySeats[s3].converted &&
+          !state.game.players[gameSeatOfIdentity(s3)].autoplay)
+        applyAction(gameSeatOfIdentity(s3), msg.action || {});
+    } else if (msg.type === 'autoplay') {
+      // 客人開關代打：房主端設定該座位，view 同步給所有人（名牌顯示代打中）
+      var s6 = seatOfClient(msg.clientId);
+      if (s6 > 0 && state.game && !state.lobbySeats[s6].converted) {
+        var gseat = gameSeatOfIdentity(s6);
+        if (state.game.setAutoplay(gseat, !!msg.on)) {
+          toast(state.game.players[gseat].name + (msg.on ? ' 開啟代打' : ' 取消代打，自己打了'));
+          afterStateChange();
+          pumpAI();
+        }
+      }
     } else if (msg.type === 'chat') {
       var s4 = seatOfClient(msg.clientId);
       if (s4 < 0) return;
       var text = String(msg.text || '').trim().slice(0, 80);
       if (!text) return;
-      var chatMsg = { seat: s4, name: state.lobbySeats[s4].name, text: text, ts: Date.now() };
+      var chatMsg = { seat: state.game ? gameSeatOfIdentity(s4) : s4,
+        name: state.lobbySeats[s4].name, text: text, ts: Date.now() };
       appendChat(chatMsg);
       relayChat(chatMsg, msg.clientId);
     } else if (msg.type === 'leave') {
@@ -1193,7 +1410,7 @@
         if (!state.game) { state.lobbySeats[s5] = null; broadcastLobby(); }
         else {
           state.lobbySeats[s5].connected = false;
-          state.game.players[s5].connected = false;
+          state.game.players[gameSeatOfIdentity(s5)].connected = false;
           afterStateChange();
         }
       }
@@ -1204,11 +1421,11 @@
     state.pingTimer = setInterval(function () {
       if (state.mode !== 'host') return;
       var now = Date.now(), changed = false;
-      state.lobbySeats.forEach(function (s, seat) {
-        if (s && seat !== 0 && s.connected && now - (state.guestLastSeen[s.clientId] || 0) > 14000) {
+      state.lobbySeats.forEach(function (s, identity) {
+        if (s && identity !== 0 && s.connected && now - (state.guestLastSeen[s.clientId] || 0) > 14000) {
           s.connected = false; changed = true;
           closeVoicePeer(s.clientId);
-          if (state.game) state.game.players[seat].connected = false;
+          if (state.game) state.game.players[gameSeatOfIdentity(identity)].connected = false;
           toast(s.name + ' 好像離線了');
         }
       });
@@ -1216,18 +1433,14 @@
     }, 4000);
   }
   function hostStartMatch() {
-    var players = state.lobbySeats.map(function (s, i) {
+    var playersByIdentity = state.lobbySeats.map(function (s, i) {
       return s ? { name: s.name, isAI: false }
                : { name: AI_NAMES[i - 1] || 'AI', isAI: true };
     });
+    var connectedByIdentity = state.lobbySeats.map(function (s) { return s ? s.connected : true; });
     resetAnnouncer();
-    state.game = new MJ.Game({ players: players, roundsTotal: Number($('match-length').value) });
-    state.lobbySeats.forEach(function (s, i) {
-      if (s) state.game.players[i].connected = s.connected;
-    });
-    state.game.startHand();
-    afterStateChange(); pumpAI();
-    toast('開打！');
+    beginMatch(playersByIdentity, Number($('match-length').value), connectedByIdentity);
+    toast('座位打亂了，先擲骰決定莊家');
   }
 
   function parseInvite(text) {
@@ -1246,6 +1459,8 @@
     saveNickname(name);
     resetAnnouncer();
     state.mode = 'guest'; state.token = token; state.roomCode = roomCode;
+    state.inMatch = false; state.view = null;
+    state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
     state.chatHistory = []; $('chat-history').innerHTML = '';
     showScreen('lobby');
     $('host-tools').classList.add('hidden');
@@ -1280,17 +1495,42 @@
       state.lobbySeats = msg.seats.map(function (s) {
         return s.ai ? null : { clientId: s.clientId, name: s.name, connected: s.connected };
       });
-      if (!state.view) {
+      if (!state.view && !state.inMatch) {
         $('seat-list').innerHTML = msg.seats.map(function (s, i) {
           return '<div class="seat-row">' + avatarHTML(i, 48, s.name) +
             '<div class="who">' + esc(s.name) + (s.isHost ? '（房主）' : '') + (i === state.mySeat ? '（你）' : '') +
             '</div><div class="st">' + (s.ai ? '空位，AI 補' : s.connected ? '已加入' : '離線中') + '</div></div>';
         }).join('');
       }
+    } else if (msg.type === 'dice') {
+      // 房主打亂座位＋擲骰結果同步：所有人看到相同座位安排與莊家，客人不能自己擲
+      var prevIdentityOfSeat = state.identityOfGameSeat.slice();
+      state.identityOfGameSeat = msg.seating.map(function (s) { return s.identity; });
+      state.gameSeatOfIdentity = [];
+      state.identityOfGameSeat.forEach(function (identity, seat) {
+        state.gameSeatOfIdentity[identity] = seat;
+      });
+      remapChatSeats(prevIdentityOfSeat, state.gameSeatOfIdentity);
+      state.mySeat = msg.yourSeat;
+      state.inMatch = true;
+      showDiceOverlay(msg.dice, msg.seating, { canStart: false });
+      toast('座位打亂了，擲骰決定莊家');
     } else if (msg.type === 'view') {
+      hideDiceOverlay();
+      state.inMatch = true;
       state.view = msg.view;
       state.mySeat = msg.view.seat;
+      if (msg.view.seating) {
+        state.identityOfGameSeat = msg.view.seating.slice();
+        state.gameSeatOfIdentity = [];
+        state.identityOfGameSeat.forEach(function (identity, seat) {
+          state.gameSeatOfIdentity[identity] = seat;
+        });
+      }
       if (state.selectedTileIdx >= state.view.myHand.length) state.selectedTileIdx = -1;
+      // 代打狀態以房主 view 為準（重連也正確還原）
+      if (state.view.players[state.mySeat])
+        state.myAutoplay = !!state.view.players[state.mySeat].autoplay;
       var ev = msg.view.lastEvent;
       if (ev) {
         if (ev.type === 'hu') sfx('hu');
@@ -1311,8 +1551,12 @@
     if (state.mode === 'guest')
       mqttPublish(topicToHost(), { type: 'leave', clientId: state.clientId });
     clearTimeout(state.aiTimer); clearInterval(state.pingTimer);
+    clearTimeout(state.autoplayNextTimer); state.myAutoplay = false;
     if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} state.mqtt = null; }
     state.mode = null; state.game = null; state.view = null; state.mySeat = 0;
+    state.dicePending = false; state.inMatch = false;
+    state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
+    hideDiceOverlay();
     $('settle-overlay').classList.add('hidden');
     showScreen('home');
   }
@@ -1774,6 +2018,7 @@
     $('btn-start-match').addEventListener('click', hostStartMatch);
     $('btn-leave-lobby').addEventListener('click', leaveToHome);
     $('btn-exit').addEventListener('click', leaveToHome);
+    $('btn-autoplay').addEventListener('click', toggleAutoplay);
     $('btn-rules').addEventListener('click', function () { $('rules-overlay').classList.remove('hidden'); });
     $('btn-rules-home').addEventListener('click', function () { $('rules-overlay').classList.remove('hidden'); });
     $('btn-close-rules').addEventListener('click', function () { $('rules-overlay').classList.add('hidden'); });
@@ -1886,6 +2131,17 @@
     });
     var g = state.game;
     g.startHand();
+    if (demo === 'dice') {
+      // 擲骰畫面示意：座位已打亂（老婆在對家），三骰 3+5+6=14 點，老婆當莊家
+      state.view = g.viewFor(0);
+      render();
+      showDiceOverlay(
+        { dice: [3, 5, 6], total: 14, dealer: 2, startSeat: 0 },
+        g.players.map(function (p) { return { name: p.name, isAI: p.isAI }; }),
+        { canStart: true, demo: true });
+      window.__demoReady = true;
+      return;
+    }
     // auto-play: human discards via AI heuristic until pools look mid-game
     var guard = 0;
     while (guard++ < 400) {
@@ -1926,6 +2182,15 @@
       g.players[0].flowers = [40];
       g.current = 0; g.phase = 'discard';
     }
+    if (demo === 'streak') {
+      // 連莊徽章示意：對家老婆做莊連2，名牌與中央莊家資訊都顯示「連2」
+      g.dealer = 2; g.dealerStreak = 2;
+    }
+    if (demo === 'autoplay') {
+      // 代打示意：自己＋對家老婆代打中，名牌藍色「代打中」徽章、按鈕變「取消代打」
+      g.setAutoplay(0, true); g.players[2].isAI = false; g.setAutoplay(2, true);
+      state.myAutoplay = true; state.inMatch = true;
+    }
     state.view = g.viewFor(0);
     render();
     if (demo === 'voice') {
@@ -1942,8 +2207,10 @@
       };
       state.voice.uiSig = ''; updateVoiceUI();
     }
-    appendChat({ seat: 2, name: '老婆', text: '好牌！', ts: Date.now() }, true);
-    appendChat({ seat: 1, name: '阿伯', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
+    if (demo !== 'autoplay') {
+      appendChat({ seat: 2, name: '老婆', text: '好牌！', ts: Date.now() }, true);
+      appendChat({ seat: 1, name: '阿伯', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
+    }
     if (demo === 'chat') { state.chatOpen = true; $('chat-panel').classList.add('open'); }
     window.__demoReady = true;
   }

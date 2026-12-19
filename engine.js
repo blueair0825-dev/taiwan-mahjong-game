@@ -290,6 +290,60 @@
     return { items: items, total: total };
   }
 
+  /* ---------- 開局擲骰決定莊家 ----------
+     台灣麻將常用三顆骰子：由房主（單人時為自己）擲骰，
+     從擲骰者座位算第 1 個，依出牌方向（逆時針）數總點數，
+     數到的那一家當莊家。例：總點數 5 -> 數回擲骰者自己做莊；
+     總點數 6 -> 擲骰者的下家做莊。門風再依莊家重排
+     （莊家東、下家南、對家西、上家北，見 seatWind）。 */
+  function rollDealerDice(rng, startSeat) {
+    rng = rng || Math.random;
+    startSeat = ((startSeat || 0) % 4 + 4) % 4;
+    var dice = [0, 1, 2].map(function () { return 1 + Math.floor(rng() * 6); });
+    var total = dice[0] + dice[1] + dice[2];
+    return {
+      dice: dice, total: total, startSeat: startSeat,
+      dealer: (startSeat + total - 1) % 4
+    };
+  }
+  // 打亂座位順序：回傳身分編號的排列（order[新座位] = 身分編號）。
+  // 盡量避免跟原本順序一模一樣（不然看起來像沒打亂），四人不重複。
+  function shuffleOrder(rng, n) {
+    rng = rng || Math.random;
+    n = n || 4;
+    var order = [], i, j, tmp, tries = 0;
+    do {
+      order = [];
+      for (i = 0; i < n; i++) order.push(i);
+      for (i = n - 1; i > 0; i--) {
+        j = Math.floor(rng() * (i + 1));
+        tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+      }
+      tries++;
+    } while (n > 1 && tries < 20 && order.every(function (v, k) { return v === k; }));
+    return order;
+  }
+  /* 比賽開始規劃（房主/單人端執行，結果同步給所有人）：
+     1) 先打亂四家座位（暱稱/真人/AI 跟著身分走）
+     2) 再由擲骰者（房主/自己）在新座位擲三顆骰子抓莊家
+     players: [{name,isAI}...] 以身分編號為索引；rollerIdentity: 擲骰者身分編號
+     回傳 order（新座位->身分）、seatOfIdentity（身分->新座位）、
+     players（新座位順序）、dice（擲骰結果，dealer 為新座位編號） */
+  function planMatchStart(players, rng, rollerIdentity) {
+    rng = rng || Math.random;
+    rollerIdentity = rollerIdentity || 0;
+    var order = shuffleOrder(rng, players.length);
+    var seatOfIdentity = [];
+    order.forEach(function (identity, seat) { seatOfIdentity[identity] = seat; });
+    var dice = rollDealerDice(rng, seatOfIdentity[rollerIdentity]);
+    return {
+      order: order,
+      seatOfIdentity: seatOfIdentity,
+      players: order.map(function (identity) { return players[identity]; }),
+      dice: dice
+    };
+  }
+
   /* ---------- game state machine (host-authoritative core) ---------- */
   var BASE = 100, PER_TAI = 20, START_SCORE = 10000;
   function Game(opts) {
@@ -301,12 +355,17 @@
       var p = (opts.players || [])[i] || {};
       this.players.push({
         name: p.name || ('玩家' + (i + 1)), isAI: !!p.isAI,
+        // 代打（託管）：真人暫時離開時由電腦代打，isAI 維持 false（身分不變）
+        autoplay: !!p.autoplay,
         hand: [], melds: [], flowers: [], discards: [],
         score: START_SCORE, connected: true
       });
     }
-    this.dealer = 0; this.prevailingWind = 0; this.dealerStreak = 0;
-    this.roundStartDealer = 0; this.handNumber = 0;
+    // 起始莊家由開局擲骰決定（opts.startDealer）；一圈打完回到起始莊家才換圈風
+    this.dealer = ((opts.startDealer || 0) % 4 + 4) % 4;
+    this.prevailingWind = 0; this.dealerStreak = 0;
+    this.roundStartDealer = this.dealer; this.handNumber = 0;
+    this.diceResult = opts.dice || null; // 開局擲骰結果（同步給客人看同一結果）
     this.phase = 'idle'; // discard | claim | robkong | over | matchOver
     this.current = 0; this.wall = []; this.lastDiscard = null;
     this.drawnTile = null; this.kongDraw = false; this.lastDrawHaitei = false;
@@ -681,20 +740,33 @@
     }
     return { kind: 'pass' };
   }
+  // 電腦控制的座位：AI 玩家，或開啟代打（託管）的真人。代打用同一套 AI 邏輯，
+  // 只看自己的手牌與公開資訊，不偷看別人的牌。
+  function isAutoSeat(game, seat) {
+    var p = game.players[seat];
+    return !!(p && (p.isAI || p.autoplay));
+  }
+  // 開關代打；回傳是否成功（AI 座位不需要代打）
+  Game.prototype.setAutoplay = function (seat, on) {
+    var p = this.players[seat];
+    if (!p || p.isAI) return false;
+    p.autoplay = !!on;
+    return true;
+  };
   // Perform one AI action if the game is waiting on an AI seat. Returns true if acted.
   function stepAI(game) {
     if (game.phase === 'claim' || game.phase === 'robkong') {
       var seats = Object.keys(game.claimOptions).map(Number);
       for (var i = 0; i < seats.length; i++) {
         var s = seats[i];
-        if (game.players[s].isAI && !game.claimResponses[s]) {
+        if (isAutoSeat(game, s) && !game.claimResponses[s]) {
           game.respondClaim(s, aiClaimResponse(game, s));
           return true;
         }
       }
       return false;
     }
-    if (game.phase === 'discard' && game.players[game.current].isAI) {
+    if (game.phase === 'discard' && isAutoSeat(game, game.current)) {
       var seat = game.current, o = game.selfOptions(seat);
       if (o.hu) { game.declareSelfHu(seat); return true; }
       if (o.ankong.length && game.rng() < 0.85) { game.declareAnkong(seat, o.ankong[0]); return true; }
@@ -711,8 +783,11 @@
     var revealAll = this.phase === 'over' || this.phase === 'matchOver';
     var players = this.players.map(function (p, i) {
       return {
-        name: p.name, isAI: p.isAI, connected: p.connected, score: p.score,
+        name: p.name, isAI: p.isAI, autoplay: !!p.autoplay,
+        connected: p.connected, score: p.score,
         seatWind: self.seatWind(i), isDealer: i === self.dealer,
+        // 連莊數只標在莊家身上（名牌「連N」徽章用），其他人為 0
+        dealerStreak: i === self.dealer ? self.dealerStreak : 0,
         handCount: p.hand.length,
         // 別人的暗槓在資料層就遮蔽牌面（結算才公開），不可只在 UI 蓋住
         melds: p.melds.map(function (m) {
@@ -732,6 +807,7 @@
       seat: seat, phase: this.phase, current: this.current,
       dealer: this.dealer, prevailingWind: this.prevailingWind,
       dealerStreak: this.dealerStreak, handNumber: this.handNumber,
+      dice: this.diceResult,
       wallRemaining: this.wall.length, players: players,
       myHand: sortTiles(me.hand), drawnTile: this.current === seat ? this.drawnTile : null,
       lastDiscard: this.lastDiscard, lastEvent: lastEvent,
@@ -799,7 +875,9 @@
     WINDS: WINDS, meldDisplayTiles: meldDisplayTiles, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
     countsOf: countsOf, sortTiles: sortTiles, isWinningHand: isWinningHand,
     waitingTiles: waitingTiles, shanten: shanten, ukeire: ukeire,
-    scoreHand: scoreHand, Game: Game, stepAI: stepAI,
+    scoreHand: scoreHand, Game: Game, stepAI: stepAI, isAutoSeat: isAutoSeat,
+    rollDealerDice: rollDealerDice,
+    shuffleOrder: shuffleOrder, planMatchStart: planMatchStart,
     aiChooseDiscard: aiChooseDiscard, aiClaimResponse: aiClaimResponse,
     BASE: BASE, PER_TAI: PER_TAI
   };
