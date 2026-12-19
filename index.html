@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>歡樂台灣麻將</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
+</head>
+<body>
+<div id="app">
+
+  <!-- HOME -->
+  <section id="home">
+    <div class="title-wrap"><div id="home-cat"></div>
+    <h1 class="title">歡樂<span class="t2">台灣麻將</span></h1>
+    <p class="subtitle">TAIWAN MAHJONG</p></div>
+    <div class="home-card">
+      <div>
+        <label for="nickname">你的暱稱</label>
+        <input type="text" id="nickname" maxlength="10" value="主人">
+      </div>
+      <div>
+        <label for="match-length">比賽長度</label>
+        <select id="match-length">
+          <option value="1">快速一圈（東風圈，打完就結算）</option>
+          <option value="4">完整一將（東南西北四圈）</option>
+        </select>
+      </div>
+      <button class="btn btn-pink" id="btn-single">單人遊玩（跟阿伯、阿弟、阿姨）</button>
+      <button class="btn btn-mint" id="btn-host">開房間邀請大家（最多 4 個真人）</button>
+      <div class="home-row">
+        <button class="btn btn-blue" id="btn-join-show">用邀請連結加入</button>
+        <button class="btn btn-cream" id="btn-rules-home">玩法與台數</button>
+      </div>
+      <div id="join-box" class="hidden">
+        <label for="join-link">貼上房主給你的邀請連結</label>
+        <input type="text" id="join-link" placeholder="把完整連結貼在這裡">
+        <button class="btn btn-blue" id="btn-join" style="margin-top:10px">加入房間</button>
+      </div>
+      <div class="toggles">
+        <button class="small-btn" id="toggle-music-home">音樂：開</button>
+        <button class="small-btn" id="toggle-sfx-home">音效：開</button>
+      </div>
+    </div>
+    <p class="home-note">單人玩不用網路。連線玩時房主要把邀請連結傳給大家（最多再邀 3 個人），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
+  </section>
+
+  <!-- LOBBY -->
+  <section id="lobby" class="hidden">
+    <div class="lobby-card">
+      <h2 id="lobby-title">等待大家進房間</h2>
+      <div class="seat-list" id="seat-list"></div>
+      <div id="host-tools">
+        <label style="font-weight:900;font-size:.9rem;color:var(--brown)">邀請連結（傳給老婆和朋友）</label>
+        <div class="link-box">
+          <input type="text" id="invite-link" readonly>
+          <button class="btn btn-pink" id="btn-copy-link" style="padding:10px 16px">複製連結</button>
+        </div>
+        <p class="waiting-note">房號 <b id="room-code"></b>。大家點連結就能進來，不用註冊帳號。還沒坐滿也可以先開始，空位由 AI 補上。</p>
+        <button class="btn btn-mint" id="btn-start-match" style="width:100%;padding:14px;font-size:1.12rem">開始比賽</button>
+      </div>
+      <p class="waiting-note hidden" id="guest-wait-note">你已經進房間了，等房主開始比賽喔。</p>
+      <button class="btn btn-blue" id="btn-lobby-chat">聊天室</button>
+      <button class="btn btn-cream" id="btn-leave-lobby">離開房間</button>
+    </div>
+  </section>
+
+  <!-- GAME -->
+  <section id="game" class="hidden">
+    <div id="topbar">
+      <span class="gtitle">歡樂台灣麻將</span>
+      <span id="rotate-hint">橫擺玩牌更大</span><span id="round-info">東風圈</span>
+      <span class="spacer"></span>
+      <button class="small-btn" id="toggle-music">音樂：開</button>
+      <button class="small-btn" id="toggle-sfx">音效：開</button>
+      <button class="small-btn" id="btn-rules">規則</button>
+      <button class="small-btn" id="btn-exit">離開</button>
+    </div>
+    <div id="table">
+      <div class="paw-bg" id="paw-bg"></div>
+      <div class="opp-bar" id="opp-top"></div>
+      <div id="mid-row">
+        <div class="side-opp" id="opp-left"></div>
+        <div id="field">
+          <div class="pool pool-top" id="pool-top"></div>
+          <div class="pool pool-left" id="pool-left"></div>
+          <div id="center-badge">
+            <div class="pw" id="pw-char">東</div>
+            <div class="remain" id="remain">剩 0 張</div>
+            <div class="dealer-info" id="dealer-info"></div>
+          </div>
+          <div class="pool pool-right" id="pool-right"></div>
+          <div class="pool pool-bottom" id="pool-bottom"></div>
+          <div id="last-discard" class="hidden"></div>
+        </div>
+        <div class="side-opp" id="opp-right"></div>
+      </div>
+      <div id="status-line"></div>
+      <div id="bubbles"></div>
+    </div>
+    <div id="chi-options" class="hidden"></div>
+    <div id="action-bar"></div>
+    <div id="own-bar">
+      <div id="own-avatar"></div>
+      <div>
+        <div class="nameplate" id="own-plate"></div>
+        <div id="wait-hint"></div>
+      </div>
+      <div id="own-melds"></div>
+    </div>
+    <div id="hand"></div>
+    <div id="chat-bar">
+      <input type="text" id="chat-input" maxlength="80" placeholder="打字聊天…">
+      <button class="btn btn-pink" id="btn-send-chat" style="padding:10px 18px">送出</button>
+      <button class="small-btn" id="btn-open-chat" style="padding:10px 14px">聊天室<span class="badge hidden" id="chat-badge">0</span></button>
+    </div>
+  </section>
+</div>
+
+<!-- CHAT PANEL -->
+<div id="chat-panel">
+  <h3>聊天室 <button class="small-btn" id="btn-close-chat">關閉</button></h3>
+  <div id="chat-history"></div>
+  <div class="quick-row" id="quick-row"></div>
+  <div style="display:flex;gap:7px;margin-top:10px">
+    <input type="text" id="chat-panel-input" maxlength="80" placeholder="打字跟大家說話…" style="flex:1;padding:11px 15px;border-radius:999px;border:2.5px solid #d9b26a;font-size:.95rem;min-width:0">
+    <button class="btn btn-pink" id="btn-send-chat-panel" style="padding:10px 18px">送出</button>
+  </div>
+</div>
+
+<!-- RULES -->
+<div class="overlay hidden" id="rules-overlay">
+  <div class="overlay-card">
+    <h2>玩法與台數</h2>
+    <div class="rules-text" id="rules-text"></div>
+    <button class="btn btn-pink" id="btn-close-rules">知道了</button>
+  </div>
+</div>
+
+<!-- SETTLEMENT -->
+<div class="overlay hidden" id="settle-overlay">
+  <div class="overlay-card" id="settle-card"></div>
+</div>
+
+<div id="toast"></div>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1034 @@
+/* 歡樂台灣麻將 app.js — UI, MQTT multiplayer, chat, audio */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var MJ = window.MJ;
+  var AI_NAMES = ['阿伯', '阿弟', '阿姨'];
+  var QUICK = ['好牌！', '等我一下', '哈哈哈', '不要打我啦', '碰！', '快胡了喔'];
+  var AI_LINES = ['這張我不要啦', '嘿嘿，我聽牌了喔', '好牌好牌！', '不要打我啦', '阿娘喂…', '穩住穩住', '這把我很有感覺喔'];
+  var SEAT_COLORS = ['#f06292', '#3d9b7f', '#5aa9dd', '#9d7bd8'];
+
+  var state = {
+    mode: null, // single | host | guest
+    mySeat: 0, game: null, view: null,
+    nickname: localStorage.getItem('catmj-name') || '',
+    clientId: localStorage.getItem('catmj-client-id') || '',
+    mqtt: null, token: null, roomCode: null,
+    lobbySeats: [], // host: [{clientId,name,connected}] index=seat, null=empty/AI
+    guestSeat: null, lastHostSeen: 0, guestLastSeen: {},
+    chatHistory: [], unread: 0, chatOpen: false, lastChatAt: 0,
+    selectedTileIdx: -1, aiTimer: null, pingTimer: null,
+    musicOn: localStorage.getItem('catmj-music') !== '0',
+    sfxOn: localStorage.getItem('catmj-sfx') !== '0'
+  };
+  if (!state.clientId) {
+    state.clientId = 'c' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    localStorage.setItem('catmj-client-id', state.clientId);
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+
+  /* ---------------- audio: happy BGM + cute SFX (WebAudio synth) ---------------- */
+  var AC = null, masterGain = null, musicGain = null, bgmTimer = null, bgmStep = 0, nextNoteTime = 0;
+  function ensureAudio() {
+    if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+    try {
+      AC = new (window.AudioContext || window.webkitAudioContext)();
+      masterGain = AC.createGain(); masterGain.gain.value = 0.9; masterGain.connect(AC.destination);
+      musicGain = AC.createGain(); musicGain.gain.value = 0.16; musicGain.connect(masterGain);
+      if (state.musicOn) startBGM();
+    } catch (e) { /* no audio */ }
+  }
+  function tone(freq, t0, dur, type, vol, dest) {
+    if (!AC) return;
+    var o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'triangle'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(dest || masterGain);
+    o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+  // Original cheerful loop: C-major pentatonic melody + bouncy bass (8th notes, 132bpm)
+  var MEL = [523, 587, 659, 784, 659, 587, 523, 587, 659, 659, 587, 523, 440, 523, 587, 0,
+             523, 587, 659, 784, 880, 784, 659, 587, 659, 587, 523, 587, 523, 0, 0, 0,
+             440, 523, 587, 659, 587, 523, 440, 392, 440, 523, 587, 659, 784, 659, 587, 0,
+             659, 784, 880, 784, 659, 587, 523, 587, 440, 392, 440, 523, 523, 0, 0, 0];
+  var BASS = [131, 0, 196, 0, 175, 0, 196, 0, 131, 0, 196, 0, 147, 0, 196, 0,
+              131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 165, 0, 131, 0, 0, 0,
+              110, 0, 165, 0, 131, 0, 165, 0, 110, 0, 165, 0, 147, 0, 196, 0,
+              131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 131, 0, 131, 0, 0, 0];
+  function startBGM() {
+    if (!AC || bgmTimer) return;
+    bgmStep = 0; nextNoteTime = AC.currentTime + 0.1;
+    var spb = 60 / 132 / 2;
+    bgmTimer = setInterval(function () {
+      if (!state.musicOn) return;
+      while (nextNoteTime < AC.currentTime + 0.35) {
+        var m = MEL[bgmStep % 64], b = BASS[bgmStep % 64];
+        if (m) tone(m, nextNoteTime, spb * 1.7, 'triangle', 0.5, musicGain);
+        if (b) tone(b, nextNoteTime, spb * 1.8, 'sine', 0.65, musicGain);
+        if (bgmStep % 2 === 0) tone(1568, nextNoteTime, 0.05, 'sine', 0.05, musicGain);
+        nextNoteTime += spb; bgmStep++;
+      }
+    }, 120);
+  }
+  function sfx(kind) {
+    if (!AC || !state.sfxOn) return;
+    var t = AC.currentTime;
+    if (kind === 'discard') { tone(880, t, 0.09, 'sine', 0.25); tone(1320, t + 0.03, 0.08, 'sine', 0.15); }
+    else if (kind === 'draw') tone(1046, t, 0.08, 'sine', 0.14);
+    else if (kind === 'pong' || kind === 'chi') { tone(784, t, 0.12, 'triangle', 0.3); tone(1046, t + 0.08, 0.14, 'triangle', 0.3); }
+    else if (kind === 'kong') { [659, 784, 1046].forEach(function (f, i) { tone(f, t + i * 0.07, 0.16, 'triangle', 0.3); }); }
+    else if (kind === 'hu') { [523, 659, 784, 1046, 1318].forEach(function (f, i) { tone(f, t + i * 0.1, 0.3, 'triangle', 0.32); }); }
+    else if (kind === 'chat') tone(1568, t, 0.07, 'sine', 0.1);
+    else if (kind === 'click') tone(1175, t, 0.05, 'sine', 0.1);
+  }
+  function refreshToggles() {
+    [['toggle-music', state.musicOn, '音樂'], ['toggle-music-home', state.musicOn, '音樂'],
+     ['toggle-sfx', state.sfxOn, '音效'], ['toggle-sfx-home', state.sfxOn, '音效']].forEach(function (x) {
+      var el = $(x[0]); if (!el) return;
+      el.textContent = x[2] + '：' + (x[1] ? '開' : '關');
+      el.classList.toggle('off', !x[1]);
+    });
+  }
+  function toggleMusic() {
+    state.musicOn = !state.musicOn;
+    localStorage.setItem('catmj-music', state.musicOn ? '1' : '0');
+    ensureAudio(); if (state.musicOn) startBGM();
+    refreshToggles();
+  }
+  function toggleSfx() {
+    state.sfxOn = !state.sfxOn;
+    localStorage.setItem('catmj-sfx', state.sfxOn ? '1' : '0');
+    ensureAudio(); refreshToggles();
+  }
+
+  /* ---------------- cute cat avatars (inline SVG) ---------------- */
+  /* original comic human portraits: 0 主人 1 老婆 2 阿伯 3 阿弟 4 阿姨 */
+  function styleForName(name, fallback) {
+    if (!name) return fallback || 0;
+    if (name.indexOf('老婆') >= 0) return 1;
+    if (name.indexOf('阿伯') >= 0) return 2;
+    if (name.indexOf('阿弟') >= 0) return 3;
+    if (name.indexOf('阿姨') >= 0) return 4;
+    if (name.indexOf('主人') >= 0) return 0;
+    return fallback || 0;
+  }
+  function catSVG(styleIdx, size, name) {
+    var st = styleForName(name, styleIdx) % 5;
+    var skin = ['#ffd9b3', '#ffe3c2', '#f2c894', '#ffd9b3', '#ffe0bd'][st];
+    var shirt = ['#2456a6', '#c62828', '#7fb3d5', '#263238', '#8e44ad'][st];
+    var hair = '';
+    if (st === 0) hair = '<path d="M28 42 Q26 18 50 16 Q74 18 72 42 Q66 28 50 28 Q34 28 28 42Z" fill="#263238"/>';
+    else if (st === 1) hair = '<path d="M24 78 Q16 30 38 18 Q50 10 62 18 Q84 30 76 78 L64 78 Q70 44 62 34 Q50 26 38 34 Q30 44 36 78Z" fill="#212121"/>' +
+      '<circle cx="73" cy="56" r="3.4" fill="#f4b942"/>';
+    else if (st === 2) hair = '<path d="M28 40 Q30 20 50 19 Q70 20 72 40 Q64 29 50 29 Q36 29 28 40Z" fill="#616161"/>' +
+      '<path d="M34 66 Q50 76 66 66 L64 74 Q50 82 36 74Z" fill="#9e9e9e"/>';
+    else if (st === 3) hair = '<path d="M26 38 Q28 16 52 15 Q76 17 75 36 L88 40 Q90 46 82 46 L26 42Z" fill="#1565c0"/>' +
+      '<path d="M26 38 Q50 30 75 36 L75 42 L26 42Z" fill="#f5f5f5"/>';
+    else hair = '<circle cx="50" cy="15" r="9" fill="#4e342e"/>' +
+      '<path d="M28 42 Q27 20 50 19 Q73 20 72 42 Q65 29 50 29 Q35 29 28 42Z" fill="#4e342e"/>' +
+      '<circle cx="26" cy="58" r="3" fill="#f4b942"/><circle cx="74" cy="58" r="3" fill="#f4b942"/>';
+    var glasses = (st === 2 || st === 4)
+      ? '<g fill="rgba(255,255,255,.18)" stroke="#263238" stroke-width="3"><circle cx="39" cy="48" r="9.5"/><circle cx="61" cy="48" r="9.5"/><path d="M48.5 46 L51.5 46" fill="none"/></g>' : '';
+    var eyes = st === 1
+      ? '<path d="M32 48 Q39 43 46 48" fill="none" stroke="#263238" stroke-width="3.4" stroke-linecap="round"/>' +
+        '<ellipse cx="61" cy="48" rx="3.6" ry="4.6" fill="#263238"/><circle cx="62.4" cy="46.2" r="1.3" fill="#fff"/>'
+      : '<ellipse cx="39" cy="48" rx="3.6" ry="4.6" fill="#263238"/><ellipse cx="61" cy="48" rx="3.6" ry="4.6" fill="#263238"/>' +
+        '<circle cx="40.4" cy="46.2" r="1.3" fill="#fff"/><circle cx="62.4" cy="46.2" r="1.3" fill="#fff"/>';
+    var mouth = (st === 2 || st === 3)
+      ? '<path d="M36 60 Q50 74 64 60 Q50 66 36 60Z" fill="#7f1d1d"/><path d="M39 61.5 Q50 66 61 61.5 L59 65 Q50 68.5 41 65Z" fill="#fff"/>'
+      : '<path d="M38 60 Q50 71 62 60 Q50 65 38 60Z" fill="#e11d48"/>';
+    var extra = '';
+    if (st === 1) extra = '<path d="M40 78 Q50 84 60 78" fill="none" stroke="#f4b942" stroke-width="2.6"/><circle cx="50" cy="82" r="3" fill="#f4b942"/>';
+    else if (st === 2) extra = '<path d="M38 57 Q50 52 62 57 Q56 62 50 60 Q44 62 38 57Z" fill="#616161"/>';
+    else if (st === 0) extra = '<path d="M34 92 L66 92" stroke="#f4b942" stroke-width="3" stroke-linecap="round"/>';
+    else if (st === 4) extra = '<circle cx="50" cy="80" r="3.4" fill="#f4b942"/>';
+    return '<svg class="avatar" viewBox="4 0 92 100" width="' + (size || 48) + '" height="' + (size || 48) + '" aria-hidden="true">' +
+      '<defs><radialGradient id="pbg' + st + '" cx="50%" cy="35%"><stop offset="0%" stop-color="#fff3d6"/><stop offset="100%" stop-color="#f7c873"/></radialGradient></defs>' +
+      '<circle cx="50" cy="50" r="48" fill="url(#pbg' + st + ')" stroke="#b8860b" stroke-width="3"/>' +
+      '<path d="M14 100 Q18 78 50 76 Q82 78 86 100Z" fill="' + shirt + '"/>' +
+      '<path d="M42 76 L50 86 L58 76 L54 74 L50 79 L46 74Z" fill="#fff" opacity=".85"/>' +
+      '<rect x="43" y="64" width="14" height="14" rx="5" fill="' + skin + '"/>' +
+      '<ellipse cx="50" cy="47" rx="25" ry="27" fill="' + skin + '"/>' +
+      '<ellipse cx="25" cy="50" rx="4.5" ry="6.5" fill="' + skin + '"/><ellipse cx="75" cy="50" rx="4.5" ry="6.5" fill="' + skin + '"/>' +
+      hair + eyes + glasses +
+      '<path d="M32 40 Q39 36.5 46 40 M54 40 Q61 36.5 68 40" fill="none" stroke="#4e342e" stroke-width="3" stroke-linecap="round"/>' +
+      '<path d="M50 50 Q47.5 56.5 51.5 57.5" fill="none" stroke="#d99a63" stroke-width="2.2" stroke-linecap="round"/>' +
+      mouth + extra +
+      '<ellipse cx="33" cy="58" rx="5" ry="3" fill="#ff9e9e" opacity=".65"/><ellipse cx="67" cy="58" rx="5" ry="3" fill="#ff9e9e" opacity=".65"/>' +
+      '</svg>';
+  }
+  function pawSVG() {
+    return '<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="#dff5e3" stroke-width="2"><path d="M20 5 L33 20 L20 35 L7 20Z"/><path d="M20 13 L26 20 L20 27 L14 20Z"/></g></svg>';
+  }
+
+  /* ---------------- tile faces ---------------- */
+  var PIP_POS = {
+    1: [[50, 50]], 2: [[50, 26], [50, 74]],
+    3: [[26, 24], [50, 50], [74, 76]],
+    4: [[28, 26], [72, 26], [28, 74], [72, 74]],
+    5: [[26, 24], [74, 24], [50, 50], [26, 76], [74, 76]],
+    6: [[28, 20], [72, 20], [28, 50], [72, 50], [28, 80], [72, 80]],
+    7: [[24, 18], [50, 14], [76, 18], [28, 52], [72, 52], [28, 82], [72, 82]],
+    8: [[28, 16], [72, 16], [28, 39], [72, 39], [28, 62], [72, 62], [28, 85], [72, 85]],
+    9: [[22, 20], [50, 20], [78, 20], [22, 50], [50, 50], [78, 50], [22, 80], [50, 80], [78, 80]]
+  };
+  function tileFace(t) {
+    if (t < 9) return '<div class="face c-dark">' + '一二三四五六七八九'[t] + '</div><div class="face c-red">萬</div>';
+    if (t < 27) {
+      var suit = t < 18 ? 'pin' : 'sou', n = t % 9 + 1;
+      var colors = ['#2563eb', '#15803d', '#dc2626'];
+      // tall viewBox matching tile aspect so pips fill the face instead of shrinking
+      var items = PIP_POS[n].map(function (p, i) {
+        var x = p[0] * 0.84, y = p[1] * 1.12, col = colors[i % 3];
+        if (suit === 'pin') {
+          var r = n === 1 ? 26 : (n <= 3 ? 16 : (n <= 6 ? 12.5 : 9.8));
+          return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="#fff" stroke="' + col + '" stroke-width="6.5"/>' +
+                 '<circle cx="' + x + '" cy="' + y + '" r="' + (r * 0.52) + '" fill="none" stroke="' + colors[(i + 1) % 3] + '" stroke-width="4.5"/>' +
+                 '<circle cx="' + x + '" cy="' + y + '" r="' + (r * 0.24) + '" fill="' + col + '"/>';
+        }
+        var w = n >= 7 ? 14.5 : 17, h = n === 8 ? 24 : (n >= 7 ? 28 : 36);
+        var fill = i % 2 ? '#16a34a' : '#22c55e';
+        return '<g transform="translate(' + x + ',' + y + ')">' +
+          '<rect x="' + (-w / 2) + '" y="' + (-h / 2) + '" width="' + w + '" height="' + h + '" rx="' + (w / 2) + '" fill="' + fill + '" stroke="#14532d" stroke-width="2.4"/>' +
+          '<rect x="' + (-w / 2) + '" y="-3" width="' + w + '" height="6" fill="#dc2626"/>' +
+          '<rect x="-2.2" y="' + (-h / 2 + 3) + '" width="4.4" height="' + (h - 6) + '" rx="2.2" fill="#bbf7d0" opacity=".8"/></g>';
+      }).join('');
+      if (suit === 'sou' && n === 1)
+        items = '<g transform="translate(42,56)"><path d="M-6 34 Q-26 46 -30 52 Q-12 50 -2 40Z" fill="#2563eb"/>' +
+          '<ellipse rx="21" ry="30" fill="#22c55e" stroke="#14532d" stroke-width="2.6"/>' +
+          '<ellipse cx="-3" cy="8" rx="12" ry="19" fill="#fef9c3"/>' +
+          '<circle cy="-32" r="14" fill="#16a34a" stroke="#14532d" stroke-width="2.4"/>' +
+          '<circle cx="4.5" cy="-35" r="3.4" fill="#fff"/><circle cx="5.2" cy="-35" r="1.8" fill="#111"/>' +
+          '<path d="M13 -30 L27 -25 L13 -20Z" fill="#f59e0b"/>' +
+          '<path d="M-17 -2 Q0 12 17 -2" stroke="#dc2626" stroke-width="5" fill="none" stroke-linecap="round"/></g>';
+      return '<div class="pips"><svg viewBox="0 0 84 112" preserveAspectRatio="xMidYMid meet">' + items + '</svg></div>';
+    }
+    if (t < 31) return '<div class="face c-dark" style="font-size:1.55em">' + MJ.WINDS[t - 27] + '</div>';
+    if (t === 31) return '<div class="face c-red" style="font-size:1.55em">中</div>';
+    if (t === 32) return '<div class="face c-green" style="font-size:1.55em">發</div>';
+    if (t === 33) return '<div class="face c-blue" style="font-size:1.55em">白</div>';
+    var fl = ['春', '夏', '秋', '冬', '梅', '蘭', '菊', '竹'][t - 34];
+    return '<div class="face ' + (t < 38 ? 'c-red' : 'c-green') + '" style="font-size:1.3em">' + fl + '</div><div class="sub c-dark">花</div>';
+  }
+  function tileHTML(t, cls, extra) {
+    return '<div class="tile ' + (cls || '') + '" ' + (extra || '') + ' title="' + MJ.tileName(t) + '">' + tileFace(t) + '</div>';
+  }
+  function meldHTML(m) {
+    var tiles = m.tiles.map(function (t, i) {
+      if (m.type === 'ankong' && (i === 0 || i === 3))
+        return '<div class="tile-back" style="width:21px;height:29px">' + pawSVG() + '</div>';
+      return tileHTML(t, 'sz-meld');
+    }).join('');
+    return '<div class="meld">' + tiles + '</div>';
+  }
+  function flowersHTML(flowers) {
+    if (!flowers.length) return '';
+    return '<div class="flowers">' + flowers.map(function (t) { return tileHTML(t, 'sz-meld'); }).join('') + '</div>';
+  }
+  function backsHTML(n, vertical) {
+    var out = '';
+    for (var i = 0; i < n; i++) out += '<div class="tile-back">' + pawSVG() + '</div>';
+    return '<div class="backs">' + out + '</div>';
+  }
+  function plateHTML(p, seat, view) {
+    var turn = view.current === seat && (view.phase === 'discard');
+    var off = !p.isAI && p.connected === false;
+    return '<div class="nameplate' + (turn ? ' turn' : '') + '">' +
+      '<span class="wind' + (p.isDealer ? ' dealer' : '') + '">' + MJ.WINDS[p.seatWind] + '</span>' +
+      '<span>' + esc(p.name) + (p.isDealer ? '・莊' : '') + (off ? '（離線）' : '') + '</span>' +
+      '<span class="score">' + p.score + ' 分</span></div>';
+  }
+
+  /* ---------------- rendering ---------------- */
+  function showScreen(id) {
+    ['home', 'lobby', 'game'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
+  }
+  function render() {
+    var v = state.view;
+    if (!v) return;
+    showScreen('game');
+    $('round-info').textContent = MJ.WINDS[v.prevailingWind] + '風圈・第 ' + v.handNumber + ' 局' +
+      (v.dealerStreak ? '・連莊 ' + v.dealerStreak : '');
+    $('pw-char').textContent = MJ.WINDS[v.prevailingWind];
+    $('remain').textContent = '剩 ' + v.wallRemaining + ' 張';
+    $('dealer-info').textContent = '莊家 ' + v.players[v.dealer].name;
+    var rel = function (offset) { return (state.mySeat + offset) % 4; };
+    var top = rel(2), left = rel(3), right = rel(1);
+    // top opponent
+    var tp = v.players[top];
+    $('opp-top').innerHTML = catSVG(top + 1, 64, tp.name) + plateHTML(tp, top, v) +
+      '<div class="opp-stack">' + backsHTML(Math.min(tp.handCount, 14)) +
+      '<div class="melds">' + tp.melds.map(meldHTML).join('') + flowersHTML(tp.flowers) + '</div></div>';
+    [ ['opp-left', left], ['opp-right', right] ].forEach(function (pair) {
+      var p = v.players[pair[1]];
+      $(pair[0]).innerHTML = catSVG(pair[1] + 1, 68, p.name) + plateHTML(p, pair[1], v) +
+        backsHTML(Math.min(p.handCount, 12), true) +
+        '<div class="melds">' + p.melds.map(meldHTML).join('') + flowersHTML(p.flowers) + '</div>';
+    });
+    // discard pools
+    var poolMap = [['pool-bottom', state.mySeat], ['pool-right', right], ['pool-top', top], ['pool-left', left]];
+    poolMap.forEach(function (pair) {
+      var p = v.players[pair[1]];
+      $(pair[0]).innerHTML = p.discards.map(function (t, i) {
+        var isLast = v.lastDiscard && v.lastDiscard.from === pair[1] && i === p.discards.length - 1;
+        return tileHTML(t, 'sz-pool' + (isLast ? ' last' : ''));
+      }).join('');
+    });
+    var ld = $('last-discard');
+    if (v.lastDiscard && (v.phase === 'claim')) {
+      ld.classList.remove('hidden');
+      ld.innerHTML = '<span class="cap">' + esc(v.players[v.lastDiscard.from].name) + ' 打出</span>' +
+        tileHTML(v.lastDiscard.tile, 'sz-big last');
+    } else ld.classList.add('hidden');
+    // status
+    var status = '';
+    if (v.phase === 'over' && v.settlement) status = v.settlement.type === 'draw' ? '流局了，莊家連莊' :
+      esc(v.players[v.settlement.winner].name) + (v.settlement.selfDraw ? ' 自摸！' : ' 胡牌！');
+    else if (v.phase === 'matchOver') status = '比賽結束，看看誰是歡樂麻將王';
+    else if (v.claimOptions) status = '有人打出 <span class="hl">' + MJ.tileName(v.claimTile) + '</span>，你要嗎？';
+    else if (v.myTurn) status = '輪到你了，點一張牌再點一次打出';
+    else if (v.phase === 'claim' || v.phase === 'robkong') status = '等大家決定要不要…';
+    else status = '輪到 ' + esc(v.players[v.current].name) + ' 出牌';
+    if (v.lastEvent && v.lastEvent.text && v.phase !== 'over')
+      status = esc(v.lastEvent.text) + '・' + status;
+    $('status-line').innerHTML = status;
+    // own area
+    var me = v.players[state.mySeat];
+    $('own-avatar').innerHTML = catSVG(state.mySeat, 56, me.name);
+    $('own-plate').innerHTML = plateHTML(me, state.mySeat, v);
+    $('own-melds').innerHTML = me.melds.map(meldHTML).join('') + flowersHTML(me.flowers);
+    var hint = $('wait-hint');
+    if (v.waitHint && v.waitHint.length && v.phase === 'discard') {
+      hint.innerHTML = '<span>聽牌等：</span>' + v.waitHint.slice(0, 6).map(function (w) {
+        return tileHTML(w.tile, 'sz-wait') + '<span>×' + w.remaining + '</span>';
+      }).join('');
+    } else hint.innerHTML = '';
+    renderHand(v);
+    renderActions(v);
+    if ((v.phase === 'over' || v.phase === 'matchOver') && v.settlement) showSettlement(v);
+    else $('settle-overlay').classList.add('hidden');
+  }
+  function renderHand(v) {
+    var hand = v.myHand.slice();
+    var drawnIdx = -1;
+    if (v.drawnTile !== null && v.myTurn) {
+      drawnIdx = hand.lastIndexOf(v.drawnTile);
+      if (drawnIdx >= 0) { hand.splice(drawnIdx, 1); hand.push(v.drawnTile); drawnIdx = hand.length - 1; }
+    }
+    state.renderedHand = hand;
+    $('hand').innerHTML = hand.map(function (t, i) {
+      return tileHTML(t, 'sz-hand' + (i === drawnIdx ? ' drawn' : '') +
+        (i === state.selectedTileIdx ? ' selected' : ''), 'data-idx="' + i + '"');
+    }).join('');
+    Array.prototype.forEach.call($('hand').children, function (el) {
+      el.addEventListener('click', function () { onTileTap(Number(el.getAttribute('data-idx'))); });
+    });
+  }
+  function renderActions(v) {
+    var bar = $('action-bar'), html = '';
+    $('chi-options').classList.add('hidden');
+    if (v.claimOptions) {
+      var o = v.claimOptions;
+      html += '<button class="act-btn act-chi" data-act="chi" ' + (o.chi ? '' : 'disabled') + '>吃牌</button>';
+      html += '<button class="act-btn act-pong" data-act="pong" ' + (o.pong ? '' : 'disabled') + '>碰牌</button>';
+      html += '<button class="act-btn act-kong" data-act="kong" ' + (o.kong ? '' : 'disabled') + '>槓牌</button>';
+      html += '<button class="act-btn act-hu' + (o.hu ? ' ready' : '') + '" data-act="hu" ' + (o.hu ? '' : 'disabled') + '>胡牌</button>';
+      html += '<button class="act-btn act-pass" data-act="pass">不要</button>';
+    } else if (v.myTurn) {
+      var so = v.selfOptions || {};
+      if (so.hu) html += '<button class="act-btn act-hu ready" data-act="selfhu">自摸</button>';
+      (so.ankong || []).forEach(function (t) {
+        html += '<button class="act-btn act-kong" data-act="ankong" data-tile="' + t + '">暗槓</button>';
+      });
+      (so.addkong || []).forEach(function (idx) {
+        html += '<button class="act-btn act-kong" data-act="addkong" data-idx="' + idx + '">加槓</button>';
+      });
+      if (state.selectedTileIdx >= 0)
+        html += '<button class="act-btn act-discard" data-act="discard">打出這張</button>';
+      else html += '<span class="rail-hint">點一張手牌</span>';
+    } else if (state.mode === 'host' && v.phase !== 'over') {
+      // host can convert disconnected human seats to AI
+      v.players.forEach(function (p, i) {
+        if (i !== 0 && !p.isAI && p.connected === false)
+          html += '<button class="small-btn" data-act="toai" data-seat="' + i + '">' + esc(p.name) + ' 離線，改由 AI 代打</button>';
+      });
+    }
+    bar.innerHTML = html;
+    Array.prototype.forEach.call(bar.querySelectorAll('button'), function (btn) {
+      btn.addEventListener('click', function () { onActionButton(btn); });
+    });
+  }
+  function onTileTap(idx) {
+    ensureAudio(); sfx('click');
+    var v = state.view;
+    if (!v || !v.myTurn) return;
+    if (state.selectedTileIdx === idx) {
+      var tile = state.renderedHand[idx];
+      state.selectedTileIdx = -1;
+      sendAction({ kind: 'discard', tile: tile });
+    } else {
+      state.selectedTileIdx = idx;
+      render();
+    }
+  }
+  function onActionButton(btn) {
+    ensureAudio(); sfx('click');
+    var act = btn.getAttribute('data-act'), v = state.view;
+    if (act === 'discard') {
+      var tile = state.renderedHand[state.selectedTileIdx];
+      state.selectedTileIdx = -1;
+      sendAction({ kind: 'discard', tile: tile });
+    } else if (act === 'selfhu') sendAction({ kind: 'selfhu' });
+    else if (act === 'ankong') sendAction({ kind: 'ankong', tile: Number(btn.getAttribute('data-tile')) });
+    else if (act === 'addkong') sendAction({ kind: 'addkong', meldIdx: Number(btn.getAttribute('data-idx')) });
+    else if (act === 'chi') {
+      var options = v.claimOptions.chi;
+      if (options.length === 1) sendAction({ kind: 'chi', chiTiles: options[0] });
+      else {
+        var box = $('chi-options');
+        box.classList.remove('hidden');
+        box.innerHTML = options.map(function (pr, i) {
+          return '<button class="chi-opt" data-i="' + i + '">' +
+            tileHTML(pr[0], 'sz-meld') + tileHTML(v.claimTile, 'sz-meld last') + tileHTML(pr[1], 'sz-meld') + '</button>';
+        }).join('');
+        Array.prototype.forEach.call(box.children, function (el) {
+          el.addEventListener('click', function () {
+            sendAction({ kind: 'chi', chiTiles: options[Number(el.getAttribute('data-i'))] });
+          });
+        });
+      }
+    }
+    else if (act === 'pong' || act === 'kong' || act === 'hu' || act === 'pass')
+      sendAction({ kind: act });
+    else if (act === 'toai') convertSeatToAI(Number(btn.getAttribute('data-seat')));
+  }
+
+  function showSettlement(v) {
+    var s = v.settlement, card = $('settle-card'), html = '';
+    if (v.phase === 'matchOver') {
+      var ranked = v.players.map(function (p, i) { return { p: p, i: i }; })
+        .sort(function (a, b) { return b.p.score - a.p.score; });
+      html += '<h2>比賽結束</h2><div style="text-align:center">' + catSVG(ranked[0].i, 84, ranked[0].p.name) +
+        '<div style="font-weight:900;font-size:1.15rem">歡樂麻將王：' + esc(ranked[0].p.name) + '</div></div>';
+      html += ranked.map(function (r, i) {
+        return '<div class="pay-row"><span>第 ' + (i + 1) + ' 名 ' + esc(r.p.name) + '</span><span>' + r.p.score + ' 分</span></div>';
+      }).join('');
+    } else if (s.type === 'draw') {
+      html += '<h2>流局</h2><p class="waiting-note">牌摸完了，這局不算分，莊家連莊再打一局。</p>';
+    } else {
+      var winner = v.players[s.winner];
+      html += '<h2>' + esc(winner.name) + (s.selfDraw ? ' 自摸！' : ' 胡牌！') + '</h2>';
+      html += '<div style="text-align:center">' + catSVG(s.winner, 72, winner.name) + '</div>';
+      html += '<div class="settle-hand">' + s.hand.map(function (t) {
+        return tileHTML(t, t === s.winTile ? 'last' : '');
+      }).join('') + '</div>';
+      if (s.melds.length) html += '<div class="melds">' + s.melds.map(meldHTML).join('') + '</div>';
+      if (s.flowers.length) html += '<div class="melds">' + flowersHTML(s.flowers) + '</div>';
+      html += '<table class="tai-table">' + s.items.map(function (it) {
+        return '<tr><td>' + esc(it.name) + '</td><td>' + it.tai + ' 台</td></tr>';
+      }).join('') + '<tr><td><b>合計（底 100＋每台 20）</b></td><td>' + s.totalTai + ' 台・' + s.amount + ' 分</td></tr></table>';
+      html += v.players.map(function (p, i) {
+        var pay = s.payments[i];
+        return '<div class="pay-row"><span>' + esc(p.name) + '</span><span class="' +
+          (pay > 0 ? 'plus' : pay < 0 ? 'minus' : '') + '">' + (pay > 0 ? '+' : '') + pay +
+          '（共 ' + p.score + '）</span></div>';
+      }).join('');
+    }
+    if (state.mode === 'guest') {
+      html += '<p class="waiting-note">等房主開始下一局喔…</p>';
+    } else if (v.phase === 'matchOver') {
+      html += '<button class="btn btn-pink" id="btn-rematch">再來一場</button>' +
+              '<button class="btn btn-cream" id="btn-settle-home">回首頁</button>';
+    } else {
+      html += '<button class="btn btn-pink" id="btn-next-hand">下一局</button>';
+    }
+    card.innerHTML = html;
+    $('settle-overlay').classList.remove('hidden');
+    var nb = $('btn-next-hand');
+    if (nb) nb.addEventListener('click', function () { ensureAudio(); hostNextHand(); });
+    var rb = $('btn-rematch');
+    if (rb) rb.addEventListener('click', function () { ensureAudio(); hostRematch(); });
+    var hb = $('btn-settle-home');
+    if (hb) hb.addEventListener('click', leaveToHome);
+  }
+  var RULES_HTML =
+    '<b>怎麼玩</b>：台灣 16 張麻將，每人 16 張、莊家 17 張，湊滿 5 組面子＋1 對將眼就胡牌。' +
+    '上家打出的牌可以「吃」，任何人打出的牌可以「碰／槓／胡」，優先順序是胡＞碰槓＞吃；' +
+    '兩個人同時胡時，離放槍者最近的人胡。摸到花牌會自動補花，槓牌後會補摸一張。加槓的牌可以被搶槓胡。' +
+    '牌摸完沒人胡就是流局，莊家連莊。<br>' +
+    '<b>模式</b>：單人跟阿伯、阿弟、阿姨開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
+    '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。邀請連結裡有長密鑰，沒拿到連結的人進不來；' +
+    '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。<br>' +
+    '<b>計分</b>：虛擬分數，底 100 分、每台 20 分。自摸三家都付，放槍只有放槍的人付。' +
+    '台數：莊家 1、連莊每連 1、自摸 1、門清 1、門清自摸 3、平胡 2、碰碰胡 4、混一色 4、清一色 8、字一色 8、' +
+    '三元刻每組 1、小三元 4、大三元 8、圈風刻 1、門風刻 1、正花每張 1、花槓 2、全求人 2、半求人 1、' +
+    '獨聽 1、海底撈月 1、河底撈魚 1、槓上開花 1、搶槓 1。結算時會逐項列出來。';
+
+  /* ---------------- chat ---------------- */
+  function appendChat(msg, silent) {
+    state.chatHistory.push(msg);
+    if (state.chatHistory.length > 120) state.chatHistory.shift();
+    var hist = $('chat-history');
+    var div = document.createElement('div');
+    div.className = 'chat-msg';
+    div.innerHTML = catSVG(msg.seat, 32, msg.name) +
+      '<div class="bubble"><div class="who" style="color:' + SEAT_COLORS[msg.seat % 4] + '">' +
+      esc(msg.name) + '</div>' + esc(msg.text) + '</div>';
+    hist.appendChild(div);
+    hist.scrollTop = hist.scrollHeight;
+    showBubble(msg);
+    if (!state.chatOpen && msg.seat !== state.mySeat && !silent) {
+      state.unread++;
+      var badge = $('chat-badge');
+      badge.textContent = state.unread; badge.classList.remove('hidden');
+    }
+    if (!silent && msg.seat !== state.mySeat) sfx('chat');
+  }
+  function showBubble(msg) {
+    var box = $('bubbles');
+    var relPos = (msg.seat - state.mySeat + 4) % 4;
+    var cls = ['bubble-bottom', 'bubble-right', 'bubble-top', 'bubble-left'][relPos];
+    var old = box.querySelector('.' + cls);
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.className = 'bubble-pop ' + cls;
+    el.textContent = msg.text;
+    box.appendChild(el);
+    setTimeout(function () { el.remove(); }, 3600);
+  }
+  function sendChat(text) {
+    text = String(text || '').trim().slice(0, 80);
+    if (!text) return;
+    var now = Date.now();
+    if (now - state.lastChatAt < 600) { toast('說太快了，休息一下下'); return; }
+    state.lastChatAt = now;
+    var myName = state.view ? state.view.players[state.mySeat].name : state.nickname;
+    var msg = { seat: state.mySeat, name: myName, text: text, ts: now };
+    appendChat(msg);
+    if (state.mode === 'host') relayChat(msg, null);
+    else if (state.mode === 'guest') mqttPublish(topicToHost(), { type: 'chat', clientId: state.clientId, text: text });
+    else maybeAIReply();
+  }
+  function relayChat(msg, exceptClientId) {
+    state.lobbySeats.forEach(function (s, seat) {
+      if (s && seat !== 0 && s.clientId !== exceptClientId)
+        mqttPublish(topicGuest(s.clientId), { type: 'chat', msg: msg });
+    });
+  }
+  function maybeAIReply() {
+    if (Math.random() < 0.45) return;
+    setTimeout(function () {
+      if (!state.view || state.mode !== 'single') return;
+      var aiSeats = [1, 2, 3].filter(function (s) { return state.view.players[s].isAI; });
+      var seat = aiSeats[Math.floor(Math.random() * aiSeats.length)];
+      appendChat({ seat: seat, name: state.view.players[seat].name,
+        text: AI_LINES[Math.floor(Math.random() * AI_LINES.length)], ts: Date.now() });
+    }, 900 + Math.random() * 1200);
+  }
+
+  /* ---------------- host / single-player driver ---------------- */
+  function applyAction(seat, action) {
+    var g = state.game;
+    if (!g) return false;
+    var ok = false;
+    if (action.kind === 'discard') ok = g.discard(seat, action.tile);
+    else if (action.kind === 'selfhu') ok = g.declareSelfHu(seat);
+    else if (action.kind === 'ankong') ok = g.declareAnkong(seat, action.tile);
+    else if (action.kind === 'addkong') ok = g.declareAddkong(seat, action.meldIdx);
+    else ok = g.respondClaim(seat, action);
+    if (ok) {
+      afterStateChange();
+      pumpAI();
+    }
+    return ok;
+  }
+  function sendAction(action) {
+    if (state.mode === 'guest') {
+      mqttPublish(topicToHost(), { type: 'action', clientId: state.clientId, action: action });
+      // optimistic: clear claim buttons locally until host view arrives
+      if (state.view && state.view.claimOptions) { state.view.claimOptions = null; render(); }
+    } else {
+      applyAction(state.mySeat, action);
+    }
+  }
+  function afterStateChange() {
+    var g = state.game;
+    if (g.lastEvent) {
+      var t = g.lastEvent.type;
+      if (t === 'discard') sfx('discard');
+      else if (t === 'pong' || t === 'chi') sfx('pong');
+      else if (t === 'kong') sfx('kong');
+      else if (t === 'hu') sfx('hu');
+      else if (t === 'draw') sfx('draw');
+    }
+    state.view = g.viewFor(state.mySeat);
+    render();
+    if (state.mode === 'host') broadcastViews();
+  }
+  function pumpAI() {
+    clearTimeout(state.aiTimer);
+    var g = state.game;
+    if (!g || g.phase === 'over' || g.phase === 'matchOver') return;
+    var needsAI = false;
+    if (g.phase === 'claim' || g.phase === 'robkong') {
+      needsAI = Object.keys(g.claimOptions).some(function (s) {
+        return g.players[s].isAI && !g.claimResponses[s];
+      });
+    } else if (g.phase === 'discard' && g.players[g.current].isAI) needsAI = true;
+    if (!needsAI) return;
+    state.aiTimer = setTimeout(function () {
+      if (MJ.stepAI(g)) { afterStateChange(); pumpAI(); }
+    }, 620);
+  }
+  function convertSeatToAI(seat) {
+    var g = state.game;
+    if (!g || seat === 0) return;
+    g.players[seat].isAI = true;
+    toast(g.players[seat].name + ' 改由 AI 代打');
+    if (state.lobbySeats[seat]) state.lobbySeats[seat].converted = true;
+    afterStateChange(); pumpAI();
+  }
+  function hostNextHand() {
+    var g = state.game;
+    if (!g) return;
+    $('settle-overlay').classList.add('hidden');
+    var r = g.nextHand();
+    if (r === 'matchOver') { state.view = g.viewFor(state.mySeat); render(); if (state.mode === 'host') broadcastViews(); }
+    else { afterStateChange(); pumpAI(); }
+  }
+  function hostRematch() {
+    var old = state.game;
+    var players = old.players.map(function (p) { return { name: p.name, isAI: p.isAI }; });
+    state.game = new MJ.Game({ players: players, roundsTotal: old.roundsTotal });
+    state.game.players.forEach(function (p, i) { p.connected = old.players[i].connected; });
+    $('settle-overlay').classList.add('hidden');
+    state.game.startHand();
+    afterStateChange(); pumpAI();
+  }
+  function startSingle() {
+    ensureAudio();
+    state.mode = 'single'; state.mySeat = 0;
+    var name = $('nickname').value.trim() || '主人';
+    saveNickname(name);
+    state.game = new MJ.Game({
+      roundsTotal: Number($('match-length').value),
+      players: [{ name: name, isAI: false }].concat(AI_NAMES.map(function (n) { return { name: n, isAI: true }; }))
+    });
+    state.game.startHand();
+    state.chatHistory = []; $('chat-history').innerHTML = '';
+    afterStateChange(); pumpAI();
+    toast('單人開打！跟阿伯、阿弟、阿姨開打');
+  }
+  function saveNickname(name) {
+    state.nickname = name;
+    localStorage.setItem('catmj-name', name);
+  }
+
+  /* ---------------- MQTT multiplayer ---------------- */
+  var BROKER = 'wss://broker.emqx.io:8084/mqtt';
+  function topicBase() { return 'catmj/' + state.token; }
+  function topicToHost() { return topicBase() + '/tohost'; }
+  function topicGuest(clientId) { return topicBase() + '/guest/' + clientId; }
+  function mqttPublish(topic, obj) {
+    if (state.mqtt && state.mqtt.connected)
+      state.mqtt.publish(topic, JSON.stringify(obj), { qos: 1 });
+  }
+  function mqttConnect(onReady) {
+    if (typeof mqtt === 'undefined') { toast('連線元件載入失敗，請檢查網路後重新整理'); return; }
+    if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} }
+    var client = mqtt.connect(BROKER, {
+      clientId: 'catmj-' + state.clientId + '-' + Math.random().toString(36).slice(2, 6),
+      clean: true, reconnectPeriod: 2500, connectTimeout: 12000
+    });
+    state.mqtt = client;
+    client.on('connect', function () { onReady && onReady(); });
+    client.on('message', function (topic, payload) {
+      var msg;
+      try { msg = JSON.parse(payload.toString()); } catch (e) { return; }
+      if (state.mode === 'host') hostOnMessage(msg);
+      else if (state.mode === 'guest') guestOnMessage(msg);
+    });
+    client.on('error', function () { /* reconnect handles it */ });
+  }
+  function randomToken() {
+    var a = new Uint8Array(18);
+    (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a)
+      : a.forEach(function (_, i) { a[i] = Math.floor(Math.random() * 256); });
+    return Array.from(a).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  }
+  function inviteLink() {
+    var base = location.origin && location.origin !== 'null'
+      ? location.origin + location.pathname : location.href.split('?')[0];
+    return base + '?room=' + state.roomCode + '&k=' + state.token;
+  }
+  function startHost() {
+    ensureAudio();
+    var name = $('nickname').value.trim() || '主人';
+    saveNickname(name);
+    state.mode = 'host'; state.mySeat = 0;
+    state.token = randomToken();
+    state.roomCode = String(Math.floor(100000 + Math.random() * 900000));
+    state.lobbySeats = [{ clientId: state.clientId, name: name, connected: true }, null, null, null];
+    state.chatHistory = []; $('chat-history').innerHTML = '';
+    showScreen('lobby');
+    $('host-tools').classList.remove('hidden');
+    $('guest-wait-note').classList.add('hidden');
+    $('lobby-title').textContent = '等待大家進房間';
+    $('invite-link').value = inviteLink();
+    $('room-code').textContent = state.roomCode;
+    renderLobby();
+    mqttConnect(function () {
+      state.mqtt.subscribe(topicToHost(), { qos: 1 });
+      toast('房間開好了，把邀請連結傳給大家');
+    });
+    startHostWatchdog();
+  }
+  function renderLobby() {
+    var html = state.lobbySeats.map(function (s, i) {
+      var label, st;
+      if (s) { label = s.name + (i === 0 ? '（房主）' : ''); st = s.connected ? '已加入' : '離線中'; }
+      else { label = AI_NAMES[i - 1] || 'AI'; st = '空位，開始後由 AI 補'; }
+      return '<div class="seat-row">' + catSVG(i, 48, label) +
+        '<div class="who">' + esc(label) + '</div><div class="st">' + st + '</div></div>';
+    }).join('');
+    $('seat-list').innerHTML = html;
+  }
+  function lobbyPayload() {
+    return {
+      type: 'lobby', roomCode: state.roomCode,
+      seats: state.lobbySeats.map(function (s, i) {
+        return s ? { name: s.name, connected: s.connected, isHost: i === 0 }
+                 : { name: AI_NAMES[i - 1] || 'AI', ai: true };
+      })
+    };
+  }
+  function broadcastLobby() {
+    renderLobby();
+    state.lobbySeats.forEach(function (s, i) {
+      if (s && i !== 0) mqttPublish(topicGuest(s.clientId), lobbyPayload());
+    });
+  }
+  function broadcastViews() {
+    var g = state.game;
+    if (!g) return;
+    state.lobbySeats.forEach(function (s, seat) {
+      if (s && seat !== 0 && !s.converted)
+        mqttPublish(topicGuest(s.clientId), { type: 'view', view: g.viewFor(seat) });
+    });
+  }
+  function seatOfClient(clientId) {
+    for (var i = 0; i < 4; i++)
+      if (state.lobbySeats[i] && state.lobbySeats[i].clientId === clientId) return i;
+    return -1;
+  }
+  function hostOnMessage(msg) {
+    if (!msg || !msg.clientId) return;
+    if (msg.type === 'join') {
+      var seat = seatOfClient(msg.clientId);
+      if (seat < 0) {
+        seat = state.lobbySeats.findIndex(function (s) { return !s; });
+        if (seat < 0) {
+          mqttPublish(topicGuest(msg.clientId), { type: 'full' });
+          return;
+        }
+        var name = String(msg.name || '客人').slice(0, 10);
+        if (seat === 1 && (!msg.name || msg.name === '主人')) name = '老婆';
+        state.lobbySeats[seat] = { clientId: msg.clientId, name: name, connected: true };
+        toast(name + ' 進房間了');
+        sfx('pong');
+      } else {
+        state.lobbySeats[seat].connected = true;
+        if (state.game) state.game.players[seat].connected = true;
+      }
+      state.guestLastSeen[msg.clientId] = Date.now();
+      mqttPublish(topicGuest(msg.clientId), {
+        type: 'welcome', seat: seat, roomCode: state.roomCode,
+        chatHistory: state.chatHistory.slice(-40)
+      });
+      broadcastLobby();
+      if (state.game) {
+        mqttPublish(topicGuest(msg.clientId), { type: 'view', view: state.game.viewFor(seat) });
+        afterStateChange();
+      }
+    } else if (msg.type === 'ping') {
+      state.guestLastSeen[msg.clientId] = Date.now();
+      var s2 = seatOfClient(msg.clientId);
+      if (s2 > 0 && !state.lobbySeats[s2].connected) {
+        state.lobbySeats[s2].connected = true;
+        if (state.game) { state.game.players[s2].connected = true; afterStateChange(); }
+        broadcastLobby();
+      }
+      mqttPublish(topicGuest(msg.clientId), { type: 'pong' });
+    } else if (msg.type === 'action') {
+      var s3 = seatOfClient(msg.clientId);
+      if (s3 > 0 && state.game && !state.lobbySeats[s3].converted)
+        applyAction(s3, msg.action || {});
+    } else if (msg.type === 'chat') {
+      var s4 = seatOfClient(msg.clientId);
+      if (s4 < 0) return;
+      var text = String(msg.text || '').trim().slice(0, 80);
+      if (!text) return;
+      var chatMsg = { seat: s4, name: state.lobbySeats[s4].name, text: text, ts: Date.now() };
+      appendChat(chatMsg);
+      relayChat(chatMsg, msg.clientId);
+    } else if (msg.type === 'leave') {
+      var s5 = seatOfClient(msg.clientId);
+      if (s5 > 0) {
+        if (!state.game) { state.lobbySeats[s5] = null; broadcastLobby(); }
+        else {
+          state.lobbySeats[s5].connected = false;
+          state.game.players[s5].connected = false;
+          afterStateChange();
+        }
+      }
+    }
+  }
+  function startHostWatchdog() {
+    clearInterval(state.pingTimer);
+    state.pingTimer = setInterval(function () {
+      if (state.mode !== 'host') return;
+      var now = Date.now(), changed = false;
+      state.lobbySeats.forEach(function (s, seat) {
+        if (s && seat !== 0 && s.connected && now - (state.guestLastSeen[s.clientId] || 0) > 14000) {
+          s.connected = false; changed = true;
+          if (state.game) state.game.players[seat].connected = false;
+          toast(s.name + ' 好像離線了');
+        }
+      });
+      if (changed) { broadcastLobby(); if (state.game) afterStateChange(); }
+    }, 4000);
+  }
+  function hostStartMatch() {
+    var players = state.lobbySeats.map(function (s, i) {
+      return s ? { name: s.name, isAI: false }
+               : { name: AI_NAMES[i - 1] || 'AI', isAI: true };
+    });
+    state.game = new MJ.Game({ players: players, roundsTotal: Number($('match-length').value) });
+    state.lobbySeats.forEach(function (s, i) {
+      if (s) state.game.players[i].connected = s.connected;
+    });
+    state.game.startHand();
+    afterStateChange(); pumpAI();
+    toast('開打！');
+  }
+
+  function parseInvite(text) {
+    try {
+      var u = new URL(text.trim());
+      var k = u.searchParams.get('k'), room = u.searchParams.get('room');
+      if (k) return { token: k, roomCode: room || '' };
+    } catch (e) {}
+    var m = String(text).match(/[?&]k=([0-9a-f]+)/i);
+    return m ? { token: m[1], roomCode: '' } : null;
+  }
+  function startGuest(token, roomCode) {
+    ensureAudio();
+    var name = $('nickname').value.trim();
+    if (!name || name === '主人') name = '老婆';
+    saveNickname(name);
+    state.mode = 'guest'; state.token = token; state.roomCode = roomCode;
+    state.chatHistory = []; $('chat-history').innerHTML = '';
+    showScreen('lobby');
+    $('host-tools').classList.add('hidden');
+    $('guest-wait-note').classList.remove('hidden');
+    $('lobby-title').textContent = '加入房間中…';
+    $('seat-list').innerHTML = '<p class="waiting-note">連線中，請等一下下</p>';
+    mqttConnect(function () {
+      state.mqtt.subscribe(topicGuest(state.clientId), { qos: 1 }, function () {
+        mqttPublish(topicToHost(), { type: 'join', clientId: state.clientId, name: name });
+      });
+    });
+    state.lastHostSeen = Date.now();
+    clearInterval(state.pingTimer);
+    state.pingTimer = setInterval(function () {
+      if (state.mode !== 'guest') return;
+      mqttPublish(topicToHost(), { type: 'ping', clientId: state.clientId });
+      if (Date.now() - state.lastHostSeen > 20000)
+        toast('房主好像離線了，房間可能結束了');
+    }, 5000);
+  }
+  function guestOnMessage(msg) {
+    state.lastHostSeen = Date.now();
+    if (msg.type === 'welcome') {
+      state.mySeat = msg.seat; state.guestSeat = msg.seat;
+      $('lobby-title').textContent = '等待房主開始比賽';
+      if (msg.chatHistory) {
+        $('chat-history').innerHTML = ''; state.chatHistory = [];
+        msg.chatHistory.forEach(function (m) { appendChat(m, true); });
+      }
+      toast('進房間了，你是第 ' + (msg.seat + 1) + ' 位');
+    } else if (msg.type === 'lobby') {
+      if (!state.view) {
+        $('seat-list').innerHTML = msg.seats.map(function (s, i) {
+          return '<div class="seat-row">' + catSVG(i, 48, s.name) +
+            '<div class="who">' + esc(s.name) + (s.isHost ? '（房主）' : '') + (i === state.mySeat ? '（你）' : '') +
+            '</div><div class="st">' + (s.ai ? '空位，AI 補' : s.connected ? '已加入' : '離線中') + '</div></div>';
+        }).join('');
+      }
+    } else if (msg.type === 'view') {
+      state.view = msg.view;
+      state.mySeat = msg.view.seat;
+      if (state.selectedTileIdx >= state.view.myHand.length) state.selectedTileIdx = -1;
+      var ev = msg.view.lastEvent;
+      if (ev) {
+        if (ev.type === 'hu') sfx('hu');
+        else if (ev.type === 'pong' || ev.type === 'chi') sfx('pong');
+        else if (ev.type === 'kong') sfx('kong');
+        else if (ev.type === 'discard' && ev.seat !== state.mySeat) sfx('discard');
+      }
+      render();
+    } else if (msg.type === 'chat') {
+      appendChat(msg.msg);
+    } else if (msg.type === 'full') {
+      toast('房間滿了，已經有 4 個人');
+      leaveToHome();
+    }
+  }
+  function leaveToHome() {
+    if (state.mode === 'guest')
+      mqttPublish(topicToHost(), { type: 'leave', clientId: state.clientId });
+    clearTimeout(state.aiTimer); clearInterval(state.pingTimer);
+    if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} state.mqtt = null; }
+    state.mode = null; state.game = null; state.view = null; state.mySeat = 0;
+    $('settle-overlay').classList.add('hidden');
+    showScreen('home');
+  }
+
+  /* ---------------- init ---------------- */
+  function init() {
+    $('home-cat').innerHTML = catSVG(0, 88, '主人') + catSVG(1, 88, '老婆');
+    $('rules-text').innerHTML = RULES_HTML;
+    $('quick-row').innerHTML = QUICK.map(function (q) {
+      return '<button class="quick-btn">' + esc(q) + '</button>';
+    }).join('');
+    Array.prototype.forEach.call($('quick-row').children, function (btn) {
+      btn.addEventListener('click', function () { ensureAudio(); sendChat(btn.textContent); });
+    });
+    if (state.nickname) $('nickname').value = state.nickname;
+    refreshToggles();
+    document.addEventListener('pointerdown', ensureAudio, { once: true });
+    $('btn-single').addEventListener('click', startSingle);
+    $('btn-host').addEventListener('click', startHost);
+    $('btn-join-show').addEventListener('click', function () { $('join-box').classList.toggle('hidden'); });
+    $('btn-join').addEventListener('click', function () {
+      var inv = parseInvite($('join-link').value);
+      if (!inv) { toast('連結看不懂，請貼上完整的邀請連結'); return; }
+      startGuest(inv.token, inv.roomCode);
+    });
+    $('btn-copy-link').addEventListener('click', function () {
+      var link = $('invite-link').value;
+      if (navigator.clipboard) navigator.clipboard.writeText(link).then(function () { toast('連結複製好了，傳給大家吧'); });
+      else { $('invite-link').select(); document.execCommand('copy'); toast('連結複製好了'); }
+    });
+    $('btn-start-match').addEventListener('click', hostStartMatch);
+    $('btn-leave-lobby').addEventListener('click', leaveToHome);
+    $('btn-exit').addEventListener('click', leaveToHome);
+    $('btn-rules').addEventListener('click', function () { $('rules-overlay').classList.remove('hidden'); });
+    $('btn-rules-home').addEventListener('click', function () { $('rules-overlay').classList.remove('hidden'); });
+    $('btn-close-rules').addEventListener('click', function () { $('rules-overlay').classList.add('hidden'); });
+    ['toggle-music', 'toggle-music-home'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
+    ['toggle-sfx', 'toggle-sfx-home'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
+    $('btn-send-chat').addEventListener('click', function () {
+      sendChat($('chat-input').value); $('chat-input').value = '';
+    });
+    $('chat-input').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { sendChat($('chat-input').value); $('chat-input').value = ''; }
+    });
+    $('btn-open-chat').addEventListener('click', function () {
+      state.chatOpen = true; state.unread = 0;
+      $('chat-badge').classList.add('hidden');
+      $('chat-panel').classList.add('open');
+    });
+    $('btn-send-chat-panel').addEventListener('click', function () {
+      sendChat($('chat-panel-input').value); $('chat-panel-input').value = '';
+    });
+    $('chat-panel-input').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { sendChat($('chat-panel-input').value); $('chat-panel-input').value = ''; }
+    });
+    $('btn-lobby-chat').addEventListener('click', function () {
+      state.chatOpen = true; $('chat-panel').classList.add('open');
+    });
+    $('btn-close-chat').addEventListener('click', function () {
+      state.chatOpen = false; $('chat-panel').classList.remove('open');
+    });
+    // invite link in URL -> guest join screen prefilled
+    var params = new URLSearchParams(location.search);
+    if (params.get('k')) {
+      if (!state.nickname || state.nickname === '主人') $('nickname').value = '老婆';
+      $('join-box').classList.remove('hidden');
+      $('join-link').value = location.href;
+      toast('收到邀請了！確認暱稱後按「加入房間」');
+    }
+    demoHook(params.get('demo'));
+  }
+  // scripted states for screenshots / smoke tests: ?demo=game|action|chat|settle
+  function demoHook(demo) {
+    if (!demo) return;
+    function mulberry32(a) {
+      return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        var t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+    state.mode = 'single'; state.mySeat = 0;
+    state.game = new MJ.Game({
+      rng: mulberry32(20261219), roundsTotal: 1,
+      players: [{ name: '主人', isAI: false }, { name: '阿伯', isAI: true },
+                { name: '老婆', isAI: true }, { name: '阿弟', isAI: true }]
+    });
+    var g = state.game;
+    g.startHand();
+    // auto-play: human discards via AI heuristic until pools look mid-game
+    var guard = 0;
+    while (guard++ < 400) {
+      var discards = g.players.reduce(function (a, p) { return a + p.discards.length; }, 0);
+      if (demo === 'settle') {
+        if (g.phase === 'over') break;
+      } else if (discards >= 22 && g.phase === 'discard' && g.current === 0) break;
+      if (g.phase === 'discard' && g.current === 0) {
+        var o = g.selfOptions(0);
+        if (o.hu && demo === 'settle') { g.declareSelfHu(0); break; }
+        g.discard(0, MJ.aiChooseDiscard(g, 0));
+      } else if (g.phase === 'claim' || g.phase === 'robkong') {
+        if (g.claimOptions[0] && !g.claimResponses[0]) g.respondClaim(0, MJ.aiClaimResponse(g, 0));
+        else if (!MJ.stepAI(g)) break;
+      } else if (!MJ.stepAI(g)) break;
+      if (g.phase === 'over' && demo !== 'settle') { g.nextHand(); }
+    }
+    if (demo === 'action') {
+      // force a claim prompt for the human: pretend right player discarded a tile human can pong
+      var p0 = g.players[0];
+      var counts = MJ.countsOf(p0.hand);
+      var pairTile = counts.findIndex(function (c) { return c >= 2; });
+      if (pairTile < 0) { p0.hand[1] = p0.hand[0]; pairTile = p0.hand[0]; counts = MJ.countsOf(p0.hand); }
+      if (pairTile >= 0) {
+        g.phase = 'claim';
+        g.lastDiscard = { tile: pairTile, from: 3, houtei: false };
+        g.players[3].discards.push(pairTile);
+        g.claimOptions = {}; g.claimOptions[0] = { pong: true, kong: counts[pairTile] >= 3, hu: false };
+        g.claimResponses = {};
+      }
+    }
+    state.view = g.viewFor(0);
+    render();
+    appendChat({ seat: 2, name: '老婆', text: '好牌！', ts: Date.now() }, true);
+    appendChat({ seat: 1, name: '阿伯', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
+    if (demo === 'chat') { state.chatOpen = true; $('chat-panel').classList.add('open'); }
+    window.__demoReady = true;
+  }
+  document.addEventListener('DOMContentLoaded', init);
+})();

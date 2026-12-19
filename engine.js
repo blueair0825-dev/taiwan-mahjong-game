@@ -1,0 +1,775 @@
+/* 歡樂台灣麻將 engine.js — Taiwan 16-tile mahjong engine (browser + Node UMD) */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.MJ = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  // Tile ids: 0-8 萬, 9-17 筒, 18-26 條, 27-30 東南西北, 31-33 中發白, 34-41 花(春夏秋冬梅蘭菊竹)
+  var WINDS = ['東', '南', '西', '北'];
+  var NUM_CN = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  var FLOWER_NAMES = ['春', '夏', '秋', '冬', '梅', '蘭', '菊', '竹'];
+  function tileName(t) {
+    if (t < 9) return NUM_CN[t] + '萬';
+    if (t < 18) return NUM_CN[t - 9] + '筒';
+    if (t < 27) return NUM_CN[t - 18] + '條';
+    if (t < 31) return WINDS[t - 27];
+    if (t < 34) return ['中', '發', '白'][t - 31];
+    return FLOWER_NAMES[t - 34];
+  }
+  function isFlower(t) { return t >= 34; }
+  function isHonor(t) { return t >= 27 && t < 34; }
+  function isTerminalOrHonor(t) { return t >= 27 || t % 9 === 0 || t % 9 === 8; }
+  function suitOf(t) { return t < 9 ? 0 : t < 18 ? 1 : t < 27 ? 2 : 3; }
+  function buildWall(rng) {
+    var wall = [];
+    for (var t = 0; t < 34; t++) for (var i = 0; i < 4; i++) wall.push(t);
+    for (var f = 34; f < 42; f++) wall.push(f);
+    rng = rng || Math.random;
+    for (var j = wall.length - 1; j > 0; j--) {
+      var k = Math.floor(rng() * (j + 1));
+      var tmp = wall[j]; wall[j] = wall[k]; wall[k] = tmp;
+    }
+    return wall;
+  }
+  function countsOf(tiles) {
+    var c = new Array(34).fill(0);
+    tiles.forEach(function (t) { if (t < 34) c[t]++; });
+    return c;
+  }
+  function sortTiles(tiles) { return tiles.slice().sort(function (a, b) { return a - b; }); }
+
+  /* ---------- win detection / decomposition ---------- */
+  // Enumerate decompositions of counts into `setsNeeded` sets + 1 pair.
+  function decompositions(counts, setsNeeded, limit) {
+    var results = [];
+    limit = limit || 24;
+    var c = counts.slice();
+    for (var pair = 0; pair < 34 && results.length < limit; pair++) {
+      if (c[pair] < 2) continue;
+      c[pair] -= 2;
+      extractSets(c, setsNeeded, [], pair, results, limit);
+      c[pair] += 2;
+    }
+    return results;
+  }
+  function extractSets(c, needed, acc, pair, results, limit) {
+    if (results.length >= limit) return;
+    if (needed === 0) {
+      if (c.every(function (x) { return x === 0; }))
+        results.push({ pair: pair, sets: acc.slice() });
+      return;
+    }
+    var i = 0;
+    while (i < 34 && c[i] === 0) i++;
+    if (i >= 34) return;
+    // triplet
+    if (c[i] >= 3) {
+      c[i] -= 3; acc.push({ type: 'triplet', tile: i });
+      extractSets(c, needed - 1, acc, pair, results, limit);
+      acc.pop(); c[i] += 3;
+    }
+    // sequence
+    if (i < 27 && i % 9 <= 6 && c[i + 1] > 0 && c[i + 2] > 0) {
+      c[i]--; c[i + 1]--; c[i + 2]--;
+      acc.push({ type: 'sequence', tile: i });
+      extractSets(c, needed - 1, acc, pair, results, limit);
+      acc.pop(); c[i]++; c[i + 1]++; c[i + 2]++;
+    }
+  }
+  function isWinningCounts(counts, meldCount) {
+    return decompositions(counts, 5 - meldCount, 1).length > 0;
+  }
+  function isWinningHand(handTiles, meldCount) {
+    return isWinningCounts(countsOf(handTiles), meldCount);
+  }
+  // Tiles that would complete the hand (hand currently 3n+1 concealed tiles)
+  function waitingTiles(handTiles, meldCount) {
+    var c = countsOf(handTiles), waits = [];
+    for (var t = 0; t < 34; t++) {
+      if (c[t] >= 4) continue;
+      c[t]++;
+      if (isWinningCounts(c, meldCount)) waits.push(t);
+      c[t]--;
+    }
+    return waits;
+  }
+
+  /* ---------- shanten (standard hand, no seven pairs) ----------
+     Per-suit decomposition: each suit yields Pareto (mentsu, taatsu, pair)
+     options; combining 3 suits + honors is tiny and fast enough for AI. */
+  var suitPatternCache = {};
+  function suitPatterns(c9) {
+    var key = c9.join('');
+    if (suitPatternCache[key]) return suitPatternCache[key];
+    var seen = {}, out = [], visited = {};
+    var c = c9.slice();
+    (function dfs(i, m, t, p) {
+      var vk = c.join('') + '|' + i + ',' + m + ',' + t + ',' + p;
+      if (visited[vk]) return; visited[vk] = 1;
+      while (i < 9 && c[i] === 0) i++;
+      if (i >= 9) {
+        var k = m + ',' + t + ',' + p;
+        if (!seen[k]) { seen[k] = 1; out.push([m, t, p]); }
+        return;
+      }
+      if (c[i] >= 3) { c[i] -= 3; dfs(i, m + 1, t, p); c[i] += 3; }
+      if (i <= 6 && c[i + 1] > 0 && c[i + 2] > 0) {
+        c[i]--; c[i + 1]--; c[i + 2]--; dfs(i, m + 1, t, p); c[i]++; c[i + 1]++; c[i + 2]++;
+      }
+      if (!p && c[i] >= 2) { c[i] -= 2; dfs(i, m, t, 1); c[i] += 2; }
+      if (c[i] >= 2) { c[i] -= 2; dfs(i, m, t + 1, p); c[i] += 2; }
+      if (i <= 7 && c[i + 1] > 0) { c[i]--; c[i + 1]--; dfs(i, m, t + 1, p); c[i]++; c[i + 1]++; }
+      if (i <= 6 && c[i + 2] > 0) { c[i]--; c[i + 2]--; dfs(i, m, t + 1, p); c[i]++; c[i + 2]++; }
+      c[i]--; dfs(i, m, t, p); c[i]++;
+    })(0, 0, 0, 0);
+    // pareto prune: drop dominated
+    out = out.filter(function (a) {
+      return !out.some(function (b) {
+        return b !== a && b[0] >= a[0] && b[1] >= a[1] && b[2] >= a[2] &&
+          (b[0] > a[0] || b[1] > a[1] || b[2] > a[2]);
+      });
+    });
+    suitPatternCache[key] = out;
+    return out;
+  }
+  function honorPatterns(c7) {
+    var seen = {}, out = [];
+    (function dfs(i, m, t, p) {
+      if (i >= 7) {
+        var k = m + ',' + t + ',' + p;
+        if (!seen[k]) { seen[k] = 1; out.push([m, t, p]); }
+        return;
+      }
+      var n = c7[i];
+      if (n >= 3) dfs(i + 1, m + 1, t, p);
+      if (n >= 2) { if (!p) dfs(i + 1, m, t, 1); dfs(i + 1, m, t + 1, p); }
+      dfs(i + 1, m, t, p);
+    })(0, 0, 0, 0);
+    return out;
+  }
+  var shantenCache = {}, shantenCacheSize = 0;
+  function shantenCounts(counts, meldCount) {
+    var cacheKey = counts.join('') + '|' + meldCount;
+    if (shantenCache[cacheKey] !== undefined) return shantenCache[cacheKey];
+    var groups = [
+      suitPatterns(counts.slice(0, 9)),
+      suitPatterns(counts.slice(9, 18)),
+      suitPatterns(counts.slice(18, 27)),
+      honorPatterns(counts.slice(27, 34))
+    ];
+    var best = 99;
+    groups[0].forEach(function (a) { groups[1].forEach(function (b) {
+      groups[2].forEach(function (c) { groups[3].forEach(function (d) {
+        var m = a[0] + b[0] + c[0] + d[0] + meldCount;
+        if (m > 5) return;
+        var pair = (a[2] + b[2] + c[2] + d[2]) > 0 ? 1 : 0;
+        var t = Math.min(a[1] + b[1] + c[1] + d[1], 5 - m);
+        var s = 10 - 2 * m - t - pair;
+        if (s < best) best = s;
+      }); });
+    }); });
+    if (++shantenCacheSize > 80000) { shantenCache = {}; shantenCacheSize = 0; }
+    shantenCache[cacheKey] = best;
+    return best;
+  }
+  function shanten(handTiles, meldCount) { return shantenCounts(countsOf(handTiles), meldCount); }
+  function ukeire(handTiles, meldCount, visibleCounts) {
+    var base = shanten(handTiles, meldCount), total = 0, kinds = 0;
+    var c = countsOf(handTiles);
+    var candidates = {};
+    handTiles.forEach(function (t) {
+      if (t >= 27) candidates[t] = 1;
+      else for (var d = -2; d <= 2; d++) {
+        var r = t % 9 + d;
+        if (r >= 0 && r <= 8) candidates[t - t % 9 + r] = 1;
+      }
+    });
+    Object.keys(candidates).map(Number).forEach(function (t) {
+      if (c[t] >= 4) return;
+      c[t]++;
+      if (shantenCounts(c, meldCount) < base) {
+        kinds++;
+        total += Math.max(0, 4 - c[t] + 1 - (visibleCounts ? visibleCounts[t] : 0));
+      }
+      c[t]--;
+    });
+    return { kinds: kinds, count: total };
+  }
+  /* ---------- scoring ---------- */
+  // opts: handTiles (concealed incl winning tile), melds, flowers, seatWind,
+  // prevailingWind, isDealer, dealerStreak, selfDraw, winTile, haitei, houtei,
+  // kongDraw （槓上開花）, robKong （搶槓）
+  function scoreHand(opts) {
+    var melds = opts.melds || [];
+    var counts = countsOf(opts.handTiles);
+    var decomps = decompositions(counts, 5 - melds.length, 48);
+    if (!decomps.length) return null;
+    var best = null;
+    decomps.forEach(function (d) {
+      var r = scoreDecomp(d, opts);
+      if (!best || r.total > best.total) best = r;
+    });
+    return best;
+  }
+  function scoreDecomp(d, opts) {
+    var melds = opts.melds || [];
+    var items = [];
+    function add(name, tai) { if (tai) items.push({ name: name, tai: tai }); }
+    var sets = d.sets.map(function (s) { return { type: s.type, tile: s.tile, concealed: true }; });
+    melds.forEach(function (m) {
+      sets.push({
+        type: (m.type === 'chi') ? 'sequence' : 'triplet',
+        tile: m.type === 'chi' ? Math.min.apply(null, m.tiles) : m.tiles[0],
+        kong: m.type.indexOf('kong') >= 0,
+        concealed: m.type === 'ankong'
+      });
+    });
+    var exposedMelds = melds.filter(function (m) { return m.type !== 'ankong'; }).length;
+    var menqing = exposedMelds === 0;
+    // suits
+    var suits = {};
+    sets.forEach(function (s) {
+      var n = s.type === 'sequence' ? 3 : 1;
+      for (var i = 0; i < n; i++) suits[suitOf(s.tile + (s.type === 'sequence' ? i : 0))] = true;
+    });
+    suits[suitOf(d.pair)] = true;
+    var suitKeys = Object.keys(suits).map(Number);
+    var numSuits = suitKeys.filter(function (s) { return s < 3; });
+    var hasHonor = suitKeys.indexOf(3) >= 0;
+    var allTriplet = sets.every(function (s) { return s.type === 'triplet'; });
+    var allSequence = sets.every(function (s) { return s.type === 'sequence'; });
+
+    // wait analysis
+    var before = opts.handTiles.slice();
+    var wi = before.indexOf(opts.winTile);
+    if (wi >= 0) before.splice(wi, 1);
+    var waits = waitingTiles(before, melds.length);
+    var singleWait = waits.length === 1;
+
+    if (opts.isDealer) add('莊家', 1);
+    if (opts.dealerStreak > 0) add('連莊', opts.dealerStreak);
+    if (menqing && opts.selfDraw) add('門清自摸', 3);
+    else {
+      if (opts.selfDraw) add('自摸', 1);
+      if (menqing) add('門清', 1);
+    }
+    if (exposedMelds === 5 || (melds.length === 5 && exposedMelds >= 4)) {
+      if (opts.selfDraw) add('半求人', 1); else add('全求人', 2);
+    }
+    var pairIsValue = d.pair >= 31 || d.pair === 27 + opts.seatWind || d.pair === 27 + opts.prevailingWind;
+    if (allSequence && !pairIsValue && !singleWait && melds.every(function (m) { return m.type === 'chi'; }))
+      add('平胡', 2);
+    if (allTriplet) add('碰碰胡', 4);
+    if (numSuits.length === 0) add('字一色', 8);
+    else if (numSuits.length === 1 && !hasHonor) add('清一色', 8);
+    else if (numSuits.length === 1 && hasHonor) add('混一色', 4);
+    // dragons
+    var dragonTriplets = sets.filter(function (s) { return s.type === 'triplet' && s.tile >= 31; }).length;
+    var dragonPair = d.pair >= 31;
+    if (dragonTriplets === 3) add('大三元', 8);
+    else if (dragonTriplets === 2 && dragonPair) add('小三元', 4);
+    else if (dragonTriplets > 0) add('三元刻', dragonTriplets);
+    // winds
+    var windTriplets = sets.filter(function (s) { return s.type === 'triplet' && s.tile >= 27 && s.tile < 31; })
+      .map(function (s) { return s.tile - 27; });
+    if (windTriplets.indexOf(opts.prevailingWind) >= 0) add('圈風刻', 1);
+    if (windTriplets.indexOf(opts.seatWind) >= 0) add('門風刻', 1);
+    // flowers
+    var flowers = opts.flowers || [];
+    var correctFlowers = flowers.filter(function (f) { return (f - 34) % 4 === opts.seatWind; }).length;
+    if (correctFlowers) add('正花', correctFlowers);
+    var seasons = flowers.filter(function (f) { return f < 38; }).length;
+    var plants = flowers.filter(function (f) { return f >= 38; }).length;
+    if (seasons === 4 || plants === 4) add('花槓', 2);
+    if (singleWait) add('獨聽', 1);
+    if (opts.haitei) add('海底撈月', 1);
+    if (opts.houtei) add('河底撈魚', 1);
+    if (opts.kongDraw) add('槓上開花', 1);
+    if (opts.robKong) add('搶槓', 1);
+    var total = items.reduce(function (a, b) { return a + b.tai; }, 0);
+    return { items: items, total: total };
+  }
+
+  /* ---------- game state machine (host-authoritative core) ---------- */
+  var BASE = 100, PER_TAI = 20, START_SCORE = 10000;
+  function Game(opts) {
+    opts = opts || {};
+    this.rng = opts.rng || Math.random;
+    this.roundsTotal = opts.roundsTotal || 1;
+    this.players = [];
+    for (var i = 0; i < 4; i++) {
+      var p = (opts.players || [])[i] || {};
+      this.players.push({
+        name: p.name || ('玩家' + (i + 1)), isAI: !!p.isAI,
+        hand: [], melds: [], flowers: [], discards: [],
+        score: START_SCORE, connected: true
+      });
+    }
+    this.dealer = 0; this.prevailingWind = 0; this.dealerStreak = 0;
+    this.roundStartDealer = 0; this.handNumber = 0;
+    this.phase = 'idle'; // discard | claim | robkong | over | matchOver
+    this.current = 0; this.wall = []; this.lastDiscard = null;
+    this.drawnTile = null; this.kongDraw = false; this.lastDrawHaitei = false;
+    this.claimOptions = {}; this.claimResponses = {};
+    this.pendingRobKong = null; this.settlement = null; this.lastEvent = null;
+    this.discardCount = 0;
+  }
+  Game.prototype.seatWind = function (seat) { return (seat - this.dealer + 4) % 4; };
+  Game.prototype.event = function (type, seat, tile, text) {
+    this.lastEvent = { type: type, seat: seat, tile: tile, text: text || '' };
+  };
+  Game.prototype.startHand = function () {
+    this.handNumber++;
+    this.wall = buildWall(this.rng);
+    this.settlement = null; this.lastDiscard = null; this.discardCount = 0;
+    var self = this;
+    this.players.forEach(function (p) { p.hand = []; p.melds = []; p.flowers = []; p.discards = []; });
+    for (var r = 0; r < 4; r++)
+      for (var s = 0; s < 4; s++)
+        for (var k = 0; k < 4; k++) this.players[s].hand.push(this.wall.pop());
+    this.players[this.dealer].hand.push(this.wall.pop());
+    // flower replacement for everyone (dealer first), repeat until none in hand
+    var order = [0, 1, 2, 3].map(function (i) { return (self.dealer + i) % 4; });
+    var changed = true, guard = 0;
+    while (changed && guard++ < 40) {
+      changed = false;
+      order.forEach(function (seat) {
+        var p = self.players[seat];
+        for (var i = p.hand.length - 1; i >= 0; i--) {
+          if (isFlower(p.hand[i])) {
+            p.flowers.push(p.hand.splice(i, 1)[0]);
+            changed = true;
+            if (self.wall.length) p.hand.push(self.wall.pop());
+          }
+        }
+      });
+    }
+    this.players.forEach(function (p) { p.hand = sortTiles(p.hand); p.flowers.sort(function (a, b) { return a - b; }); });
+    this.current = this.dealer;
+    this.drawnTile = null; this.kongDraw = false; this.lastDrawHaitei = false;
+    this.phase = 'discard';
+    this.event('start', this.dealer, null, WINDS[this.prevailingWind] + '風圈・' + this.players[this.dealer].name + ' 做莊');
+  };
+  // draw one tile for seat (handles flowers); returns tile or null if wall empty
+  Game.prototype.drawFor = function (seat, isKongReplacement) {
+    var p = this.players[seat];
+    while (true) {
+      if (!this.wall.length) return null;
+      var t = this.wall.pop();
+      if (isFlower(t)) {
+        p.flowers.push(t); p.flowers.sort(function (a, b) { return a - b; });
+        this.event('flower', seat, t, p.name + ' 補花 ' + tileName(t));
+        continue;
+      }
+      p.hand.push(t);
+      this.drawnTile = t;
+      this.kongDraw = !!isKongReplacement;
+      this.lastDrawHaitei = this.wall.length === 0;
+      return t;
+    }
+  };
+  Game.prototype.visibleCounts = function () {
+    var c = new Array(34).fill(0);
+    this.players.forEach(function (p) {
+      p.discards.forEach(function (t) { c[t]++; });
+      p.melds.forEach(function (m) { if (m.type !== 'ankong') m.tiles.forEach(function (t) { c[t]++; }); });
+    });
+    return c;
+  };
+  Game.prototype.selfOptions = function (seat) {
+    var p = this.players[seat], opts = { hu: false, ankong: [], addkong: [] };
+    if (this.phase !== 'discard' || this.current !== seat) return opts;
+    if (this.drawnTile !== null && isWinningHand(p.hand, p.melds.length)) opts.hu = true;
+    var c = countsOf(p.hand);
+    for (var t = 0; t < 34; t++) if (c[t] === 4) opts.ankong.push(t);
+    p.melds.forEach(function (m, idx) {
+      if (m.type === 'pong' && c[m.tiles[0]] >= 1) opts.addkong.push(idx);
+    });
+    return opts;
+  };
+  Game.prototype.declareSelfHu = function (seat) {
+    var o = this.selfOptions(seat);
+    if (!o.hu) return false;
+    this.finishWin(seat, this.drawnTile, true, null, {});
+    return true;
+  };
+  Game.prototype.declareAnkong = function (seat, tile) {
+    var o = this.selfOptions(seat);
+    if (o.ankong.indexOf(tile) < 0) return false;
+    var p = this.players[seat];
+    p.hand = p.hand.filter(function (t) { return t !== tile; });
+    p.melds.push({ type: 'ankong', tiles: [tile, tile, tile, tile], from: seat });
+    this.event('kong', seat, tile, p.name + ' 暗槓');
+    this.afterKong(seat);
+    return true;
+  };
+  Game.prototype.declareAddkong = function (seat, meldIdx) {
+    var o = this.selfOptions(seat);
+    if (o.addkong.indexOf(meldIdx) < 0) return false;
+    var p = this.players[seat], tile = p.melds[meldIdx].tiles[0];
+    // others may rob the kong
+    this.pendingRobKong = { seat: seat, meldIdx: meldIdx, tile: tile };
+    this.claimOptions = {}; this.claimResponses = {};
+    var any = false;
+    for (var s = 0; s < 4; s++) {
+      if (s === seat) continue;
+      var q = this.players[s];
+      if (isWinningHand(q.hand.concat([tile]), q.melds.length)) {
+        this.claimOptions[s] = { hu: true }; any = true;
+      }
+    }
+    if (any) { this.phase = 'robkong'; this.event('robkong-ask', seat, tile, p.name + ' 加槓 ' + tileName(tile)); }
+    else this.completeAddkong();
+    return true;
+  };
+  Game.prototype.completeAddkong = function () {
+    var pk = this.pendingRobKong, p = this.players[pk.seat];
+    var i = p.hand.indexOf(pk.tile);
+    if (i >= 0) p.hand.splice(i, 1);
+    p.melds[pk.meldIdx] = { type: 'addkong', tiles: [pk.tile, pk.tile, pk.tile, pk.tile], from: p.melds[pk.meldIdx].from };
+    this.pendingRobKong = null;
+    this.event('kong', pk.seat, pk.tile, p.name + ' 加槓 ' + tileName(pk.tile));
+    this.current = pk.seat; this.phase = 'discard';
+    this.afterKong(pk.seat);
+  };
+  Game.prototype.afterKong = function (seat) {
+    var t = this.drawFor(seat, true);
+    if (t === null) { this.finishDraw(); return; }
+    this.current = seat; this.phase = 'discard';
+  };
+
+  Game.prototype.discard = function (seat, tile) {
+    if (this.phase !== 'discard' || this.current !== seat) return false;
+    var p = this.players[seat], i = p.hand.indexOf(tile);
+    if (i < 0) return false;
+    p.hand.splice(i, 1);
+    p.hand = sortTiles(p.hand);
+    p.discards.push(tile);
+    this.discardCount++;
+    this.lastDiscard = { tile: tile, from: seat, houtei: this.wall.length === 0 };
+    this.drawnTile = null; this.kongDraw = false; this.lastDrawHaitei = false;
+    this.event('discard', seat, tile, p.name + ' 打 ' + tileName(tile));
+    this.computeClaims();
+    if (Object.keys(this.claimOptions).length === 0) this.advanceTurn();
+    else this.phase = 'claim';
+    return true;
+  };
+  Game.prototype.computeClaims = function () {
+    this.claimOptions = {}; this.claimResponses = {};
+    var tile = this.lastDiscard.tile, from = this.lastDiscard.from;
+    for (var s = 0; s < 4; s++) {
+      if (s === from) continue;
+      var p = this.players[s], c = countsOf(p.hand), o = {};
+      if (isWinningHand(p.hand.concat([tile]), p.melds.length)) o.hu = true;
+      if (c[tile] >= 3) o.kong = true;
+      if (c[tile] >= 2) o.pong = true;
+      if (s === (from + 1) % 4 && tile < 27) {
+        var chi = [];
+        var r = tile % 9, base = tile - r;
+        [[r - 2, r - 1], [r - 1, r + 1], [r + 1, r + 2]].forEach(function (pr) {
+          if (pr[0] >= 0 && pr[1] <= 8 && c[base + pr[0]] > 0 && c[base + pr[1]] > 0)
+            chi.push([base + pr[0], base + pr[1]]);
+        });
+        if (chi.length) o.chi = chi;
+      }
+      if (Object.keys(o).length) this.claimOptions[s] = o;
+    }
+  };
+  // action: {kind:'hu'|'pong'|'kong'|'chi'|'pass', chiTiles:[a,b]}
+  Game.prototype.respondClaim = function (seat, action) {
+    if (this.phase !== 'claim' && this.phase !== 'robkong') return false;
+    if (!this.claimOptions[seat]) return false;
+    if (this.claimResponses[seat]) return false;
+    var o = this.claimOptions[seat];
+    if (action.kind === 'hu' && !o.hu) return false;
+    if (action.kind === 'pong' && !o.pong) return false;
+    if (action.kind === 'kong' && !o.kong) return false;
+    if (action.kind === 'chi') {
+      if (!o.chi) return false;
+      var ok = o.chi.some(function (pr) {
+        return action.chiTiles && pr[0] === action.chiTiles[0] && pr[1] === action.chiTiles[1];
+      });
+      if (!ok) return false;
+    }
+    this.claimResponses[seat] = action;
+    if (Object.keys(this.claimResponses).length >= Object.keys(this.claimOptions).length)
+      this.resolveClaims();
+    return true;
+  };
+  Game.prototype.resolveClaims = function () {
+    var self = this;
+    if (this.phase === 'robkong') {
+      var pk = this.pendingRobKong;
+      var robbers = Object.keys(this.claimResponses).filter(function (s) {
+        return self.claimResponses[s].kind === 'hu';
+      }).map(Number);
+      this.claimOptions = {}; this.claimResponses = {};
+      if (robbers.length) {
+        robbers.sort(function (a, b) { return ((a - pk.seat + 4) % 4) - ((b - pk.seat + 4) % 4); });
+        var winner = robbers[0];
+        // winning tile moves from kong declarer's hand to winner
+        var dp = this.players[pk.seat], i = dp.hand.indexOf(pk.tile);
+        if (i >= 0) dp.hand.splice(i, 1);
+        this.players[winner].hand.push(pk.tile);
+        this.pendingRobKong = null;
+        this.finishWin(winner, pk.tile, false, pk.seat, { robKong: true });
+      } else this.completeAddkong();
+      return;
+    }
+    var tile = this.lastDiscard.tile, from = this.lastDiscard.from;
+    var resp = this.claimResponses;
+    this.claimOptions = {}; this.claimResponses = {};
+    function seatsWith(kind) {
+      return Object.keys(resp).filter(function (s) { return resp[s].kind === kind; }).map(Number);
+    }
+    var hus = seatsWith('hu');
+    if (hus.length) {
+      hus.sort(function (a, b) { return ((a - from + 4) % 4) - ((b - from + 4) % 4); });
+      var w = hus[0];
+      this.players[from].discards.pop();
+      this.players[w].hand.push(tile);
+      this.finishWin(w, tile, false, from, { houtei: this.lastDiscard.houtei });
+      return;
+    }
+    var kongs = seatsWith('kong'), pongs = seatsWith('pong'), chis = seatsWith('chi');
+    var claimSeat = kongs.length ? kongs[0] : pongs.length ? pongs[0] : chis.length ? chis[0] : null;
+    if (claimSeat === null) { this.advanceTurn(); return; }
+    var p = this.players[claimSeat];
+    this.players[from].discards.pop();
+    function removeTiles(tiles) {
+      tiles.forEach(function (t) { p.hand.splice(p.hand.indexOf(t), 1); });
+    }
+    if (kongs.length) {
+      removeTiles([tile, tile, tile]);
+      p.melds.push({ type: 'kong', tiles: [tile, tile, tile, tile], from: from });
+      this.event('kong', claimSeat, tile, p.name + ' 槓 ' + tileName(tile));
+      this.current = claimSeat; this.phase = 'discard';
+      this.afterKong(claimSeat);
+    } else if (pongs.length) {
+      removeTiles([tile, tile]);
+      p.melds.push({ type: 'pong', tiles: [tile, tile, tile], from: from });
+      this.event('pong', claimSeat, tile, p.name + ' 碰 ' + tileName(tile));
+      p.hand = sortTiles(p.hand);
+      this.current = claimSeat; this.drawnTile = null; this.phase = 'discard';
+    } else {
+      var ct = resp[claimSeat].chiTiles;
+      removeTiles(ct);
+      p.melds.push({ type: 'chi', tiles: sortTiles(ct.concat([tile])), from: from });
+      this.event('chi', claimSeat, tile, p.name + ' 吃 ' + tileName(tile));
+      p.hand = sortTiles(p.hand);
+      this.current = claimSeat; this.drawnTile = null; this.phase = 'discard';
+    }
+    this.lastDiscard = null;
+  };
+  Game.prototype.advanceTurn = function () {
+    var next = (this.lastDiscard.from + 1) % 4;
+    this.lastDiscard = null;
+    var t = this.drawFor(next, false);
+    if (t === null) { this.finishDraw(); return; }
+    this.current = next; this.phase = 'discard';
+    this.event('draw', next, null, '輪到 ' + this.players[next].name);
+  };
+  Game.prototype.finishWin = function (winner, winTile, selfDraw, discarder, flags) {
+    var p = this.players[winner];
+    var scored = scoreHand({
+      handTiles: p.hand, melds: p.melds, flowers: p.flowers,
+      seatWind: this.seatWind(winner), prevailingWind: this.prevailingWind,
+      isDealer: winner === this.dealer, dealerStreak: this.dealerStreak,
+      selfDraw: selfDraw, winTile: winTile,
+      haitei: selfDraw && this.lastDrawHaitei,
+      houtei: !!flags.houtei, kongDraw: selfDraw && this.kongDraw,
+      robKong: !!flags.robKong
+    });
+    var amount = BASE + PER_TAI * scored.total;
+    var payments = [0, 0, 0, 0];
+    if (selfDraw) {
+      for (var s = 0; s < 4; s++) if (s !== winner) { payments[s] = -amount; payments[winner] += amount; }
+    } else {
+      payments[discarder] = -amount; payments[winner] = amount;
+    }
+    var self = this;
+    payments.forEach(function (v, i) { self.players[i].score += v; });
+    this.settlement = {
+      type: 'win', winner: winner, winTile: winTile, selfDraw: selfDraw,
+      discarder: discarder, items: scored.items, totalTai: scored.total,
+      amount: amount, payments: payments,
+      hand: sortTiles(p.hand), melds: JSON.parse(JSON.stringify(p.melds)),
+      flowers: p.flowers.slice()
+    };
+    this.phase = 'over';
+    this.event('hu', winner, winTile, p.name + (selfDraw ? ' 自摸！' : ' 胡了！'));
+  };
+  Game.prototype.finishDraw = function () {
+    this.settlement = { type: 'draw', payments: [0, 0, 0, 0] };
+    this.phase = 'over';
+    this.event('drawgame', null, null, '流局');
+  };
+  // returns 'next' or 'matchOver'
+  Game.prototype.nextHand = function () {
+    var dealerStays = this.settlement &&
+      (this.settlement.type === 'draw' || this.settlement.winner === this.dealer);
+    if (dealerStays) this.dealerStreak++;
+    else {
+      this.dealerStreak = 0;
+      this.dealer = (this.dealer + 1) % 4;
+      if (this.dealer === this.roundStartDealer) {
+        this.prevailingWind++;
+        if (this.prevailingWind >= this.roundsTotal) {
+          this.phase = 'matchOver';
+          return 'matchOver';
+        }
+      }
+    }
+    this.startHand();
+    return 'next';
+  };
+
+  /* ---------- AI ---------- */
+  function aiChooseDiscard(game, seat) {
+    var p = game.players[seat], visible = game.visibleCounts();
+    var uniq = Array.from(new Set(p.hand));
+    var evaluated = uniq.map(function (t) {
+      var rest = p.hand.slice(); rest.splice(rest.indexOf(t), 1);
+      return { tile: t, rest: rest, sh: shanten(rest, p.melds.length) };
+    });
+    var minSh = Math.min.apply(null, evaluated.map(function (e) { return e.sh; }));
+    var best = null, bestScore = -1e9;
+    evaluated.forEach(function (e) {
+      var t = e.tile;
+      var uk = e.sh <= minSh + 0 ? ukeire(e.rest, p.melds.length, visible) : { kinds: 0, count: 0 };
+      var score = -e.sh * 1000 + uk.count * 4 + uk.kinds * 6;
+      var c = countsOf(p.hand);
+      if (isHonor(t) && c[t] === 1) score += 14;
+      if (t >= 31 && c[t] >= 2) score -= 30;
+      if ((t === 27 + game.seatWind(seat) || t === 27 + game.prevailingWind) && c[t] >= 2) score -= 18;
+      if (isTerminalOrHonor(t) && c[t] === 1) score += 5;
+      if (visible[t] >= 2) score += 4;
+      score += game.rng() * 3;
+      if (score > bestScore) { bestScore = score; best = t; }
+    });
+    return best;
+  }
+  function aiClaimResponse(game, seat) {
+    var o = game.claimOptions[seat];
+    if (!o) return null;
+    if (o.hu) return { kind: 'hu' };
+    var p = game.players[seat], tile = game.phase === 'robkong'
+      ? game.pendingRobKong.tile : game.lastDiscard.tile;
+    var baseShanten = shanten(p.hand, p.melds.length);
+    function shantenAfter(removeTiles) {
+      var rest = p.hand.slice();
+      removeTiles.forEach(function (t) { rest.splice(rest.indexOf(t), 1); });
+      // after claim player must discard: evaluate best discard
+      var best = 99;
+      Array.from(new Set(rest)).forEach(function (t) {
+        var r2 = rest.slice(); r2.splice(r2.indexOf(t), 1);
+        best = Math.min(best, shanten(r2, p.melds.length + 1));
+      });
+      return best;
+    }
+    if (o.kong) return { kind: 'kong' };
+    if (o.pong) {
+      var value = tile >= 31 || tile === 27 + game.seatWind(seat) || tile === 27 + game.prevailingWind;
+      if (value || shantenAfter([tile, tile]) < baseShanten || baseShanten <= 1)
+        return { kind: 'pong' };
+    }
+    if (o.chi) {
+      for (var i = 0; i < o.chi.length; i++) {
+        if (shantenAfter(o.chi[i]) < baseShanten)
+          return { kind: 'chi', chiTiles: o.chi[i] };
+      }
+    }
+    return { kind: 'pass' };
+  }
+  // Perform one AI action if the game is waiting on an AI seat. Returns true if acted.
+  function stepAI(game) {
+    if (game.phase === 'claim' || game.phase === 'robkong') {
+      var seats = Object.keys(game.claimOptions).map(Number);
+      for (var i = 0; i < seats.length; i++) {
+        var s = seats[i];
+        if (game.players[s].isAI && !game.claimResponses[s]) {
+          game.respondClaim(s, aiClaimResponse(game, s));
+          return true;
+        }
+      }
+      return false;
+    }
+    if (game.phase === 'discard' && game.players[game.current].isAI) {
+      var seat = game.current, o = game.selfOptions(seat);
+      if (o.hu) { game.declareSelfHu(seat); return true; }
+      if (o.ankong.length && game.rng() < 0.85) { game.declareAnkong(seat, o.ankong[0]); return true; }
+      if (o.addkong.length && game.rng() < 0.8) { game.declareAddkong(seat, o.addkong[0]); return true; }
+      game.discard(seat, aiChooseDiscard(game, seat));
+      return true;
+    }
+    return false;
+  }
+
+  /* ---------- per-seat view (never leaks other concealed hands) ---------- */
+  Game.prototype.viewFor = function (seat) {
+    var self = this;
+    var players = this.players.map(function (p, i) {
+      return {
+        name: p.name, isAI: p.isAI, connected: p.connected, score: p.score,
+        seatWind: self.seatWind(i), isDealer: i === self.dealer,
+        handCount: p.hand.length, melds: p.melds, flowers: p.flowers,
+        discards: p.discards
+      };
+    });
+    var me = this.players[seat];
+    var view = {
+      seat: seat, phase: this.phase, current: this.current,
+      dealer: this.dealer, prevailingWind: this.prevailingWind,
+      dealerStreak: this.dealerStreak, handNumber: this.handNumber,
+      wallRemaining: this.wall.length, players: players,
+      myHand: sortTiles(me.hand), drawnTile: this.current === seat ? this.drawnTile : null,
+      lastDiscard: this.lastDiscard, lastEvent: this.lastEvent,
+      settlement: this.settlement,
+      myTurn: this.phase === 'discard' && this.current === seat,
+      selfOptions: this.selfOptions(seat),
+      claimOptions: this.claimOptions[seat] || null,
+      claimTile: this.phase === 'robkong' && this.pendingRobKong ? this.pendingRobKong.tile
+        : this.lastDiscard ? this.lastDiscard.tile : null,
+      waitingSeats: Object.keys(this.claimOptions).map(Number)
+        .filter(function (s) { return !self.claimResponses[s]; })
+    };
+    // tenpai hint when it's my discard or after claim (16-tile-equivalent hand)
+    if (view.myTurn || (this.phase === 'claim' && !this.claimOptions[seat])) {
+      var handForWait = view.myHand.slice();
+      if (view.myTurn && handForWait.length % 3 === 2) {
+        // show waits achievable by discarding drawn/best tile: use waits after removing each candidate is heavy;
+        // simpler: if removing any single tile leaves tenpai, list union of waits
+        var waitSet = {}, visible = this.visibleCounts();
+        Array.from(new Set(handForWait)).forEach(function (t) {
+          var rest = handForWait.slice(); rest.splice(rest.indexOf(t), 1);
+          waitingTiles(rest, me.melds.length).forEach(function (w) { waitSet[w] = true; });
+        });
+        view.waitHint = Object.keys(waitSet).map(Number).sort(function (a, b) { return a - b; })
+          .map(function (w) {
+            var seen = visible[w] + countsOf(view.myHand)[w];
+            return { tile: w, remaining: Math.max(0, 4 - seen) };
+          });
+      }
+    }
+    return view;
+  };
+  Game.prototype.tileConservation = function () {
+    var total = this.wall.length;
+    this.players.forEach(function (p) {
+      total += p.hand.length + p.flowers.length + p.discards.length;
+      p.melds.forEach(function (m) { total += m.tiles.length; });
+    });
+    // claimed discard tile lives in meld; robkong tile still in hand until resolved.
+    // A discard currently pending claim is already counted in discards.
+    return total;
+  };
+
+  return {
+    WINDS: WINDS, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
+    countsOf: countsOf, sortTiles: sortTiles, isWinningHand: isWinningHand,
+    waitingTiles: waitingTiles, shanten: shanten, ukeire: ukeire,
+    scoreHand: scoreHand, Game: Game, stepAI: stepAI,
+    aiChooseDiscard: aiChooseDiscard, aiClaimResponse: aiClaimResponse,
+    BASE: BASE, PER_TAI: PER_TAI
+  };
+});
