@@ -855,15 +855,15 @@ html,body{overflow-x:clip}
 .plate-overlay{position:absolute;inset:-2px;z-index:8;pointer-events:none}
 .plate-overlay:empty{display:none}
 .callout-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:6px;
-  background:linear-gradient(180deg,#fff8e6,#ffe082);border:3px solid #c62828;border-radius:999px;
-  box-shadow:0 4px 14px rgba(0,0,0,.45);padding:1px 10px
-.callout-text{font-size:1.45rem;font-weight:900;color:#b71c1c;letter-spacing:2px;line-height:1.15;white-space:nowrap}
+  background:linear-gradient(180deg,#fffde7,#fff59d);border:3px solid #c62828;border-radius:999px;
+  box-shadow:0 4px 14px rgba(0,0,0,.45);padding:1px 10px}
+.callout-text{font-size:1.45rem;font-weight:900;color:#000;letter-spacing:2px;line-height:1.15;white-space:nowrap}
 .tile.sz-callout{width:21px;height:29px;border-radius:4px;flex:none}
 .chat-overlay{position:absolute;top:50%;transform:translateY(-50%);left:50%;translate:-50% 0;
   width:max-content;max-width:min(210px,48vw);background:#fff;color:#4a2c14;
   border:2.5px solid #f06292;border-radius:16px;padding:4px 12px;
   font-size:.95rem;font-weight:800;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  box-shadow:0 4px 12px rgba(0,0,0,.35)
+  box-shadow:0 4px 12px rgba(0,0,0,.35)}
 .nameplate.rel-left .chat-overlay{left:0;translate:0 0}
 .nameplate.rel-right .chat-overlay{left:auto;right:0;translate:0 0}
 @media (orientation:landscape) and (max-height:520px){
