@@ -1109,18 +1109,17 @@
       dealer: this.dealer, prevailingWind: this.prevailingWind,
       dealerStreak: this.dealerStreak, handNumber: this.handNumber,
       money: { base: this.money.base, perTai: this.money.perTai, startScore: this.money.startScore },
-      dice: this.diceResult,
       wallRemaining: this.wall.length, players: players,
       myHand: sortTiles(me.hand), drawnTile: this.current === seat ? this.drawnTile : null,
       lastDiscard: this.lastDiscard, lastEvent: lastEvent,
       settlement: this.settlement,
       myTurn: this.phase === 'discard' && this.current === seat,
       selfOptions: this.selfOptions(seat),
-      claimOptions: this.claimOptions[seat] || null,
+      // 已回應過吃碰槓就不要再給按鈕（舊版按了「不要」按鈕又跳回來）
+      claimOptions: (this.claimOptions[seat] && !this.claimResponses[seat])
+        ? this.claimOptions[seat] : null,
       claimTile: this.phase === 'robkong' && this.pendingRobKong ? this.pendingRobKong.tile
-        : this.lastDiscard ? this.lastDiscard.tile : null,
-      waitingSeats: Object.keys(this.claimOptions).map(Number)
-        .filter(function (s) { return !self.claimResponses[s]; })
+        : this.lastDiscard ? this.lastDiscard.tile : null
     };
     // tenpai hint when it's my discard or after claim (16-tile-equivalent hand)
     if (view.myTurn || (this.phase === 'claim' && !this.claimOptions[seat])) {

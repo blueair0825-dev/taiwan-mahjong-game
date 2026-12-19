@@ -46,6 +46,9 @@
     guestSeat: null, lastHostSeen: 0, guestLastSeen: {},
     chatHistory: [], unread: 0, chatOpen: false, lastChatAt: 0,
     selectedTileIdx: -1, aiTimer: null, pingTimer: null,
+    // 流暢度（20261219-18）：客人動作樂觀更新＋未確認重送、view 序號補同步、連線提示
+    pendingAction: null, pendingTimer: null, actionSeq: 0,
+    viewSeq: 0, lastViewSeq: -1, processedActions: {}, connectingShown: false,
     myAutoplay: false, autoplayNextTimer: null, // 代打（託管）：自己座位由電腦代打
     peek: { active: false, timer: null, key: null, tsumo: false, tile: null, revealing: false }, // 聽牌瞇牌動畫
     huAnim: { active: false, timer: null, key: null, doneKey: null, frozen: false },
@@ -70,6 +73,20 @@
   if (!state.clientId) {
     state.clientId = 'c' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     localStorage.setItem('catmj-client-id', state.clientId);
+  }
+  /* 連線中提示：網路/broker 卡住時大字顯示「連線中…」，不要像當機。
+     pointer-events:none 不擋操作；恢復（收到 view/pong/連上）自動消失。 */
+  function showConnecting(text) {
+    var el = $('connecting-hint');
+    if (!el) return;
+    $('connecting-text').textContent = text || '連線中…';
+    el.classList.remove('hidden');
+    state.connectingShown = true;
+  }
+  function hideConnecting() {
+    var el = $('connecting-hint');
+    if (el) el.classList.add('hidden');
+    state.connectingShown = false;
   }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -515,6 +532,9 @@
     };
   };
   window.__speechTest = function (text) { unlockSpeech(); speak(text || '三萬', 'tile'); };
+  // 流暢度量測/截圖用除錯掛鉤（只暴露自己這台的狀態與操作）
+  window.__mjPerf = { state: state, sendAction: sendAction, render: render,
+    showConnecting: showConnecting, hideConnecting: hideConnecting };
   function toggleAnnounce() {
     state.announceOn = !state.announceOn;
     localStorage.setItem('catmj-announce', state.announceOn ? '1' : '0');
@@ -1102,9 +1122,19 @@
       return { tile: tile, remaining: Math.max(0, 4 - seen[tile]) };
     });
   }
+  var tenpaiCache = { key: '', html: null, cls: '' };
   function renderTenpaiHint(v) {
     var hint = $('wait-hint');
     if (!hint) return;
+    // 聽牌判定（waitingTiles）不便宜：手牌/門前/可見牌沒變就用快取
+    var cacheKey = v.myHand.join(',') + '|' + v.myTurn + '|' + v.drawnTile + '|' +
+      v.players.map(function (p) {
+        return p.discards.join('.') + '/' + p.melds.map(function (m) { return (m.tiles || []).join('.'); }).join('.');
+      }).join('|');
+    if (tenpaiCache.key === cacheKey && tenpaiCache.html !== null) {
+      if (hint._mjHtml !== tenpaiCache.html) { hint.className = tenpaiCache.cls; setHTMLIfChanged(hint, tenpaiCache.html); }
+      return;
+    }
     var waits = ownTenpaiInfo(v);
     if (waits && waits.length) {
       hint.className = 'tenpai-hint';
@@ -1113,6 +1143,8 @@
           return '<span class="tenpai-wait">' + tileHTML(w.tile, 'sz-wait') +
             '<span>' + waitTileName(w.tile) + '<br>剩 ' + w.remaining + ' 張</span></span>';
         }).join('') + '</span>';
+      tenpaiCache = { key: cacheKey, html: hint.innerHTML, cls: hint.className };
+      hint._mjHtml = hint.innerHTML;
       return;
     }
     hint.className = '';
@@ -1121,6 +1153,8 @@
         return tileHTML(w.tile, 'sz-wait') + '<span>×' + w.remaining + '</span>';
       }).join('');
     } else hint.innerHTML = '';
+    tenpaiCache = { key: cacheKey, html: hint.innerHTML, cls: hint.className };
+    hint._mjHtml = hint.innerHTML;
   }
 
   /* ---------------- 戰績紀錄（只存在自己裝置 localStorage） ---------------- */
@@ -1262,6 +1296,14 @@
   }
 
   /* ---------------- rendering ---------------- */
+  // 只在 HTML 真的變了才寫 DOM：點選手牌等小變化不必整桌重建
+  // （頭像 SVG、牌背、棄牌池沒變就保留原 DOM，手機重繪便宜很多）。
+  function setHTMLIfChanged(el, html) {
+    if (!el || el._mjHtml === html) return false;
+    el._mjHtml = html;
+    el.innerHTML = html;
+    return true;
+  }
   function showScreen(id) {
     ['home', 'lobby', 'game'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
     updateVoiceUI();
@@ -1288,16 +1330,16 @@
     var tp = v.players[top];
     $('opp-top').setAttribute('data-info-seat', top);
     $('opp-top').title = '點看' + tp.name + '的門前牌';
-    $('opp-top').innerHTML = avatarHTML(top, 64, tp.name, tp.avatar) + plateHTML(tp, top, v) +
+    setHTMLIfChanged($('opp-top'), avatarHTML(top, 64, tp.name, tp.avatar) + plateHTML(tp, top, v) +
       '<div class="opp-stack">' + backsHTML(tp.handCount) +
-      '<div class="melds">' + tp.melds.map(function (m) { return meldHTML(m, top); }).join('') + flowersHTML(tp.flowers) + '</div></div>';
+      '<div class="melds">' + tp.melds.map(function (m) { return meldHTML(m, top); }).join('') + flowersHTML(tp.flowers) + '</div></div>');
     [ ['opp-left', left], ['opp-right', right] ].forEach(function (pair) {
       var p = v.players[pair[1]];
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
       $(pair[0]).title = '點看' + p.name + '的門前牌';
-      $(pair[0]).innerHTML = avatarHTML(pair[1], 68, p.name, p.avatar) + plateHTML(p, pair[1], v) +
+      setHTMLIfChanged($(pair[0]), avatarHTML(pair[1], 68, p.name, p.avatar) + plateHTML(p, pair[1], v) +
         backsHTML(p.handCount, true) +
-        '<div class="melds">' + p.melds.map(function (m) { return meldHTML(m, pair[1]); }).join('') + flowersHTML(p.flowers) + '</div>';
+        '<div class="melds">' + p.melds.map(function (m) { return meldHTML(m, pair[1]); }).join('') + flowersHTML(p.flowers) + '</div>');
     });
     // discard pools
     var poolMap = [['pool-bottom', state.mySeat], ['pool-right', right], ['pool-top', top], ['pool-left', left]];
@@ -1305,10 +1347,10 @@
       var p = v.players[pair[1]];
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
       $(pair[0]).title = '點看' + p.name + '的門前牌';
-      $(pair[0]).innerHTML = p.discards.map(function (t, i) {
+      setHTMLIfChanged($(pair[0]), p.discards.map(function (t, i) {
         var isLast = v.lastDiscard && v.lastDiscard.from === pair[1] && i === p.discards.length - 1;
         return tileHTML(t, 'sz-pool' + (isLast ? ' last' : ''));
-      }).join('');
+      }).join(''));
     });
     var ld = $('last-discard');
     if (v.lastDiscard && (v.phase === 'claim')) {
@@ -1324,6 +1366,8 @@
     else if (state.myAutoplay && (v.phase === 'discard' || v.phase === 'claim' || v.phase === 'robkong'))
       status = '電腦代打中，回來按「取消代打」就能接手';
     else if (v.claimOptions) status = '有人打出 <span class="hl">' + MJ.tileName(v.claimTile) + '</span>，你要嗎？';
+    else if (state.pendingAction && state.mode === 'guest')
+      status = '已經送出去了，等大家決定要不要…';
     else if (v.myTurn) status = '輪到你了，點一張牌再點一次打出';
     else if (v.phase === 'claim' || v.phase === 'robkong') status = '等大家決定要不要…';
     else status = '輪到 ' + esc(v.players[v.current].name) + ' 出牌';
@@ -1336,9 +1380,9 @@
       $(id).setAttribute('data-info-seat', state.mySeat);
       $(id).title = '點看自己的門前牌';
     });
-    $('own-avatar').innerHTML = avatarHTML(state.mySeat, 56, me.name, me.avatar);
-    $('own-plate').innerHTML = plateHTML(me, state.mySeat, v);
-    $('own-melds').innerHTML = me.melds.map(function (m) { return meldHTML(m, state.mySeat); }).join('') + flowersHTML(me.flowers);
+    setHTMLIfChanged($('own-avatar'), avatarHTML(state.mySeat, 56, me.name, me.avatar));
+    setHTMLIfChanged($('own-plate'), plateHTML(me, state.mySeat, v));
+    setHTMLIfChanged($('own-melds'), me.melds.map(function (m) { return meldHTML(m, state.mySeat); }).join('') + flowersHTML(me.flowers));
     renderTenpaiHint(v);
     maybeStartPeek(v);
     renderHand(v);
@@ -1366,12 +1410,12 @@
       if (drawnIdx >= 0) { hand.splice(drawnIdx, 1); hand.push(v.drawnTile); drawnIdx = hand.length - 1; }
     }
     state.renderedHand = hand;
-    $('hand').innerHTML = hand.map(function (t, i) {
+    var handChanged = setHTMLIfChanged($('hand'), hand.map(function (t, i) {
       return tileHTML(t, 'sz-hand' + (i === drawnIdx ? ' drawn' : '') +
         (i === drawnIdx && state.peek.active ? ' peek-concealed' : '') +
         (i === state.selectedTileIdx ? ' selected' : ''), 'data-idx="' + i + '"');
-    }).join('');
-    Array.prototype.forEach.call($('hand').children, function (el) {
+    }).join(''));
+    if (handChanged) Array.prototype.forEach.call($('hand').children, function (el) {
       el.addEventListener('click', function () { onTileTap(Number(el.getAttribute('data-idx'))); });
     });
   }
@@ -1411,7 +1455,7 @@
           html += '<button class="small-btn" data-act="toai" data-seat="' + i + '">' + esc(p.name) + ' 離線，改由 AI 代打</button>';
       });
     }
-    bar.innerHTML = html;
+    var barChanged = setHTMLIfChanged(bar, html);
     // 按鈕數量寫進 data-count，CSS 依數量決定大小與排法：
     // 少顆就做得特別大，多顆自動排兩排（20261219-11）
     var btnCount = bar.querySelectorAll('button').length;
@@ -1420,7 +1464,7 @@
     // 小橫向版面讓聊天鈕暫時滑出讓位；2～3 顆大按鈕高度還碰不到，
     // 聊天鈕留在原地。操作結束聊天鈕自動滑回。CSS 只在小橫向套用。
     $('game').classList.toggle('actions-open', btnCount >= 4);
-    Array.prototype.forEach.call(bar.querySelectorAll('button'), function (btn) {
+    if (barChanged) Array.prototype.forEach.call(bar.querySelectorAll('button'), function (btn) {
       btn.addEventListener('click', function () { onActionButton(btn); });
     });
   }
@@ -1848,33 +1892,91 @@
   }
 
   /* ---------------- host / single-player driver ---------------- */
-  function applyAction(seat, action) {
+  // 「只是登記吃碰槓回應、還沒結案」的變化：其他家畫面不用更新，
+  // 不必全量廣播 view（舊版每按一次「不要」就廣播給所有人，還重播音效）。
+  function waitingSnapshot(g) {
+    return { phase: g.phase, current: g.current, lastEvent: g.lastEvent };
+  }
+  function isWaitingOnly(g, snap) {
+    return (snap.phase === 'claim' || snap.phase === 'robkong') &&
+      g.phase === snap.phase && g.current === snap.current && g.lastEvent === snap.lastEvent;
+  }
+  function applyAction(seat, action, ackIdentity, ackId) {
     var g = state.game;
     if (!g) return false;
-    var ok = false;
+    var snap = waitingSnapshot(g), ok = false;
     if (action.kind === 'discard') ok = g.discard(seat, action.tile);
     else if (action.kind === 'selfhu') ok = g.declareSelfHu(seat);
     else if (action.kind === 'ankong') ok = g.declareAnkong(seat, action.tile);
     else if (action.kind === 'addkong') ok = g.declareAddkong(seat, action.meldIdx);
     else ok = g.respondClaim(seat, action);
     if (ok) {
-      afterStateChange();
+      afterStateChange({ waitingOnly: isWaitingOnly(g, snap),
+        ackIdentity: ackIdentity, ackId: ackId });
       pumpAI();
     }
     return ok;
   }
+  /* 客人樂觀更新：點牌/按鈕立刻在自己畫面反應，不等房主回覆（公開 broker
+     來回常要幾百毫秒，卡住時更久，舊版客人打牌後牌還留在手上像沒按到）。
+     動作帶 id 送出；房主 view/ack 確認前不接受下一個動作（防連點重送），
+     超過 1.2 秒沒確認顯示「連線中…」並自動重送（房主以 id 去重，不會打兩次）。 */
+  function optimisticApply(action) {
+    var v = state.view;
+    if (!v) return;
+    if (action.kind === 'discard') {
+      var idx = v.myHand.indexOf(action.tile);
+      if (idx >= 0) v.myHand.splice(idx, 1);
+      var me = v.players[state.mySeat];
+      if (me) { me.discards.push(action.tile); me.handCount = v.myHand.length; }
+      v.myTurn = false; v.phase = 'claim'; v.drawnTile = null;
+      v.claimOptions = null; v.selfOptions = {};
+      v.lastDiscard = { from: state.mySeat, tile: action.tile };
+      v.claimTile = action.tile;
+      v.lastEvent = { type: 'discard', seat: state.mySeat, tile: action.tile, text: '' };
+    } else if (action.kind === 'pass' || action.kind === 'chi' || action.kind === 'pong' ||
+               action.kind === 'kong' || action.kind === 'hu') {
+      v.claimOptions = null;
+    } else { // selfhu / ankong / addkong
+      v.selfOptions = {}; v.myTurn = false;
+    }
+    render();
+  }
+  function clearPendingAction() {
+    state.pendingAction = null;
+    clearTimeout(state.pendingTimer);
+    state.pendingTimer = null;
+    if (state.mqtt && state.mqtt.connected) hideConnecting();
+  }
+  function schedulePendingCheck() {
+    clearTimeout(state.pendingTimer);
+    state.pendingTimer = setTimeout(function () {
+      var pend = state.pendingAction;
+      if (!pend || state.mode !== 'guest') return;
+      pend.tries++;
+      showConnecting('連線中…正在等回覆');
+      mqttPublish(topicToHost(), { type: 'action', clientId: state.clientId,
+        id: pend.id, action: pend.action });
+      schedulePendingCheck();
+    }, state.pendingAction && state.pendingAction.tries ? 2000 : 1200);
+  }
   function sendAction(action) {
     if (state.mode === 'guest') {
-      mqttPublish(topicToHost(), { type: 'action', clientId: state.clientId, action: action });
-      // optimistic: clear claim buttons locally until host view arrives
-      if (state.view && state.view.claimOptions) { state.view.claimOptions = null; render(); }
+      if (state.pendingAction) return; // 上一個動作還沒確認，防連點/重複送
+      var id = 'a' + (++state.actionSeq) + '-' + Date.now().toString(36);
+      state.pendingAction = { id: id, action: action, tries: 0 };
+      optimisticApply(action);
+      mqttPublish(topicToHost(), { type: 'action', clientId: state.clientId,
+        id: id, action: action });
+      schedulePendingCheck();
     } else {
       applyAction(state.mySeat, action);
     }
   }
-  function afterStateChange() {
+  function afterStateChange(opts) {
+    opts = opts || {};
     var g = state.game;
-    if (g.lastEvent) {
+    if (!opts.waitingOnly && g.lastEvent) {
       var t = g.lastEvent.type;
       if (t === 'discard') sfx('discard');
       else if (t === 'pong' || t === 'chi') sfx('pong');
@@ -1884,7 +1986,14 @@
     }
     state.view = g.viewFor(state.mySeat); state.view.matchId = state.matchId;
     render();
-    if (state.mode === 'host') broadcastViews();
+    if (state.mode === 'host') {
+      if (opts.waitingOnly) {
+        // 只有登記回應：只回 ack 給操作的人，不廣播全量 view 給所有人
+        if (opts.ackIdentity != null && state.lobbySeats[opts.ackIdentity])
+          mqttPublish(topicGuest(state.lobbySeats[opts.ackIdentity].clientId),
+            { type: 'ack', id: opts.ackId, ok: true }, 0);
+      } else broadcastViews(opts.ackIdentity, opts.ackId);
+    }
     // 房主/單人自己代打中：結算停留 4 秒自動下一局，不會卡在結算畫面
     clearTimeout(state.autoplayNextTimer);
     if (state.myAutoplay && !state.huTest && state.mode !== 'guest' && g.phase === 'over') {
@@ -1928,14 +2037,15 @@
     if (!needsAI) return;
     // 出牌特寫節奏：AI 要打牌前等特寫接近結束（約 2 秒一張）；
     // 吃碰槓回應維持原速度，人類操作按鈕也不受特寫影響。
-    var delay = 620;
+    var delay = 450; // AI 吃碰槓回應（打牌仍等出牌特寫節奏）
     if (g.phase === 'discard') delay = Math.max(delay, discardZoomRemaining() + 80);
     state.aiTimer = setTimeout(function () {
       if (state.game !== g) return;
       if (g.phase === 'discard' && MJ.isAutoSeat(g, g.current) && discardZoomRemaining() > 120) {
         pumpAI(); return; // 特寫還在（例如排隊的下一張），再等它結束
       }
-      if (MJ.stepAI(g)) { afterStateChange(); pumpAI(); }
+      var snap = waitingSnapshot(g);
+      if (MJ.stepAI(g)) { afterStateChange({ waitingOnly: isWaitingOnly(g, snap) }); pumpAI(); }
     }, delay);
   }
   function convertSeatToAI(seat) {
@@ -2162,23 +2272,40 @@
     client.on('error', function () { /* reconnectPeriod 會自動重連，逾時統一處理 */ });
     return function () { finish(null, 'cancelled'); };
   }
-  function mqttPublish(topic, obj) {
-    if (state.mqtt && state.mqtt.connected)
-      state.mqtt.publish(topic, JSON.stringify(obj), { qos: 1 });
+  /* QoS 分級（20261219-18）：QoS1 每則都要 broker 回 PUBACK，封包量翻倍、
+     卡住時還會排隊重送。view 是全量快照（最新一份就夠、遺失有序號補同步）、
+     ping/pong/hello 是週期訊息（下一則就補上）、ack 遺失客人會重送動作——
+     這些用 QoS0；動作/加入/聊天/大廳/擲骰/語音 offer-answer-ice 遺失會卡局，
+     維持 QoS1。 */
+  function mqttPublish(topic, obj, qos) {
+    if (state.mqtt && state.mqtt.connected) {
+      state.mqtt.publish(topic, JSON.stringify(obj), { qos: qos == null ? 1 : qos });
+      return true;
+    }
+    return false;
   }
   function mqttConnect(onReady) {
     if (typeof mqtt === 'undefined') { toast('連線元件載入失敗，請檢查網路後重新整理'); return; }
     if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} }
     var opts = {
       clientId: 'catmj-' + state.clientId + '-' + Math.random().toString(36).slice(2, 6),
-      clean: true, reconnectPeriod: 2500, connectTimeout: 12000
+      clean: true, reconnectPeriod: 2000, connectTimeout: 10000,
+      keepalive: 30, // 手機網路 NAT 容易默默斷線，30 秒心跳較快發現
+      queueQoSZero: false // 斷線期間的舊 view/hello 不要排隊，重連後補同步最新狀態
     };
     var client = mqtt.connect(BROKER, opts);
     state.mqtt = client;
     client.on('connect', function () {
+      hideConnecting();
       if (state.token) client.subscribe(topicVoice(), { qos: 1 });
       if (state.voice.on) publishVoiceHello();
       onReady && onReady();
+    });
+    ['close', 'offline', 'reconnect'].forEach(function (ev) {
+      client.on(ev, function () {
+        if (state.mqtt === client && (state.mode === 'host' || state.mode === 'guest'))
+          showConnecting('連線中…正在重新連線');
+      });
     });
     client.on('message', function (topic, payload) {
       if (topic.indexOf('catmj-roomcode/') === 0) { hostOnRoomCodeMessage(topic, payload); return; }
@@ -2209,6 +2336,7 @@
     var name = $('nickname').value.trim() || '主人';
     saveNickname(name);
     state.mode = 'host'; state.mySeat = 0; state.inMatch = false; state.game = null; state.view = null;
+    state.processedActions = {};
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
     state.token = randomToken();
     state.roomCode = MJ.randomRoomCode();
@@ -2235,6 +2363,9 @@
     mqttConnect(function () {
       if (state.mode !== 'host' || state.token !== token) return;
       state.mqtt.subscribe(topicToHost(), { qos: 1 });
+      // 重連後補送最新狀態：斷線期間客人可能漏掉 view，不要讓大家卡在舊畫面
+      if (state.game && !state.dicePending) broadcastViews();
+      else if (state.lobbySeats.some(function (x) { return !!x; })) broadcastLobby();
       if (state.roomCodeReady)
         state.mqtt.subscribe(topicRoomCodeReq(state.roomCode), { qos: 1 });
       else claimRoomCode(state.roomCodeClaim ? state.roomCodeClaim.attempt : 0);
@@ -2315,13 +2446,23 @@
     view.seating = state.identityOfGameSeat.slice(); // 客人重連時還原座位身分對照
     return view;
   }
-  function broadcastViews() {
+  function broadcastViews(ackIdentity, ackId) {
     var g = state.game;
     if (!g) return;
+    state.viewSeq++;
     state.lobbySeats.forEach(function (s, identity) {
       if (s && identity !== 0 && !s.converted)
-        mqttPublish(topicGuest(s.clientId), { type: 'view', view: viewForIdentity(identity) });
+        mqttPublish(topicGuest(s.clientId), { type: 'view', seq: state.viewSeq,
+          ack: identity === ackIdentity ? ackId : undefined,
+          view: viewForIdentity(identity) }, 0);
     });
+  }
+  // 補送目前畫面給單一客人（重連/漏掉 view/動作被拒時還原樂觀更新）
+  function sendViewTo(identity, ackId) {
+    var s = state.lobbySeats[identity];
+    if (!s || !state.game) return;
+    mqttPublish(topicGuest(s.clientId), { type: 'view', seq: state.viewSeq,
+      force: true, ack: ackId, view: viewForIdentity(identity) }, 0);
   }
   function seatOfClient(clientId) {
     for (var i = 0; i < 4; i++)
@@ -2370,7 +2511,7 @@
       if (state.game) {
         // 擲骰中重連：補送同一份座位打亂＋骰子結果；已開打：補送牌局畫面
         if (state.dicePending) mqttPublish(topicGuest(msg.clientId), dicePayloadFor(seat));
-        else mqttPublish(topicGuest(msg.clientId), { type: 'view', view: viewForIdentity(seat) });
+        else sendViewTo(seat);
         if (!state.dicePending) afterStateChange();
       }
     } else if (msg.type === 'ping') {
@@ -2381,13 +2522,36 @@
         if (state.game) { state.game.players[gameSeatOfIdentity(s2)].connected = true; afterStateChange(); }
         broadcastLobby();
       }
-      mqttPublish(topicGuest(msg.clientId), { type: 'pong' });
+      mqttPublish(topicGuest(msg.clientId), { type: 'pong', seq: state.viewSeq }, 0);
+    } else if (msg.type === 'resync') {
+      var s7 = seatOfClient(msg.clientId);
+      if (s7 > 0 && state.game && !state.dicePending) sendViewTo(s7);
     } else if (msg.type === 'action') {
       var s3 = seatOfClient(msg.clientId);
+      if (s3 <= 0 || !state.game) return;
+      // 客人沒收到確認會重送同一 id：去重，只回 ack，不會打兩次
+      var dedupeKey = msg.id ? msg.clientId + ':' + msg.id : null;
+      if (dedupeKey && state.processedActions[dedupeKey]) {
+        mqttPublish(topicGuest(msg.clientId),
+          { type: 'ack', id: msg.id, ok: state.processedActions[dedupeKey].ok }, 0);
+        return;
+      }
+      var okAct = false;
       // 代打中的座位由房主端 AI 操作，忽略客人端手動動作避免衝突
-      if (s3 > 0 && state.game && !state.lobbySeats[s3].converted &&
+      if (!state.lobbySeats[s3].converted &&
           !state.game.players[gameSeatOfIdentity(s3)].autoplay)
-        applyAction(gameSeatOfIdentity(s3), msg.action || {});
+        okAct = applyAction(gameSeatOfIdentity(s3), msg.action || {}, s3, msg.id);
+      if (dedupeKey) {
+        state.processedActions[dedupeKey] = { ok: okAct, at: Date.now() };
+        var keys = Object.keys(state.processedActions);
+        if (keys.length > 200) keys.slice(0, keys.length - 200)
+          .forEach(function (k) { delete state.processedActions[k]; });
+      }
+      if (!okAct) {
+        // 動作沒成立（例如畫面已過期）：回 ack 並補送正確畫面，還原樂觀更新
+        mqttPublish(topicGuest(msg.clientId), { type: 'ack', id: msg.id, ok: false }, 0);
+        if (!state.dicePending) sendViewTo(s3);
+      }
     } else if (msg.type === 'autoplay') {
       // 客人開關代打：房主端設定該座位，view 同步給所有人（名牌顯示代打中）
       var s6 = seatOfClient(msg.clientId);
@@ -2528,6 +2692,7 @@
     saveNickname(name);
     resetAnnouncer();
     state.mode = 'guest'; state.token = token; state.roomCode = roomCode;
+    state.lastViewSeq = -1; clearPendingAction(); hideConnecting();
     state.inMatch = false; state.view = null; state.guestWelcomed = false;
     // 記住這間房：之後用房號重連時，已開局/已滿不擋已在房內的人
     try { localStorage.setItem('catmj-last-room', JSON.stringify({ token: token, roomCode: roomCode })); } catch (e) {}
@@ -2546,7 +2711,12 @@
       mqttPublish(topicToHost(), { type: 'join', clientId: state.clientId, name: name, avatar: state.avatarId });
     };
     mqttConnect(function () {
-      state.mqtt.subscribe(topicGuest(state.clientId), { qos: 1 }, sendJoin);
+      state.mqtt.subscribe(topicGuest(state.clientId), { qos: 1 }, function () {
+        sendJoin(); // 重連也重送 join，房主會補送最新畫面
+        if (state.pendingAction)
+          mqttPublish(topicToHost(), { type: 'action', clientId: state.clientId,
+            id: state.pendingAction.id, action: state.pendingAction.action });
+      });
     });
     state.lastHostSeen = Date.now();
     clearInterval(state.pingTimer);
@@ -2554,13 +2724,29 @@
       if (state.mode !== 'guest') return;
       // 房主還沒回 welcome 就重送 join（房主剛開房還沒訂閱時訊息會遺失）
       if (!state.guestWelcomed) sendJoin();
-      mqttPublish(topicToHost(), { type: 'ping', clientId: state.clientId });
+      mqttPublish(topicToHost(), { type: 'ping', clientId: state.clientId }, 0);
       if (Date.now() - state.lastHostSeen > 20000)
         toast('房主好像離線了，房間可能結束了');
     }, 5000);
   }
   function guestOnMessage(msg) {
     state.lastHostSeen = Date.now();
+    if (msg.type === 'pong') {
+      // 房主序號比我新 = 我漏掉 view（QoS0 遺失）：主動要求補送，不用等下一動作
+      if (state.inMatch && state.view && msg.seq != null && msg.seq > state.lastViewSeq &&
+          Date.now() - (state.lastResyncAt || 0) > 3000) {
+        state.lastResyncAt = Date.now();
+        mqttPublish(topicToHost(), { type: 'resync', clientId: state.clientId });
+      }
+      return;
+    }
+    if (msg.type === 'ack') {
+      if (state.pendingAction && msg.id === state.pendingAction.id) {
+        clearPendingAction();
+        if (msg.ok === false) toast('剛才那步沒送成功，畫面已經更新');
+      }
+      return;
+    }
     if (msg.type === 'welcome') {
       state.guestWelcomed = true;
       if (msg.roomCode) state.roomCode = msg.roomCode;
@@ -2603,6 +2789,12 @@
       showDiceOverlay(msg.dice, msg.seating, { canStart: false });
       toast('座位打亂了，擲骰決定莊家');
     } else if (msg.type === 'view') {
+      if (msg.seq != null && !msg.force && state.view && msg.seq <= state.lastViewSeq)
+        return; // 舊畫面晚到，不要蓋掉新畫面
+      if (msg.seq != null) state.lastViewSeq = Math.max(state.lastViewSeq, msg.seq);
+      if (msg.ack && state.pendingAction && msg.ack === state.pendingAction.id)
+        clearPendingAction();
+      hideConnecting();
       hideDiceOverlay();
       state.inMatch = true;
       state.view = msg.view;
@@ -2647,6 +2839,7 @@
     if (state.mode === 'guest')
       mqttPublish(topicToHost(), { type: 'leave', clientId: state.clientId });
     clearTimeout(state.aiTimer); clearInterval(state.pingTimer);
+    clearPendingAction(); hideConnecting(); state.lastViewSeq = -1;
     clearTimeout(state.autoplayNextTimer); state.myAutoplay = false; cancelPeek(); state.peek.key = null; cancelHuAnimation();
     if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} state.mqtt = null; }
     state.mode = null; state.game = null; state.view = null; state.mySeat = 0;
@@ -2673,7 +2866,8 @@
   function publishVoice(obj) {
     obj.from = state.clientId;
     obj.sid = state.voice.sid;
-    mqttPublish(topicVoice(), obj);
+    // hello 是週期訊息用 QoS0；offer/answer/ice 遺失會斷語音，維持 QoS1
+    mqttPublish(topicVoice(), obj, obj.kind === 'hello' ? 0 : 1);
   }
   function publishVoiceHello(to) {
     var msg = { kind: 'hello', name: state.nickname || '玩家', seat: state.mySeat };
@@ -3141,11 +3335,19 @@
     if (!v.on || !msg || !msg.from || msg.from === state.clientId) return;
     if (msg.to && msg.to !== state.clientId) return;
     if (msg.kind === 'hello') {
+      var isNewPeer = !state.voice.peers[msg.from];
       var peer = ensureVoicePeer(msg.from, msg.sid);
       peer.lastHelloAt = Date.now();
       if (msg.name) peer.name = String(msg.name).slice(0, 20);
       if (msg.seat != null) peer.seat = msg.seat;
-      if (!msg.to) publishVoiceHello(msg.from); // 回應廣播，讓對方知道我在語音裡
+      // 回應廣播讓對方知道我在語音裡，但不要每則 hello 都回（舊版 4 人語音
+      // 每 4 秒 16 則互相回覆，塞爆 broker）：新朋友/還沒連通/久沒回才回。
+      var peerConnected = peer.pc.connectionState === 'connected';
+      if (!msg.to && (isNewPeer || !peerConnected ||
+          Date.now() - (peer.lastHelloReplyAt || 0) > 20000)) {
+        peer.lastHelloReplyAt = Date.now();
+        publishVoiceHello(msg.from);
+      }
       var st = peer.pc.connectionState, ice = peer.pc.iceConnectionState;
       var connected = st === 'connected' || ice === 'connected' || ice === 'completed';
       if (connected && !peer.trackMuted) {
@@ -3315,7 +3517,7 @@
     bindVoiceRecoveryEvents();
     publishVoiceHello();
     clearInterval(v.helloTimer);
-    v.helloTimer = setInterval(function () { if (v.on) publishVoiceHello(); }, 4000);
+    v.helloTimer = setInterval(function () { if (v.on) publishVoiceHello(); }, 5000);
     clearInterval(v.levelTimer);
     v.levelTimer = setInterval(voiceLevelTick, 120);
     clearInterval(v.watchdogTimer);
