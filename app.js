@@ -4418,6 +4418,21 @@
       window.__demoReady = true;
       return;
     }
+    if (demo === 'selected') {
+      // 選中牌示意：輪到自己、選中一張手牌（跳高放大金框），打出按鈕同時出現
+      g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0; g.roundStartDealer = 1;
+      g.players[0].melds = []; g.players[0].flowers = [];
+      g.players[0].hand = [0,2,4,6,8,10,12,14,16,18,20,22,24,27,28,30,26]; // 未聽牌，不觸發瞇牌
+      g.players[1].discards = [19, 4, 28];
+      g.players[2].discards = [22, 13];
+      g.players[3].discards = [30, 16];
+      g.current = 0; g.phase = 'discard'; g.drawnTile = 26;
+      state.view = g.viewFor(0); state.view.matchId = state.matchId;
+      state.selectedTileIdx = 13;
+      render();
+      window.__demoReady = true;
+      return;
+    }
     if (demo === 'backs') {
       // 剛發完牌：對手牌背應為 16 張（莊家 17 張），驗證牌背張數正確
       state.view = g.viewFor(0);
