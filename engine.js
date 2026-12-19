@@ -272,8 +272,16 @@
     // winds
     var windTriplets = sets.filter(function (s) { return s.type === 'triplet' && s.tile >= 27 && s.tile < 31; })
       .map(function (s) { return s.tile - 27; });
-    if (windTriplets.indexOf(opts.prevailingWind) >= 0) add('圈風刻', 1);
-    if (windTriplets.indexOf(opts.seatWind) >= 0) add('門風刻', 1);
+    // 風刻用台灣常見叫法：碰到這一圈的風或自己座位的風叫「東風」1 台，
+    // 兩個都符合時合併一行叫「東風東」2 台（南西北同理）。
+    var hasPrevailingWind = windTriplets.indexOf(opts.prevailingWind) >= 0;
+    var hasSeatWind = windTriplets.indexOf(opts.seatWind) >= 0;
+    if (hasPrevailingWind && hasSeatWind && opts.prevailingWind === opts.seatWind) {
+      add(WINDS[opts.prevailingWind] + '風' + WINDS[opts.seatWind], 2);
+    } else {
+      if (hasPrevailingWind) add(WINDS[opts.prevailingWind] + '風', 1);
+      if (hasSeatWind) add(WINDS[opts.seatWind] + '風', 1);
+    }
     // flowers
     var flowers = opts.flowers || [];
     var correctFlowers = flowers.filter(function (f) { return (f - 34) % 4 === opts.seatWind; }).length;
@@ -294,7 +302,7 @@
      台灣麻將常用三顆骰子：由房主（單人時為自己）擲骰，
      從擲骰者座位算第 1 個，依出牌方向（逆時針）數總點數，
      數到的那一家當莊家。例：總點數 5 -> 數回擲骰者自己做莊；
-     總點數 6 -> 擲骰者的下家做莊。門風再依莊家重排
+     總點數 6 -> 擲骰者的下家做莊。各家座位風再依莊家重排
      （莊家東、下家南、對家西、上家北，見 seatWind）。 */
   function rollDealerDice(rng, startSeat) {
     rng = rng || Math.random;
@@ -361,7 +369,7 @@
         score: START_SCORE, connected: true
       });
     }
-    // 起始莊家由開局擲骰決定（opts.startDealer）；一圈打完回到起始莊家才換圈風
+    // 起始莊家由開局擲骰決定（opts.startDealer）；一圈打完回到起始莊家才換下一圈
     this.dealer = ((opts.startDealer || 0) % 4 + 4) % 4;
     this.prevailingWind = 0; this.dealerStreak = 0;
     this.roundStartDealer = this.dealer; this.handNumber = 0;
@@ -407,7 +415,7 @@
     this.current = this.dealer;
     this.drawnTile = null; this.kongDraw = false; this.lastDrawHaitei = false;
     this.phase = 'discard';
-    this.event('start', this.dealer, null, WINDS[this.prevailingWind] + '風圈・' + this.players[this.dealer].name + ' 做莊');
+    this.event('start', this.dealer, null, WINDS[this.prevailingWind] + '圈・' + this.players[this.dealer].name + ' 做莊');
   };
   // draw one tile for seat (handles flowers); returns tile or null if wall empty
   Game.prototype.drawFor = function (seat, isKongReplacement) {

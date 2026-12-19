@@ -618,7 +618,7 @@
     var v = state.view;
     if (!v) return;
     showScreen('game');
-    $('round-info').textContent = MJ.WINDS[v.prevailingWind] + '風圈・第 ' + v.handNumber + ' 局' +
+    $('round-info').textContent = MJ.WINDS[v.prevailingWind] + '圈・第 ' + v.handNumber + ' 局' +
       (v.dealerStreak ? '・連莊 ' + v.dealerStreak : '');
     $('pw-char').textContent = MJ.WINDS[v.prevailingWind];
     $('remain').textContent = '剩 ' + v.wallRemaining + ' 張';
@@ -875,7 +875,9 @@
     '暫時離開位置時可按上方「開啟代打」，電腦會幫你出牌、吃碰槓胡，名牌會顯示「代打中」；回來按「取消代打」立即接手。單人與連線都可以用，連線時由房主的電腦代打。<br>' +
     '<b>計分</b>：虛擬分數，底 100 分、每台 20 分。自摸三家都付，放槍只有放槍的人付。' +
     '台數：莊家 1、連莊每連 1、自摸 1、門清 1、門清自摸 3、平胡 2、碰碰胡 4、混一色 4、清一色 8、字一色 8、' +
-    '三元刻每組 1、小三元 4、大三元 8、圈風刻 1、門風刻 1、正花每張 1、花槓 2、全求人 2、半求人 1、' +
+    '三元刻每組 1、小三元 4、大三元 8、風刻（碰到這一圈的風或自己座位的風，如「東風」1 台；' +
+    '兩個都符合如「東風東」2 台）、' +
+    '正花每張 1、花槓 2、全求人 2、半求人 1、' +
     '獨聽 1、海底撈月 1、河底撈魚 1、槓上開花 1、搶槓 1。結算時會逐項列出來。<br>' +
     '<b>牌面圖片</b>：傳統台灣麻將南部牌，裁切自 Wikimedia Commons《Mahjong eg TW South》（作者 Cangjie6，CC BY-SA 4.0）。';
 
@@ -2076,7 +2078,7 @@
     });
     $('btn-lobby-chat').addEventListener('click', openChat);
     $('btn-close-chat').addEventListener('click', closeChat);
-    // 點玩家頭像/名牌/門前牌/棄牌池 -> 該家資訊；點中央牌池空白/圈風徽章 -> 四家總覽
+    // 點玩家頭像/名牌/門前牌/棄牌池 -> 該家資訊；點中央牌池空白/中央風向徽章 -> 四家總覽
     $('game').addEventListener('click', function (e) {
       if (!state.view) return;
       var t = e.target;
@@ -2164,6 +2166,19 @@
         { dice: [3, 5, 6], total: 14, dealer: 2, startSeat: 0 },
         g.players.map(function (p) { return { name: p.name, isAI: p.isAI }; }),
         { canStart: true, demo: true });
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'windsettle') {
+      // 結算風刻叫法示意：東圈、自己坐東風位（莊家）碰東風自摸，結算顯示「東風東」2 台
+      g.dealer = 0; g.prevailingWind = 0; g.dealerStreak = 0;
+      g.players[0].melds = [{ type: 'pong', tiles: [27, 27, 27], from: 3, claimed: 27 }];
+      g.players[0].hand = [1, 2, 3, 13, 14, 15, 20, 21, 22, 23, 24, 25, 17, 17];
+      g.players[0].flowers = [];
+      g.current = 0; g.phase = 'discard'; g.drawnTile = 17;
+      g.declareSelfHu(0);
+      state.view = g.viewFor(0);
+      render();
       window.__demoReady = true;
       return;
     }
