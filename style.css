@@ -872,3 +872,88 @@ html,body{overflow-x:clip}
   .chat-overlay{font-size:.85rem;max-width:min(180px,40vw)}
 }
 .tile.claimed{outline:3px solid #ffd54f;outline-offset:-1px;transform:translateY(-3px)}
+
+/* ===== 語音狀態/開啟聲音 + 直向語音列不重疊（20261219-8） ===== */
+.voice-peers{display:inline-flex;gap:5px;flex-wrap:wrap}
+.voice-peer{font-weight:900;font-size:.8rem;color:#5d4037;background:#fff3d6;
+  border:2px solid #d9b26a;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.voice-peer.ok{color:#14532d;background:#d9f5df;border-color:#43a047}
+.voice-peer.bad{color:#7f1d1d;background:#fde2e2;border-color:#e05252}
+#voice-bar-game .voice-peer{font-size:.74rem;padding:1px 8px}
+.voice-btn.voice-unblock{background:linear-gradient(180deg,#ff7043,#d84315);
+  font-size:1.05rem;padding:12px 22px;animation:unblockGlow .7s infinite alternate}
+@keyframes unblockGlow{from{box-shadow:0 0 4px rgba(255,112,67,.5)}to{box-shadow:0 0 22px rgba(255,112,67,1)}}
+#own-bar{flex-wrap:wrap}
+#voice-bar-game{flex:1 1 100%;order:5;justify-content:flex-end;min-width:0}
+@media (orientation:landscape) and (max-height:520px){
+  #voice-bar-game{flex:0 1 auto;order:0;flex-wrap:nowrap}
+  #voice-bar-game .voice-status{display:none}
+  #voice-bar-game .voice-peers{display:none}
+  #voice-bar-game .voice-btn.voice-unblock{font-size:.9rem;padding:8px 14px}
+}
+
+/* ===== 直向空間利用：壓縮自己區，手牌與棄牌放大（20261219-8） ===== */
+@media (orientation:portrait) and (max-width:600px){
+  #app{padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+  #game{gap:3px}
+  #action-bar{min-height:32px}
+  #action-bar .rail-hint{font-size:.82rem}
+  .act-btn{padding:7px 0}
+  #own-bar{gap:5px;min-height:0;row-gap:3px}
+  #own-bar .avatar{width:40px;height:40px}
+  #own-melds{gap:4px}
+  #own-melds .tile.sz-meld{width:20px;height:28px}
+  #voice-bar-game{gap:4px;justify-content:flex-end}
+  #voice-bar-game .voice-status{max-width:none;font-size:.74rem}
+  #voice-bar-game .voice-peer{font-size:.72rem;padding:1px 7px}
+  #voice-bar-game .voice-btn{padding:6px 11px;font-size:.82rem}
+  #voice-bar-game .voice-btn.voice-unblock{font-size:.95rem;padding:9px 16px}
+  #hand{gap:2px;padding:0;--tw:min(44px,calc((100vw - 24px)/9));
+    grid-template-columns:repeat(9,var(--tw))}
+  .tile.sz-pool{width:21px;height:29px;font-size:12px}
+  #status-line{min-height:19px;font-size:.84rem}
+}
+
+/* ===== 出牌放大特寫（20261219-8）：中央大牌＋「XX 打出」，約 2 秒 =====
+   pointer-events:none，永遠不擋吃碰槓胡按鈕與手牌點擊。 */
+#discard-zoom{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);
+  z-index:35;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:8px}
+#discard-zoom.hidden{display:none}
+.discard-zoom-label{background:rgba(10,26,18,.94);color:#fff;font-weight:900;
+  font-size:clamp(1.35rem,6vw,2rem);letter-spacing:2px;line-height:1.2;
+  padding:8px 30px;border-radius:999px;border:3px solid #ffd54f;
+  box-shadow:0 0 22px rgba(255,213,79,.75),0 8px 22px rgba(0,0,0,.5);white-space:nowrap}
+.tile.sz-zoom{width:min(33vw,150px);aspect-ratio:.72;font-size:64px;border-radius:16px;
+  border-width:2.5px;border-bottom-width:9px;
+  box-shadow:0 0 0 4px rgba(255,213,79,.9),0 0 38px 10px rgba(255,190,40,.75),0 16px 34px rgba(0,0,0,.55)}
+#discard-zoom.zoom-pop{animation:zoomPop .28s ease-out}
+@keyframes zoomPop{from{transform:translate(-50%,-50%) scale(.55);opacity:.2}
+  to{transform:translate(-50%,-50%) scale(1);opacity:1}}
+@media (orientation:landscape) and (max-height:520px){
+  /* 橫向：依高度縮放，中心避開右側操作欄，不擋手牌與按鈕 */
+  #discard-zoom{left:calc(50% - 58px);top:42%;gap:5px}
+  .discard-zoom-label{font-size:1.3rem;padding:5px 22px}
+  .tile.sz-zoom{width:min(24vh,110px);font-size:46px;border-radius:12px;border-bottom-width:7px}
+}
+@media (min-width:900px) and (min-height:600px){
+  .tile.sz-zoom{width:150px}
+}
+
+/* ===== 經典傳統牌面字形（20261219-8）：黑字書法風、上黑下紅萬字 ===== */
+.tile .face{font-family:"Noto Serif TC","Songti TC",serif}
+.c-dark{color:#141414}
+.c-red{color:#c1272d}
+.c-green{color:#123d24}
+.face-man-num{font-size:1.02em;line-height:1.12}
+.face-man{font-size:1.18em;line-height:1.12}
+.face-honor{font-size:1.72em;line-height:1.05}
+
+/* 直向頂欄六顆開關一排不換行；側邊名牌喊牌字縮小不溢出 */
+@media (orientation:portrait) and (max-width:600px){
+  #topbar{display:grid;grid-template-columns:repeat(6,1fr);gap:3px}
+  #topbar .gtitle,#topbar #rotate-hint,#topbar #round-info,#topbar .spacer{display:none}
+  #topbar .small-btn{padding:6px 1px;font-size:.7rem;white-space:nowrap}
+  .nameplate.rel-left .callout-text,.nameplate.rel-right .callout-text{font-size:1.02rem;letter-spacing:0}
+  .nameplate.rel-left .tile.sz-callout,.nameplate.rel-right .tile.sz-callout{width:16px;height:22px}
+}
+.tile .face{font-family:"DFKai-SB","KaiTi","STKaiti","Noto Serif TC","Songti TC",serif}

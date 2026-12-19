@@ -399,7 +399,7 @@
     var p = this.players[seat];
     p.hand = p.hand.filter(function (t) { return t !== tile; });
     p.melds.push({ type: 'ankong', tiles: [tile, tile, tile, tile], from: seat, claimed: null });
-    this.event('kong', seat, tile, p.name + ' 暗槓');
+    this.event('ankong', seat, tile, p.name + ' 暗槓');
     this.afterKong(seat);
     return true;
   };
@@ -708,14 +708,25 @@
   /* ---------- per-seat view (never leaks other concealed hands) ---------- */
   Game.prototype.viewFor = function (seat) {
     var self = this;
+    var revealAll = this.phase === 'over' || this.phase === 'matchOver';
     var players = this.players.map(function (p, i) {
       return {
         name: p.name, isAI: p.isAI, connected: p.connected, score: p.score,
         seatWind: self.seatWind(i), isDealer: i === self.dealer,
-        handCount: p.hand.length, melds: p.melds, flowers: p.flowers,
-        discards: p.discards
+        handCount: p.hand.length,
+        // 別人的暗槓在資料層就遮蔽牌面（結算才公開），不可只在 UI 蓋住
+        melds: p.melds.map(function (m) {
+          if (m.type === 'ankong' && i !== seat && !revealAll)
+            return { type: 'ankong', tiles: [null, null, null, null], from: m.from, claimed: null, hidden: true };
+          return { type: m.type, tiles: m.tiles.slice(), from: m.from, claimed: m.claimed };
+        }),
+        flowers: p.flowers.slice(),
+        discards: p.discards.slice()
       };
     });
+    var lastEvent = this.lastEvent;
+    if (lastEvent && lastEvent.type === 'ankong' && lastEvent.seat !== seat && !revealAll)
+      lastEvent = { type: 'ankong', seat: lastEvent.seat, tile: null, text: lastEvent.text };
     var me = this.players[seat];
     var view = {
       seat: seat, phase: this.phase, current: this.current,
@@ -723,7 +734,7 @@
       dealerStreak: this.dealerStreak, handNumber: this.handNumber,
       wallRemaining: this.wall.length, players: players,
       myHand: sortTiles(me.hand), drawnTile: this.current === seat ? this.drawnTile : null,
-      lastDiscard: this.lastDiscard, lastEvent: this.lastEvent,
+      lastDiscard: this.lastDiscard, lastEvent: lastEvent,
       settlement: this.settlement,
       myTurn: this.phase === 'discard' && this.current === seat,
       selfOptions: this.selfOptions(seat),

@@ -23,10 +23,11 @@
     musicOn: localStorage.getItem('catmj-music') !== '0',
     sfxOn: localStorage.getItem('catmj-sfx') !== '0',
     announceOn: localStorage.getItem('catmj-announce') !== '0',
+    zoomOn: localStorage.getItem('catmj-discard-zoom') !== '0',
     voice: {
       on: false, muted: false, stream: null, sid: null, peers: {},
       speakingSelf: false, selfAnalyser: null, selfSource: null,
-      helloTimer: null, levelTimer: null, note: '', uiSig: '', unlockBound: false
+      helloTimer: null, levelTimer: null, note: '', uiSig: '', unlockBound: false, audioBlocked: false
     }
   };
   // 每家名牌上的固定顯示槽：喊牌（優先）與聊天泡泡，誰打牌/說話就顯示在誰的名牌上
@@ -108,7 +109,8 @@
   function refreshToggles() {
     [['toggle-music', state.musicOn, '音樂'], ['toggle-music-home', state.musicOn, '音樂'],
      ['toggle-sfx', state.sfxOn, '音效'], ['toggle-sfx-home', state.sfxOn, '音效'],
-     ['toggle-announce', state.announceOn, '語音播報'], ['toggle-announce-home', state.announceOn, '語音播報']].forEach(function (x) {
+     ['toggle-announce', state.announceOn, '語音播報'], ['toggle-announce-home', state.announceOn, '語音播報'],
+     ['toggle-zoom', state.zoomOn, '出牌特寫'], ['toggle-zoom-home', state.zoomOn, '出牌特寫']].forEach(function (x) {
       var el = $(x[0]); if (!el) return;
       el.textContent = x[2] + '：' + (x[1] ? '開' : '關');
       el.classList.toggle('off', !x[1]);
@@ -124,6 +126,71 @@
     state.sfxOn = !state.sfxOn;
     localStorage.setItem('catmj-sfx', state.sfxOn ? '1' : '0');
     ensureAudio(); refreshToggles();
+  }
+
+  /* ---------------- 出牌放大特寫（老人家看清誰打什麼） ----------------
+     任何人打牌，中央顯示大牌＋「XX 打出」約 2 秒。
+     同時只顯示一張；顯示中又有人打牌，只保留最新一張排隊，不積壓、不亂序。
+     特寫 pointer-events:none，吃碰槓胡按鈕同時出現且可點；有人吃碰槓胡就提前結束。 */
+  var DISCARD_ZOOM_MS = 2000;
+  var discardZoom = { current: null, pending: null, timer: null };
+  function renderDiscardZoom() {
+    var el = $('discard-zoom');
+    if (!el) return;
+    var z = discardZoom.current;
+    if (!z || !state.zoomOn) {
+      el.classList.add('hidden');
+      el.removeAttribute('data-seat'); el.removeAttribute('data-tile');
+      return;
+    }
+    el.innerHTML = '<div class="discard-zoom-label">' + esc(z.name) + ' 打出</div>' +
+      '<div class="tile sz-zoom">' + tileFace(z.tile) + '</div>';
+    el.setAttribute('data-seat', z.seat);
+    el.setAttribute('data-tile', z.tile);
+    el.classList.remove('hidden');
+    // 重播彈出動畫（同一元素換內容時）
+    el.classList.remove('zoom-pop'); void el.offsetWidth; el.classList.add('zoom-pop');
+  }
+  function scheduleDiscardZoom() {
+    clearTimeout(discardZoom.timer);
+    if (!discardZoom.current) return;
+    discardZoom.timer = setTimeout(function () {
+      discardZoom.current = discardZoom.pending;
+      discardZoom.pending = null;
+      if (discardZoom.current) discardZoom.current.until = Date.now() + DISCARD_ZOOM_MS;
+      renderDiscardZoom();
+      scheduleDiscardZoom();
+    }, Math.max(30, discardZoom.current.until - Date.now()));
+  }
+  function showDiscardZoom(seat, tile, name) {
+    if (!state.zoomOn) return;
+    var item = { seat: seat, tile: tile, name: name || '', until: 0 };
+    if (discardZoom.current && discardZoom.current.until > Date.now()) {
+      discardZoom.pending = item; // 只留最新一張，不積壓
+      return;
+    }
+    item.until = Date.now() + DISCARD_ZOOM_MS;
+    discardZoom.current = item;
+    renderDiscardZoom();
+    scheduleDiscardZoom();
+  }
+  function hideDiscardZoom() {
+    clearTimeout(discardZoom.timer);
+    discardZoom.current = null; discardZoom.pending = null;
+    renderDiscardZoom();
+  }
+  function discardZoomRemaining() {
+    if (!state.zoomOn || !discardZoom.current) return 0;
+    var remain = discardZoom.current.until - Date.now();
+    if (discardZoom.pending) remain += DISCARD_ZOOM_MS;
+    return Math.max(0, remain);
+  }
+  function toggleZoom() {
+    state.zoomOn = !state.zoomOn;
+    localStorage.setItem('catmj-discard-zoom', state.zoomOn ? '1' : '0');
+    if (!state.zoomOn) hideDiscardZoom();
+    refreshToggles();
+    if (state.game && state.mode !== 'guest') pumpAI(); // 關閉後 AI 不必再等特寫
   }
 
 
@@ -204,6 +271,7 @@
     else stopSpeech();
   }
   function resetAnnouncer() {
+    hideDiscardZoom();
     ann.prevDiscards = null; ann.prevMeldCount = 0;
     ann.discardSeq = 0; ann.meldSeq = 0;
     ann.lastTurnKey = null; ann.lastHandKey = null;
@@ -217,6 +285,7 @@
     var meldCount = v.players.reduce(function (a, p) { return a + p.melds.length; }, 0);
     var totalDiscards = discards.reduce(function (a, d) { return a + d.length; }, 0);
     if (ann.lastHandKey !== handKey) {
+      hideDiscardZoom();
       var firstViewMidGame = ann.lastHandKey === null && (totalDiscards > 0 || v.phase !== 'discard');
       ann.lastHandKey = handKey;
       ann.prevDiscards = discards; ann.prevMeldCount = meldCount;
@@ -235,14 +304,19 @@
             ann.discardSeq++;
             var name = spokenTileName(now[i]);
             showBubble({ seat: seat, text: name }, { tile: true, tileId: now[i] });
+            showDiscardZoom(seat, now[i], v.players[seat].name);
             speak(name, 'tile');
           }
         }
       }
-      if (meldCount > ann.prevMeldCount) ann.meldSeq += meldCount - ann.prevMeldCount;
+      if (meldCount > ann.prevMeldCount) {
+        ann.meldSeq += meldCount - ann.prevMeldCount;
+        hideDiscardZoom(); // 有人吃碰槓：特寫提前結束，讓動作進行
+      }
       ann.prevDiscards = discards; ann.prevMeldCount = meldCount;
     }
     if (v.phase === 'over' || v.phase === 'matchOver') {
+      hideDiscardZoom(); // 胡牌/結算：特寫結束，不擋結算畫面
       ann.queue = ann.queue.filter(function (q) { return q.kind !== 'turn'; });
       return;
     }
@@ -451,126 +525,210 @@
   }
 
   /* ---------------- tile faces ---------------- */
-  /* Traditional dot/bamboo faces redrawn as SVG after the reference tile set:
-     dots = four-petal flower centres, navy/green/red by position;
-     bamboo = segmented stalks, 8 sou as W over M, 1 sou a peacock-like bird. */
-  var TC = { navy: '#3a7bd5', green: '#2e9e6b', dark: '#2e9e6b', red: '#e05252' };
+  /* 經典傳統牌面（照使用者參考圖 SVG 重繪）：筒子黑/深綠圓環＋紅點綴，
+     條子黑色細竹節、萬子上黑下紅（伍萬）、風字黑色書法風、中紅、發黑、
+     白板黑色花邊框、花牌帶數字與花朵。線條略加粗，老人家看得清。 */
+  var TC = { ink: '#141414', green: '#123d24', red: '#c1272d' };
+  // 筒子小圓環：外環＋四瓣花心（參考圖的傳統筒紋）
   function dotSVG(x, y, r, col) {
     x = +x; y = +y; r = +r;
     var petals = '';
     for (var i = 0; i < 4; i++) {
       var a = i * Math.PI / 2 + Math.PI / 4;
-      petals += '<ellipse cx="' + (x + Math.cos(a) * r * 0.44).toFixed(1) + '" cy="' + (y + Math.sin(a) * r * 0.44).toFixed(1) +
-        '" rx="' + (r * 0.34).toFixed(1) + '" ry="' + (r * 0.34).toFixed(1) + '" fill="#fff"/>';
+      petals += '<circle cx="' + (x + Math.cos(a) * r * 0.42).toFixed(1) + '" cy="' + (y + Math.sin(a) * r * 0.42).toFixed(1) +
+        '" r="' + (r * 0.3).toFixed(1) + '" fill="none" stroke="' + col + '" stroke-width="' + (r * 0.16).toFixed(1) + '"/>';
     }
-    return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '"/>' + petals +
+    return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="#fff" stroke="' + col +
+      '" stroke-width="' + (r * 0.34).toFixed(1) + '"/>' + petals +
       '<circle cx="' + x + '" cy="' + y + '" r="' + (r * 0.2).toFixed(1) + '" fill="' + col + '"/>';
   }
   function pinFace(n) {
-    var N = TC.navy, G = TC.green, D = TC.dark, R = TC.red, out = '';
+    var K = TC.ink, G = TC.green, R = TC.red, out = '';
     if (n === 1) {
-      out += '<circle cx="42" cy="56" r="35" fill="#fff" stroke="' + D + '" stroke-width="5"/>';
-      out += '<circle cx="42" cy="56" r="28.5" fill="none" stroke="' + G + '" stroke-width="2.4"/>';
-      for (var i = 0; i < 8; i++) {
-        var a = i * Math.PI / 4;
-        out += dotSVG((42 + Math.cos(a) * 21.5).toFixed(1), (56 + Math.sin(a) * 21.5).toFixed(1), 6.4, i % 2 ? N : G);
+      // 一筒：大圓環花紋，中央紅色花心
+      out += '<circle cx="42" cy="56" r="37" fill="#fff" stroke="' + K + '" stroke-width="5.5"/>';
+      out += '<circle cx="42" cy="56" r="31" fill="none" stroke="' + K + '" stroke-width="2.2"/>';
+      for (var i = 0; i < 12; i++) {
+        var a = i * Math.PI / 6;
+        out += '<circle cx="' + (42 + Math.cos(a) * 24.5).toFixed(1) + '" cy="' + (56 + Math.sin(a) * 24.5).toFixed(1) +
+          '" r="5.6" fill="none" stroke="' + K + '" stroke-width="2.4"/>';
       }
-      out += '<circle cx="42" cy="56" r="13.5" fill="#fff" stroke="' + R + '" stroke-width="2.6"/>';
-      out += dotSVG(42, 56, 10.5, R);
+      out += '<circle cx="42" cy="56" r="16" fill="#fff" stroke="' + K + '" stroke-width="2.6"/>';
+      out += dotSVG(42, 56, 12.5, R);
       return out;
     }
     var L = {
-      2: [16, [[42, 29, N], [42, 83, G]]],
-      3: [14.5, [[24, 25, N], [42, 56, R], [60, 87, G]]],
-      4: [14, [[26, 30, D], [58, 30, D], [26, 82, D], [58, 82, D]]],
-      5: [13, [[24, 27, D], [60, 27, D], [42, 56, R], [24, 85, D], [60, 85, D]]],
-      6: [12.5, [[27, 22, D], [57, 22, D], [27, 56, R], [57, 56, R], [27, 88, R], [57, 88, R]]],
-      7: [11.5, [[18, 18, D], [34, 29, D], [50, 40, D], [28, 68, R], [56, 68, R], [28, 94, R], [56, 94, R]]],
-      8: [11, [[27, 18, D], [57, 18, D], [27, 42, D], [57, 42, D], [27, 66, D], [57, 66, D], [27, 90, D], [57, 90, D]]],
-      9: [11, [[20, 22, D], [42, 22, D], [64, 22, D], [20, 56, R], [42, 56, R], [64, 56, R], [20, 90, D], [42, 90, D], [64, 90, D]]]
+      2: [19, [[42, 28, K], [42, 84, G]]],
+      3: [17, [[23, 24, K], [42, 56, R], [61, 88, K]]],
+      4: [16.5, [[25, 29, K], [59, 29, K], [25, 83, K], [59, 83, G]]],
+      5: [15, [[23, 26, K], [61, 26, K], [42, 56, R], [23, 86, K], [61, 86, G]]],
+      6: [14, [[26, 21, K], [58, 21, K], [26, 56, R], [58, 56, R], [26, 90, R], [58, 90, R]]],
+      7: [13, [[17, 17, K], [34, 28, K], [51, 39, K], [27, 69, R], [57, 69, R], [27, 95, R], [57, 95, R]]],
+      8: [12.5, [[26, 17, K], [58, 17, K], [26, 43, K], [58, 43, K], [26, 69, K], [58, 69, K], [26, 95, K], [58, 95, K]]],
+      9: [12.5, [[19, 21, K], [42, 21, K], [65, 21, K], [19, 56, R], [42, 56, R], [65, 56, R], [19, 91, K], [42, 91, K], [65, 91, K]]]
     }[n];
-    return L[1].map(function (p) { return dotSVG(p[0], p[1], n === 5 && p[2] === R ? 12 : L[0], p[2]); }).join('');
+    return L[1].map(function (p) { return dotSVG(p[0], p[1], n === 5 && p[2] === R ? 16.5 : L[0], p[2]); }).join('');
   }
+  // 條子：黑色細竹節——一串小橢圓節段（參考圖樣式，線條略加粗）
   function bambooSVG(x, y, w, h, col, angle) {
     w = +w; h = +h;
-    var nodes = '', seg = Math.max(3, Math.round(h / 9));
-    for (var i = 1; i < seg; i++) {
-      var ny = -h / 2 + h * i / seg;
-      nodes += '<line x1="' + (-w / 2) + '" y1="' + ny.toFixed(1) + '" x2="' + (w / 2) + '" y2="' + ny.toFixed(1) + '" stroke="' + col + '" stroke-width="2.2"/>' +
-        '<circle cx="0" cy="' + ny.toFixed(1) + '" r="' + (w * 0.16).toFixed(1) + '" fill="' + col + '"/>';
+    var seg = Math.max(3, Math.round(h / 10)), cells = '';
+    for (var i = 0; i < seg; i++) {
+      var cy = -h / 2 + h * (i + 0.5) / seg, ch = h / seg;
+      cells += '<rect x="' + (-w / 2).toFixed(1) + '" y="' + (cy - ch / 2 + 0.8).toFixed(1) +
+        '" width="' + w + '" height="' + (ch - 1.6).toFixed(1) + '" rx="' + (w * 0.42).toFixed(1) +
+        '" fill="#fff" stroke="' + col + '" stroke-width="2.6"/>' +
+        '<circle cx="0" cy="' + cy.toFixed(1) + '" r="' + (w * 0.17).toFixed(1) + '" fill="' + col + '"/>';
     }
-    return '<g transform="translate(' + x + ',' + y + ') rotate(' + (angle || 0) + ')">' +
-      '<rect x="' + (-w / 2) + '" y="' + (-h / 2) + '" width="' + w + '" height="' + h + '" rx="' + (w / 2) + '" fill="#e8f7ee" stroke="' + col + '" stroke-width="2.6"/>' +
-      '<line x1="0" y1="' + (-h / 2 + 2) + '" x2="0" y2="' + (h / 2 - 2) + '" stroke="' + col + '" stroke-width="1.6" opacity=".55"/>' + nodes + '</g>';
+    return '<g transform="translate(' + x + ',' + y + ') rotate(' + (angle || 0) + ')">' + cells + '</g>';
   }
   function souFace(n) {
-    var D = TC.dark, R = TC.red;
+    var K = TC.ink, G = TC.green, R = TC.red;
     if (n === 1) {
+      // 一條鳥：黑色孔雀尾羽在上、紅色鳥身在下（照參考圖）
       var tail = '';
-      for (var i = 0; i < 7; i++) {
-        var a = (-70 + i * 22) * Math.PI / 180, tx = 50 + Math.sin(a) * 26, ty = 40 - Math.cos(a) * 26;
-        tail += '<line x1="46" y1="66" x2="' + tx.toFixed(1) + '" y2="' + ty.toFixed(1) + '" stroke="' + D + '" stroke-width="2.4"/>' +
-          '<circle cx="' + tx.toFixed(1) + '" cy="' + ty.toFixed(1) + '" r="5.2" fill="' + TC.green + '"/>' +
-          '<circle cx="' + tx.toFixed(1) + '" cy="' + ty.toFixed(1) + '" r="2.2" fill="' + TC.navy + '"/>';
+      for (var i = 0; i < 9; i++) {
+        var a = (-64 + i * 16) * Math.PI / 180;
+        var tx = 50 + Math.sin(a) * 30, ty = 40 - Math.cos(a) * 30;
+        tail += '<path d="M42 66 Q' + (42 + Math.sin(a) * 20).toFixed(1) + ' ' + (50 - Math.cos(a) * 16).toFixed(1) +
+          ' ' + tx.toFixed(1) + ' ' + ty.toFixed(1) + '" stroke="' + K + '" stroke-width="2.6" fill="none"/>' +
+          '<ellipse cx="' + tx.toFixed(1) + '" cy="' + ty.toFixed(1) + '" rx="5.2" ry="7" fill="none" stroke="' + K +
+          '" stroke-width="2.4" transform="rotate(' + (a * 180 / Math.PI).toFixed(0) + ' ' + tx.toFixed(1) + ' ' + ty.toFixed(1) + ')"/>' +
+          '<circle cx="' + tx.toFixed(1) + '" cy="' + ty.toFixed(1) + '" r="2" fill="' + K + '"/>';
       }
       return tail +
-        '<path d="M30 78 Q24 58 36 50 Q52 44 56 60 Q58 76 44 82 Q34 85 30 78Z" fill="' + R + '"/>' +
-        '<path d="M36 52 Q28 38 30 28" stroke="' + R + '" stroke-width="7" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="31" cy="25" r="7.5" fill="' + R + '"/>' +
-        '<circle cx="28.5" cy="23.5" r="1.9" fill="#fff"/>' +
-        '<path d="M24 25 L13 29 L24 32Z" fill="#d97706"/>' +
-        '<path d="M31 18 Q27 10 22 9 M33 18 Q33 9 29 6" stroke="' + TC.green + '" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-        '<path d="M36 62 Q46 56 52 64 Q44 74 35 70Z" fill="#c24040"/>' +
-        '<path d="M38 84 L36 98 M36 98 L30 102 M36 98 L42 102 M48 83 L50 97 M50 97 L44 101 M50 97 L56 101" stroke="' + R + '" stroke-width="2.8" fill="none" stroke-linecap="round"/>';
+        '<path d="M24 88 Q16 66 30 54 Q48 46 56 60 Q62 76 48 88 Q34 96 24 88Z" fill="#fff" stroke="' + R + '" stroke-width="3.4"/>' +
+        '<path d="M32 58 Q22 46 24 34" stroke="' + R + '" stroke-width="7" fill="none" stroke-linecap="round"/>' +
+        '<circle cx="25" cy="30" r="7.5" fill="#fff" stroke="' + R + '" stroke-width="3.2"/>' +
+        '<circle cx="23" cy="28.5" r="1.9" fill="' + K + '"/>' +
+        '<path d="M18 31 L7 36 L18 40Z" fill="' + R + '"/>' +
+        '<path d="M25 23 Q21 14 15 12 M28 23 Q28 13 23 9" stroke="' + R + '" stroke-width="2.6" fill="none" stroke-linecap="round"/>' +
+        '<path d="M32 70 Q44 60 52 70 Q44 82 33 78Z" fill="none" stroke="' + R + '" stroke-width="3"/>' +
+        '<path d="M34 90 L32 103 M32 103 L25 107 M32 103 L39 107 M47 89 L50 102 M50 102 L43 106 M50 102 L57 106" stroke="' + R + '" stroke-width="3" fill="none" stroke-linecap="round"/>';
     }
     if (n === 8) {
-      var pts = [[14, 16], [30, 42], [42, 22], [54, 42], [70, 16], [14, 96], [30, 70], [42, 90], [54, 70], [70, 96]], out = '';
+      // 八條 W+M 黑色竹節
+      var pts = [[13, 15], [29, 42], [42, 21], [55, 42], [71, 15], [13, 97], [29, 70], [42, 91], [55, 70], [71, 97]], out = '';
       [[0, 1], [1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [8, 9]].forEach(function (s) {
         var p = pts[s[0]], q = pts[s[1]], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
         var len = Math.hypot(q[0] - p[0], q[1] - p[1]) + 4;
         var ang = Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI + 90;
-        out += bambooSVG(mx.toFixed(1), my.toFixed(1), 9.5, len.toFixed(1), D, ang.toFixed(1));
+        out += bambooSVG(mx.toFixed(1), my.toFixed(1), 10.5, len.toFixed(1), K, ang.toFixed(1));
       });
       return out;
     }
-    var cols3 = [20, 42, 64], L = {
-      2: [13, 38, [[42, 30, D], [42, 82, D]]],
-      3: [12, 34, [[42, 28, D], [25, 80, D], [59, 80, D]]],
-      4: [12, 36, [[26, 30, D], [58, 30, D], [26, 82, D], [58, 82, D]]],
-      5: [11, 32, [[24, 28, D], [60, 28, D], [42, 58, R], [24, 84, D], [60, 84, D]]],
-      6: [10.5, 34, cols3.reduce(function (a, x) { return a.concat([[x, 29, D], [x, 83, D]]); }, [])],
-      7: [10.5, 27, [[42, 19, R]].concat(cols3.reduce(function (a, x) { return a.concat([[x, 55, D], [x, 89, D]]); }, []))],
-      9: [10.5, 27, cols3.reduce(function (a, x, ci) {
-        return a.concat([22, 56, 90].map(function (y) { return [x, y, ci === 1 ? R : D]; }));
+    var cols3 = [19, 42, 65], L = {
+      2: [13, 42, [[42, 29, K], [42, 83, K]]],
+      3: [12.5, 38, [[42, 27, K], [24, 82, K], [60, 82, K]]],
+      4: [12.5, 40, [[25, 29, K], [59, 29, K], [25, 83, K], [59, 83, K]]],
+      5: [12, 36, [[23, 27, K], [61, 27, K], [42, 58, R], [23, 86, K], [61, 86, K]]],
+      6: [11.5, 38, cols3.reduce(function (a, x) { return a.concat([[x, 28, K], [x, 84, K]]); }, [])],
+      7: [11.5, 30, [[42, 17, R]].concat(cols3.reduce(function (a, x) { return a.concat([[x, 56, K], [x, 91, K]]); }, []))],
+      9: [11.5, 30, cols3.reduce(function (a, x, ci) {
+        return a.concat([21, 56, 91].map(function (y) { return [x, y, ci === 1 ? R : K]; }));
       }, [])]
     }[n];
     return L[2].map(function (p, i) {
-      var h = (n === 7 && i === 0) ? 24 : (n === 5 && p[2] === R ? 28 : L[1]);
+      var h = (n === 7 && i === 0) ? 24 : (n === 5 && p[2] === R ? 30 : L[1]);
       return bambooSVG(p[0], p[1], L[0], h, p[2]);
     }).join('');
   }
+  // 白板：黑色花邊長框（照參考圖）
+  function whiteFace() {
+    var K = TC.ink, s = '';
+    s += '<rect x="17" y="14" width="50" height="84" fill="#fff" stroke="' + K + '" stroke-width="4.5"/>';
+    s += '<rect x="24" y="21" width="36" height="70" fill="none" stroke="' + K + '" stroke-width="2"/>';
+    // 框邊小花紋：沿內框一圈小菱形
+    var pts = [];
+    for (var x = 24; x <= 60; x += 9) { pts.push([x, 21]); pts.push([x, 91]); }
+    for (var y = 30; y <= 82; y += 9.3) { pts.push([24, y]); pts.push([60, y]); }
+    pts.forEach(function (p) {
+      s += '<path d="M' + p[0] + ' ' + (p[1] - 3.4).toFixed(1) + ' L' + (p[0] + 3.4) + ' ' + p[1] +
+        ' L' + p[0] + ' ' + (p[1] + 3.4).toFixed(1) + ' L' + (p[0] - 3.4) + ' ' + p[1] + 'Z" fill="' + K + '"/>';
+    });
+    return s;
+  }
+  // 花牌：數字＋字＋花朵圖案（春1夏2秋3冬4、梅1蘭2菊3竹4，照參考圖）
+  function flowerFace(t) {
+    var names = ['春', '夏', '秋', '冬', '梅', '蘭', '菊', '竹'];
+    var idx = t - 34, num = (idx % 4) + 1, K = TC.ink, G = TC.green, R = TC.red;
+    var charCol = idx < 4 ? R : (idx === 6 ? R : G);
+    // 數字與字的位置照參考圖：春夏秋冬數字在左、字在右；梅蘭菊竹字在左、數字在右
+    var numX = idx < 4 ? 13 : 71, charX = idx < 4 ? 62 : 24;
+    var s = '<text x="' + numX + '" y="27" font-size="21" font-weight="900" fill="' + K +
+      '" text-anchor="middle" font-family="Georgia,serif">' + num + '</text>' +
+      '<text x="' + charX + '" y="30" font-size="25" font-weight="900" fill="' + charCol +
+      '" text-anchor="middle" font-family="\'Noto Serif TC\',serif">' + names[idx] + '</text>';
+    // 花朵：紅花＋綠葉莖，每張略不同
+    function bloom(cx, cy, r, petals) {
+      var o = '';
+      for (var i = 0; i < petals; i++) {
+        var a = i * 2 * Math.PI / petals;
+        o += '<circle cx="' + (cx + Math.cos(a) * r * 0.62).toFixed(1) + '" cy="' + (cy + Math.sin(a) * r * 0.62).toFixed(1) +
+          '" r="' + (r * 0.52).toFixed(1) + '" fill="#fff" stroke="' + R + '" stroke-width="2.6"/>';
+      }
+      o += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 0.42).toFixed(1) + '" fill="' + R + '"/>';
+      return o;
+    }
+    function leaves(cx, cy) {
+      return '<path d="M' + cx + ' ' + cy + ' Q' + (cx - 20) + ' ' + (cy + 8) + ' ' + (cx - 24) + ' ' + (cy + 24) +
+        ' Q' + (cx - 8) + ' ' + (cy + 22) + ' ' + cx + ' ' + cy + 'Z" fill="#fff" stroke="' + G + '" stroke-width="2.8"/>' +
+        '<path d="M' + cx + ' ' + cy + ' Q' + (cx + 20) + ' ' + (cy + 6) + ' ' + (cx + 25) + ' ' + (cy + 22) +
+        ' Q' + (cx + 9) + ' ' + (cy + 21) + ' ' + cx + ' ' + cy + 'Z" fill="#fff" stroke="' + G + '" stroke-width="2.8"/>' +
+        '<path d="M' + cx + ' ' + cy + ' Q' + (cx - 3) + ' ' + (cy + 18) + ' ' + (cx - 6) + ' ' + (cy + 32) +
+        '" stroke="' + G + '" stroke-width="3" fill="none" stroke-linecap="round"/>';
+    }
+    if (idx === 7) {
+      // 竹：綠竹竿與竹葉
+      s += '<path d="M34 104 L36 52 M48 104 L47 46 M60 104 L58 58" stroke="' + G + '" stroke-width="4.5" stroke-linecap="round"/>' +
+        '<path d="M30 78 L40 78 M43 72 L53 72 M54 84 L64 84" stroke="' + G + '" stroke-width="3"/>';
+      [[36, 52, -1], [47, 46, 1], [58, 58, 1], [36, 66, 1], [47, 62, -1]].forEach(function (p) {
+        s += '<path d="M' + p[0] + ' ' + p[1] + ' Q' + (p[0] + p[2] * 15) + ' ' + (p[1] - 9) + ' ' + (p[0] + p[2] * 22) + ' ' + (p[1] - 3) +
+          ' Q' + (p[0] + p[2] * 10) + ' ' + (p[1] + 3) + ' ' + p[0] + ' ' + p[1] + 'Z" fill="#fff" stroke="' + G + '" stroke-width="2.6"/>';
+      });
+    } else if (idx === 5) {
+      // 蘭：細長葉＋小粉花
+      s += '<path d="M42 106 Q30 76 18 62 M42 106 Q40 72 34 50 M42 106 Q52 74 66 60 M42 106 Q58 84 72 78" stroke="' + G +
+        '" stroke-width="3.2" fill="none" stroke-linecap="round"/>' + bloom(58, 66, 11, 5) + bloom(28, 84, 8, 5);
+    } else if (idx === 4) {
+      // 梅：枝幹＋梅花
+      s += '<path d="M20 106 Q34 84 30 64 Q44 76 58 58" stroke="' + K + '" stroke-width="3.6" fill="none" stroke-linecap="round"/>' +
+        bloom(56, 74, 14, 5) + bloom(30, 54, 9, 5);
+    } else {
+      s += leaves(42, 72) + bloom(42, 62, idx === 6 ? 17 : 15, idx === 6 ? 9 : 6);
+      if (idx === 1 || idx === 3) s += bloom(63, 84, 8, 5);
+    }
+    return s;
+  }
   function tileFace(t) {
-    if (t < 9) return '<div class="face c-dark">' + '一二三四五六七八九'[t] + '</div><div class="face c-red">萬</div>';
+    if (t < 9) {
+      var num = ['一', '二', '三', '四', '伍', '六', '七', '八', '九'][t];
+      return '<div class="face c-dark face-man-num">' + num + '</div><div class="face c-red face-man">萬</div>';
+    }
     if (t < 27) {
       var n = t % 9 + 1;
       var items = t < 18 ? pinFace(n) : souFace(n);
       return '<div class="pips"><svg viewBox="0 0 84 112" preserveAspectRatio="xMidYMid meet">' + items + '</svg></div>';
     }
-    if (t < 31) return '<div class="face c-dark" style="font-size:1.55em">' + MJ.WINDS[t - 27] + '</div>';
-    if (t === 31) return '<div class="face c-red" style="font-size:1.55em">中</div>';
-    if (t === 32) return '<div class="face c-green" style="font-size:1.55em">發</div>';
-    if (t === 33) return '<div class="face c-blue" style="font-size:1.55em">白</div>';
-    var fl = ['春', '夏', '秋', '冬', '梅', '蘭', '菊', '竹'][t - 34];
-    return '<div class="face ' + (t < 38 ? 'c-red' : 'c-green') + '" style="font-size:1.3em">' + fl + '</div><div class="sub c-dark">花</div>';
+    if (t < 31) return '<div class="face c-dark face-honor">' + MJ.WINDS[t - 27] + '</div>';
+    if (t === 31) return '<div class="face c-red face-honor">中</div>';
+    if (t === 32) return '<div class="face c-dark face-honor">發</div>';
+    if (t === 33) return '<div class="pips"><svg viewBox="0 0 84 112" preserveAspectRatio="xMidYMid meet">' + whiteFace() + '</svg></div>';
+    return '<div class="pips"><svg viewBox="0 0 84 112" preserveAspectRatio="xMidYMid meet">' + flowerFace(t) + '</svg></div>';
   }
   function tileHTML(t, cls, extra) {
     return '<div class="tile ' + (cls || '') + '" ' + (extra || '') + ' title="' + MJ.tileName(t) + '">' + tileFace(t) + '</div>';
   }
-  function meldHTML(m, ownerSeat) {
+  function meldHTML(m, ownerSeat, reveal) {
+    // 別人的暗槓四張全部蓋牌；自己的暗槓顯示牌面方便確認；結算 reveal 時公開
+    if (m.type === 'ankong' && ownerSeat !== state.mySeat && !reveal) {
+      var backs = [0, 1, 2, 3].map(function () {
+        return '<div class="tile-back" style="width:21px;height:29px" title="暗槓">' + pawSVG() + '</div>';
+      }).join('');
+      return '<div class="meld" title="暗槓">' + backs + '</div>';
+    }
     var disp = MJ.meldDisplayTiles(m, ownerSeat);
     var tiles = disp.tiles.map(function (t, i) {
-      if (m.type === 'ankong' && (i === 0 || i === 3))
-        return '<div class="tile-back" style="width:21px;height:29px">' + pawSVG() + '</div>';
       return tileHTML(t, 'sz-meld' + (i === disp.claimedIndex ? ' claimed' : ''));
     }).join('');
     return '<div class="meld">' + tiles + '</div>';
@@ -802,7 +960,7 @@
       html += '<div class="settle-hand">' + s.hand.map(function (t) {
         return tileHTML(t, t === s.winTile ? 'last' : '');
       }).join('') + '</div>';
-      if (s.melds.length) html += '<div class="melds">' + s.melds.map(function (m) { return meldHTML(m, s.winner); }).join('') + '</div>';
+      if (s.melds.length) html += '<div class="melds">' + s.melds.map(function (m) { return meldHTML(m, s.winner, true); }).join('') + '</div>';
       if (s.flowers.length) html += '<div class="melds">' + flowersHTML(s.flowers) + '</div>';
       html += '<table class="tai-table">' + s.items.map(function (it) {
         return '<tr><td>' + esc(it.name) + '</td><td>' + it.tai + ' 台</td></tr>';
@@ -995,9 +1153,17 @@
       });
     } else if (g.phase === 'discard' && g.players[g.current].isAI) needsAI = true;
     if (!needsAI) return;
+    // 出牌特寫節奏：AI 要打牌前等特寫接近結束（約 2 秒一張）；
+    // 吃碰槓回應維持原速度，人類操作按鈕也不受特寫影響。
+    var delay = 620;
+    if (g.phase === 'discard') delay = Math.max(delay, discardZoomRemaining() + 80);
     state.aiTimer = setTimeout(function () {
+      if (state.game !== g) return;
+      if (g.phase === 'discard' && g.players[g.current].isAI && discardZoomRemaining() > 120) {
+        pumpAI(); return; // 特寫還在（例如排隊的下一張），再等它結束
+      }
       if (MJ.stepAI(g)) { afterStateChange(); pumpAI(); }
-    }, 620);
+    }, delay);
   }
   function convertSeatToAI(seat) {
     var g = state.game;
@@ -1334,7 +1500,12 @@
   // 信令只含 clientId / 語音 session id / SDP / ICE candidate，不含任何牌局資訊。
   var VOICE_ICE = [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun.cloudflare.com:3478' }
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    // 免費公開 TURN 備援（不需註冊）：直連被網路擋住時改走中繼，聲音仍是加密傳輸
+    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }
   ];
   function publishVoice(obj) {
     obj.from = state.clientId;
@@ -1342,9 +1513,22 @@
     mqttPublish(topicVoice(), obj);
   }
   function publishVoiceHello(to) {
-    var msg = { kind: 'hello' };
+    var msg = { kind: 'hello', name: state.nickname || '玩家', seat: state.mySeat };
     if (to) msg.to = to;
     publishVoice(msg);
+  }
+  function peerDisplayName(peer) {
+    if (peer.name) return peer.name;
+    if (peer.seat != null && state.view && state.view.players[peer.seat])
+      return state.view.players[peer.seat].name;
+    return '隊友';
+  }
+  function peerVoiceStatus(peer) {
+    var st = peer.pc.connectionState;
+    if (st === 'connected') return peer.audioBlocked ? '已連通，聲音被擋' : '已連通';
+    if (st === 'failed') return '連不上';
+    if (st === 'disconnected') return '斷線重連中';
+    return '連線中';
   }
   function duckBGM(duck) {
     if (musicGain) musicGain.gain.value = duck ? 0.035 : 0.16;
@@ -1364,19 +1548,33 @@
     if (!bars[0] || !bars[1]) return;
     var inRoom = state.mode === 'host' || state.mode === 'guest';
     var counts = voiceCounts();
-    var sig = [state.mode, v.on, v.muted, counts.connected, counts.connecting, v.note].join('|');
+    var peerSig = Object.keys(v.peers).sort().map(function (id) {
+      var p = v.peers[id];
+      return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p);
+    }).join(',');
+    var sig = [state.mode, v.on, v.muted, counts.connected, counts.connecting, v.note,
+      v.audioBlocked, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig;
       var html = '';
       if (inRoom) {
         var status;
-        if (!v.on) status = '語音未開啟，開啟後可以邊打邊聊';
-        else if (counts.connected > 0) status = '語音已連線（共 ' + (counts.connected + 1) + ' 人）' +
-          (counts.connecting ? '，還有人連線中…' : '');
+        if (!v.on) status = '語音未開啟';
+        else if (counts.connected > 0) status = '語音共 ' + (counts.connected + 1) + ' 人' +
+          (counts.connecting ? '（連線中…）' : '');
         else if (counts.connecting > 0) status = '語音連線中…';
-        else status = '語音已開啟，等待其他人開啟語音';
+        else status = '語音已開啟，等其他人';
         if (v.note) status += '。' + v.note;
         html = '<span class="voice-status">' + esc(status) + '</span>';
+        if (v.on && Object.keys(v.peers).length) {
+          html += '<span class="voice-peers">' + Object.keys(v.peers).sort().map(function (id) {
+            var p = v.peers[id], st = peerVoiceStatus(p);
+            return '<span class="voice-peer' + (st === '已連通' ? ' ok' : st === '連不上' ? ' bad' : '') + '">' +
+              esc(peerDisplayName(p)) + '：' + st + '</span>';
+          }).join('') + '</span>';
+        }
+        if (v.on && v.audioBlocked)
+          html += '<button class="voice-btn voice-unblock" data-voice-act="unblock">點這裡開啟聲音</button>';
         if (!v.on) html += '<button class="voice-btn" data-voice-act="enable">開啟語音</button>';
         else {
           html += '<button class="voice-btn voice-mute' + (v.muted ? ' voice-muted-on' : '') +
@@ -1431,25 +1629,57 @@
     });
     if (changed) refreshAvatarVoiceClasses();
   }
+  function refreshAudioBlocked() {
+    var blocked = Object.keys(state.voice.peers).some(function (id) {
+      return state.voice.peers[id].audioBlocked;
+    });
+    if (blocked !== state.voice.audioBlocked) {
+      state.voice.audioBlocked = blocked;
+      if (!blocked && state.voice.note.indexOf('聽不到聲音') === 0) state.voice.note = '';
+      state.voice.uiSig = ''; updateVoiceUI();
+    }
+  }
   function playRemoteAudio(peer) {
     if (!peer.audio) return;
-    var p = peer.audio.play();
-    if (p && p.catch) p.catch(function () {
-      state.voice.note = '點一下畫面啟用聲音';
-      state.voice.uiSig = '';
-      updateVoiceUI();
-      if (!state.voice.unlockBound) {
-        state.voice.unlockBound = true;
-        document.addEventListener('pointerdown', function unlock() {
-          document.removeEventListener('pointerdown', unlock);
-          state.voice.unlockBound = false;
-          Object.keys(state.voice.peers).forEach(function (id) { playRemoteAudio(state.voice.peers[id]); });
-          if (state.voice.note === '點一下畫面啟用聲音') {
-            state.voice.note = ''; state.voice.uiSig = ''; updateVoiceUI();
-          }
-        });
-      }
+    peer.audio.muted = false;
+    peer.audio.volume = 1;
+    var p;
+    try { p = peer.audio.play(); } catch (e) { p = Promise.reject(e); }
+    if (p && p.then) p.then(function () {
+      peer.audioBlocked = false; refreshAudioBlocked();
+    }).catch(function () {
+      // 行動瀏覽器自動播放被擋：顯示大按鈕讓使用者一按開啟，不要默默沒聲音
+      peer.audioBlocked = true;
+      state.voice.note = '聽不到聲音嗎？按「點這裡開啟聲音」';
+      refreshAudioBlocked();
+      state.voice.uiSig = ''; updateVoiceUI();
     });
+  }
+  function unlockAllRemoteAudio() {
+    ensureAudio();
+    if (AC && AC.state === 'suspended') AC.resume();
+    Object.keys(state.voice.peers).forEach(function (id) {
+      playRemoteAudio(state.voice.peers[id]);
+    });
+  }
+  // 在使用者按「開啟語音」的手勢當下先解鎖音訊播放，之後遠端聲音才不會被擋
+  var unlockAudioEl = null;
+  function unlockAudioPlayback() {
+    ensureAudio();
+    if (AC && AC.state === 'suspended') AC.resume();
+    try {
+      if (!unlockAudioEl) {
+        unlockAudioEl = document.createElement('audio');
+        unlockAudioEl.playsInline = true;
+        unlockAudioEl.setAttribute('playsinline', '');
+        // 極短靜音 wav，純粹用來取得播放許可
+        unlockAudioEl.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+        $('voice-audios').appendChild(unlockAudioEl);
+      }
+      var p = unlockAudioEl.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+    unlockAllRemoteAudio();
   }
   function ensureVoicePeer(remoteId, sid) {
     var v = state.voice;
@@ -1459,7 +1689,7 @@
     var pc = new RTCPeerConnection({ iceServers: VOICE_ICE });
     peer = {
       id: remoteId, sid: sid || null, pc: pc, audio: null, analyser: null, source: null,
-      speaking: false, makingOffer: false, pendingIce: [], remoteStream: null,
+      speaking: false, makingOffer: false, pendingIce: [], remoteStream: null, name: null, seat: null, audioBlocked: false,
       restartTried: false, disconnectTimer: null
     };
     v.peers[remoteId] = peer;
@@ -1474,9 +1704,21 @@
         peer.audio.autoplay = true;
         peer.audio.playsInline = true;
         peer.audio.setAttribute('playsinline', '');
+        peer.audio.muted = false;
+        peer.audio.volume = 1;
+        peer.audio.addEventListener('playing', function () {
+          peer.audioBlocked = false; refreshAudioBlocked();
+        });
         $('voice-audios').appendChild(peer.audio);
       }
       peer.audio.srcObject = peer.remoteStream;
+      if (ev.track) {
+        ev.track.onunmute = function () { playRemoteAudio(peer); };
+        ev.track.onended = function () {
+          peer.audioBlocked = false; refreshAudioBlocked();
+          state.voice.uiSig = ''; updateVoiceUI();
+        };
+      }
       playRemoteAudio(peer);
       if (!peer.analyser) {
         var made = makeAnalyser(peer.remoteStream);
@@ -1547,6 +1789,8 @@
     if (msg.to && msg.to !== state.clientId) return;
     if (msg.kind === 'hello') {
       var peer = ensureVoicePeer(msg.from, msg.sid);
+      if (msg.name) peer.name = String(msg.name).slice(0, 20);
+      if (msg.seat != null) peer.seat = msg.seat;
       if (!msg.to) publishVoiceHello(msg.from); // 回應廣播，讓對方知道我在語音裡
       // clientId 較小者發起 offer，避免雙方同時 offer 撞車
       if (state.clientId < msg.from) makeVoiceOffer(peer);
@@ -1592,7 +1836,7 @@
       toast('這個瀏覽器不支援語音通話');
       return;
     }
-    ensureAudio();
+    unlockAudioPlayback();
     var stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -1646,7 +1890,7 @@
     v.selfSource = null; v.selfAnalyser = null;
     if (v.stream) v.stream.getTracks().forEach(function (track) { track.stop(); });
     v.stream = null;
-    v.on = false; v.muted = false; v.speakingSelf = false; v.sid = null; v.note = '';
+    v.on = false; v.muted = false; v.speakingSelf = false; v.sid = null; v.note = ''; v.audioBlocked = false;
     duckBGM(false);
     v.uiSig = ''; updateVoiceUI();
   }
@@ -1664,7 +1908,11 @@
         return {
           id: id, connectionState: p.pc.connectionState, iceState: p.pc.iceConnectionState,
           signalingState: p.pc.signalingState, speaking: p.speaking,
-          hasRemoteStream: !!p.remoteStream,
+          hasRemoteStream: !!p.remoteStream, name: peerDisplayName(p),
+          status: peerVoiceStatus(p), audioBlocked: !!p.audioBlocked,
+          audioPaused: p.audio ? p.audio.paused : null,
+          audioMuted: p.audio ? p.audio.muted : null,
+          audioVolume: p.audio ? p.audio.volume : null,
           remoteTracks: p.remoteStream ? p.remoteStream.getAudioTracks().map(function (t) {
             return { readyState: t.readyState, muted: t.muted };
           }) : []
@@ -1711,6 +1959,7 @@
     ['toggle-music', 'toggle-music-home'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
     ['toggle-sfx', 'toggle-sfx-home'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
     ['toggle-announce', 'toggle-announce-home'].forEach(function (id) { $(id).addEventListener('click', toggleAnnounce); });
+    ['toggle-zoom', 'toggle-zoom-home'].forEach(function (id) { $(id).addEventListener('click', toggleZoom); });
     function openChat() {
       state.chatOpen = true; state.unread = 0;
       $('chat-badge').classList.add('hidden');
@@ -1778,6 +2027,7 @@
         ensureAudio();
         var act = btn.getAttribute('data-voice-act');
         if (act === 'enable') enableVoice();
+        else if (act === 'unblock') { unlockAudioPlayback(); toast('聲音開啟了，應該聽得到了'); }
         else if (act === 'mute') toggleVoiceMute();
         else if (act === 'leave') { stopVoice(true); toast('離開語音了'); }
       });
@@ -1846,8 +2096,31 @@
         g.claimResponses = {};
       }
     }
+    if (demo === 'ankong' || demo === 'voice') {
+      g.players[2].melds = [{ type: 'ankong', tiles: [30, 30, 30, 30], from: 2, claimed: null }];
+      g.players[0].melds = [
+        { type: 'pong', tiles: [28, 28, 28], from: 2, claimed: 28 },
+        { type: 'ankong', tiles: [27, 27, 27, 27], from: 0, claimed: null }
+      ];
+      g.players[0].flowers = [40];
+      g.current = 0; g.phase = 'discard';
+    }
     state.view = g.viewFor(0);
     render();
+    if (demo === 'voice') {
+      state.mode = 'host';
+      state.voice.on = true; state.voice.audioBlocked = true;
+      state.voice.note = '聽不到聲音嗎？按「點這裡開啟聲音」';
+      state.voice.peers = {
+        demo1: { id: 'demo1', name: '老婆', seat: 2, audioBlocked: true,
+          pc: { connectionState: 'connected' } },
+        demo2: { id: 'demo2', name: '阿靜', seat: 1, audioBlocked: false,
+          pc: { connectionState: 'connected' } },
+        demo3: { id: 'demo3', name: '矮咪', seat: 3, audioBlocked: false,
+          pc: { connectionState: 'connecting' } }
+      };
+      state.voice.uiSig = ''; updateVoiceUI();
+    }
     appendChat({ seat: 2, name: '老婆', text: '好牌！', ts: Date.now() }, true);
     appendChat({ seat: 1, name: '阿伯', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
     if (demo === 'chat') { state.chatOpen = true; $('chat-panel').classList.add('open'); }
