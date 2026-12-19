@@ -460,13 +460,34 @@
     return st !== 'missing' && st !== 'stale';
   }
 
-  // 房主回覆客人房號加入請求的判定：已在座位上的人斷線重連不受已開局/已滿擋
+  // 房主回覆客人房號加入請求的判定：已在座位上的人斷線重連不受已開局/已滿擋；
+  // 觀戰加入不受已開局/座位已滿擋（房滿或已開局都能觀戰），只擋觀戰人數上限。
+  var MAX_SPECTATORS = 12;
   function codeJoinStatus(opts) {
     opts = opts || {};
-    if (opts.alreadySeated) return 'ok';
+    if (opts.alreadySeated || opts.alreadySpectator) return 'ok';
+    if (opts.spectator)
+      return (opts.spectators || 0) >= MAX_SPECTATORS ? 'spectator-full' : 'ok';
     if (opts.started) return 'started';
     if ((opts.humans || 0) >= 4) return 'full';
     return 'ok';
+  }
+
+  /* ---------- 觀戰模式（20261219-30） ----------
+     觀戰者不佔座位：加入房間後點玩家頭像選觀看對象，房主只把該玩家的
+     畫面（viewFor 該座位，含手牌與聽牌瞇牌判定所需資訊）傳給觀戰者，
+     其他人的暗手牌不傳。觀戰者可文字聊天與語音，但不能出牌操作；
+     看得到手牌，請不要報牌。房主隨時可踢觀戰者（大廳與對局中皆可）。 */
+  function canKickSpectator(opts) {
+    opts = opts || {};
+    return opts.mode === 'host' && !!opts.hasSpectator;
+  }
+  // 觀戰觀看對象：以身分編號記（座位打亂後跟著人走），換算成遊戲座位；
+  // 身分不合法（非 0-3 整數）回傳 -1，呼叫端不切換。
+  function spectatorWatchSeat(watchIdentity, gameSeatOfIdentity) {
+    if (!Number.isInteger(watchIdentity) || watchIdentity < 0 || watchIdentity > 3) return -1;
+    var seat = (gameSeatOfIdentity || [])[watchIdentity];
+    return Number.isInteger(seat) && seat >= 0 && seat <= 3 ? seat : watchIdentity;
   }
 
   /* ---------- 房主踢人（只限大廳、開局前） ----------
@@ -618,8 +639,17 @@
      低延遲參數（強制 ptime/碼率、縮小播放緩衝）實測造成雜音，
      已退回瀏覽器預設，只保留 FEC 抗遺失；連線方式由 ICE
      選到的候選類型判定直連/中繼。 */
-  function normalizeVoiceQuality(mode) { return mode === 'speed' ? 'speed' : 'quality'; }
+  // 預設平衡（緩衝約120ms、音質不壓）；房主選過的音質/速度會記住沿用
+  function normalizeVoiceQuality(mode) {
+    return (mode === 'speed' || mode === 'quality' || mode === 'balance') ? mode : 'balance';
+  }
+  // 各模式播放緩衝（ms）；null=瀏覽器預設（音質優先）
+  function voiceBufferMs(mode) {
+    mode = normalizeVoiceQuality(mode);
+    return mode === 'speed' ? 60 : (mode === 'balance' ? 120 : null);
+  }
   // mode: 'quality' 音質優先（瀏覽器預設，只保留 FEC）；
+  //       'balance' 平衡（音質不壓同音質優先，只把播放緩衝壓到約120ms）；
   //       'speed' 速度優先（小封包/固定碼率，可能雜音，房主選）
   function voiceLowLatencySdp(sdp, mode) {
     mode = normalizeVoiceQuality(mode);
@@ -1368,6 +1398,9 @@
     roomRecordStatus: roomRecordStatus, roomRecordTaken: roomRecordTaken,
     codeJoinStatus: codeJoinStatus,
     canKickPlayer: canKickPlayer,
+    MAX_SPECTATORS: MAX_SPECTATORS,
+    canKickSpectator: canKickSpectator,
+    spectatorWatchSeat: spectatorWatchSeat,
     VOICE_MAX_RESTARTS: VOICE_MAX_RESTARTS,
     voiceRestartDelayMs: voiceRestartDelayMs,
     voiceNeedsOffer: voiceNeedsOffer,
@@ -1379,6 +1412,7 @@
     voiceMicEnabled: voiceMicEnabled,
     voiceFeedbackGuard: voiceFeedbackGuard,
     voiceLowLatencySdp: voiceLowLatencySdp, normalizeVoiceQuality: normalizeVoiceQuality,
+    voiceBufferMs: voiceBufferMs,
     voiceConnLabel: voiceConnLabel,
     speechWatchdogMs: speechWatchdogMs,
     speechShouldRetry: speechShouldRetry,

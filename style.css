@@ -1833,3 +1833,142 @@ html,body{overflow-x:clip}
   #center-badge{width:48px;height:48px}
   #center-badge .pw{font-size:.95rem}
 }
+
+/* ---------- 觀戰模式（20261219-30） ---------- */
+.join-role{display:flex;gap:10px}
+.join-role-btn{flex:1;padding:14px 8px;font-size:1.2rem;font-weight:900;border-radius:14px;
+  border:3px solid #d4a017;background:#fff8e6;color:var(--brown);cursor:pointer;line-height:1.3}
+.join-role-btn small{display:block;font-size:.88rem;font-weight:700;opacity:.75}
+.join-role-btn.selected{background:linear-gradient(180deg,#ffe9a8,#f5c542);border-color:#b8860b;
+  box-shadow:0 0 0 3px #fff3c4,0 4px 10px rgba(0,0,0,.25)}
+.join-role-note{margin:0;font-size:.92rem;font-weight:700;line-height:1.5;color:#8a5a1e}
+.spectator-title{font-weight:900;font-size:1.05rem;color:#6d3b12;margin-bottom:6px}
+#spectator-bar{display:block;text-align:center;
+  background:linear-gradient(180deg,#fff3c4,#ffe08a);border:2.5px solid #d4a017;border-radius:999px;
+  padding:3px 10px;font-weight:900;color:#5b3a08;font-size:.92rem;line-height:1.3;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#spectator-bar.hidden{display:none}
+#game.spectating #btn-float-chat{top:118px}
+@media (orientation:landscape) and (max-height:520px){
+  #spectator-bar{font-size:.85rem;padding:2px 8px}
+  #game.spectating #btn-float-chat{top:84px}
+}
+
+/* ---------- 測試選單（20261219-30）：首頁「測試用」→ 測試胡牌／測試觀戰者模式 ---------- */
+.test-card{width:min(520px,96vw)}
+.test-help{margin:0;text-align:center;font-size:1.05rem;font-weight:900;color:#6d3b12}
+.test-menu-btn{width:100%;padding:16px 12px;font-size:1.3rem;line-height:1.3}
+.test-menu-btn small{display:block;font-size:.95rem;font-weight:700;opacity:.8;margin-top:3px}
+.test-card .btn-cream{width:100%;padding:13px;font-size:1.12rem}
+@media (orientation:landscape) and (max-height:520px){
+  .test-menu-btn{padding:10px;font-size:1.12rem}
+  .test-card .btn-cream{padding:9px}
+}
+/* 觀戰：點頭像切換觀看對象，頭像給可點提示 */
+#game.spectating .avatar-wrap{cursor:pointer}
+#game.spectating .avatar-wrap:not(.turn-now){outline:3px dashed rgba(255,213,79,.75);outline-offset:2px}
+/* 觀戰者小頭像標示：貼在被看玩家頭像右下角，多人觀戰同一家會疊在一起 */
+.spec-watchers{position:absolute;right:-10px;bottom:-5px;display:flex;z-index:6;pointer-events:none}
+.spec-watcher{display:inline-flex;width:24px;height:24px;border-radius:50%;overflow:hidden;
+  border:2.5px solid #ffd54f;background:#fffdf4;box-shadow:0 2px 6px rgba(0,0,0,.45);margin-left:-7px}
+.spec-watcher:first-child{margin-left:0}
+.spec-watcher .avatar-art{width:22px;height:22px}
+.voice-btn.voice-listen-on{background:linear-gradient(180deg,#ffe9a8,#f5c542);color:#5b3a08}
+.voice-quality-row .voice-quality-btn{font-size:1.02rem;padding:12px 4px}
+
+/* ===== 手牌加大批＋聽牌大字＋選單收起（20261219-31） =====
+   頂欄收進「☰ 選單」省高度；手牌牌距縮到 1px、貼滿寬度、貼緊底部；
+   摸進來的牌跟手牌一樣大、靠最右邊、留邊距完整露出；
+   聽牌大字橫幅在手牌上方；狀態列精簡一行，「打出這張」金框框起。 */
+#topbar{display:flex;align-items:center;gap:8px;min-height:36px;flex-wrap:nowrap;overflow:visible}
+#topbar .gtitle{display:block;font-size:1.12rem;font-weight:900;white-space:nowrap}
+#topbar #round-info{display:inline-block;font-size:.95rem;padding:3px 12px;white-space:nowrap}
+#topbar #rotate-hint{display:none}
+#btn-game-menu{font-size:1.05rem;font-weight:900;padding:8px 18px;border-radius:999px;
+  background:linear-gradient(180deg,#ffe9b8,#f4c95d);color:#4a2c14;border:2.5px solid #b97f16;
+  box-shadow:0 4px 12px rgba(0,0,0,.4);white-space:nowrap;cursor:pointer}
+#game-menu{position:absolute;top:42px;right:6px;z-index:72;width:min(248px,78vw);
+  display:flex;flex-direction:column;gap:7px;padding:12px;border-radius:18px;
+  background:linear-gradient(180deg,#fff8e6,#ffe9b8);border:3px solid #b97f16;
+  box-shadow:0 14px 34px rgba(0,0,0,.55)}
+#game-menu.hidden{display:none}
+.game-menu-item{width:100%;min-height:52px;font-size:1.18rem;font-weight:900;border-radius:14px;
+  border:2.5px solid #d4a017;background:#fff;color:#4a2c14;cursor:pointer;padding:10px 14px;text-align:left}
+.game-menu-item:active{transform:scale(.98)}
+#game-menu #btn-autoplay{background:linear-gradient(180deg,#42a5f5,#1565c0);color:#fff;border-color:#bbdefb;text-align:center}
+#game-menu #btn-autoplay.on{background:linear-gradient(180deg,#ff7043,#d84315);border-color:#ffd54f}
+.game-menu-exit{background:linear-gradient(180deg,#ef5350,#b71c1c);color:#fff;border-color:#ffcdd2;text-align:center}
+/* 狀態列「打出這張」金色膠囊框，跟下方黃色按鈕同色 */
+.status-discard-box{display:inline-block;background:linear-gradient(180deg,#fff3c4,#ffd54f);
+  color:#5b3a08;border:2.5px solid #b97f16;border-radius:999px;padding:1px 14px;
+  font-weight:900;line-height:1.35;box-shadow:0 3px 8px rgba(0,0,0,.4);white-space:nowrap}
+/* 聽牌大字橫幅（手牌上方，只有自己/觀戰看自己的人看得到） */
+#tenpai-banner{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+  min-height:42px;padding:4px 12px;border-radius:14px;text-align:center;
+  background:linear-gradient(180deg,rgba(183,28,28,.92),rgba(120,10,10,.92));
+  border:2.5px solid #ffd54f;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+#tenpai-banner.hidden{display:none}
+.tenpai-banner-badge{font-size:1.45rem;font-weight:900;color:#fff;letter-spacing:2px;
+  text-shadow:0 2px 4px #000}
+.tenpai-banner-waits{font-size:1.32rem;font-weight:900;color:#ffd54f;text-shadow:0 2px 4px #000}
+/* 手牌：牌距 1px、貼滿、貼底；摸牌一樣大靠右完整露出 */
+#hand{gap:1px;justify-content:center;width:100%;box-sizing:border-box;
+  padding:18px 3px 2px;margin:0}
+#hand .tile.drawn{margin-left:0;width:100%}
+@media (orientation:portrait) and (max-width:700px){
+  #hand{--tw:calc((100vw - 16px)/9);grid-template-columns:repeat(9,var(--tw));
+    row-gap:20px;padding-top:16px}
+  /* 摸牌固定在最右欄，跟手牌隔一個空欄，一樣大、右邊留邊距不被切 */
+  #hand .tile.drawn{grid-column:9}
+  #hand .tile.selected{transform:translateY(-14px) scale(1.34)}
+  #tenpai-banner{min-height:40px}
+  .tenpai-banner-badge{font-size:1.35rem}
+  .tenpai-banner-waits{font-size:1.22rem}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #topbar{min-height:32px}
+  #topbar .gtitle{font-size:1rem}
+  #btn-game-menu{font-size:.95rem;padding:6px 14px}
+  #game-menu{top:36px}
+  .game-menu-item{min-height:44px;font-size:1.05rem;padding:8px 12px}
+  /* 手牌全寬貼底（操作欄在右上，不擋手牌），牌距 1px 放大 */
+  #hand{margin-right:0;--tw:calc((100vw - 36px)/17);
+    grid-template-columns:repeat(17,var(--tw));padding:14px 3px 2px}
+  #hand .tile.drawn{transform:translateX(9px)}
+  #hand .tile.drawn.selected{transform:translateX(9px) translateY(-16px) scale(1.32)}
+  #tenpai-banner{margin-right:124px;min-height:34px;padding:2px 10px}
+  .tenpai-banner-badge{font-size:1.2rem}
+  .tenpai-banner-waits{font-size:1.1rem}
+}
+@media (min-width:701px) and (min-height:521px){
+  #hand{--tw:min(56px,calc((100vw - 96px)/17));grid-template-columns:repeat(17,var(--tw));
+    padding-top:20px}
+  #hand .tile.drawn{transform:translateX(12px)}
+  #hand .tile.drawn.selected{transform:translateX(12px) translateY(-18px) scale(1.38)}
+}
+#topbar .spacer{flex:1 1 auto;min-width:2px}
+@media (orientation:landscape) and (max-height:520px){
+  .side-opp{padding-top:4px;gap:1px}
+  .side-opp .avatar{width:38px;height:38px}
+  .side-opp .backs{grid-template-columns:repeat(6,8px)}
+  .side-opp .tile-back{width:8px;height:11px}
+  .side-opp .tile.sz-meld{width:15px;height:21px;font-size:9px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  /* 橫向自己區單列不換行，牌桌不被聽牌提示擠扁 */
+  #own-bar{flex-wrap:nowrap;min-height:34px;gap:5px;overflow:hidden}
+  #own-bar .avatar{width:34px;height:34px}
+  #wait-hint{flex-wrap:nowrap;font-size:.72rem;overflow:hidden}
+  #wait-hint .tile.sz-wait{width:16px;height:22px}
+  .tenpai-wait{font-size:.72rem}
+}
+#topbar .spacer{display:block}
+@media (orientation:landscape) and (max-height:520px){
+  #own-bar>div:nth-child(2){display:flex;align-items:center;gap:6px;min-width:0}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #game.spectating #btn-float-chat{top:auto;bottom:82px}
+  #game.spectating #action-bar{top:52px}
+  #hand{--tw:min(calc((100vw - 36px)/17),44px)}
+  #tenpai-banner{min-height:30px}
+}
