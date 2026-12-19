@@ -18,6 +18,8 @@
     guestSeat: null, lastHostSeen: 0, guestLastSeen: {},
     chatHistory: [], unread: 0, chatOpen: false, lastChatAt: 0,
     selectedTileIdx: -1, aiTimer: null, pingTimer: null,
+    infoSeat: null, infoPrevClaim: false, // 門前牌面板：座位或 'all'
+    discardHistory: [[], [], [], []], histKey: null, histPrevPools: null,
     musicOn: localStorage.getItem('catmj-music') !== '0',
     sfxOn: localStorage.getItem('catmj-sfx') !== '0',
     announceOn: localStorage.getItem('catmj-announce') !== '0',
@@ -127,7 +129,7 @@
   var ann = {
     unlocked: false, speaking: false, speakStartedAt: 0, queue: [], pending: [],
     prevDiscards: null, prevMeldCount: 0, discardSeq: 0, meldSeq: 0,
-    lastTurnKey: null, lastHandKey: null, bannerTimer: null, voice: null
+    lastTurnKey: null, lastHandKey: null, voice: null
   };
   function spokenTileName(t) {
     if (t < 27) return MJ.tileName(t); // 一萬..九萬 / 一筒..九筒 / 一條..九條
@@ -199,22 +201,15 @@
     if (state.announceOn) speak('語音播報開啟', 'turn');
     else stopSpeech();
   }
-  function showTurnBanner(text, mine) {
-    var el = $('turn-banner'); if (!el) return;
-    el.textContent = text;
-    el.className = 'show' + (mine ? ' mine' : '');
-    clearTimeout(ann.bannerTimer);
-    ann.bannerTimer = setTimeout(function () { el.className = ''; }, mine ? 1600 : 1200);
-  }
   function resetAnnouncer() {
     ann.prevDiscards = null; ann.prevMeldCount = 0;
     ann.discardSeq = 0; ann.meldSeq = 0;
     ann.lastTurnKey = null; ann.lastHandKey = null;
-    var el = $('turn-banner'); if (el) el.className = '';
   }
   // 從 view 差異偵測「有人打牌」與「換人」，單人/房主/客人共用；同一 view 重複 render 不重複播報
   function observeView(v) {
     if (!v || !v.players) return;
+    updateDiscardHistory(v);
     var handKey = v.prevailingWind + '|' + v.handNumber;
     var discards = v.players.map(function (p) { return p.discards.slice(); });
     var meldCount = v.players.reduce(function (a, p) { return a + p.melds.length; }, 0);
@@ -254,10 +249,117 @@
     if (turnKey === ann.lastTurnKey) return;
     ann.lastTurnKey = turnKey;
     var mine = v.current === state.mySeat;
-    var text = mine ? '換你打牌！' : '換 ' + v.players[v.current].name + ' 打牌';
-    showTurnBanner(text, mine);
+    // 換人不顯示文字橫幅（避免擋畫面）：靠語音、提示音、頭像名牌高亮與狀態文字
     sfx(mine ? 'turn-mine' : 'turn');
     speak(mine ? '換你打牌' : '換' + v.players[v.current].name + '打牌', 'turn');
+  }
+
+  /* ---------------- 門前牌資訊面板（點玩家/牌池查看） ----------------
+     只用公開資訊：吃碰槓牌組、花牌、棄牌；不顯示別人暗手牌。
+     棄牌歷史由前端依 view 差異追蹤，被吃碰拿走的棄牌也會留下並標記。 */
+  function updateDiscardHistory(v) {
+    var handKey = v.prevailingWind + '|' + v.handNumber;
+    var pools = v.players.map(function (p) { return p.discards.slice(); });
+    if (state.histKey !== handKey || !state.histPrevPools) {
+      state.histKey = handKey;
+      state.discardHistory = pools.map(function (pool) {
+        return pool.map(function (t) { return { tile: t, claimed: false }; });
+      });
+      state.histPrevPools = pools;
+      return;
+    }
+    for (var seat = 0; seat < 4; seat++) {
+      var prev = state.histPrevPools[seat], now = pools[seat], hist = state.discardHistory[seat];
+      var prefixSame = prev.slice(0, Math.min(prev.length, now.length))
+        .every(function (t, i) { return now[i] === t; });
+      if (now.length > prev.length && prefixSame) {
+        for (var i = prev.length; i < now.length; i++) hist.push({ tile: now[i], claimed: false });
+      } else if (now.length < prev.length) {
+        // 棄牌被吃/碰/槓/胡拿走：歷史保留，標記已拿走
+        for (var j = hist.length - 1; j >= 0; j--) {
+          if (!hist[j].claimed && hist[j].tile === prev[prev.length - 1]) { hist[j].claimed = true; break; }
+        }
+      }
+    }
+    state.histPrevPools = pools;
+  }
+  var MELD_LABEL = { chi: '吃', pong: '碰', kong: '明槓', ankong: '暗槓', addkong: '加槓' };
+  function infoMeldHTML(m, seat, compact) {
+    var cls = compact ? 'sz-info-sm' : 'sz-info';
+    var tiles;
+    if (m.type === 'ankong' && seat !== state.mySeat) {
+      // 別人的暗槓：只顯示蓋牌，不洩漏牌面
+      tiles = [0, 1, 2, 3].map(function () {
+        return '<div class="tile-back info-back' + (compact ? ' sm' : '') + '">' + pawSVG() + '</div>';
+      }).join('');
+    } else {
+      tiles = m.tiles.map(function (t) { return tileHTML(t, cls); }).join('');
+    }
+    var from = (m.from != null && m.from !== seat && state.view)
+      ? '（' + esc(state.view.players[m.from].name) + '的牌）' : '';
+    return '<div class="info-meld"><span class="info-meld-label">' +
+      (MELD_LABEL[m.type] || m.type) + from + '</span><div class="meld">' + tiles + '</div></div>';
+  }
+  function playerInfoSectionHTML(seat, compact) {
+    var v = state.view, p = v.players[seat];
+    var cls = compact ? 'sz-info-sm' : 'sz-info';
+    var html = '<div class="info-player' + (compact ? ' compact' : '') + '">';
+    html += '<button class="info-player-head" data-info-open="' + seat + '" title="點看這一家詳細">' +
+      avatarHTML(seat, compact ? 44 : 56, p.name, seat + 1) +
+      '<span class="info-name">' + esc(p.name) + (seat === state.mySeat ? '（你）' : '') + '</span>' +
+      '<span class="info-meta">' + MJ.WINDS[p.seatWind] + '風' + (p.isDealer ? '・莊家' : '') +
+      '・' + p.score + ' 分</span></button>';
+    html += '<div class="info-sec-title">門前牌（吃碰槓）</div>';
+    if (p.melds.length)
+      html += '<div class="info-melds">' + p.melds.map(function (m) { return infoMeldHTML(m, seat, compact); }).join('') + '</div>';
+    else html += '<p class="info-empty">還沒有吃、碰、槓，門前是空的。</p>';
+    html += '<div class="info-sec-title">花牌</div>';
+    if (p.flowers.length)
+      html += '<div class="info-flowers">' + p.flowers.map(function (t) { return tileHTML(t, cls); }).join('') + '</div>';
+    else html += '<p class="info-empty">還沒有補到花牌。</p>';
+    var hist = state.discardHistory[seat] || [];
+    html += '<div class="info-sec-title">打過的牌（依順序，共 ' + hist.length + ' 張）</div>';
+    if (hist.length) {
+      html += '<div class="info-discards">' + hist.map(function (d, i) {
+        var isLatest = i === hist.length - 1;
+        return '<span class="info-discard' + (d.claimed ? ' claimed' : '') + (isLatest ? ' latest' : '') + '">' +
+          tileHTML(d.tile, cls + (isLatest ? ' last' : '')) +
+          '<span class="info-discard-no">' + (i + 1) + '</span>' +
+          (d.claimed ? '<span class="info-discard-tag">已拿走</span>' : '') +
+          (isLatest && !d.claimed ? '<span class="info-discard-tag latest-tag">最新</span>' : '') +
+          '</span>';
+      }).join('') + '</div>';
+    } else html += '<p class="info-empty">還沒有打過牌。</p>';
+    html += '</div>';
+    return html;
+  }
+  function renderPlayerInfo() {
+    if (state.infoSeat === null || !state.view) return;
+    var body = $('player-info-body');
+    var scroll = body.scrollTop;
+    if (state.infoSeat === 'all') {
+      $('player-info-title').textContent = '四家門前牌總覽';
+      body.innerHTML = [0, 1, 2, 3].map(function (seat) {
+        return playerInfoSectionHTML(seat, true);
+      }).join('');
+    } else {
+      var p = state.view.players[state.infoSeat];
+      $('player-info-title').textContent = p.name + ' 的門前牌';
+      body.innerHTML = playerInfoSectionHTML(state.infoSeat, false);
+    }
+    body.scrollTop = scroll;
+  }
+  function openPlayerInfo(seat) {
+    if (!state.view) return;
+    ensureAudio(); sfx('click');
+    state.infoSeat = seat;
+    $('player-info').classList.remove('hidden');
+    $('player-info-body').scrollTop = 0;
+    renderPlayerInfo();
+  }
+  function closePlayerInfo() {
+    state.infoSeat = null;
+    $('player-info').classList.add('hidden');
   }
 
   /* ---------------- cute cat avatars (inline SVG) ---------------- */
@@ -503,11 +605,15 @@
     var top = rel(2), left = rel(3), right = rel(1);
     // top opponent
     var tp = v.players[top];
+    $('opp-top').setAttribute('data-info-seat', top);
+    $('opp-top').title = '點看' + tp.name + '的門前牌';
     $('opp-top').innerHTML = avatarHTML(top, 64, tp.name, top + 1) + plateHTML(tp, top, v) +
       '<div class="opp-stack">' + backsHTML(Math.min(tp.handCount, 14)) +
       '<div class="melds">' + tp.melds.map(meldHTML).join('') + flowersHTML(tp.flowers) + '</div></div>';
     [ ['opp-left', left], ['opp-right', right] ].forEach(function (pair) {
       var p = v.players[pair[1]];
+      $(pair[0]).setAttribute('data-info-seat', pair[1]);
+      $(pair[0]).title = '點看' + p.name + '的門前牌';
       $(pair[0]).innerHTML = avatarHTML(pair[1], 68, p.name, pair[1] + 1) + plateHTML(p, pair[1], v) +
         backsHTML(Math.min(p.handCount, 12), true) +
         '<div class="melds">' + p.melds.map(meldHTML).join('') + flowersHTML(p.flowers) + '</div>';
@@ -516,6 +622,8 @@
     var poolMap = [['pool-bottom', state.mySeat], ['pool-right', right], ['pool-top', top], ['pool-left', left]];
     poolMap.forEach(function (pair) {
       var p = v.players[pair[1]];
+      $(pair[0]).setAttribute('data-info-seat', pair[1]);
+      $(pair[0]).title = '點看' + p.name + '的門前牌';
       $(pair[0]).innerHTML = p.discards.map(function (t, i) {
         var isLast = v.lastDiscard && v.lastDiscard.from === pair[1] && i === p.discards.length - 1;
         return tileHTML(t, 'sz-pool' + (isLast ? ' last' : ''));
@@ -541,6 +649,10 @@
     $('status-line').innerHTML = status;
     // own area
     var me = v.players[state.mySeat];
+    ['own-avatar', 'own-plate', 'own-melds'].forEach(function (id) {
+      $(id).setAttribute('data-info-seat', state.mySeat);
+      $(id).title = '點看自己的門前牌';
+    });
     $('own-avatar').innerHTML = avatarHTML(state.mySeat, 56, me.name);
     $('own-plate').innerHTML = plateHTML(me, state.mySeat, v);
     $('own-melds').innerHTML = me.melds.map(meldHTML).join('') + flowersHTML(me.flowers);
@@ -556,6 +668,12 @@
     else $('settle-overlay').classList.add('hidden');
     updateVoiceUI();
     observeView(v);
+    // 門前牌面板：內容即時更新；出現吃碰槓胡選項或結算時自動關閉，不擋操作
+    var hasClaim = !!v.claimOptions;
+    if (state.infoSeat !== null && ((hasClaim && !state.infoPrevClaim) ||
+        v.phase === 'over' || v.phase === 'matchOver')) closePlayerInfo();
+    state.infoPrevClaim = hasClaim;
+    if (state.infoSeat !== null) renderPlayerInfo();
   }
   function renderHand(v) {
     var hand = v.myHand.slice();
@@ -603,6 +721,11 @@
       });
     }
     bar.innerHTML = html;
+    // 操作按鈕堆高時（吃碰槓胡 5 顆，或自摸/暗槓/加槓合計 4 顆以上），
+    // 小橫向版面讓浮動聊天鈕暫時滑出讓位，避免擋住最下面的「不要」；
+    // 操作結束（按鈕變少）聊天鈕自動滑回。CSS 只在小橫向套用。
+    var btnCount = bar.querySelectorAll('button').length;
+    $('game').classList.toggle('actions-open', !!v.claimOptions || btnCount >= 4);
     Array.prototype.forEach.call(bar.querySelectorAll('button'), function (btn) {
       btn.addEventListener('click', function () { onActionButton(btn); });
     });
@@ -708,6 +831,7 @@
     '<b>模式</b>：單人跟阿伯、阿弟、阿姨開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
     '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。邀請連結裡有長密鑰，沒拿到連結的人進不來；' +
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
+    '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
     '大廳和對局中都可以按「開啟語音」邊打邊聊（要允許麥克風，建議戴耳機避免回音）；' +
     '網路環境不同，語音偶爾可能連不上，那就先用文字聊天。<br>' +
     '<b>計分</b>：虛擬分數，底 100 分、每台 20 分。自摸三家都付，放槍只有放槍的人付。' +
@@ -1576,6 +1700,34 @@
     });
     $('btn-lobby-chat').addEventListener('click', openChat);
     $('btn-close-chat').addEventListener('click', closeChat);
+    // 點玩家頭像/名牌/門前牌/棄牌池 -> 該家資訊；點中央牌池空白/圈風徽章 -> 四家總覽
+    $('game').addEventListener('click', function (e) {
+      if (!state.view) return;
+      var t = e.target;
+      if (!t.closest) return;
+      if (t.closest('#hand') || t.closest('#action-bar') || t.closest('#chi-options') ||
+          t.closest('#btn-float-chat') || t.closest('.voice-bar') || t.closest('#topbar')) return;
+      var seatEl = t.closest('[data-info-seat]');
+      if (seatEl) { openPlayerInfo(Number(seatEl.getAttribute('data-info-seat'))); return; }
+      if (t.closest('#field') || t.closest('#center-badge')) openPlayerInfo('all');
+    });
+    $('player-info').addEventListener('click', function (e) {
+      var head = e.target.closest ? e.target.closest('[data-info-open]') : null;
+      if (head && state.infoSeat === 'all') openPlayerInfo(Number(head.getAttribute('data-info-open')));
+    });
+    $('btn-close-player-info').addEventListener('click', closePlayerInfo);
+    $('btn-player-info-all').addEventListener('click', function () { openPlayerInfo('all'); });
+    document.addEventListener('pointerdown', function (e) {
+      if (state.infoSeat === null) return;
+      var t = e.target;
+      if (t.closest && (t.closest('#player-info') || t.closest('[data-info-seat]') ||
+          t.closest('#field') || t.closest('#center-badge'))) return;
+      closePlayerInfo();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && state.infoSeat !== null) closePlayerInfo();
+    });
+    window.__openPlayerInfo = openPlayerInfo; window.__closePlayerInfo = closePlayerInfo;
     ['voice-bar-lobby', 'voice-bar-game'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;

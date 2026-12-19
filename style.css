@@ -564,15 +564,7 @@ h1.title .t2{color:#ff7043}
   #voice-bar-game .voice-btn{padding:7px 11px;font-size:.82rem}
 }
 
-/* ===== 語音播報：換人橫幅、回合脈動、喊牌泡泡 ===== */
-#turn-banner{position:absolute;left:50%;top:66px;transform:translate(-50%,-8px) scale(.92);z-index:18;
-  background:linear-gradient(180deg,#5d3a1e,#33200e);color:#ffe082;border:3px solid #ffd54f;border-radius:999px;
-  padding:8px 30px;font-weight:900;font-size:clamp(1.15rem,4.5vw,1.7rem);letter-spacing:.06em;white-space:nowrap;
-  box-shadow:0 10px 26px rgba(0,0,0,.55),0 0 22px rgba(255,213,79,.55);pointer-events:none;
-  opacity:0;transition:opacity .18s,transform .18s}
-#turn-banner.show{opacity:1;transform:translate(-50%,0) scale(1)}
-#turn-banner.mine{background:linear-gradient(180deg,#ef5350,#b71c1c);color:#fff;border-color:#ffe082;
-  font-size:clamp(1.35rem,5.5vw,2rem);box-shadow:0 10px 26px rgba(0,0,0,.55),0 0 30px rgba(255,112,67,.9)}
+/* ===== 語音播報：回合高亮、喊牌泡泡（換人不顯示文字橫幅） ===== */
 .avatar-wrap.turn-now{outline:4px solid #ffd54f;outline-offset:2px;animation:turnPulse .7s infinite alternate}
 @keyframes turnPulse{from{box-shadow:0 0 4px rgba(255,213,79,.5)}to{box-shadow:0 0 20px rgba(255,213,79,1)}}
 .nameplate.turn{animation:turnPulse .7s infinite alternate}
@@ -602,7 +594,6 @@ h1.title .t2{color:#ff7043}
   #hand{width:auto;max-width:none;margin-left:0;
     --tw:min(54px,calc((100vw - 196px)/17),max(26px,calc((100vh - 292px)*.72)),max(26px,calc((100dvh - 292px)*.72)));
     grid-template-columns:repeat(17,var(--tw));justify-content:start}
-  #turn-banner{top:42px;padding:5px 22px}
   /* 小橫向主畫面：卡片不被裁切，一屏放得下 */
   #home{justify-content:center;overflow-y:auto}
   .home-card{gap:7px;padding:11px 14px}
@@ -613,7 +604,6 @@ h1.title .t2{color:#ff7043}
   #lobby{justify-content:flex-start;overflow-y:auto}
 }
 @media (orientation:portrait) and (max-width:600px){
-  #turn-banner{top:84px;padding:6px 20px}
   #topbar{gap:4px}
   #topbar .small-btn{padding:5px 7px;font-size:.7rem}
   #rotate-hint{font-size:.62rem;padding:3px 6px}
@@ -711,11 +701,6 @@ h1.title .t2{color:#ff7043}
 #btn-close-chat{padding:7px 16px;font-size:.9rem}
 /* 摸牌與手牌拉開間隔 */
 #hand .tile.drawn{margin-left:10px;width:calc(100% - 10px)}
-/* 換人橫幅：移到牌桌上緣藥丸，不擋棄牌池與中央徽章 */
-#turn-banner{top:5px;padding:5px 24px;font-size:clamp(1rem,3.4vw,1.35rem);
-  background:linear-gradient(180deg,rgba(93,58,30,.88),rgba(51,32,14,.88));border-width:2.5px}
-#turn-banner.mine{font-size:clamp(1.15rem,4.2vw,1.6rem);
-  background:linear-gradient(180deg,rgba(239,83,80,.92),rgba(183,28,28,.92))}
 /* 喊牌/聊天泡泡靠頭像邊緣，不蓋剛打出的牌 */
 .bubble-top{top:6px;left:60%}
 .bubble-right{right:66px;top:13%}
@@ -729,8 +714,6 @@ h1.title .t2{color:#ff7043}
   #btn-float-chat{top:auto;bottom:82px;right:10px;width:104px;padding:8px 0}
   #chat-panel{top:44px;right:128px;width:min(340px,54vw);
     max-height:calc(100vh - 128px);max-height:calc(100dvh - 128px)}
-  #turn-banner{top:3px;padding:3px 20px;font-size:1.05rem}
-  #turn-banner.mine{font-size:1.25rem}
   .bubble-top{top:4px;left:59%}
   .bubble-right{right:70px;top:11%}
   .bubble-left{left:70px;top:11%}
@@ -739,8 +722,130 @@ h1.title .t2{color:#ff7043}
 @media (orientation:portrait) and (max-width:600px){
   #btn-float-chat{top:46px;right:8px;padding:7px 15px;font-size:.88rem}
   #chat-panel{top:88px;right:8px;max-height:calc(100vh - 300px);max-height:calc(100dvh - 300px)}
-  #turn-banner{top:4px;padding:4px 20px}
   .bubble-top{top:4px;left:58%}
   .bubble-right{right:62px;top:11%}
   .bubble-left{left:62px;top:11%}
 }
+
+/* ===== 回合高亮加強（20261219-4） =====
+   換人不跳文字橫幅，改靠頭像+名牌強高亮（語音與提示音保留）。
+   只用 outline/box-shadow/transform，不改 layout 尺寸、不造成跳動。 */
+.avatar-wrap.turn-now{
+  outline:5px solid #ffd54f;outline-offset:3px;position:relative;z-index:6;
+  animation:turnGlow .55s ease-in-out infinite alternate}
+@keyframes turnGlow{
+  from{transform:scale(1.07);
+    box-shadow:0 0 0 3px rgba(255,213,79,.85),0 0 14px 5px rgba(255,213,79,.75),0 0 30px 10px rgba(255,160,0,.45)}
+  to{transform:scale(1.17);
+    box-shadow:0 0 0 4px #fff3b0,0 0 22px 9px rgba(255,213,79,1),0 0 44px 16px rgba(255,160,0,.7)}}
+.nameplate.turn{
+  background:linear-gradient(180deg,#ffe082,#f4b942);color:#4a2c14;
+  border-color:#fff3b0;outline:3px solid #ffd54f;outline-offset:1px;
+  position:relative;z-index:6;
+  animation:turnPlateGlow .55s ease-in-out infinite alternate}
+.nameplate.turn .score{color:#8a4b00}
+@keyframes turnPlateGlow{
+  from{transform:scale(1.03);box-shadow:0 0 10px 3px rgba(255,213,79,.8)}
+  to{transform:scale(1.09);box-shadow:0 0 22px 8px rgba(255,213,79,1),0 0 36px 12px rgba(255,160,0,.55)}}
+
+/* ===== 門前牌資訊面板：大字大牌，老人家看得清 =====
+   面板接近全屏但底部留手牌操作區；內容可捲動，主畫面不捲。 */
+[data-info-seat]{cursor:pointer}
+[data-info-seat]:active{filter:brightness(1.18)}
+#field{cursor:pointer}
+#player-info{position:fixed;z-index:65;left:50%;transform:translateX(-50%);
+  top:44px;width:min(720px,97vw);max-height:calc(100vh - 190px);max-height:calc(100dvh - 190px);
+  display:flex;flex-direction:column;
+  background:linear-gradient(180deg,#fff8e6,#ffe9c4);color:#3d2408;
+  border:4px solid #d4a017;border-radius:22px;
+  box-shadow:0 18px 50px rgba(0,0,0,.55);padding:12px 16px 8px}
+#player-info.hidden{display:none}
+#player-info-head{display:flex;align-items:center;gap:10px;flex:none}
+#player-info-title{flex:1;font-size:1.45rem;font-weight:900;color:#7a4a00;min-width:0}
+#btn-close-player-info{font-size:1.15rem;font-weight:900;padding:12px 26px;border-radius:999px;
+  background:linear-gradient(180deg,#ef5350,#b71c1c);color:#fff;border:3px solid #fff;
+  box-shadow:0 4px 12px rgba(0,0,0,.35)}
+#btn-close-player-info:active{transform:scale(.95)}
+#btn-player-info-all{font-size:1.05rem;font-weight:900;padding:11px 18px;border-radius:999px}
+#player-info-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 2px 10px;min-height:0}
+#player-info-hint{flex:none;margin:4px 0 2px;font-size:.92rem;font-weight:700;color:#8a5a1e;text-align:center}
+.info-player{padding:10px 4px 14px;border-bottom:3px dashed rgba(180,130,40,.45)}
+.info-player:last-child{border-bottom:none}
+.info-player-head{display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+  background:rgba(255,255,255,.55);border:2.5px solid #e3c07a;border-radius:16px;
+  padding:8px 14px;color:#3d2408;cursor:pointer}
+.info-player-head:active{filter:brightness(1.06)}
+.info-name{font-size:1.5rem;font-weight:900}
+.info-meta{font-size:1.15rem;font-weight:800;color:#8a4b00}
+.info-sec-title{font-size:1.22rem;font-weight:900;color:#7a4a00;margin:14px 0 8px}
+.info-empty{font-size:1.12rem;font-weight:700;color:#6d4c1e;margin:4px 0 8px}
+.info-melds{display:flex;flex-wrap:wrap;gap:14px}
+.info-meld{display:flex;flex-direction:column;gap:4px}
+.info-meld-label{font-size:1.08rem;font-weight:900;color:#b71c1c}
+.info-meld .meld{gap:2px;padding:4px}
+.info-flowers,.info-discards{display:flex;flex-wrap:wrap;gap:7px}
+.tile.sz-info{width:42px;height:58px;font-size:22px;border-radius:8px}
+.tile.sz-info-sm{width:34px;height:47px;font-size:18px;border-radius:7px}
+.tile-back.info-back{width:42px;height:58px;border-radius:8px}
+.tile-back.info-back.sm{width:34px;height:47px}
+.tile-back.info-back svg{width:24px;height:24px}
+.info-discard{position:relative;display:inline-flex;flex-direction:column;align-items:center;gap:1px}
+.info-discard-no{font-size:.95rem;font-weight:900;color:#5d3a08;line-height:1.1}
+.info-discard-tag{font-size:.85rem;font-weight:900;color:#fff;background:#78909c;
+  border-radius:999px;padding:1px 8px;line-height:1.3}
+.info-discard-tag.latest-tag{background:#c62828}
+.info-discard.claimed .tile{opacity:.45;filter:grayscale(.5)}
+.info-discard.latest .tile{outline:4px solid #ffd54f;outline-offset:1px}
+.info-player.compact .info-name{font-size:1.3rem}
+.info-player.compact .info-meta{font-size:1.05rem}
+.info-player.compact .info-sec-title{font-size:1.12rem;margin-top:10px}
+@media (orientation:landscape) and (max-height:520px){
+  /* 右側留操作欄，底部留手牌；面板大但不擋操作 */
+  #player-info{left:calc(50% - 62px);top:40px;width:min(660px,calc(100vw - 140px));
+    max-height:calc(100vh - 118px);max-height:calc(100dvh - 118px);padding:9px 14px 6px}
+  #player-info-title{font-size:1.3rem}
+  #btn-close-player-info{font-size:1.05rem;padding:10px 22px}
+  .tile.sz-info{width:38px;height:53px;font-size:20px}
+  .tile-back.info-back{width:38px;height:53px}
+  .tile.sz-info-sm{width:31px;height:43px;font-size:16px}
+  .tile-back.info-back.sm{width:31px;height:43px}
+  .info-name{font-size:1.35rem}.info-meta{font-size:1.05rem}
+  .info-sec-title{font-size:1.12rem;margin:10px 0 6px}
+  #player-info-hint{display:none}
+}
+@media (orientation:portrait) and (max-width:600px){
+  #player-info{top:42px;max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px)}
+  #player-info-title{font-size:1.25rem}
+  #btn-player-info-all{font-size:.95rem;padding:10px 12px}
+  #btn-close-player-info{font-size:1.05rem;padding:11px 20px}
+  .tile.sz-info{width:38px;height:53px;font-size:20px}
+  .tile-back.info-back{width:38px;height:53px}
+}
+#player-info{max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px)}
+@media (orientation:landscape) and (max-height:520px){
+  #player-info{max-height:calc(100vh - 118px);max-height:calc(100dvh - 118px)}
+  #player-info-hint{display:block;font-size:.82rem;margin:2px 0 0}
+  .info-player{padding:4px 2px 10px}
+  .info-player-head{padding:4px 12px}
+  .info-player-head .avatar{width:40px;height:40px}
+  .info-sec-title{margin:7px 0 4px}
+  .info-meld{gap:2px}
+}
+@media (orientation:portrait) and (max-width:600px){
+  #player-info{max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px)}
+}
+
+/* ===== 操作按鈕不被浮動聊天鈕擋住（20261219-4） =====
+   小橫向時吃碰槓胡五顆按鈕直排在右側，最下面的「不要」
+   會碰到浮動聊天鈕。操作按鈕出現且堆高時（app.js 加
+   .actions-open），聊天鈕滑出畫面右側暫時讓位、不可點，
+   操作結束自動滑回；操作列 z-index 也拉到聊天鈕之上保險。 */
+@media (orientation:landscape) and (max-height:520px){
+  #btn-float-chat{transition:transform .22s ease,opacity .22s ease}
+  #game.actions-open #btn-float-chat{
+    transform:translateX(calc(100% + 24px));opacity:0;pointer-events:none}
+  #action-bar{z-index:45}
+  #chi-options{z-index:46}
+}
+/* 聊天鈕滑出畫面時不撐大橫向捲動範圍 */
+html,body{overflow-x:clip}
