@@ -243,7 +243,8 @@
   /* ---------- scoring ---------- */
   // opts: handTiles (concealed incl winning tile), melds, flowers, seatWind,
   // prevailingWind, isDealer, dealerStreak, selfDraw, winTile, haitei, houtei,
-  // kongDraw （槓上開花）, robKong （搶槓）
+  // kongDraw （槓上開花）, robKong （搶槓）, dealerTai （莊家台適用：
+  // 莊家胡牌、或閒家胡莊家打出的牌時，結算列「莊家」1 台＋連莊台）
   function scoreHand(opts) {
     var melds = opts.melds || [];
     var counts = countsOf(opts.handTiles);
@@ -291,8 +292,10 @@
     var waits = waitingTiles(before, melds.length);
     var singleWait = waits.length === 1;
 
-    if (opts.isDealer) add('莊家', 1);
-    if (opts.dealerStreak > 0) add('連莊', opts.dealerStreak);
+    if (opts.isDealer || opts.dealerTai) {
+      add('莊家', 1);
+      if (opts.dealerStreak > 0) add('連莊', opts.dealerStreak);
+    }
     if (menqing && opts.selfDraw) add('門清自摸', 3);
     else {
       if (opts.selfDraw) add('自摸', 1);
@@ -507,6 +510,56 @@
     if (opts.restarting || st === 'disconnected' || ice === 'disconnected' ||
         st === 'failed' || ice === 'failed') return '重新連線中';
     return '連線中';
+  }
+
+  /* ---------- 回音消除＋按住說話（純判定，app.js 執行） ----------
+     家人坐太近時喇叭聲音被對方麥克風收回去放大，會尖叫回授。
+     麥克風約束用進階寫法要求瀏覽器開啟回音消除/降噪/自動增益，
+     再由 app.js 把麥克風增益降到約六成；偵測到持續大聲回授就
+     自動降低遠端音量與麥克風增益保護。按住說話模式平常不收音。 */
+  function voiceMicConstraints() {
+    return {
+      echoCancellation: { ideal: true },
+      noiseSuppression: { ideal: true },
+      autoGainControl: { ideal: true },
+      channelCount: { ideal: 1 },
+      sampleRate: { ideal: 48000 },
+      // 舊版 Chrome 的進階開關（不支援的瀏覽器會忽略）
+      googEchoCancellation: true,
+      googEchoCancellation2: true,
+      googNoiseSuppression: true,
+      googNoiseSuppression2: true,
+      googAutoGainControl: true,
+      googAutoGainControl2: true,
+      googHighpassFilter: true,
+      googTypingNoiseDetection: true
+    };
+  }
+  function normalizeVoiceMode(mode) { return mode === 'ptt' ? 'ptt' : 'free'; }
+  // 麥克風此刻該不該收音：自由聊天看靜音；按住說話要按住才收；
+  // 回授保護期間短暫不收音，先把尖叫壓下來。
+  function voiceMicEnabled(opts) {
+    opts = opts || {};
+    if (!opts.on || opts.muted || opts.feedbackGuard) return false;
+    if (normalizeVoiceMode(opts.mode) === 'ptt') return !!opts.pttHeld;
+    return true;
+  }
+  // 回授偵測：自己麥克風持續很大聲、同時遠端也有聲音（喇叭在播），
+  // 連續約 0.5 秒就判定尖叫回授，遠端音量與麥克風增益各砍半（有下限）。
+  function voiceFeedbackGuard(opts) {
+    opts = opts || {};
+    var selfLevel = opts.selfLevel || 0, remoteLevel = opts.remoteLevel || 0;
+    var hot = (selfLevel > 0.32 && remoteLevel > 0.06) || selfLevel > 0.55;
+    var streak = hot ? (opts.streak || 0) + 1 : 0;
+    var trigger = streak >= 4;
+    var volume = opts.volume == null ? 1 : opts.volume;
+    var micGain = opts.micGain == null ? 0.6 : opts.micGain;
+    if (trigger) {
+      volume = Math.max(0.2, volume * 0.5);
+      micGain = Math.max(0.25, micGain * 0.6);
+      streak = 0;
+    }
+    return { trigger: trigger, streak: streak, volume: volume, micGain: micGain };
   }
 
   /* ---------- 語音播報看門狗（純判定，app.js 執行） ----------
@@ -948,10 +1001,18 @@
   };
   Game.prototype.finishWin = function (winner, winTile, selfDraw, discarder, flags) {
     var p = this.players[winner];
+    // 莊家台（1 台＋連莊台）：莊家胡牌、閒家胡莊家打出的牌都算進台數；
+    // 閒家自摸時不算進總台數（其他閒家正常付），只有莊家多付這幾台的金額。
+    var dealerTaiCount = 1 + this.dealerStreak;
+    var dealerTaiInItems = winner === this.dealer ||
+      (!selfDraw && discarder === this.dealer);
+    var dealerExtraTai = (selfDraw && winner !== this.dealer) ? dealerTaiCount : 0;
+    var dealerExtraAmount = dealerExtraTai * this.money.perTai;
     var scored = scoreHand({
       handTiles: p.hand, melds: p.melds, flowers: p.flowers,
       seatWind: this.seatWind(winner), prevailingWind: this.prevailingWind,
-      isDealer: winner === this.dealer, dealerStreak: this.dealerStreak,
+      isDealer: winner === this.dealer, dealerTai: dealerTaiInItems,
+      dealerStreak: this.dealerStreak,
       selfDraw: selfDraw, winTile: winTile,
       haitei: selfDraw && this.lastDrawHaitei,
       houtei: !!flags.houtei, kongDraw: selfDraw && this.kongDraw,
@@ -960,7 +1021,10 @@
     var amount = moneyAmount(this.money, scored.total);
     var payments = [0, 0, 0, 0];
     if (selfDraw) {
-      for (var s = 0; s < 4; s++) if (s !== winner) { payments[s] = -amount; payments[winner] += amount; }
+      for (var s = 0; s < 4; s++) if (s !== winner) {
+        var pay = amount + (s === this.dealer ? dealerExtraAmount : 0);
+        payments[s] = -pay; payments[winner] += pay;
+      }
     } else {
       payments[discarder] = -amount; payments[winner] = amount;
     }
@@ -970,6 +1034,8 @@
       type: 'win', winner: winner, winTile: winTile, selfDraw: selfDraw,
       discarder: discarder, items: scored.items, totalTai: scored.total,
       amount: amount, payments: payments,
+      dealer: this.dealer, dealerExtraTai: dealerExtraTai,
+      dealerExtraAmount: dealerExtraAmount,
       money: { base: this.money.base, perTai: this.money.perTai, startScore: this.money.startScore },
       hand: sortTiles(p.hand), melds: JSON.parse(JSON.stringify(p.melds)),
       flowers: p.flowers.slice()
@@ -1216,6 +1282,10 @@
     voiceRestartDelayMs: voiceRestartDelayMs,
     voiceNeedsOffer: voiceNeedsOffer,
     voiceStatusLabel: voiceStatusLabel,
+    voiceMicConstraints: voiceMicConstraints,
+    normalizeVoiceMode: normalizeVoiceMode,
+    voiceMicEnabled: voiceMicEnabled,
+    voiceFeedbackGuard: voiceFeedbackGuard,
     speechWatchdogMs: speechWatchdogMs,
     speechShouldRetry: speechShouldRetry,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,

@@ -63,7 +63,13 @@
     zoomOn: localStorage.getItem('catmj-discard-zoom') !== '0',
     moneySettings: null, roomMoney: null, // 金額設定：底/一台（預設50/20），每人初始1000元
     voice: {
-      on: false, muted: false, stream: null, sid: null, peers: {},
+      on: false, muted: false, stream: null, rawStream: null, sid: null, peers: {},
+      // 按住說話模式（家人坐太近防回音尖叫）：記住上次選擇
+      mode: localStorage.getItem('catmj-voice-mode') === 'ptt' ? 'ptt' : 'free',
+      pttHeld: false,
+      // 回授保護：偵測尖叫自動降遠端音量/麥克風增益並短暫不收音
+      micGainNode: null, micGain: 0.6, remoteVolume: 1,
+      feedbackStreak: 0, feedbackGuardUntil: 0,
       speakingSelf: false, selfAnalyser: null, selfSource: null,
       helloTimer: null, levelTimer: null, watchdogTimer: null, note: '', uiSig: '', unlockBound: false, audioBlocked: false
     }
@@ -1079,12 +1085,12 @@
     var v = state.voice, flags = [];
     if (seat === state.mySeat) {
       if (v.on) flags.push('voice-on');
-      if (v.on && v.muted) flags.push('muted');
+      if (v.on && (v.muted || (v.mode === 'ptt' && !v.pttHeld))) flags.push('muted');
       else if (v.speakingSelf) flags.push('speaking');
     } else {
       var cid = seatClientId(seat), peer = cid ? v.peers[cid] : null;
       if (peer && peer.pc && peer.pc.connectionState === 'connected') flags.push('voice-on');
-      if (peer && peer.speaking) flags.push('speaking');
+      if (peer && (peer.speaking || peer.pttSpeaking)) flags.push('speaking');
     }
     return flags.join(' ');
   }
@@ -1692,9 +1698,17 @@
         }).join('') +
         '<tr class="money-total"><td>合計（底 ' + money.base + '＋' + s.totalTai +
         ' 台×' + money.perTai + '）</td><td>' + s.totalTai + ' 台</td><td>' +
-        s.amount + ' 元</td></tr></table>' +
+        s.amount + ' 元</td></tr>' +
+        (s.dealerExtraTai
+          ? '<tr><td>莊家多付（只有莊家）</td><td>' +
+            s.dealerExtraTai + ' 台</td><td>' + s.dealerExtraAmount + ' 元</td></tr>'
+          : '') +
+        '</table>' +
         '<p class="waiting-note">' + (s.selfDraw
-          ? '自摸：其他三家每人付 ' + s.amount + ' 元'
+          ? (s.dealerExtraTai
+            ? '自摸：莊家 ' + esc(v.players[s.dealer].name) + ' 付 ' +
+              (s.amount + s.dealerExtraAmount) + ' 元，其他兩家每人 ' + s.amount + ' 元'
+            : '自摸：其他三家每人付 ' + s.amount + ' 元')
           : '放槍的人付 ' + s.amount + ' 元') + '</p>';
       html += v.players.map(function (p, i) {
         var pay = s.payments[i];
@@ -1743,7 +1757,7 @@
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
     '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 維持阿伯、阿弟、阿姨原角色。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
-    '大廳和對局中都可以按「開啟語音」邊打邊聊（要允許麥克風，建議戴耳機避免回音）；' +
+    '大廳和對局中都可以按「開啟語音」邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以切換「按住說話」模式：平常麥克風關著，按住大按鈕才說話、放開就關；' +
     '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。' +
     '自己聽牌時，名牌旁會大字顯示「聽牌」和聽哪幾張、每張剩幾張，只有自己看得到，不會洩漏給連線其他人。' +
     '自己聽牌時摸牌會有瞇牌動畫：一開始牌面整張蓋住看不到，大拇指指尖朝左、從牌下方慢慢往上滑約 2.5 秒，牌面才慢慢露出全貌，全程有越來越快的心跳聲，自摸會金光大字加震動；未聽牌不播，不拖慢節奏，代打中也不播。' +
@@ -1755,6 +1769,7 @@
     '<b>計分</b>：每人初始資金 1000 元。底和一台多少錢可以自己設定，預設底 50 元、一台 20 元；' +
     '本局設定是底 ' + money.base + ' 元、一台 ' + money.perTai + ' 元。' +
     '胡牌金額＝底＋台數×一台金額。自摸三家都付，放槍只有放槍的人付。' +
+    '莊家台：莊家胡牌多 1 台；閒家胡莊家打出的牌也多 1 台；閒家自摸時莊家多付 1 台的金額（其他閒家正常）；連莊台照樣疊加。' +
     '台數：莊家 1、連莊每連 1、自摸 1、門清 1、門清自摸 3、平胡 2、碰碰胡 4、混一色 4、清一色 8、字一色 8、' +
     '三元刻每組 1、小三元 4、大三元 8、風刻（碰到這一圈的風或自己座位的風，如「東風」1 台；' +
     '兩個都符合如「東風東」2 台）、' +
@@ -3019,7 +3034,10 @@
     mqttPublish(topicVoice(), obj, obj.kind === 'hello' ? 0 : 1);
   }
   function publishVoiceHello(to) {
-    var msg = { kind: 'hello', name: state.nickname || '玩家', seat: state.mySeat };
+    var msg = { kind: 'hello', name: state.nickname || '玩家', seat: state.mySeat,
+      voiceMode: state.voice.mode,
+      speaking: !!(state.voice.speakingSelf ||
+        (state.voice.mode === 'ptt' && state.voice.pttHeld && !state.voice.muted)) };
     // 帶上我這邊看到的連線狀態：對方發現兩邊看法不一致（我說連通、
     // 他沒連上，或反過來）就能主動修復，不用等聲音消失才發現。
     msg.peers = Object.keys(state.voice.peers);
@@ -3069,18 +3087,20 @@
       var p = v.peers[id];
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p);
     }).join(',');
-    var sig = [state.mode, v.on, v.muted, counts.connected, counts.connecting, v.note,
+    var sig = [state.mode, v.on, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
       v.audioBlocked, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig;
       var html = '';
       if (inRoom) {
         var status;
-        if (!v.on) status = '語音未開啟';
+        if (!v.on) status = '語音未開啟' + (v.mode === 'ptt' ? '（按住說話模式）' : '');
         else if (counts.connected > 0) status = '語音共 ' + (counts.connected + 1) + ' 人' +
           (counts.connecting ? '（有人重新連線中…）' : '');
         else if (counts.connecting > 0) status = '語音重新連線中…';
         else status = '語音已開啟，等其他人';
+        if (v.on && v.mode === 'ptt')
+          status += v.pttHeld ? '。說話中，放開就關麥克風' : '。按住說話：按住大按鈕才收音';
         if (v.note) status += '。' + v.note;
         html = '<span class="voice-status">' + esc(status) + '</span>';
         if (v.on && Object.keys(v.peers).length) {
@@ -3093,10 +3113,20 @@
         }
         if (v.on && v.audioBlocked)
           html += '<button class="voice-btn voice-unblock" data-voice-act="unblock">點這裡開啟聲音</button>';
-        if (!v.on) html += '<button class="voice-btn" data-voice-act="enable">開啟語音</button>';
-        else {
-          html += '<button class="voice-btn voice-mute' + (v.muted ? ' voice-muted-on' : '') +
-            '" data-voice-act="mute">' + (v.muted ? '取消靜音' : '靜音') + '</button>';
+        if (!v.on) {
+          html += '<button class="voice-btn" data-voice-act="enable">開啟語音</button>';
+          html += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
+            (v.mode === 'ptt' ? '切換自由聊天' : '切換按住說話') + '</button>';
+        } else {
+          if (v.mode === 'ptt')
+            html += '<button type="button" class="voice-btn voice-ptt' + (v.pttHeld ? ' voice-ptt-held' : '') +
+              '" data-voice-act="ptt" aria-pressed="' + (v.pttHeld ? 'true' : 'false') + '">' +
+              (v.pttHeld ? '🎙 說話中…放開關閉' : '🎙 按住說話') + '</button>';
+          else
+            html += '<button class="voice-btn voice-mute' + (v.muted ? ' voice-muted-on' : '') +
+              '" data-voice-act="mute">' + (v.muted ? '取消靜音' : '靜音') + '</button>';
+          html += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
+            (v.mode === 'ptt' ? '切換自由聊天' : '切換按住說話') + '</button>';
           html += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
         }
       }
@@ -3138,14 +3168,115 @@
     var v = state.voice;
     if (!v.on) return;
     var changed = false;
-    var selfSpeaking = !v.muted && analyserLevel(v.selfAnalyser) > 0.04;
-    if (selfSpeaking !== v.speakingSelf) { v.speakingSelf = selfSpeaking; changed = true; }
+    var selfLevel = analyserLevel(v.selfAnalyser);
+    var remoteLevel = 0;
+    Object.keys(v.peers).forEach(function (id) {
+      remoteLevel = Math.max(remoteLevel, analyserLevel(v.peers[id].analyser));
+    });
+    // 回授尖叫保護：自己麥克風持續大聲＋喇叭同時有聲，自動降音量、
+    // 降麥克風增益並短暫不收音約 2.5 秒，先把尖叫壓下來。
+    var guardActive = Date.now() < v.feedbackGuardUntil;
+    if (micCurrentlyEnabled() && !guardActive) {
+      var fb = MJ.voiceFeedbackGuard({
+        selfLevel: selfLevel, remoteLevel: remoteLevel,
+        streak: v.feedbackStreak, volume: v.remoteVolume, micGain: v.micGain
+      });
+      v.feedbackStreak = fb.streak;
+      if (fb.trigger) {
+        v.remoteVolume = fb.volume; v.micGain = fb.micGain;
+        v.feedbackGuardUntil = Date.now() + 2500;
+        applyMicState(); applyRemoteVolume();
+        v.note = '回音太大，已自動降低音量。家人坐太近建議切換「按住說話」或戴耳機';
+        v.uiSig = ''; updateVoiceUI();
+        guardActive = true;
+      }
+    } else if (!guardActive && v.feedbackStreak) v.feedbackStreak = 0;
+    if (!guardActive && v.feedbackGuardUntil) {
+      // 保護結束恢復收音（依模式/靜音），遠端音量慢慢回升
+      v.feedbackGuardUntil = 0;
+      if (v.remoteVolume < 1) v.remoteVolume = Math.min(1, v.remoteVolume + 0.25);
+      applyMicState(); applyRemoteVolume();
+    }
+    var selfSpeaking = micCurrentlyEnabled() && selfLevel > 0.04;
+    if (selfSpeaking !== v.speakingSelf) {
+      v.speakingSelf = selfSpeaking; changed = true;
+      publishVoiceHello(); // 說話中標記同步給大家
+    }
     Object.keys(v.peers).forEach(function (id) {
       var peer = v.peers[id];
       var speaking = analyserLevel(peer.analyser) > 0.04;
       if (speaking !== peer.speaking) { peer.speaking = speaking; changed = true; }
     });
     if (changed) refreshAvatarVoiceClasses();
+  }
+  // 麥克風此刻該不該收音（自由聊天/按住說話/靜音/回授保護統一判定）
+  function micCurrentlyEnabled() {
+    var v = state.voice;
+    return MJ.voiceMicEnabled({
+      on: v.on, muted: v.muted, mode: v.mode, pttHeld: v.pttHeld,
+      feedbackGuard: Date.now() < v.feedbackGuardUntil
+    });
+  }
+  function applyMicState() {
+    var v = state.voice;
+    var enabled = micCurrentlyEnabled();
+    if (v.stream) v.stream.getAudioTracks().forEach(function (t) { t.enabled = enabled; });
+    if (v.micGainNode) {
+      try { v.micGainNode.gain.value = v.micGain; } catch (e) {}
+    }
+    if (!enabled && v.speakingSelf) v.speakingSelf = false;
+    refreshAvatarVoiceClasses();
+  }
+  function applyRemoteVolume() {
+    var v = state.voice;
+    Object.keys(v.peers).forEach(function (id) {
+      var peer = v.peers[id];
+      if (peer.audio) peer.audio.volume = v.remoteVolume;
+    });
+  }
+  // 麥克風處理鏈：原始麥克風 -> 高通濾波 -> 增益降低 -> 壓縮 -> 送出串流。
+  // 增益降到約六成，家人坐太近時比較不容易回授尖叫；失敗就用原始串流。
+  function processMicStream(rawStream) {
+    var v = state.voice;
+    v.rawStream = rawStream;
+    v.micGainNode = null;
+    try {
+      ensureAudio();
+      if (!AC || !AC.createMediaStreamDestination) return rawStream;
+      var source = AC.createMediaStreamSource(rawStream);
+      var highpass = AC.createBiquadFilter();
+      highpass.type = 'highpass'; highpass.frequency.value = 90;
+      var gain = AC.createGain(); gain.gain.value = v.micGain;
+      var comp = AC.createDynamicsCompressor();
+      comp.threshold.value = -24; comp.ratio.value = 8;
+      comp.attack.value = 0.003; comp.release.value = 0.18;
+      var dest = AC.createMediaStreamDestination();
+      source.connect(highpass); highpass.connect(gain);
+      gain.connect(comp); comp.connect(dest);
+      v.micGainNode = gain;
+      v.micSourceNode = source;
+      return dest.stream;
+    } catch (e) { return rawStream; }
+  }
+  function setVoiceMode(mode) {
+    var v = state.voice;
+    v.mode = MJ.normalizeVoiceMode(mode);
+    try { localStorage.setItem('catmj-voice-mode', v.mode); } catch (e) {}
+    v.pttHeld = false;
+    applyMicState();
+    v.uiSig = ''; updateVoiceUI();
+    publishVoiceHello();
+    toast(v.mode === 'ptt' ? '按住說話模式：按住大按鈕才收音' : '自由聊天模式');
+  }
+  function setPttHeld(held) {
+    var v = state.voice;
+    if (v.mode !== 'ptt' || !v.on) return;
+    held = !!held;
+    if (v.pttHeld === held) return;
+    v.pttHeld = held;
+    applyMicState();
+    v.uiSig = ''; updateVoiceUI();
+    publishVoiceHello(); // 說話中標記立刻同步
   }
   function refreshAudioBlocked() {
     var blocked = Object.keys(state.voice.peers).some(function (id) {
@@ -3165,7 +3296,7 @@
     if (!force && peer.audioRetryAt && now < peer.audioRetryAt) return;
     peer.audioRetryAt = now + (peer.audioBlocked ? 10000 : 1500);
     peer.audio.muted = false;
-    peer.audio.volume = 1;
+    peer.audio.volume = state.voice.remoteVolume;
     peer.playPending = true;
     var p;
     try { p = peer.audio.play(); } catch (e) { p = Promise.reject(e); }
@@ -3400,7 +3531,7 @@
         peer.audio.playsInline = true;
         peer.audio.setAttribute('playsinline', '');
         peer.audio.muted = false;
-        peer.audio.volume = 1;
+        peer.audio.volume = state.voice.remoteVolume;
         peer.audio.addEventListener('playing', function () {
           peer.audioBlocked = false; refreshAudioBlocked();
         });
@@ -3488,6 +3619,8 @@
       peer.lastHelloAt = Date.now();
       if (msg.name) peer.name = String(msg.name).slice(0, 20);
       if (msg.seat != null) peer.seat = msg.seat;
+      peer.pttSpeaking = !!msg.speaking;
+      refreshAvatarVoiceClasses();
       // 回應廣播讓對方知道我在語音裡，但不要每則 hello 都回（舊版 4 人語音
       // 每 4 秒 16 則互相回覆，塞爆 broker）：新朋友/還沒連通/久沒回才回。
       var peerConnected = peer.pc.connectionState === 'connected';
@@ -3576,15 +3709,15 @@
     if (micReacquiring || !v.on) return;
     micReacquiring = true;
     try {
-      var stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false
+      var raw = await navigator.mediaDevices.getUserMedia({
+        audio: MJ.voiceMicConstraints(), video: false
       });
-      if (!v.on) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
-      var old = v.stream;
+      if (!v.on) { raw.getTracks().forEach(function (t) { t.stop(); }); return; }
+      var old = v.stream, oldRaw = v.rawStream;
+      var stream = processMicStream(raw);
       v.stream = stream;
-      stream.getAudioTracks().forEach(function (t) { t.enabled = !v.muted; });
-      watchMicTracks(stream);
+      applyMicState();
+      watchMicTracks(raw);
       var newTrack = stream.getAudioTracks()[0];
       Object.keys(v.peers).forEach(function (id) {
         var peer = v.peers[id];
@@ -3594,9 +3727,9 @@
         });
       });
       if (v.selfSource) { try { v.selfSource.disconnect(); } catch (e) {} }
-      var made = makeAnalyser(stream);
+      var made = makeAnalyser(raw);
       if (made) { v.selfAnalyser = made.analyser; v.selfSource = made.source; }
-      if (old) old.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      if (oldRaw && oldRaw !== raw) oldRaw.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
       publishVoiceHello();
     } catch (e) {
       v.note = '麥克風中斷了，請按「離開語音」再重新開啟語音';
@@ -3638,8 +3771,7 @@
     var stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false
+        audio: MJ.voiceMicConstraints(), video: false
       });
     } catch (err) {
       var name = err && err.name;
@@ -3653,9 +3785,12 @@
       toast('語音沒有開啟，遊戲可以照常玩');
       return;
     }
-    v.stream = stream;
     v.on = true;
     v.muted = false;
+    v.pttHeld = false;
+    v.feedbackStreak = 0; v.feedbackGuardUntil = 0;
+    v.stream = processMicStream(stream);
+    applyMicState();
     v.note = '';
     v.sid = 'v' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     duckBGM(true);
@@ -3663,6 +3798,7 @@
     var made = makeAnalyser(stream);
     if (made) { v.selfAnalyser = made.analyser; v.selfSource = made.source; }
     watchMicTracks(stream);
+    applyMicState();
     bindVoiceRecoveryEvents();
     publishVoiceHello();
     clearInterval(v.helloTimer);
@@ -3672,14 +3808,15 @@
     clearInterval(v.watchdogTimer);
     v.watchdogTimer = setInterval(voiceWatchdogTick, 2000);
     v.uiSig = ''; updateVoiceUI();
-    toast('語音開啟了，邊打邊聊吧');
+    toast(v.mode === 'ptt' ? '語音開啟了，按住大按鈕說話' : '語音開啟了，邊打邊聊吧');
   }
   function toggleVoiceMute() {
     var v = state.voice;
     if (!v.on || !v.stream) return;
     v.muted = !v.muted;
-    v.stream.getAudioTracks().forEach(function (track) { track.enabled = !v.muted; });
+    applyMicState();
     if (v.muted) v.speakingSelf = false;
+    publishVoiceHello();
     v.uiSig = ''; updateVoiceUI();
   }
   function stopVoice(publishBye) {
@@ -3691,9 +3828,13 @@
     v.helloTimer = null; v.levelTimer = null; v.watchdogTimer = null;
     if (v.selfSource) { try { v.selfSource.disconnect(); } catch (e) {} }
     v.selfSource = null; v.selfAnalyser = null;
-    if (v.stream) v.stream.getTracks().forEach(function (track) { track.stop(); });
-    v.stream = null;
-    v.on = false; v.muted = false; v.speakingSelf = false; v.sid = null; v.note = ''; v.audioBlocked = false;
+    if (v.rawStream) v.rawStream.getTracks().forEach(function (track) { track.stop(); });
+    if (v.stream && v.stream !== v.rawStream)
+      v.stream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) {} });
+    v.stream = null; v.rawStream = null; v.micGainNode = null;
+    v.on = false; v.muted = false; v.pttHeld = false; v.speakingSelf = false;
+    v.feedbackStreak = 0; v.feedbackGuardUntil = 0;
+    v.sid = null; v.note = ''; v.audioBlocked = false;
     duckBGM(false);
     v.uiSig = ''; updateVoiceUI();
   }
@@ -3715,6 +3856,9 @@
     var v = state.voice;
     return {
       on: v.on, muted: v.muted, speakingSelf: v.speakingSelf,
+      mode: v.mode, pttHeld: v.pttHeld, micEnabled: micCurrentlyEnabled(),
+      micGain: v.micGain, remoteVolume: v.remoteVolume,
+      feedbackGuard: Date.now() < v.feedbackGuardUntil,
       selfLevel: Math.round(analyserLevel(v.selfAnalyser) * 1000) / 1000,
       micTracks: v.stream ? v.stream.getAudioTracks().map(function (t) {
         return { enabled: t.enabled, readyState: t.readyState };
@@ -3927,8 +4071,31 @@
         if (act === 'enable') enableVoice();
         else if (act === 'unblock') { unlockAudioPlayback(); toast('聲音開啟了，應該聽得到了'); }
         else if (act === 'mute') toggleVoiceMute();
+        else if (act === 'mode')
+          setVoiceMode(state.voice.mode === 'ptt' ? 'free' : 'ptt');
         else if (act === 'leave') { stopVoice(true); toast('離開語音了'); }
+        // ptt 按鈕用 pointer 事件（按住/放開），click 不處理
       });
+      // 按住說話：pointerdown 開始收音；放開在 document 監聽，
+      // 按鈕因狀態更新重繪也不會卡住收音。
+      $(id).addEventListener('pointerdown', function (e) {
+        var btn = e.target.closest ? e.target.closest('[data-voice-act="ptt"]') : null;
+        if (!btn) return;
+        e.preventDefault();
+        ensureAudio();
+        setPttHeld(true);
+      });
+      $(id).addEventListener('contextmenu', function (e) {
+        if (e.target.closest && e.target.closest('[data-voice-act="ptt"]')) e.preventDefault();
+      });
+    });
+    ['pointerup', 'pointercancel'].forEach(function (evt) {
+      document.addEventListener(evt, function () {
+        if (state.voice.pttHeld) setPttHeld(false);
+      });
+    });
+    window.addEventListener('blur', function () {
+      if (state.voice.pttHeld) setPttHeld(false);
     });
     window.addEventListener('beforeunload', function () {
       if (state.voice.on) publishVoice({ kind: 'bye' });
@@ -3972,6 +4139,30 @@
       ]);
       $('records-overlay').classList.remove('hidden');
       window.__demoReady = true; return;
+    }
+    if (demo === 'voiceptt') {
+      // 語音列示意：連線對局中、按住說話模式（截圖用，不真的開麥克風）
+      state.mode = 'host'; state.mySeat = 0;
+      state.voice.on = true; state.voice.mode = 'ptt'; state.voice.pttHeld = false;
+      state.lobbySeats = [
+        { clientId: state.clientId, name: '主人', avatar: 'handsome', connected: true },
+        { clientId: 'demo-wife', name: '老婆', avatar: 'beauty', connected: true },
+        null, null];
+      state.game = new MJ.Game({
+        rng: mulberry32(20261219), roundsTotal: 1, money: state.moneySettings,
+        players: [
+          { name: '主人', isAI: false, avatar: 'handsome' },
+          { name: '阿伯', isAI: true, avatar: 'uncle' },
+          { name: '老婆', isAI: false, avatar: 'beauty' },
+          { name: '阿弟', isAI: true, avatar: 'brother' }]
+      });
+      state.game.startHand();
+      state.view = state.game.viewFor(0);
+      showScreen('game');
+      render();
+      state.voice.uiSig = ''; updateVoiceUI();
+      window.__demoReady = true;
+      return;
     }
     state.mode = 'single'; state.mySeat = 0;
     state.matchId = 'demo-' + demo; state.matchHuCounts = [0, 0, 0, 0];
@@ -4021,6 +4212,18 @@
       g.players[0].hand = [1, 2, 3, 13, 14, 15, 20, 21, 22, 23, 24, 25, 17, 17];
       g.players[0].flowers = [];
       g.current = 0; g.phase = 'discard'; g.drawnTile = 17;
+      g.declareSelfHu(0);
+      state.view = g.viewFor(0);
+      render(); finishHuAnimation();
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'dealertai') {
+      // 結算莊家台示意：阿伯做莊連1、自己閒家自摸，莊家多付莊家台＋連莊台
+      g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 1;
+      g.players[0].melds = []; g.players[0].flowers = [];
+      g.players[0].hand = [0,1,2,3,4,5,6,7,8,9,10,11,22,23,24,27,27];
+      g.current = 0; g.phase = 'discard'; g.drawnTile = 27;
       g.declareSelfHu(0);
       state.view = g.viewFor(0);
       render(); finishHuAnimation();

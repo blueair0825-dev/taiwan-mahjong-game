@@ -1701,3 +1701,24 @@ html,body{overflow-x:clip}
   #home .audio-status{font-size:.78rem;padding:4px 7px;line-height:1.25}
   #home .btn-sound-test{padding:6px!important;font-size:1rem!important}
 }
+
+/* ===== 按住說話（家人坐太近防回音尖叫，20261219-21） ===== */
+.voice-btn.voice-mode{background:linear-gradient(180deg,#7e57c2,#4527a0)}
+.voice-btn.voice-ptt{background:linear-gradient(180deg,#26a69a,#00695c);
+  font-size:1.15rem;padding:16px 30px;min-width:190px;min-height:60px;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.voice-btn.voice-ptt-held{background:linear-gradient(180deg,#ef5350,#b71c1c);
+  box-shadow:0 0 22px #ef5350,var(--shadow);transform:scale(1.04)}
+#voice-bar-game .voice-btn.voice-ptt{font-size:1.05rem;padding:13px 24px;min-height:54px}
+@media (orientation:landscape) and (max-height:520px){
+  #voice-bar-game .voice-btn.voice-ptt{font-size:.95rem;padding:9px 16px;min-width:150px;min-height:44px}
+}
+@media (orientation:portrait) and (max-width:600px){
+  /* 直向對局語音列不擠手牌：狀態文字在對局中先收起（大廳仍顯示），
+     按住說話大按鈕橫向撐滿、高度壓到好按又不擋牌 */
+  #voice-bar-game{flex:1 1 100%;order:5}
+  #voice-bar-game .voice-status{display:none}
+  #voice-bar-game .voice-peers{display:none}
+  #voice-bar-game .voice-btn.voice-ptt{flex:1 1 auto;min-width:150px;min-height:50px;
+    font-size:1.05rem;padding:11px 18px}
+}
