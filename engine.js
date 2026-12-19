@@ -610,7 +610,8 @@
 
   /* ---------- 語音低延遲（純函式，app.js 執行） ----------
      同 WiFi 還延遲約 2 秒，多半是播放緩衝太大或走了中繼。
-     Opus 改小封包（ptime 10ms）、關 DTX（避免開頭被吃掉/緩衝）、
+     Opus 平衡音質與延遲（ptime 20ms、64kbps；ptime 10＋32kbps＋零緩衝
+     曾造成雜音斷續）、關 DTX（避免開頭被吃掉/緩衝）、
      開 FEC 抗遺失；連線方式由 ICE 選到的候選類型判定直連/中繼。 */
   function voiceLowLatencySdp(sdp) {
     if (!sdp || typeof sdp !== 'string') return sdp;
@@ -623,8 +624,8 @@
         var i = kv.indexOf('=');
         if (i > 0) map[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
       });
-      map.minptime = '10'; map.ptime = '10';
-      map.maxaveragebitrate = '32000';
+      map.minptime = '20'; map.ptime = '20';
+      map.maxaveragebitrate = '64000';
       map.useinbandfec = '1'; map.usedtx = '0'; map.stereo = '0';
       var out = Object.keys(map).map(function (k) { return k + '=' + map[k]; }).join(';');
       return 'a=fmtp:' + pt + ' ' + out;

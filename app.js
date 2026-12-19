@@ -69,7 +69,7 @@
       mode: localStorage.getItem('catmj-voice-mode-v2') === 'ptt' ? 'ptt' : 'free',
       pttHeld: false,
       // 回授保護：偵測尖叫自動降遠端音量/麥克風增益並短暫不收音
-      micGainNode: null, micGain: 0.6, remoteVolume: 1,
+      micGainNode: null, micGain: 0.75, remoteVolume: 1,
       feedbackStreak: 0, feedbackGuardUntil: 0,
       speakingSelf: false, selfAnalyser: null, selfSource: null,
       helloTimer: null, levelTimer: null, watchdogTimer: null, note: '', uiSig: '', unlockBound: false, audioBlocked: false
@@ -3308,7 +3308,7 @@
       if (!AC || AC.state !== 'running' || !AC.createMediaStreamDestination) return rawStream; // context 沒在跑時處理鏈會送出靜音，退回原始串流
       var source = AC.createMediaStreamSource(rawStream);
       var highpass = AC.createBiquadFilter();
-      highpass.type = 'highpass'; highpass.frequency.value = 90;
+      highpass.type = 'highpass'; highpass.frequency.value = 70;
       var gain = AC.createGain(); gain.gain.value = v.micGain;
       var dest = AC.createMediaStreamDestination();
       // 低延遲：拿掉壓縮器（會增加處理延遲），只留高通＋增益
@@ -3640,7 +3640,7 @@
       try {
         var params = sender.getParameters();
         if (params.encodings && params.encodings[0]) {
-          params.encodings[0].maxBitrate = 32000;
+          params.encodings[0].maxBitrate = 64000;
           params.encodings[0].priority = 'high';
           params.encodings[0].networkPriority = 'high';
           sender.setParameters(params).catch(function () {});
@@ -3654,11 +3654,12 @@
       peer.lastIceError = (ev && (ev.errorText || ev.errorCode)) || 'ice-error';
     };
     pc.ontrack = function (ev) {
-      // 低延遲：播放緩衝縮到最小（Chrome 支援，Safari 自動忽略）
+      // 平衡音質與延遲：播放緩衝給小量 60ms（零緩衝會雜音斷續；
+      // Chrome 支援，Safari 自動忽略）
       try {
         if (ev.receiver) {
-          if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 0;
-          if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0;
+          if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 60;
+          if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0.06;
         }
       } catch (e) {}
       peer.remoteStream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
