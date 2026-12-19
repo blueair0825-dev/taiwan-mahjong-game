@@ -152,7 +152,7 @@
       : '<ellipse cx="39" cy="48" rx="3.6" ry="4.6" fill="#263238"/><ellipse cx="61" cy="48" rx="3.6" ry="4.6" fill="#263238"/>' +
         '<circle cx="40.4" cy="46.2" r="1.3" fill="#fff"/><circle cx="62.4" cy="46.2" r="1.3" fill="#fff"/>';
     var mouth = (st === 2 || st === 3)
-      ? '<path d="M36 60 Q50 74 64 60 Q50 66 36 60Z" fill="#7f1d1d"/><path d="M39 61.5 Q50 66 61 61.5 L59 65 Q50 68.5 41 65Z" fill="#fff"/>'
+      ? '<path d="M36 60 Q50 74 64 60 Q50 66 36 60Z" fill="#c24040"/><path d="M39 61.5 Q50 66 61 61.5 L59 65 Q50 68.5 41 65Z" fill="#fff"/>'
       : '<path d="M38 60 Q50 71 62 60 Q50 65 38 60Z" fill="#e11d48"/>';
     var extra = '';
     if (st === 1) extra = '<path d="M40 78 Q50 84 60 78" fill="none" stroke="#f4b942" stroke-width="2.6"/><circle cx="50" cy="82" r="3" fill="#f4b942"/>';
@@ -201,45 +201,109 @@
   }
 
   /* ---------------- tile faces ---------------- */
-  var PIP_POS = {
-    1: [[50, 50]], 2: [[50, 26], [50, 74]],
-    3: [[26, 24], [50, 50], [74, 76]],
-    4: [[28, 26], [72, 26], [28, 74], [72, 74]],
-    5: [[26, 24], [74, 24], [50, 50], [26, 76], [74, 76]],
-    6: [[28, 20], [72, 20], [28, 50], [72, 50], [28, 80], [72, 80]],
-    7: [[24, 18], [50, 14], [76, 18], [28, 52], [72, 52], [28, 82], [72, 82]],
-    8: [[28, 16], [72, 16], [28, 39], [72, 39], [28, 62], [72, 62], [28, 85], [72, 85]],
-    9: [[22, 20], [50, 20], [78, 20], [22, 50], [50, 50], [78, 50], [22, 80], [50, 80], [78, 80]]
-  };
+  /* Traditional dot/bamboo faces redrawn as SVG after the reference tile set:
+     dots = four-petal flower centres, navy/green/red by position;
+     bamboo = segmented stalks, 8 sou as W over M, 1 sou a peacock-like bird. */
+  var TC = { navy: '#3a7bd5', green: '#2e9e6b', dark: '#2e9e6b', red: '#e05252' };
+  function dotSVG(x, y, r, col) {
+    x = +x; y = +y; r = +r;
+    var petals = '';
+    for (var i = 0; i < 4; i++) {
+      var a = i * Math.PI / 2 + Math.PI / 4;
+      petals += '<ellipse cx="' + (x + Math.cos(a) * r * 0.44).toFixed(1) + '" cy="' + (y + Math.sin(a) * r * 0.44).toFixed(1) +
+        '" rx="' + (r * 0.34).toFixed(1) + '" ry="' + (r * 0.34).toFixed(1) + '" fill="#fff"/>';
+    }
+    return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '"/>' + petals +
+      '<circle cx="' + x + '" cy="' + y + '" r="' + (r * 0.2).toFixed(1) + '" fill="' + col + '"/>';
+  }
+  function pinFace(n) {
+    var N = TC.navy, G = TC.green, D = TC.dark, R = TC.red, out = '';
+    if (n === 1) {
+      out += '<circle cx="42" cy="56" r="35" fill="#fff" stroke="' + D + '" stroke-width="5"/>';
+      out += '<circle cx="42" cy="56" r="28.5" fill="none" stroke="' + G + '" stroke-width="2.4"/>';
+      for (var i = 0; i < 8; i++) {
+        var a = i * Math.PI / 4;
+        out += dotSVG((42 + Math.cos(a) * 21.5).toFixed(1), (56 + Math.sin(a) * 21.5).toFixed(1), 6.4, i % 2 ? N : G);
+      }
+      out += '<circle cx="42" cy="56" r="13.5" fill="#fff" stroke="' + R + '" stroke-width="2.6"/>';
+      out += dotSVG(42, 56, 10.5, R);
+      return out;
+    }
+    var L = {
+      2: [16, [[42, 29, N], [42, 83, G]]],
+      3: [14.5, [[24, 25, N], [42, 56, R], [60, 87, G]]],
+      4: [14, [[26, 30, D], [58, 30, D], [26, 82, D], [58, 82, D]]],
+      5: [13, [[24, 27, D], [60, 27, D], [42, 56, R], [24, 85, D], [60, 85, D]]],
+      6: [12.5, [[27, 22, D], [57, 22, D], [27, 56, R], [57, 56, R], [27, 88, R], [57, 88, R]]],
+      7: [11.5, [[18, 18, D], [34, 29, D], [50, 40, D], [28, 68, R], [56, 68, R], [28, 94, R], [56, 94, R]]],
+      8: [11, [[27, 18, D], [57, 18, D], [27, 42, D], [57, 42, D], [27, 66, D], [57, 66, D], [27, 90, D], [57, 90, D]]],
+      9: [11, [[20, 22, D], [42, 22, D], [64, 22, D], [20, 56, R], [42, 56, R], [64, 56, R], [20, 90, D], [42, 90, D], [64, 90, D]]]
+    }[n];
+    return L[1].map(function (p) { return dotSVG(p[0], p[1], n === 5 && p[2] === R ? 12 : L[0], p[2]); }).join('');
+  }
+  function bambooSVG(x, y, w, h, col, angle) {
+    w = +w; h = +h;
+    var nodes = '', seg = Math.max(3, Math.round(h / 9));
+    for (var i = 1; i < seg; i++) {
+      var ny = -h / 2 + h * i / seg;
+      nodes += '<line x1="' + (-w / 2) + '" y1="' + ny.toFixed(1) + '" x2="' + (w / 2) + '" y2="' + ny.toFixed(1) + '" stroke="' + col + '" stroke-width="2.2"/>' +
+        '<circle cx="0" cy="' + ny.toFixed(1) + '" r="' + (w * 0.16).toFixed(1) + '" fill="' + col + '"/>';
+    }
+    return '<g transform="translate(' + x + ',' + y + ') rotate(' + (angle || 0) + ')">' +
+      '<rect x="' + (-w / 2) + '" y="' + (-h / 2) + '" width="' + w + '" height="' + h + '" rx="' + (w / 2) + '" fill="#e8f7ee" stroke="' + col + '" stroke-width="2.6"/>' +
+      '<line x1="0" y1="' + (-h / 2 + 2) + '" x2="0" y2="' + (h / 2 - 2) + '" stroke="' + col + '" stroke-width="1.6" opacity=".55"/>' + nodes + '</g>';
+  }
+  function souFace(n) {
+    var D = TC.dark, R = TC.red;
+    if (n === 1) {
+      var tail = '';
+      for (var i = 0; i < 7; i++) {
+        var a = (-70 + i * 22) * Math.PI / 180, tx = 50 + Math.sin(a) * 26, ty = 40 - Math.cos(a) * 26;
+        tail += '<line x1="46" y1="66" x2="' + tx.toFixed(1) + '" y2="' + ty.toFixed(1) + '" stroke="' + D + '" stroke-width="2.4"/>' +
+          '<circle cx="' + tx.toFixed(1) + '" cy="' + ty.toFixed(1) + '" r="5.2" fill="' + TC.green + '"/>' +
+          '<circle cx="' + tx.toFixed(1) + '" cy="' + ty.toFixed(1) + '" r="2.2" fill="' + TC.navy + '"/>';
+      }
+      return tail +
+        '<path d="M30 78 Q24 58 36 50 Q52 44 56 60 Q58 76 44 82 Q34 85 30 78Z" fill="' + R + '"/>' +
+        '<path d="M36 52 Q28 38 30 28" stroke="' + R + '" stroke-width="7" fill="none" stroke-linecap="round"/>' +
+        '<circle cx="31" cy="25" r="7.5" fill="' + R + '"/>' +
+        '<circle cx="28.5" cy="23.5" r="1.9" fill="#fff"/>' +
+        '<path d="M24 25 L13 29 L24 32Z" fill="#d97706"/>' +
+        '<path d="M31 18 Q27 10 22 9 M33 18 Q33 9 29 6" stroke="' + TC.green + '" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
+        '<path d="M36 62 Q46 56 52 64 Q44 74 35 70Z" fill="#c24040"/>' +
+        '<path d="M38 84 L36 98 M36 98 L30 102 M36 98 L42 102 M48 83 L50 97 M50 97 L44 101 M50 97 L56 101" stroke="' + R + '" stroke-width="2.8" fill="none" stroke-linecap="round"/>';
+    }
+    if (n === 8) {
+      var pts = [[14, 16], [30, 42], [42, 22], [54, 42], [70, 16], [14, 96], [30, 70], [42, 90], [54, 70], [70, 96]], out = '';
+      [[0, 1], [1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [8, 9]].forEach(function (s) {
+        var p = pts[s[0]], q = pts[s[1]], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+        var len = Math.hypot(q[0] - p[0], q[1] - p[1]) + 4;
+        var ang = Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI + 90;
+        out += bambooSVG(mx.toFixed(1), my.toFixed(1), 9.5, len.toFixed(1), D, ang.toFixed(1));
+      });
+      return out;
+    }
+    var cols3 = [20, 42, 64], L = {
+      2: [13, 38, [[42, 30, D], [42, 82, D]]],
+      3: [12, 34, [[42, 28, D], [25, 80, D], [59, 80, D]]],
+      4: [12, 36, [[26, 30, D], [58, 30, D], [26, 82, D], [58, 82, D]]],
+      5: [11, 32, [[24, 28, D], [60, 28, D], [42, 58, R], [24, 84, D], [60, 84, D]]],
+      6: [10.5, 34, cols3.reduce(function (a, x) { return a.concat([[x, 29, D], [x, 83, D]]); }, [])],
+      7: [10.5, 27, [[42, 19, R]].concat(cols3.reduce(function (a, x) { return a.concat([[x, 55, D], [x, 89, D]]); }, []))],
+      9: [10.5, 27, cols3.reduce(function (a, x, ci) {
+        return a.concat([22, 56, 90].map(function (y) { return [x, y, ci === 1 ? R : D]; }));
+      }, [])]
+    }[n];
+    return L[2].map(function (p, i) {
+      var h = (n === 7 && i === 0) ? 24 : (n === 5 && p[2] === R ? 28 : L[1]);
+      return bambooSVG(p[0], p[1], L[0], h, p[2]);
+    }).join('');
+  }
   function tileFace(t) {
     if (t < 9) return '<div class="face c-dark">' + '一二三四五六七八九'[t] + '</div><div class="face c-red">萬</div>';
     if (t < 27) {
-      var suit = t < 18 ? 'pin' : 'sou', n = t % 9 + 1;
-      var colors = ['#2563eb', '#15803d', '#dc2626'];
-      // tall viewBox matching tile aspect so pips fill the face instead of shrinking
-      var items = PIP_POS[n].map(function (p, i) {
-        var x = p[0] * 0.84, y = p[1] * 1.12, col = colors[i % 3];
-        if (suit === 'pin') {
-          var r = n === 1 ? 26 : (n <= 3 ? 16 : (n <= 6 ? 12.5 : 9.8));
-          return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="#fff" stroke="' + col + '" stroke-width="6.5"/>' +
-                 '<circle cx="' + x + '" cy="' + y + '" r="' + (r * 0.52) + '" fill="none" stroke="' + colors[(i + 1) % 3] + '" stroke-width="4.5"/>' +
-                 '<circle cx="' + x + '" cy="' + y + '" r="' + (r * 0.24) + '" fill="' + col + '"/>';
-        }
-        var w = n >= 7 ? 14.5 : 17, h = n === 8 ? 24 : (n >= 7 ? 28 : 36);
-        var fill = i % 2 ? '#16a34a' : '#22c55e';
-        return '<g transform="translate(' + x + ',' + y + ')">' +
-          '<rect x="' + (-w / 2) + '" y="' + (-h / 2) + '" width="' + w + '" height="' + h + '" rx="' + (w / 2) + '" fill="' + fill + '" stroke="#14532d" stroke-width="2.4"/>' +
-          '<rect x="' + (-w / 2) + '" y="-3" width="' + w + '" height="6" fill="#dc2626"/>' +
-          '<rect x="-2.2" y="' + (-h / 2 + 3) + '" width="4.4" height="' + (h - 6) + '" rx="2.2" fill="#bbf7d0" opacity=".8"/></g>';
-      }).join('');
-      if (suit === 'sou' && n === 1)
-        items = '<g transform="translate(42,56)"><path d="M-6 34 Q-26 46 -30 52 Q-12 50 -2 40Z" fill="#2563eb"/>' +
-          '<ellipse rx="21" ry="30" fill="#22c55e" stroke="#14532d" stroke-width="2.6"/>' +
-          '<ellipse cx="-3" cy="8" rx="12" ry="19" fill="#fef9c3"/>' +
-          '<circle cy="-32" r="14" fill="#16a34a" stroke="#14532d" stroke-width="2.4"/>' +
-          '<circle cx="4.5" cy="-35" r="3.4" fill="#fff"/><circle cx="5.2" cy="-35" r="1.8" fill="#111"/>' +
-          '<path d="M13 -30 L27 -25 L13 -20Z" fill="#f59e0b"/>' +
-          '<path d="M-17 -2 Q0 12 17 -2" stroke="#dc2626" stroke-width="5" fill="none" stroke-linecap="round"/></g>';
+      var n = t % 9 + 1;
+      var items = t < 18 ? pinFace(n) : souFace(n);
       return '<div class="pips"><svg viewBox="0 0 84 112" preserveAspectRatio="xMidYMid meet">' + items + '</svg></div>';
     }
     if (t < 31) return '<div class="face c-dark" style="font-size:1.55em">' + MJ.WINDS[t - 27] + '</div>';
