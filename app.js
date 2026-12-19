@@ -19,7 +19,12 @@
     chatHistory: [], unread: 0, chatOpen: false, lastChatAt: 0,
     selectedTileIdx: -1, aiTimer: null, pingTimer: null,
     musicOn: localStorage.getItem('catmj-music') !== '0',
-    sfxOn: localStorage.getItem('catmj-sfx') !== '0'
+    sfxOn: localStorage.getItem('catmj-sfx') !== '0',
+    voice: {
+      on: false, muted: false, stream: null, sid: null, peers: {},
+      speakingSelf: false, selfAnalyser: null, selfSource: null,
+      helloTimer: null, levelTimer: null, note: '', uiSig: '', unlockBound: false
+    }
   };
   if (!state.clientId) {
     state.clientId = 'c' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -169,6 +174,28 @@
       '<ellipse cx="33" cy="58" rx="5" ry="3" fill="#ff9e9e" opacity=".65"/><ellipse cx="67" cy="58" rx="5" ry="3" fill="#ff9e9e" opacity=".65"/>' +
       '</svg>';
   }
+  function seatClientId(seat) {
+    if (seat === state.mySeat && state.mode !== 'single') return state.clientId;
+    var s = state.lobbySeats[seat];
+    return s ? s.clientId : null;
+  }
+  function voiceSeatFlags(seat) {
+    var v = state.voice, flags = [];
+    if (seat === state.mySeat) {
+      if (v.on) flags.push('voice-on');
+      if (v.on && v.muted) flags.push('muted');
+      else if (v.speakingSelf) flags.push('speaking');
+    } else {
+      var cid = seatClientId(seat), peer = cid ? v.peers[cid] : null;
+      if (peer && peer.pc && peer.pc.connectionState === 'connected') flags.push('voice-on');
+      if (peer && peer.speaking) flags.push('speaking');
+    }
+    return flags.join(' ');
+  }
+  function avatarHTML(seat, size, name, styleIdx) {
+    return '<span class="avatar-wrap ' + voiceSeatFlags(seat) + '" data-seat="' + seat + '">' +
+      catSVG(styleIdx == null ? seat : styleIdx, size, name) + '</span>';
+  }
   function pawSVG() {
     return '<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="#dff5e3" stroke-width="2"><path d="M20 5 L33 20 L20 35 L7 20Z"/><path d="M20 13 L26 20 L20 27 L14 20Z"/></g></svg>';
   }
@@ -254,6 +281,7 @@
   /* ---------------- rendering ---------------- */
   function showScreen(id) {
     ['home', 'lobby', 'game'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
+    updateVoiceUI();
   }
   function render() {
     var v = state.view;
@@ -268,12 +296,12 @@
     var top = rel(2), left = rel(3), right = rel(1);
     // top opponent
     var tp = v.players[top];
-    $('opp-top').innerHTML = catSVG(top + 1, 64, tp.name) + plateHTML(tp, top, v) +
+    $('opp-top').innerHTML = avatarHTML(top, 64, tp.name, top + 1) + plateHTML(tp, top, v) +
       '<div class="opp-stack">' + backsHTML(Math.min(tp.handCount, 14)) +
       '<div class="melds">' + tp.melds.map(meldHTML).join('') + flowersHTML(tp.flowers) + '</div></div>';
     [ ['opp-left', left], ['opp-right', right] ].forEach(function (pair) {
       var p = v.players[pair[1]];
-      $(pair[0]).innerHTML = catSVG(pair[1] + 1, 68, p.name) + plateHTML(p, pair[1], v) +
+      $(pair[0]).innerHTML = avatarHTML(pair[1], 68, p.name, pair[1] + 1) + plateHTML(p, pair[1], v) +
         backsHTML(Math.min(p.handCount, 12), true) +
         '<div class="melds">' + p.melds.map(meldHTML).join('') + flowersHTML(p.flowers) + '</div>';
     });
@@ -306,7 +334,7 @@
     $('status-line').innerHTML = status;
     // own area
     var me = v.players[state.mySeat];
-    $('own-avatar').innerHTML = catSVG(state.mySeat, 56, me.name);
+    $('own-avatar').innerHTML = avatarHTML(state.mySeat, 56, me.name);
     $('own-plate').innerHTML = plateHTML(me, state.mySeat, v);
     $('own-melds').innerHTML = me.melds.map(meldHTML).join('') + flowersHTML(me.flowers);
     var hint = $('wait-hint');
@@ -319,6 +347,7 @@
     renderActions(v);
     if ((v.phase === 'over' || v.phase === 'matchOver') && v.settlement) showSettlement(v);
     else $('settle-overlay').classList.add('hidden');
+    updateVoiceUI();
   }
   function renderHand(v) {
     var hand = v.myHand.slice();
@@ -470,7 +499,9 @@
     '牌摸完沒人胡就是流局，莊家連莊。<br>' +
     '<b>模式</b>：單人跟阿伯、阿弟、阿姨開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
     '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。邀請連結裡有長密鑰，沒拿到連結的人進不來；' +
-    '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。<br>' +
+    '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
+    '大廳和對局中都可以按「開啟語音」邊打邊聊（要允許麥克風，建議戴耳機避免回音）；' +
+    '網路環境不同，語音偶爾可能連不上，那就先用文字聊天。<br>' +
     '<b>計分</b>：虛擬分數，底 100 分、每台 20 分。自摸三家都付，放槍只有放槍的人付。' +
     '台數：莊家 1、連莊每連 1、自摸 1、門清 1、門清自摸 3、平胡 2、碰碰胡 4、混一色 4、清一色 8、字一色 8、' +
     '三元刻每組 1、小三元 4、大三元 8、圈風刻 1、門風刻 1、正花每張 1、花槓 2、全求人 2、半求人 1、' +
@@ -619,6 +650,7 @@
   }
   function startSingle() {
     ensureAudio();
+    stopVoice(true);
     state.mode = 'single'; state.mySeat = 0;
     var name = $('nickname').value.trim() || '主人';
     saveNickname(name);
@@ -641,6 +673,7 @@
   function topicBase() { return 'catmj/' + state.token; }
   function topicToHost() { return topicBase() + '/tohost'; }
   function topicGuest(clientId) { return topicBase() + '/guest/' + clientId; }
+  function topicVoice() { return topicBase() + '/voice'; }
   function mqttPublish(topic, obj) {
     if (state.mqtt && state.mqtt.connected)
       state.mqtt.publish(topic, JSON.stringify(obj), { qos: 1 });
@@ -653,10 +686,15 @@
       clean: true, reconnectPeriod: 2500, connectTimeout: 12000
     });
     state.mqtt = client;
-    client.on('connect', function () { onReady && onReady(); });
+    client.on('connect', function () {
+      if (state.token) client.subscribe(topicVoice(), { qos: 1 });
+      if (state.voice.on) publishVoiceHello();
+      onReady && onReady();
+    });
     client.on('message', function (topic, payload) {
       var msg;
       try { msg = JSON.parse(payload.toString()); } catch (e) { return; }
+      if (topic === topicVoice()) { onVoiceMessage(msg); return; }
       if (state.mode === 'host') hostOnMessage(msg);
       else if (state.mode === 'guest') guestOnMessage(msg);
     });
@@ -700,7 +738,7 @@
       var label, st;
       if (s) { label = s.name + (i === 0 ? '（房主）' : ''); st = s.connected ? '已加入' : '離線中'; }
       else { label = AI_NAMES[i - 1] || 'AI'; st = '空位，開始後由 AI 補'; }
-      return '<div class="seat-row">' + catSVG(i, 48, label) +
+      return '<div class="seat-row">' + avatarHTML(i, 48, label) +
         '<div class="who">' + esc(label) + '</div><div class="st">' + st + '</div></div>';
     }).join('');
     $('seat-list').innerHTML = html;
@@ -709,7 +747,7 @@
     return {
       type: 'lobby', roomCode: state.roomCode,
       seats: state.lobbySeats.map(function (s, i) {
-        return s ? { name: s.name, connected: s.connected, isHost: i === 0 }
+        return s ? { name: s.name, connected: s.connected, isHost: i === 0, clientId: s.clientId }
                  : { name: AI_NAMES[i - 1] || 'AI', ai: true };
       })
     };
@@ -784,6 +822,7 @@
       appendChat(chatMsg);
       relayChat(chatMsg, msg.clientId);
     } else if (msg.type === 'leave') {
+      closeVoicePeer(msg.clientId);
       var s5 = seatOfClient(msg.clientId);
       if (s5 > 0) {
         if (!state.game) { state.lobbySeats[s5] = null; broadcastLobby(); }
@@ -803,6 +842,7 @@
       state.lobbySeats.forEach(function (s, seat) {
         if (s && seat !== 0 && s.connected && now - (state.guestLastSeen[s.clientId] || 0) > 14000) {
           s.connected = false; changed = true;
+          closeVoicePeer(s.clientId);
           if (state.game) state.game.players[seat].connected = false;
           toast(s.name + ' 好像離線了');
         }
@@ -870,9 +910,12 @@
       }
       toast('進房間了，你是第 ' + (msg.seat + 1) + ' 位');
     } else if (msg.type === 'lobby') {
+      state.lobbySeats = msg.seats.map(function (s) {
+        return s.ai ? null : { clientId: s.clientId, name: s.name, connected: s.connected };
+      });
       if (!state.view) {
         $('seat-list').innerHTML = msg.seats.map(function (s, i) {
-          return '<div class="seat-row">' + catSVG(i, 48, s.name) +
+          return '<div class="seat-row">' + avatarHTML(i, 48, s.name) +
             '<div class="who">' + esc(s.name) + (s.isHost ? '（房主）' : '') + (i === state.mySeat ? '（你）' : '') +
             '</div><div class="st">' + (s.ai ? '空位，AI 補' : s.connected ? '已加入' : '離線中') + '</div></div>';
         }).join('');
@@ -897,6 +940,7 @@
     }
   }
   function leaveToHome() {
+    stopVoice(true);
     if (state.mode === 'guest')
       mqttPublish(topicToHost(), { type: 'leave', clientId: state.clientId });
     clearTimeout(state.aiTimer); clearInterval(state.pingTimer);
@@ -905,6 +949,348 @@
     $('settle-overlay').classList.add('hidden');
     showScreen('home');
   }
+
+  /* ---------------- 即時語音通話 (WebRTC mesh, MQTT signaling) ---------------- */
+  // 信令只含 clientId / 語音 session id / SDP / ICE candidate，不含任何牌局資訊。
+  var VOICE_ICE = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' }
+  ];
+  function publishVoice(obj) {
+    obj.from = state.clientId;
+    obj.sid = state.voice.sid;
+    mqttPublish(topicVoice(), obj);
+  }
+  function publishVoiceHello(to) {
+    var msg = { kind: 'hello' };
+    if (to) msg.to = to;
+    publishVoice(msg);
+  }
+  function duckBGM(duck) {
+    if (musicGain) musicGain.gain.value = duck ? 0.035 : 0.16;
+  }
+  function voiceCounts() {
+    var connected = 0, connecting = 0;
+    Object.keys(state.voice.peers).forEach(function (id) {
+      var st = state.voice.peers[id].pc.connectionState;
+      if (st === 'connected') connected++;
+      else if (st === 'new' || st === 'connecting') connecting++;
+    });
+    return { connected: connected, connecting: connecting };
+  }
+  function updateVoiceUI() {
+    var v = state.voice;
+    var bars = [$('voice-bar-lobby'), $('voice-bar-game')];
+    if (!bars[0] || !bars[1]) return;
+    var inRoom = state.mode === 'host' || state.mode === 'guest';
+    var counts = voiceCounts();
+    var sig = [state.mode, v.on, v.muted, counts.connected, counts.connecting, v.note].join('|');
+    if (sig !== v.uiSig) {
+      v.uiSig = sig;
+      var html = '';
+      if (inRoom) {
+        var status;
+        if (!v.on) status = '語音未開啟，開啟後可以邊打邊聊';
+        else if (counts.connected > 0) status = '語音已連線（共 ' + (counts.connected + 1) + ' 人）' +
+          (counts.connecting ? '，還有人連線中…' : '');
+        else if (counts.connecting > 0) status = '語音連線中…';
+        else status = '語音已開啟，等待其他人開啟語音';
+        if (v.note) status += '。' + v.note;
+        html = '<span class="voice-status">' + esc(status) + '</span>';
+        if (!v.on) html += '<button class="voice-btn" data-voice-act="enable">開啟語音</button>';
+        else {
+          html += '<button class="voice-btn voice-mute' + (v.muted ? ' voice-muted-on' : '') +
+            '" data-voice-act="mute">' + (v.muted ? '取消靜音' : '靜音') + '</button>';
+          html += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
+        }
+      }
+      bars.forEach(function (bar) { bar.innerHTML = html; });
+    }
+    refreshAvatarVoiceClasses();
+  }
+  function refreshAvatarVoiceClasses() {
+    Array.prototype.forEach.call(document.querySelectorAll('.avatar-wrap'), function (el) {
+      var seat = Number(el.getAttribute('data-seat'));
+      el.className = 'avatar-wrap ' + voiceSeatFlags(seat);
+    });
+  }
+  function makeAnalyser(stream) {
+    if (!AC) return null;
+    try {
+      var analyser = AC.createAnalyser();
+      analyser.fftSize = 512;
+      var source = AC.createMediaStreamSource(stream);
+      source.connect(analyser);
+      return { analyser: analyser, source: source };
+    } catch (e) { return null; }
+  }
+  function analyserLevel(analyser) {
+    if (!analyser) return 0;
+    var data = new Float32Array(analyser.fftSize);
+    if (analyser.getFloatTimeDomainData) analyser.getFloatTimeDomainData(data);
+    else {
+      var bytes = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(bytes);
+      for (var i = 0; i < bytes.length; i++) data[i] = (bytes[i] - 128) / 128;
+    }
+    var sum = 0;
+    for (var j = 0; j < data.length; j++) sum += data[j] * data[j];
+    return Math.sqrt(sum / data.length);
+  }
+  function voiceLevelTick() {
+    var v = state.voice;
+    if (!v.on) return;
+    var changed = false;
+    var selfSpeaking = !v.muted && analyserLevel(v.selfAnalyser) > 0.04;
+    if (selfSpeaking !== v.speakingSelf) { v.speakingSelf = selfSpeaking; changed = true; }
+    Object.keys(v.peers).forEach(function (id) {
+      var peer = v.peers[id];
+      var speaking = analyserLevel(peer.analyser) > 0.04;
+      if (speaking !== peer.speaking) { peer.speaking = speaking; changed = true; }
+    });
+    if (changed) refreshAvatarVoiceClasses();
+  }
+  function playRemoteAudio(peer) {
+    if (!peer.audio) return;
+    var p = peer.audio.play();
+    if (p && p.catch) p.catch(function () {
+      state.voice.note = '點一下畫面啟用聲音';
+      state.voice.uiSig = '';
+      updateVoiceUI();
+      if (!state.voice.unlockBound) {
+        state.voice.unlockBound = true;
+        document.addEventListener('pointerdown', function unlock() {
+          document.removeEventListener('pointerdown', unlock);
+          state.voice.unlockBound = false;
+          Object.keys(state.voice.peers).forEach(function (id) { playRemoteAudio(state.voice.peers[id]); });
+          if (state.voice.note === '點一下畫面啟用聲音') {
+            state.voice.note = ''; state.voice.uiSig = ''; updateVoiceUI();
+          }
+        });
+      }
+    });
+  }
+  function ensureVoicePeer(remoteId, sid) {
+    var v = state.voice;
+    var peer = v.peers[remoteId];
+    if (peer && sid && peer.sid && sid !== peer.sid) { closeVoicePeer(remoteId); peer = null; }
+    if (peer) return peer;
+    var pc = new RTCPeerConnection({ iceServers: VOICE_ICE });
+    peer = {
+      id: remoteId, sid: sid || null, pc: pc, audio: null, analyser: null, source: null,
+      speaking: false, makingOffer: false, pendingIce: [], remoteStream: null,
+      restartTried: false, disconnectTimer: null
+    };
+    v.peers[remoteId] = peer;
+    if (v.stream) v.stream.getTracks().forEach(function (track) { pc.addTrack(track, v.stream); });
+    pc.onicecandidate = function (ev) {
+      if (ev.candidate) publishVoice({ kind: 'ice', to: remoteId, candidate: ev.candidate.toJSON() });
+    };
+    pc.ontrack = function (ev) {
+      peer.remoteStream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
+      if (!peer.audio) {
+        peer.audio = document.createElement('audio');
+        peer.audio.autoplay = true;
+        peer.audio.playsInline = true;
+        peer.audio.setAttribute('playsinline', '');
+        $('voice-audios').appendChild(peer.audio);
+      }
+      peer.audio.srcObject = peer.remoteStream;
+      playRemoteAudio(peer);
+      if (!peer.analyser) {
+        var made = makeAnalyser(peer.remoteStream);
+        if (made) { peer.analyser = made.analyser; peer.source = made.source; }
+      }
+    };
+    pc.onconnectionstatechange = function () {
+      var st = pc.connectionState;
+      if (st === 'connected') {
+        peer.restartTried = false;
+        clearTimeout(peer.disconnectTimer);
+        if (state.voice.note.indexOf('連不上') >= 0) state.voice.note = '';
+      } else if (st === 'failed') {
+        state.voice.note = '語音連不上，可能是網路環境擋住，先用文字聊天也可以';
+        if (state.clientId < remoteId && !peer.restartTried) {
+          peer.restartTried = true;
+          try { pc.restartIce(); } catch (e) {}
+          makeVoiceOffer(peer, true);
+        }
+      } else if (st === 'disconnected') {
+        clearTimeout(peer.disconnectTimer);
+        peer.disconnectTimer = setTimeout(function () {
+          if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed')
+            closeVoicePeer(remoteId);
+        }, 6000);
+      } else if (st === 'closed') {
+        closeVoicePeer(remoteId);
+        return;
+      }
+      state.voice.uiSig = '';
+      updateVoiceUI();
+    };
+    return peer;
+  }
+  function closeVoicePeer(remoteId) {
+    var peer = state.voice.peers[remoteId];
+    if (!peer) return;
+    delete state.voice.peers[remoteId];
+    clearTimeout(peer.disconnectTimer);
+    try { peer.pc.onicecandidate = null; peer.pc.ontrack = null; peer.pc.onconnectionstatechange = null; } catch (e) {}
+    try { peer.pc.close(); } catch (e) {}
+    if (peer.source) { try { peer.source.disconnect(); } catch (e) {} }
+    if (peer.audio) {
+      try { peer.audio.pause(); peer.audio.srcObject = null; peer.audio.remove(); } catch (e) {}
+    }
+    state.voice.uiSig = '';
+    updateVoiceUI();
+  }
+  async function makeVoiceOffer(peer, iceRestart) {
+    if (!state.voice.on || peer.makingOffer || peer.pc.signalingState !== 'stable') return;
+    peer.makingOffer = true;
+    try {
+      var offer = await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+      await peer.pc.setLocalDescription(offer);
+      publishVoice({ kind: 'offer', to: peer.id, sdp: peer.pc.localDescription });
+    } catch (e) { /* 連線狀態會反映在 UI */ }
+    peer.makingOffer = false;
+  }
+  async function flushPendingIce(peer) {
+    var queued = peer.pendingIce.splice(0);
+    for (var i = 0; i < queued.length; i++) {
+      try { await peer.pc.addIceCandidate(queued[i]); } catch (e) {}
+    }
+  }
+  async function onVoiceMessage(msg) {
+    var v = state.voice;
+    if (!v.on || !msg || !msg.from || msg.from === state.clientId) return;
+    if (msg.to && msg.to !== state.clientId) return;
+    if (msg.kind === 'hello') {
+      var peer = ensureVoicePeer(msg.from, msg.sid);
+      if (!msg.to) publishVoiceHello(msg.from); // 回應廣播，讓對方知道我在語音裡
+      // clientId 較小者發起 offer，避免雙方同時 offer 撞車
+      if (state.clientId < msg.from) makeVoiceOffer(peer);
+      v.uiSig = ''; updateVoiceUI();
+    } else if (msg.kind === 'bye') {
+      closeVoicePeer(msg.from);
+    } else if (msg.kind === 'offer' && msg.sdp) {
+      var p2 = ensureVoicePeer(msg.from, msg.sid);
+      var collision = p2.makingOffer || p2.pc.signalingState !== 'stable';
+      if (collision && state.clientId < msg.from) return; // 我是指定發起方，忽略對方 offer
+      try {
+        if (collision) await p2.pc.setLocalDescription({ type: 'rollback' });
+        await p2.pc.setRemoteDescription(msg.sdp);
+        await flushPendingIce(p2);
+        var answer = await p2.pc.createAnswer();
+        await p2.pc.setLocalDescription(answer);
+        publishVoice({ kind: 'answer', to: msg.from, sdp: p2.pc.localDescription });
+      } catch (e) {}
+    } else if (msg.kind === 'answer' && msg.sdp) {
+      var p3 = v.peers[msg.from];
+      if (!p3) return;
+      try {
+        await p3.pc.setRemoteDescription(msg.sdp);
+        await flushPendingIce(p3);
+      } catch (e) {}
+    } else if (msg.kind === 'ice' && msg.candidate) {
+      var p4 = ensureVoicePeer(msg.from, msg.sid);
+      if (p4.pc.remoteDescription) {
+        try { await p4.pc.addIceCandidate(msg.candidate); } catch (e) {}
+      } else p4.pendingIce.push(msg.candidate);
+    }
+  }
+  async function enableVoice() {
+    var v = state.voice;
+    if (v.on) return;
+    if (state.mode !== 'host' && state.mode !== 'guest') {
+      toast('單人模式沒有語音，開房間跟大家玩才能語音喔');
+      return;
+    }
+    if (!window.RTCPeerConnection || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      v.note = '這個瀏覽器不支援語音通話，先用文字聊天也可以';
+      v.uiSig = ''; updateVoiceUI();
+      toast('這個瀏覽器不支援語音通話');
+      return;
+    }
+    ensureAudio();
+    var stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+    } catch (err) {
+      var name = err && err.name;
+      if (name === 'NotAllowedError' || name === 'SecurityError')
+        v.note = '麥克風權限被拒絕，請在瀏覽器設定允許這個網站使用麥克風後再按一次開啟語音';
+      else if (name === 'NotFoundError' || name === 'OverconstrainedError')
+        v.note = '找不到麥克風，請確認裝置有麥克風後再試一次';
+      else
+        v.note = '麥克風開啟失敗，先用文字聊天也可以';
+      v.uiSig = ''; updateVoiceUI();
+      toast('語音沒有開啟，遊戲可以照常玩');
+      return;
+    }
+    v.stream = stream;
+    v.on = true;
+    v.muted = false;
+    v.note = '';
+    v.sid = 'v' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    duckBGM(true);
+    var made = makeAnalyser(stream);
+    if (made) { v.selfAnalyser = made.analyser; v.selfSource = made.source; }
+    publishVoiceHello();
+    clearInterval(v.helloTimer);
+    v.helloTimer = setInterval(function () { if (v.on) publishVoiceHello(); }, 4000);
+    clearInterval(v.levelTimer);
+    v.levelTimer = setInterval(voiceLevelTick, 120);
+    v.uiSig = ''; updateVoiceUI();
+    toast('語音開啟了，邊打邊聊吧');
+  }
+  function toggleVoiceMute() {
+    var v = state.voice;
+    if (!v.on || !v.stream) return;
+    v.muted = !v.muted;
+    v.stream.getAudioTracks().forEach(function (track) { track.enabled = !v.muted; });
+    if (v.muted) v.speakingSelf = false;
+    v.uiSig = ''; updateVoiceUI();
+  }
+  function stopVoice(publishBye) {
+    var v = state.voice;
+    if (!v.on && !v.stream && !Object.keys(v.peers).length) { updateVoiceUI(); return; }
+    if (publishBye && v.on) publishVoice({ kind: 'bye' });
+    Object.keys(v.peers).slice().forEach(closeVoicePeer);
+    clearInterval(v.helloTimer); clearInterval(v.levelTimer);
+    v.helloTimer = null; v.levelTimer = null;
+    if (v.selfSource) { try { v.selfSource.disconnect(); } catch (e) {} }
+    v.selfSource = null; v.selfAnalyser = null;
+    if (v.stream) v.stream.getTracks().forEach(function (track) { track.stop(); });
+    v.stream = null;
+    v.on = false; v.muted = false; v.speakingSelf = false; v.sid = null; v.note = '';
+    duckBGM(false);
+    v.uiSig = ''; updateVoiceUI();
+  }
+  // 測試/除錯用：只回報連線狀態，不含任何牌局資訊
+  window.__voiceDebug = function () {
+    var v = state.voice;
+    return {
+      on: v.on, muted: v.muted, speakingSelf: v.speakingSelf,
+      selfLevel: Math.round(analyserLevel(v.selfAnalyser) * 1000) / 1000,
+      micTracks: v.stream ? v.stream.getAudioTracks().map(function (t) {
+        return { enabled: t.enabled, readyState: t.readyState };
+      }) : [],
+      peers: Object.keys(v.peers).map(function (id) {
+        var p = v.peers[id];
+        return {
+          id: id, connectionState: p.pc.connectionState, iceState: p.pc.iceConnectionState,
+          signalingState: p.pc.signalingState, speaking: p.speaking,
+          hasRemoteStream: !!p.remoteStream,
+          remoteTracks: p.remoteStream ? p.remoteStream.getAudioTracks().map(function (t) {
+            return { readyState: t.readyState, muted: t.muted };
+          }) : []
+        };
+      })
+    };
+  };
 
   /* ---------------- init ---------------- */
   function init() {
@@ -963,6 +1349,21 @@
     $('btn-close-chat').addEventListener('click', function () {
       state.chatOpen = false; $('chat-panel').classList.remove('open');
     });
+    ['voice-bar-lobby', 'voice-bar-game'].forEach(function (id) {
+      $(id).addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;
+        if (!btn) return;
+        ensureAudio();
+        var act = btn.getAttribute('data-voice-act');
+        if (act === 'enable') enableVoice();
+        else if (act === 'mute') toggleVoiceMute();
+        else if (act === 'leave') { stopVoice(true); toast('離開語音了'); }
+      });
+    });
+    window.addEventListener('beforeunload', function () {
+      if (state.voice.on) publishVoice({ kind: 'bye' });
+    });
+    updateVoiceUI();
     // invite link in URL -> guest join screen prefilled
     var params = new URLSearchParams(location.search);
     if (params.get('k')) {

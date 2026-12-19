@@ -63,6 +63,7 @@
         <button class="btn btn-mint" id="btn-start-match" style="width:100%;padding:14px;font-size:1.12rem">開始比賽</button>
       </div>
       <p class="waiting-note hidden" id="guest-wait-note">你已經進房間了，等房主開始比賽喔。</p>
+      <div class="voice-bar" id="voice-bar-lobby"></div>
       <button class="btn btn-blue" id="btn-lobby-chat">聊天室</button>
       <button class="btn btn-cream" id="btn-leave-lobby">離開房間</button>
     </div>
@@ -110,6 +111,7 @@
         <div id="wait-hint"></div>
       </div>
       <div id="own-melds"></div>
+      <div class="voice-bar" id="voice-bar-game"></div>
     </div>
     <div id="hand"></div>
     <div id="chat-bar">
@@ -145,6 +147,7 @@
   <div class="overlay-card" id="settle-card"></div>
 </div>
 
+<div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
 <script src="engine.js"></script>
 <script src="app.js"></script>
