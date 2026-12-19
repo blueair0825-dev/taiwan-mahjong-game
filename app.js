@@ -204,7 +204,7 @@
     el.textContent = text;
     el.className = 'show' + (mine ? ' mine' : '');
     clearTimeout(ann.bannerTimer);
-    ann.bannerTimer = setTimeout(function () { el.className = ''; }, mine ? 2200 : 1600);
+    ann.bannerTimer = setTimeout(function () { el.className = ''; }, mine ? 1600 : 1200);
   }
   function resetAnnouncer() {
     ann.prevDiscards = null; ann.prevMeldCount = 0;
@@ -732,6 +732,7 @@
       state.unread++;
       var badge = $('chat-badge');
       badge.textContent = state.unread; badge.classList.remove('hidden');
+      var fb = $('btn-float-chat'); if (fb) fb.classList.add('has-unread');
     }
     if (!silent && msg.seat !== state.mySeat) sfx('chat');
   }
@@ -1543,16 +1544,29 @@
     ['toggle-music', 'toggle-music-home'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
     ['toggle-sfx', 'toggle-sfx-home'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
     ['toggle-announce', 'toggle-announce-home'].forEach(function (id) { $(id).addEventListener('click', toggleAnnounce); });
-    $('btn-send-chat').addEventListener('click', function () {
-      sendChat($('chat-input').value); $('chat-input').value = '';
-    });
-    $('chat-input').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { sendChat($('chat-input').value); $('chat-input').value = ''; }
-    });
-    $('btn-open-chat').addEventListener('click', function () {
+    function openChat() {
       state.chatOpen = true; state.unread = 0;
       $('chat-badge').classList.add('hidden');
+      $('btn-float-chat').classList.remove('has-unread');
       $('chat-panel').classList.add('open');
+      var hist = $('chat-history'); hist.scrollTop = hist.scrollHeight;
+    }
+    function closeChat() {
+      state.chatOpen = false;
+      $('chat-panel').classList.remove('open');
+    }
+    window.__openChat = openChat; window.__closeChat = closeChat;
+    $('btn-float-chat').addEventListener('click', function () {
+      if (state.chatOpen) closeChat(); else openChat();
+    });
+    document.addEventListener('pointerdown', function (e) {
+      if (!state.chatOpen) return;
+      var t = e.target;
+      if (t.closest && (t.closest('#chat-panel') || t.closest('#btn-float-chat') || t.closest('#btn-lobby-chat'))) return;
+      closeChat();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && state.chatOpen) closeChat();
     });
     $('btn-send-chat-panel').addEventListener('click', function () {
       sendChat($('chat-panel-input').value); $('chat-panel-input').value = '';
@@ -1560,12 +1574,8 @@
     $('chat-panel-input').addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { sendChat($('chat-panel-input').value); $('chat-panel-input').value = ''; }
     });
-    $('btn-lobby-chat').addEventListener('click', function () {
-      state.chatOpen = true; $('chat-panel').classList.add('open');
-    });
-    $('btn-close-chat').addEventListener('click', function () {
-      state.chatOpen = false; $('chat-panel').classList.remove('open');
-    });
+    $('btn-lobby-chat').addEventListener('click', openChat);
+    $('btn-close-chat').addEventListener('click', closeChat);
     ['voice-bar-lobby', 'voice-bar-game'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;

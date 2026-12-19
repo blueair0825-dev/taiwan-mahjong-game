@@ -687,3 +687,60 @@ h1.title .t2{color:#ff7043}
   .side-opp .tile.sz-meld{width:19px;height:27px;font-size:11px}
   .side-opp .backs{max-height:44px;overflow:hidden}
 }
+
+/* ===== 浮動聊天 + 橫幅移位（20261219-3） =====
+   聊天改浮動：平常只有一顆小按鈕，手牌用完整寬度，
+   摸進來的第 17 張不再被右側聊天欄擋住。 */
+#game{position:relative}
+#btn-float-chat{position:absolute;right:10px;top:50px;z-index:40;
+  padding:8px 18px;border-radius:999px;font-weight:900;font-size:.92rem;color:#4a2c14;
+  background:linear-gradient(180deg,#ffe9b8,#f4c95d);border:2.5px solid #b97f16;
+  box-shadow:0 6px 16px rgba(0,0,0,.45),inset 0 -3px 0 rgba(0,0,0,.15);white-space:nowrap}
+#btn-float-chat:active{transform:scale(.95)}
+#btn-float-chat.has-unread{animation:chatWiggle .5s infinite alternate}
+@keyframes chatWiggle{from{box-shadow:0 6px 16px rgba(0,0,0,.45),0 0 4px rgba(239,83,80,.6)}
+  to{box-shadow:0 6px 16px rgba(0,0,0,.45),0 0 18px rgba(239,83,80,1)}}
+/* 聊天浮窗：右上滑出，高度避開手牌操作區 */
+#chat-panel{left:auto;right:10px;top:92px;bottom:auto;width:min(360px,92vw);
+  max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px);
+  border-radius:20px;border:3px solid #d4a017;
+  transform:translateX(calc(100% + 24px));visibility:hidden;
+  transition:transform .25s,visibility 0s .25s}
+#chat-panel.open{transform:translateX(0);visibility:visible;transition:transform .25s}
+#chat-history{flex:1;min-height:50px}
+#btn-close-chat{padding:7px 16px;font-size:.9rem}
+/* 摸牌與手牌拉開間隔 */
+#hand .tile.drawn{margin-left:10px;width:calc(100% - 10px)}
+/* 換人橫幅：移到牌桌上緣藥丸，不擋棄牌池與中央徽章 */
+#turn-banner{top:5px;padding:5px 24px;font-size:clamp(1rem,3.4vw,1.35rem);
+  background:linear-gradient(180deg,rgba(93,58,30,.88),rgba(51,32,14,.88));border-width:2.5px}
+#turn-banner.mine{font-size:clamp(1.15rem,4.2vw,1.6rem);
+  background:linear-gradient(180deg,rgba(239,83,80,.92),rgba(183,28,28,.92))}
+/* 喊牌/聊天泡泡靠頭像邊緣，不蓋剛打出的牌 */
+.bubble-top{top:6px;left:60%}
+.bubble-right{right:66px;top:13%}
+.bubble-left{left:66px;top:13%}
+.bubble-bottom{left:66px;bottom:6px}
+@media (orientation:landscape) and (max-height:520px){
+  /* 手牌全寬：17 張全露，不再預留右側聊天欄 */
+  #hand{margin-right:0;justify-content:center;
+    --tw:min(54px,calc((100vw - 96px)/17),max(26px,calc((100vh - 310px)*.66)),max(26px,calc((100dvh - 310px)*.66)))}
+  /* 浮動鈕放在右側操作欄下方、手牌上方，不擋手牌與操作鈕 */
+  #btn-float-chat{top:auto;bottom:82px;right:10px;width:104px;padding:8px 0}
+  #chat-panel{top:44px;right:128px;width:min(340px,54vw);
+    max-height:calc(100vh - 128px);max-height:calc(100dvh - 128px)}
+  #turn-banner{top:3px;padding:3px 20px;font-size:1.05rem}
+  #turn-banner.mine{font-size:1.25rem}
+  .bubble-top{top:4px;left:59%}
+  .bubble-right{right:70px;top:11%}
+  .bubble-left{left:70px;top:11%}
+  .bubble-bottom{left:62px;bottom:4px}
+}
+@media (orientation:portrait) and (max-width:600px){
+  #btn-float-chat{top:46px;right:8px;padding:7px 15px;font-size:.88rem}
+  #chat-panel{top:88px;right:8px;max-height:calc(100vh - 300px);max-height:calc(100dvh - 300px)}
+  #turn-banner{top:4px;padding:4px 20px}
+  .bubble-top{top:4px;left:58%}
+  .bubble-right{right:62px;top:11%}
+  .bubble-left{left:62px;top:11%}
+}
