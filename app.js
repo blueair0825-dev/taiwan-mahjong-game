@@ -20,6 +20,7 @@
     selectedTileIdx: -1, aiTimer: null, pingTimer: null,
     musicOn: localStorage.getItem('catmj-music') !== '0',
     sfxOn: localStorage.getItem('catmj-sfx') !== '0',
+    announceOn: localStorage.getItem('catmj-announce') !== '0',
     voice: {
       on: false, muted: false, stream: null, sid: null, peers: {},
       speakingSelf: false, selfAnalyser: null, selfSource: null,
@@ -96,11 +97,14 @@
     else if (kind === 'kong') { [659, 784, 1046].forEach(function (f, i) { tone(f, t + i * 0.07, 0.16, 'triangle', 0.3); }); }
     else if (kind === 'hu') { [523, 659, 784, 1046, 1318].forEach(function (f, i) { tone(f, t + i * 0.1, 0.3, 'triangle', 0.32); }); }
     else if (kind === 'chat') tone(1568, t, 0.07, 'sine', 0.1);
+    else if (kind === 'turn') { tone(1046, t, 0.12, 'triangle', 0.3); tone(1568, t + 0.1, 0.16, 'triangle', 0.3); }
+    else if (kind === 'turn-mine') { [1046, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.09, 0.16, 'triangle', 0.34); }); }
     else if (kind === 'click') tone(1175, t, 0.05, 'sine', 0.1);
   }
   function refreshToggles() {
     [['toggle-music', state.musicOn, '音樂'], ['toggle-music-home', state.musicOn, '音樂'],
-     ['toggle-sfx', state.sfxOn, '音效'], ['toggle-sfx-home', state.sfxOn, '音效']].forEach(function (x) {
+     ['toggle-sfx', state.sfxOn, '音效'], ['toggle-sfx-home', state.sfxOn, '音效'],
+     ['toggle-announce', state.announceOn, '語音播報'], ['toggle-announce-home', state.announceOn, '語音播報']].forEach(function (x) {
       var el = $(x[0]); if (!el) return;
       el.textContent = x[2] + '：' + (x[1] ? '開' : '關');
       el.classList.toggle('off', !x[1]);
@@ -116,6 +120,144 @@
     state.sfxOn = !state.sfxOn;
     localStorage.setItem('catmj-sfx', state.sfxOn ? '1' : '0');
     ensureAudio(); refreshToggles();
+  }
+
+
+  /* ---------------- 語音播報：喊牌＋換人提示 (speechSynthesis) ---------------- */
+  var ann = {
+    unlocked: false, speaking: false, speakStartedAt: 0, queue: [], pending: [],
+    prevDiscards: null, prevMeldCount: 0, discardSeq: 0, meldSeq: 0,
+    lastTurnKey: null, lastHandKey: null, bannerTimer: null, voice: null
+  };
+  function spokenTileName(t) {
+    if (t < 27) return MJ.tileName(t); // 一萬..九萬 / 一筒..九筒 / 一條..九條
+    if (t < 31) return MJ.WINDS[t - 27] + '風';
+    if (t === 31) return '紅中';
+    if (t === 32) return '青發';
+    if (t === 33) return '白板';
+    return MJ.tileName(t) + '花'; // 春花 夏花 … 梅花 蘭花 菊花 竹花
+  }
+  function pickZhVoice() {
+    try {
+      var voices = window.speechSynthesis.getVoices() || [];
+      ann.voice = voices.filter(function (v) { return /^zh[-_]TW/i.test(v.lang); })[0] ||
+        voices.filter(function (v) { return /^zh[-_](Hant|HK)/i.test(v.lang); })[0] ||
+        voices.filter(function (v) { return /^zh/i.test(v.lang); })[0] || null;
+    } catch (e) { ann.voice = null; }
+  }
+  function speechSupported() {
+    return typeof window !== 'undefined' && 'speechSynthesis' in window &&
+      typeof window.SpeechSynthesisUtterance === 'function';
+  }
+  function speakNow(item) {
+    ann.speaking = true; ann.speakStartedAt = Date.now();
+    var u;
+    try { u = new window.SpeechSynthesisUtterance(item.text); }
+    catch (e) { ann.speaking = false; return; }
+    u.lang = 'zh-TW'; u.rate = item.rate || 1.15; u.pitch = 1; u.volume = 1;
+    if (!ann.voice) pickZhVoice();
+    if (ann.voice) { try { u.voice = ann.voice; } catch (e) { ann.voice = null; } }
+    var done = function () {
+      if (!ann.speaking) return;
+      ann.speaking = false;
+      var next = ann.queue.shift();
+      if (next) speakNow(next);
+    };
+    u.onend = done; u.onerror = done;
+    try { window.speechSynthesis.speak(u); } catch (e) { done(); }
+  }
+  // 佇列最多排一句（新的取代排隊中的舊句），唸太久的直接取消，避免越唸越落後
+  function speak(text, kind) {
+    if (!state.announceOn || !speechSupported()) return;
+    var item = { text: text, kind: kind, rate: kind === 'tile' ? 1.3 : 1.12 };
+    if (!ann.unlocked) { ann.pending = [item]; return; } // 解鎖前只留最新一句
+    if (!ann.speaking) { speakNow(item); return; }
+    if (Date.now() - ann.speakStartedAt > 1500) {
+      ann.queue = [];
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+      ann.speaking = false;
+      setTimeout(function () { if (!ann.speaking) speakNow(item); else ann.queue = [item]; }, 40);
+      return;
+    }
+    ann.queue = [item];
+  }
+  function stopSpeech() {
+    ann.queue = []; ann.pending = []; ann.speaking = false;
+    if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+  }
+  function unlockSpeech() {
+    if (ann.unlocked) return;
+    ann.unlocked = true;
+    pickZhVoice();
+    var p = ann.pending; ann.pending = [];
+    if (p.length && state.announceOn) speak(p[p.length - 1].text, p[p.length - 1].kind);
+  }
+  function toggleAnnounce() {
+    state.announceOn = !state.announceOn;
+    localStorage.setItem('catmj-announce', state.announceOn ? '1' : '0');
+    ensureAudio(); unlockSpeech(); refreshToggles();
+    if (state.announceOn) speak('語音播報開啟', 'turn');
+    else stopSpeech();
+  }
+  function showTurnBanner(text, mine) {
+    var el = $('turn-banner'); if (!el) return;
+    el.textContent = text;
+    el.className = 'show' + (mine ? ' mine' : '');
+    clearTimeout(ann.bannerTimer);
+    ann.bannerTimer = setTimeout(function () { el.className = ''; }, mine ? 2200 : 1600);
+  }
+  function resetAnnouncer() {
+    ann.prevDiscards = null; ann.prevMeldCount = 0;
+    ann.discardSeq = 0; ann.meldSeq = 0;
+    ann.lastTurnKey = null; ann.lastHandKey = null;
+    var el = $('turn-banner'); if (el) el.className = '';
+  }
+  // 從 view 差異偵測「有人打牌」與「換人」，單人/房主/客人共用；同一 view 重複 render 不重複播報
+  function observeView(v) {
+    if (!v || !v.players) return;
+    var handKey = v.prevailingWind + '|' + v.handNumber;
+    var discards = v.players.map(function (p) { return p.discards.slice(); });
+    var meldCount = v.players.reduce(function (a, p) { return a + p.melds.length; }, 0);
+    var totalDiscards = discards.reduce(function (a, d) { return a + d.length; }, 0);
+    if (ann.lastHandKey !== handKey) {
+      var firstViewMidGame = ann.lastHandKey === null && (totalDiscards > 0 || v.phase !== 'discard');
+      ann.lastHandKey = handKey;
+      ann.prevDiscards = discards; ann.prevMeldCount = meldCount;
+      ann.lastTurnKey = null;
+      if (firstViewMidGame) { // 中途加入/重連：只建基準，不補唸歷史
+        if (v.phase === 'discard')
+          ann.lastTurnKey = handKey + '|' + v.current + '|' + ann.discardSeq;
+        return;
+      }
+    } else {
+      // 新打出的牌：某家棄牌池尾端新增
+      for (var seat = 0; seat < 4; seat++) {
+        var prev = ann.prevDiscards[seat], now = discards[seat];
+        if (now.length > prev.length && prev.every(function (t, i) { return now[i] === t; })) {
+          for (var i = prev.length; i < now.length; i++) {
+            ann.discardSeq++;
+            var name = spokenTileName(now[i]);
+            showBubble({ seat: seat, text: name }, { tile: true });
+            speak(name, 'tile');
+          }
+        }
+      }
+      if (meldCount > ann.prevMeldCount) ann.meldSeq += meldCount - ann.prevMeldCount;
+      ann.prevDiscards = discards; ann.prevMeldCount = meldCount;
+    }
+    if (v.phase === 'over' || v.phase === 'matchOver') {
+      ann.queue = ann.queue.filter(function (q) { return q.kind !== 'turn'; });
+      return;
+    }
+    if (v.phase !== 'discard') return; // 吃碰槓等待中不報換人
+    var turnKey = handKey + '|' + v.current + '|' + ann.discardSeq;
+    if (turnKey === ann.lastTurnKey) return;
+    ann.lastTurnKey = turnKey;
+    var mine = v.current === state.mySeat;
+    var text = mine ? '換你打牌！' : '換 ' + v.players[v.current].name + ' 打牌';
+    showTurnBanner(text, mine);
+    sfx(mine ? 'turn-mine' : 'turn');
+    speak(mine ? '換你打牌' : '換' + v.players[v.current].name + '打牌', 'turn');
   }
 
   /* ---------------- cute cat avatars (inline SVG) ---------------- */
@@ -193,7 +335,8 @@
     return flags.join(' ');
   }
   function avatarHTML(seat, size, name, styleIdx) {
-    return '<span class="avatar-wrap ' + voiceSeatFlags(seat) + '" data-seat="' + seat + '">' +
+    var turnNow = state.view && state.view.phase === 'discard' && state.view.current === seat;
+    return '<span class="avatar-wrap ' + voiceSeatFlags(seat) + (turnNow ? ' turn-now' : '') + '" data-seat="' + seat + '">' +
       catSVG(styleIdx == null ? seat : styleIdx, size, name) + '</span>';
   }
   function pawSVG() {
@@ -412,6 +555,7 @@
     if ((v.phase === 'over' || v.phase === 'matchOver') && v.settlement) showSettlement(v);
     else $('settle-overlay').classList.add('hidden');
     updateVoiceUI();
+    observeView(v);
   }
   function renderHand(v) {
     var hand = v.myHand.slice();
@@ -591,17 +735,17 @@
     }
     if (!silent && msg.seat !== state.mySeat) sfx('chat');
   }
-  function showBubble(msg) {
-    var box = $('bubbles');
+  function showBubble(msg, opts) {
+    var box = $('bubbles'); if (!box) return;
     var relPos = (msg.seat - state.mySeat + 4) % 4;
     var cls = ['bubble-bottom', 'bubble-right', 'bubble-top', 'bubble-left'][relPos];
     var old = box.querySelector('.' + cls);
     if (old) old.remove();
     var el = document.createElement('div');
-    el.className = 'bubble-pop ' + cls;
+    el.className = 'bubble-pop ' + cls + (opts && opts.tile ? ' tile-bubble' : '');
     el.textContent = msg.text;
     box.appendChild(el);
-    setTimeout(function () { el.remove(); }, 3600);
+    setTimeout(function () { el.remove(); }, opts && opts.tile ? 1500 : 3600);
   }
   function sendChat(text) {
     text = String(text || '').trim().slice(0, 80);
@@ -706,6 +850,7 @@
   function hostRematch() {
     var old = state.game;
     var players = old.players.map(function (p) { return { name: p.name, isAI: p.isAI }; });
+    resetAnnouncer();
     state.game = new MJ.Game({ players: players, roundsTotal: old.roundsTotal });
     state.game.players.forEach(function (p, i) { p.connected = old.players[i].connected; });
     $('settle-overlay').classList.add('hidden');
@@ -715,6 +860,7 @@
   function startSingle() {
     ensureAudio();
     stopVoice(true);
+    resetAnnouncer();
     state.mode = 'single'; state.mySeat = 0;
     var name = $('nickname').value.trim() || '主人';
     saveNickname(name);
@@ -919,6 +1065,7 @@
       return s ? { name: s.name, isAI: false }
                : { name: AI_NAMES[i - 1] || 'AI', isAI: true };
     });
+    resetAnnouncer();
     state.game = new MJ.Game({ players: players, roundsTotal: Number($('match-length').value) });
     state.lobbySeats.forEach(function (s, i) {
       if (s) state.game.players[i].connected = s.connected;
@@ -942,6 +1089,7 @@
     var name = $('nickname').value.trim();
     if (!name || name === '主人') name = '老婆';
     saveNickname(name);
+    resetAnnouncer();
     state.mode = 'guest'; state.token = token; state.roomCode = roomCode;
     state.chatHistory = []; $('chat-history').innerHTML = '';
     showScreen('lobby');
@@ -1004,7 +1152,7 @@
     }
   }
   function leaveToHome() {
-    stopVoice(true);
+    stopVoice(true); stopSpeech(); resetAnnouncer();
     if (state.mode === 'guest')
       mqttPublish(topicToHost(), { type: 'leave', clientId: state.clientId });
     clearTimeout(state.aiTimer); clearInterval(state.pingTimer);
@@ -1075,7 +1223,8 @@
   function refreshAvatarVoiceClasses() {
     Array.prototype.forEach.call(document.querySelectorAll('.avatar-wrap'), function (el) {
       var seat = Number(el.getAttribute('data-seat'));
-      el.className = 'avatar-wrap ' + voiceSeatFlags(seat);
+      var turnNow = state.view && state.view.phase === 'discard' && state.view.current === seat;
+      el.className = 'avatar-wrap ' + voiceSeatFlags(seat) + (turnNow ? ' turn-now' : '');
     });
   }
   function makeAnalyser(stream) {
@@ -1368,7 +1517,10 @@
     });
     if (state.nickname) $('nickname').value = state.nickname;
     refreshToggles();
-    document.addEventListener('pointerdown', ensureAudio, { once: true });
+    document.addEventListener('pointerdown', function () { ensureAudio(); unlockSpeech(); }, { once: true });
+    document.addEventListener('keydown', function () { unlockSpeech(); }, { once: true });
+    if (speechSupported() && window.speechSynthesis.addEventListener)
+      window.speechSynthesis.addEventListener('voiceschanged', pickZhVoice);
     $('btn-single').addEventListener('click', startSingle);
     $('btn-host').addEventListener('click', startHost);
     $('btn-join-show').addEventListener('click', function () { $('join-box').classList.toggle('hidden'); });
@@ -1390,6 +1542,7 @@
     $('btn-close-rules').addEventListener('click', function () { $('rules-overlay').classList.add('hidden'); });
     ['toggle-music', 'toggle-music-home'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
     ['toggle-sfx', 'toggle-sfx-home'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
+    ['toggle-announce', 'toggle-announce-home'].forEach(function (id) { $(id).addEventListener('click', toggleAnnounce); });
     $('btn-send-chat').addEventListener('click', function () {
       sendChat($('chat-input').value); $('chat-input').value = '';
     });
