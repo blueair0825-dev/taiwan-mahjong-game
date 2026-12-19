@@ -103,9 +103,9 @@ h1.title .t2{color:var(--mint-d)}
 .pool-left{justify-self:end;max-width:118px}
 .pool-right{justify-self:start;max-width:118px}
 #center-badge{width:104px;height:104px;border-radius:50%;background:radial-gradient(circle,#fffdf6 58%,#ffe3ec 60%,#fff 72%);border:3px dashed var(--pink);display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:var(--shadow);z-index:2}
-#center-badge .pw{font-family:"Noto Serif TC",serif;font-size:2.3rem;font-weight:900;color:var(--mint-d);line-height:1}
+#center-badge .pw{font-family:"Noto Serif TC",serif;font-size:1.6rem;white-space:nowrap;letter-spacing:1px;font-weight:900;color:var(--mint-d);line-height:1}
 #center-badge .remain{font-size:.74rem;font-weight:900;color:#b07a68;background:#fff;border-radius:999px;padding:1px 9px;margin-top:3px;border:1.5px solid var(--pink-soft)}
-#center-badge .dealer-info{font-size:.68rem;font-weight:700;color:var(--pink-d)}
+#center-badge .dealer-info{font-size:.62rem;font-weight:700;color:var(--pink-d);white-space:nowrap}
 #last-discard{position:absolute;right:6px;bottom:4px;display:flex;flex-direction:column;align-items:center;gap:1px;z-index:3}
 #last-discard .cap{font-size:.66rem;font-weight:900;color:#fff;background:var(--pink-d);border-radius:999px;padding:0 8px}
 #status-line{text-align:center;font-weight:900;font-size:.9rem;color:var(--brown);min-height:22px;text-shadow:0 1px 0 #fff}
@@ -367,7 +367,7 @@ h1.title .t2{color:#ff7043}
   #mid-row{grid-template-columns:62px 1fr 62px}
   .side-opp .avatar{width:42px;height:42px}
   #center-badge{width:82px;height:82px}
-  #center-badge .pw{font-size:1.75rem}
+  #center-badge .pw{font-size:1.28rem}
   .pool-left,.pool-right{max-width:74px}
   #own-bar .avatar{width:36px;height:36px}
   .act-btn{width:62px;font-size:1.05rem;padding:9px 0}
@@ -489,7 +489,7 @@ h1.title .t2{color:#ff7043}
 }
 @media (orientation:landscape) and (max-height:380px){
   #center-badge{width:56px;height:56px}
-  #center-badge .pw{font-size:1.3rem}
+  #center-badge .pw{font-size:1.02rem}
   #center-badge .remain{font-size:.6rem;padding:0 6px}
   #center-badge .dealer-info{display:none}
   #status-line{font-size:.72rem}

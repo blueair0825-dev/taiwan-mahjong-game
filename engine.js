@@ -6,6 +6,9 @@
   'use strict';
   // Tile ids: 0-8 萬, 9-17 筒, 18-26 條, 27-30 東南西北, 31-33 中發白, 34-41 花(春夏秋冬梅蘭菊竹)
   var WINDS = ['東', '南', '西', '北'];
+  // 台灣打法：牌牆最後 16 張保留不摸，摸到剩 16 張就流局。
+  // 畫面「剩 X 張」顯示可摸張數（牌牆張數－16），不是牌牆全部張數。
+  var WALL_RESERVE = 16;
   /* 頭像目錄：8 款原創漫畫人物＋4 款動物。只同步 id，不傳圖片；
      房主會用白名單驗證客人送來的 id，避免任意字串進畫面。 */
   var AVATARS = [
@@ -556,6 +559,19 @@
     this.testDrawCount = 0;
   }
   Game.prototype.seatWind = function (seat) { return (seat - this.dealer + 4) % 4; };
+  // 目前是「東風幾」：圈別＋莊家在本圈輪到第幾家（連莊不跳號，另顯示連莊數）
+  Game.prototype.roundHandNumber = function () {
+    return ((this.dealer - this.roundStartDealer) % 4 + 4) % 4 + 1;
+  };
+  Game.prototype.roundLabel = function () {
+    return WINDS[this.prevailingWind] + '風' + '一二三四'[this.roundHandNumber() - 1];
+  };
+  // 胡牌測試局是安排好的流程，不受留 16 張影響（保留 0 張，行為與之前相同）
+  Game.prototype.wallReserve = function () { return this.testMode ? 0 : WALL_RESERVE; };
+  // 還能摸幾張：牌牆扣掉保留的最後 16 張
+  Game.prototype.drawableRemaining = function () {
+    return Math.max(0, this.wall.length - this.wallReserve());
+  };
   Game.prototype.event = function (type, seat, tile, text) {
     this.lastEvent = { type: type, seat: seat, tile: tile, text: text || '' };
   };
@@ -581,7 +597,7 @@
           if (isFlower(p.hand[i])) {
             p.flowers.push(p.hand.splice(i, 1)[0]);
             changed = true;
-            if (self.wall.length) p.hand.push(self.wall.pop());
+            if (self.wall.length > WALL_RESERVE) p.hand.push(self.wall.pop());
           }
         }
       });
@@ -590,7 +606,7 @@
     this.current = this.dealer;
     this.drawnTile = null; this.kongDraw = false; this.lastDrawHaitei = false;
     this.phase = 'discard';
-    this.event('start', this.dealer, null, WINDS[this.prevailingWind] + '圈・' + this.players[this.dealer].name + ' 做莊');
+    this.event('start', this.dealer, null, this.roundLabel() + '・' + this.players[this.dealer].name + ' 做莊');
   };
   /* 胡牌測試局安排（自己做莊）：
      門前已碰中、發、白（大三元），手牌二三四萬、二三四筒、東風＋九條，
@@ -682,12 +698,14 @@
         moveToTop(function (t) { return t < 27 && waits.indexOf(t) < 0; });
     }
   };
-  // draw one tile for seat (handles flowers); returns tile or null if wall empty
+  // draw one tile for seat (handles flowers); returns tile or null when only
+  // the reserved last 16 tiles remain (補花/槓補牌也不可摸進保留的 16 張，
+  // 摸到邊界回傳 null，呼叫端以流局處理)
   Game.prototype.drawFor = function (seat, isKongReplacement) {
     if (this.testMode && !isKongReplacement) this.arrangeTestDraw(seat);
     var p = this.players[seat];
     while (true) {
-      if (!this.wall.length) return null;
+      if (this.wall.length <= this.wallReserve()) return null;
       var t = this.wall.pop();
       if (isFlower(t)) {
         p.flowers.push(t); p.flowers.sort(function (a, b) { return a - b; });
@@ -697,7 +715,8 @@
       p.hand.push(t);
       this.drawnTile = t;
       this.kongDraw = !!isKongReplacement;
-      this.lastDrawHaitei = this.wall.length === 0;
+      // 海底撈月：摸到最後一張可摸的牌（摸完只剩保留的 16 張）
+      this.lastDrawHaitei = this.drawableRemaining() === 0;
       return t;
     }
   };
@@ -714,10 +733,13 @@
     if (this.phase !== 'discard' || this.current !== seat) return opts;
     if (this.drawnTile !== null && isWinningHand(p.hand, p.melds.length)) opts.hu = true;
     var c = countsOf(p.hand);
-    for (var t = 0; t < 34; t++) if (c[t] === 4) opts.ankong.push(t);
-    p.melds.forEach(function (m, idx) {
-      if (m.type === 'pong' && c[m.tiles[0]] >= 1) opts.addkong.push(idx);
-    });
+    // 沒有可摸的牌就不能槓（槓後要補摸，不可摸進保留的 16 張）
+    if (this.drawableRemaining() > 0) {
+      for (var t = 0; t < 34; t++) if (c[t] === 4) opts.ankong.push(t);
+      p.melds.forEach(function (m, idx) {
+        if (m.type === 'pong' && c[m.tiles[0]] >= 1) opts.addkong.push(idx);
+      });
+    }
     return opts;
   };
   Game.prototype.declareSelfHu = function (seat) {
@@ -779,7 +801,8 @@
     p.hand = sortTiles(p.hand);
     p.discards.push(tile);
     this.discardCount++;
-    this.lastDiscard = { tile: tile, from: seat, houtei: this.wall.length === 0 };
+    // 河底撈魚：已經沒有可摸的牌（只剩保留 16 張）時打出的牌被胡
+    this.lastDiscard = { tile: tile, from: seat, houtei: this.drawableRemaining() === 0 };
     this.drawnTile = null; this.kongDraw = false; this.lastDrawHaitei = false;
     this.event('discard', seat, tile, p.name + ' 打 ' + tileName(tile));
     this.computeClaims();
@@ -795,7 +818,7 @@
       if (s === from) continue;
       var p = this.players[s], c = countsOf(p.hand), o = {};
       if (isWinningHand(p.hand.concat([tile]), p.melds.length)) o.hu = true;
-      if (c[tile] >= 3) o.kong = true;
+      if (c[tile] >= 3 && this.drawableRemaining() > 0) o.kong = true; // 沒牌可補就不能槓
       if (c[tile] >= 2) o.pong = true;
       if (s === (from + 1) % 4 && tile < 27) {
         var chi = [];
@@ -1108,8 +1131,9 @@
       seat: seat, phase: this.phase, current: this.current,
       dealer: this.dealer, prevailingWind: this.prevailingWind,
       dealerStreak: this.dealerStreak, handNumber: this.handNumber,
+      roundHand: this.roundHandNumber(), roundLabel: this.roundLabel(),
       money: { base: this.money.base, perTai: this.money.perTai, startScore: this.money.startScore },
-      wallRemaining: this.wall.length, players: players,
+      wallRemaining: this.drawableRemaining(), players: players, // 可摸張數（已扣保留 16 張）
       myHand: sortTiles(me.hand), drawnTile: this.current === seat ? this.drawnTile : null,
       lastDiscard: this.lastDiscard, lastEvent: lastEvent,
       settlement: this.settlement,
@@ -1180,7 +1204,7 @@
     rollDealerDice: rollDealerDice,
     shuffleOrder: shuffleOrder, planMatchStart: planMatchStart,
     aiChooseDiscard: aiChooseDiscard, aiClaimResponse: aiClaimResponse,
-    BASE: BASE, PER_TAI: PER_TAI, START_SCORE: START_SCORE,
+    BASE: BASE, PER_TAI: PER_TAI, START_SCORE: START_SCORE, WALL_RESERVE: WALL_RESERVE,
     MONEY_LIMITS: MONEY_LIMITS, normalizeMoneySettings: normalizeMoneySettings,
     moneyAmount: moneyAmount,
     ROOM_RECORD_FRESH_MS: ROOM_RECORD_FRESH_MS,

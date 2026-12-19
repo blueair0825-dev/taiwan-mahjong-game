@@ -187,7 +187,7 @@
   }
 
   /* ---------------- audio: happy BGM + cute SFX (WebAudio synth) ---------------- */
-  var AC = null, masterGain = null, musicGain = null, bgmTimer = null, bgmStep = 0, nextNoteTime = 0;
+  var AC = null, masterGain = null, musicGain = null, heartbeatBus = null, bgmTimer = null, bgmStep = 0, nextNoteTime = 0;
   function ensureAudio() {
     if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
     try {
@@ -250,29 +250,51 @@
     else if (kind === 'heartbeat') {
       // 瞇牌心跳：跟拇指由下往上滑同步的「咚—咚」雙拍，
       // 間隔越來越短、音量越來越大，越接近翻開越緊張。
-      // 全程約 2.5 秒：整張蓋住時先慢跳，拇指往上滑越接近翻開越快越大聲
+      // 全程約 2.5 秒：整張蓋住時先慢跳，拇指往上滑越接近翻開越快越大聲。
+      // 手機喇叭放不出 56–72Hz 純低音，所以每拍除了基音還疊 2/3/4 倍泛音
+      // （112–288Hz，手機聽得清楚），音量大幅提高並經壓縮器防破音；
+      // 瞇牌期間背景音樂先壓低，心跳不被音樂蓋住。
       var beats = [
-        { at: 0.00, gap: 0.15, vol: 0.36, freq: 56 },
-        { at: 0.48, gap: 0.14, vol: 0.46, freq: 58 },
-        { at: 0.90, gap: 0.13, vol: 0.56, freq: 60 },
-        { at: 1.26, gap: 0.12, vol: 0.66, freq: 63 },
-        { at: 1.56, gap: 0.11, vol: 0.76, freq: 66 },
-        { at: 1.82, gap: 0.10, vol: 0.85, freq: 68 },
-        { at: 2.04, gap: 0.10, vol: 0.92, freq: 70 },
-        { at: 2.22, gap: 0.09, vol: 0.98, freq: 72 }
+        { at: 0.00, gap: 0.15, vol: 0.72, freq: 56 },
+        { at: 0.48, gap: 0.14, vol: 0.84, freq: 58 },
+        { at: 0.90, gap: 0.13, vol: 0.96, freq: 60 },
+        { at: 1.26, gap: 0.12, vol: 1.08, freq: 63 },
+        { at: 1.56, gap: 0.11, vol: 1.20, freq: 66 },
+        { at: 1.82, gap: 0.10, vol: 1.32, freq: 68 },
+        { at: 2.04, gap: 0.10, vol: 1.44, freq: 70 },
+        { at: 2.22, gap: 0.09, vol: 1.56, freq: 72 }
       ];
+      if (!heartbeatBus) {
+        var comp = AC.createDynamicsCompressor();
+        comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 8;
+        comp.attack.value = 0.003; comp.release.value = 0.18;
+        comp.connect(masterGain);
+        heartbeatBus = AC.createGain(); heartbeatBus.gain.value = 1.0;
+        heartbeatBus.connect(comp);
+      }
+      if (musicGain) {
+        var mg = musicGain.gain;
+        mg.cancelScheduledValues(t);
+        mg.setValueAtTime(mg.value, t);
+        mg.linearRampToValueAtTime(0.035, t + 0.12);
+        mg.setValueAtTime(0.035, t + 2.45);
+        mg.linearRampToValueAtTime(state.voice && state.voice.on ? 0.035 : 0.16, t + 2.75);
+      }
       beats.forEach(function (b) {
         [[0, 1, 1], [b.gap, 0.72, 1.18]].forEach(function (hit) {
           var at = t + b.at + hit[0];
-          var o = AC.createOscillator(), g = AC.createGain();
-          o.type = 'sine';
-          o.frequency.setValueAtTime(b.freq * hit[2], at);
-          o.frequency.exponentialRampToValueAtTime(38, at + 0.13);
-          g.gain.setValueAtTime(0, at);
-          g.gain.linearRampToValueAtTime(b.vol * hit[1], at + 0.018);
-          g.gain.exponentialRampToValueAtTime(0.0001, at + 0.15);
-          o.connect(g); g.connect(masterGain);
-          o.start(at); o.stop(at + 0.18);
+          // 基音＋泛音：[倍頻, 相對音量]，泛音讓手機喇叭也聽得清楚
+          [[1, 1], [2, 0.62], [3, 0.34], [4, 0.16]].forEach(function (part) {
+            var o = AC.createOscillator(), g = AC.createGain();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(b.freq * hit[2] * part[0], at);
+            o.frequency.exponentialRampToValueAtTime(38 * part[0], at + 0.13);
+            g.gain.setValueAtTime(0, at);
+            g.gain.linearRampToValueAtTime(b.vol * hit[1] * part[1], at + 0.018);
+            g.gain.exponentialRampToValueAtTime(0.0001, at + 0.15);
+            o.connect(g); g.connect(heartbeatBus);
+            o.start(at); o.stop(at + 0.18);
+          });
         });
       });
     }
@@ -1318,12 +1340,13 @@
     }
     observeSettlement(v);
     showScreen('game');
-    $('round-info').textContent = MJ.WINDS[v.prevailingWind] + '圈・第 ' + v.handNumber + ' 局' +
+    var roundLabel = v.roundLabel || (MJ.WINDS[v.prevailingWind] + '風一');
+    $('round-info').textContent = roundLabel +
       (v.dealerStreak ? '・連莊 ' + v.dealerStreak : '');
-    $('pw-char').textContent = MJ.WINDS[v.prevailingWind];
+    $('pw-char').textContent = roundLabel;
     $('remain').textContent = '剩 ' + v.wallRemaining + ' 張';
-    $('dealer-info').textContent = '莊家 ' + v.players[v.dealer].name +
-      (v.dealerStreak ? '・連' + v.dealerStreak : '');
+    // 中央只放「誰莊」，連莊數在名牌紅徽章與上方標籤顯示，避免圓框切字
+    $('dealer-info').textContent = v.players[v.dealer].name + '莊';
     var rel = function (offset) { return (state.mySeat + offset) % 4; };
     var top = rel(2), left = rel(3), right = rel(1);
     // top opponent
@@ -1525,7 +1548,7 @@
         return '<div class="pay-row"><span>第 ' + (i + 1) + ' 名 ' + esc(r.p.name) + '</span><span>' + r.p.score + ' 元</span></div>';
       }).join('');
     } else if (s.type === 'draw') {
-      html += '<h2>流局</h2><p class="waiting-note">牌摸完了，這局不算錢，莊家連莊再打一局。</p>';
+      html += '<h2>流局</h2><p class="waiting-note">牌牆只剩最後 16 張了，這局不算錢，莊家連莊再打一局。</p>';
     } else {
       var winner = v.players[s.winner];
       html += '<h2>' + esc(winner.name) + (s.selfDraw ? ' 自摸！' : ' 胡牌！') + '</h2>';
@@ -1583,11 +1606,11 @@
   function rulesHTML() {
     var money = state.roomMoney || state.moneySettings || defaultMoney();
     return     '<b>開局</b>：比賽開始先把四家座位打亂，再由房主（單人時是你）擲三顆骰子，' +
-    '從擲骰的人算起依點數數，數到的人當莊家；之後座位固定，莊家連莊時名牌會顯示「連1、連2…」。' +
+    '從擲骰的人算起依點數數，數到的人當莊家；之後座位固定，莊家連莊時名牌會顯示「連1、連2…」；牌桌中央大字顯示目前是東風幾（例如東風一、東風二、南風三），連莊不跳號。' +
     '<b>怎麼玩</b>：台灣 16 張麻將，每人 16 張、莊家 17 張，湊滿 5 組面子＋1 對將眼就胡牌。' +
     '上家打出的牌可以「吃」，任何人打出的牌可以「碰／槓／胡」，優先順序是胡＞碰槓＞吃；' +
     '兩個人同時胡時，離放槍者最近的人胡。摸到花牌會自動補花，槓牌後會補摸一張。加槓的牌可以被搶槓胡。' +
-    '牌摸完沒人胡就是流局，莊家連莊。<br>' +
+    '牌牆最後 16 張留著不摸，畫面中間「剩幾張」是還能摸的張數；摸到只剩 16 張還沒人胡就是流局，莊家連莊。<br>' +
     '<b>模式</b>：單人跟阿伯、阿弟、阿姨開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
     '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。加入房間有兩種方式：輸入房主給的 4 碼房號，或點邀請連結；' +
     '房號只有 4 碼比較好猜，適合家人朋友，想更安全就傳邀請連結（裡面有長密鑰）；' +
@@ -3818,6 +3841,16 @@
     });
     var g = state.game;
     g.startHand();
+    if (demo === 'roundlabel') {
+      // 東風幾示意：南風三、莊家連1，中央大字與上方標籤都顯示
+      g.prevailingWind = 1; g.roundStartDealer = 0; g.dealer = 2; g.dealerStreak = 1;
+      g.current = 2; g.phase = 'discard'; g.drawnTile = null;
+      g.event('start', 2, null, g.roundLabel() + '・老婆 做莊');
+      state.view = g.viewFor(0); state.view.matchId = state.matchId;
+      render();
+      window.__demoReady = true;
+      return;
+    }
     if (demo === 'backs') {
       // 剛發完牌：對手牌背應為 16 張（莊家 17 張），驗證牌背張數正確
       state.view = g.viewFor(0);
