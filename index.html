@@ -7,12 +7,12 @@
 <title>歡樂台灣麻將</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261219-32">
+<link rel="stylesheet" href="style.css?v=20261219-33">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新：開啟時比對 version.txt，有新版自動重載到新版（保留邀請參數、防迴圈、對局中不打斷） */
 (function(){
-  var CURRENT='20261219-32';
+  var CURRENT='20261219-33';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){var h=document.getElementById('home');return h&&!h.classList.contains('hidden');}
@@ -118,7 +118,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261219-32</p>
+  <p class="version-tag">版本 20261219-33</p>
   </section>
 
   <!-- LOBBY -->
@@ -339,8 +339,8 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261219-32"></script>
-<script src="tiles-data.js?v=20261219-32"></script>
-<script src="app.js?v=20261219-32"></script>
+<script src="engine.js?v=20261219-33"></script>
+<script src="tiles-data.js?v=20261219-33"></script>
+<script src="app.js?v=20261219-33"></script>
 </body>
 </html>

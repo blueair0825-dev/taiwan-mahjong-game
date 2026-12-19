@@ -2014,6 +2014,24 @@
       }).join('') + '</div>';
       if (s.melds.length) html += '<div class="melds">' + s.melds.map(function (m) { return meldHTML(m, s.winner, true); }).join('') + '</div>';
       if (s.flowers.length) html += '<div class="melds">' + flowersHTML(s.flowers) + '</div>';
+      // 結算顯示胡牌人聽什麼＋最後胡的那一張（大牌圖金框標記）
+      var waits = s.waits;
+      if (!waits) { // 舊版房主沒帶 waits 時，自己由手牌算
+        var beforeWin = s.hand.slice(), wi = beforeWin.indexOf(s.winTile);
+        if (wi >= 0) beforeWin.splice(wi, 1);
+        waits = MJ.waitingTiles(beforeWin, s.melds.length);
+      }
+      html += '<div class="settle-waits">' +
+        '<div class="settle-waits-col"><div class="settle-waits-title">🎯 ' + esc(winner.name) + ' 聽</div>' +
+        '<div class="settle-waits-tiles">' + waits.map(function (t) {
+          return tileHTML(t, 'sz-settle-wait' + (t === s.winTile ? ' last' : ''));
+        }).join('') + '</div>' +
+        '<div class="settle-waits-names">' + waits.map(waitTileName).join('・') + '</div></div>' +
+        '<div class="settle-waits-col settle-wintile-col"><div class="settle-waits-title">🏆 胡牌張</div>' +
+        '<div class="settle-waits-tiles">' + tileHTML(s.winTile, 'sz-settle-win last') + '</div>' +
+        '<div class="settle-wintile-name">' + waitTileName(s.winTile) +
+        (s.selfDraw ? '（自摸）' : '（胡 ' + esc(v.players[s.discarder].name) + ' 打的）') + '</div></div>' +
+        '</div>';
       var money = s.money || v.money || state.roomMoney || defaultMoney();
       html += '<table class="tai-table"><tr><th>項目</th><th>台數</th><th>金額</th></tr>' +
         '<tr><td>底</td><td>—</td><td>' + money.base + ' 元</td></tr>' +
@@ -2064,7 +2082,9 @@
               '<button class="btn btn-pink" id="btn-rematch">再來一場</button>' +
               '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
     } else {
-      html += '<button class="btn btn-pink" id="btn-next-hand">下一局</button>';
+      html += '<div class="settle-actions">' +
+              '<button class="btn btn-pink" id="btn-next-hand">再來一局</button>' +
+              '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
     }
     card.innerHTML = html;
     $('settle-overlay').classList.remove('hidden');

@@ -1551,7 +1551,17 @@ html,body{overflow-x:clip}
 }
 #settle-card .settle-actions{position:sticky;bottom:-13px;z-index:2;display:flex;gap:10px;flex:none;
   background:linear-gradient(180deg,rgba(255,248,230,0),#fff3d6 30%);padding-top:8px}
-#settle-card .settle-actions .btn{position:static;flex:1}
+#settle-card .settle-actions .btn{position:static;flex:1;min-height:48px;font-size:1rem}
+/* 結算：胡牌人聽什麼＋胡牌張金框資訊（20261219-33） */
+.settle-waits{display:flex;gap:10px;background:#fff8e6;border:3px solid #e3b341;border-radius:18px;padding:10px 12px}
+.settle-waits-col{flex:1;text-align:center;min-width:0}
+.settle-wintile-col{border-left:2px dashed #e3c878}
+.settle-waits-title{font-weight:900;font-size:1.05rem;color:#7a4a12;margin-bottom:6px}
+.settle-waits-tiles{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+.tile.sz-settle-wait{width:36px;height:50px}
+.tile.sz-settle-win{width:52px;height:72px;box-shadow:0 0 0 3px #f5b301,0 0 18px rgba(245,179,1,.75)}
+.settle-waits-names{margin-top:6px;font-weight:900;font-size:1.1rem;color:#4a2c14}
+.settle-wintile-name{margin-top:6px;font-weight:900;font-size:1.1rem;color:#c62828}
 
 /* ===== 4 碼房號加入（20261219-14）老人家大字好按 ===== */
 #join-box{display:flex;flex-direction:column;gap:8px}

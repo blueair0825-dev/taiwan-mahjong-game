@@ -1169,8 +1169,13 @@
     }
     var self = this;
     payments.forEach(function (v, i) { self.players[i].score += v; });
+    // 結算顯示胡牌人聽什麼：胡牌張拿掉後，剩下的手牌聽哪幾張
+    var beforeWin = p.hand.slice();
+    var wi = beforeWin.indexOf(winTile);
+    if (wi >= 0) beforeWin.splice(wi, 1);
+    var waits = waitingTiles(beforeWin, p.melds.length);
     this.settlement = {
-      type: 'win', winner: winner, winTile: winTile, selfDraw: selfDraw,
+      type: 'win', winner: winner, winTile: winTile, waits: waits, selfDraw: selfDraw,
       discarder: discarder, items: scored.items, totalTai: scored.total,
       amount: amount, payments: payments,
       dealer: this.dealer, dealerStreak: this.dealerStreak, dealerExtraTai: dealerExtraTai,
