@@ -36,6 +36,8 @@
     mqtt: null, token: null, roomCode: null,
     roomCodeTimer: null, roomCodeReady: false, // 4 碼房號：retained 對應紀錄心跳
     lobbySeats: [], // host: [{clientId,name,connected}] index=身分編號(大廳順序), null=empty/AI
+    kickedClientIds: {}, // 本房間被房主踢掉的人：不能用同一房號/連結馬上重進
+    kickConfirm: null, // 待確認踢人 {identity, clientId, name}
     // 開局打亂座位後：identityOfGameSeat[遊戲座位]=身分編號，gameSeatOfIdentity[身分]=遊戲座位
     // 身分編號：連線=大廳座位序（房主0），單人=0自己/1-3 AI。聊天/語音/連線都靠身分對照，不會亂。
     identityOfGameSeat: [0, 1, 2, 3], gameSeatOfIdentity: [0, 1, 2, 3],
@@ -1454,6 +1456,7 @@
     '<b>模式</b>：單人跟阿伯、阿弟、阿姨開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
     '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。加入房間有兩種方式：輸入房主給的 4 碼房號，或點邀請連結；' +
     '房號只有 4 碼比較好猜，適合家人朋友，想更安全就傳邀請連結（裡面有長密鑰）；' +
+    '開局前房主可以在大廳座位旁按紅色 X 把人移出房間（例如有人離線卡住），被踢的人不能用同一房號馬上重進；對局開始後就不能踢人了。' +
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
     '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 維持阿伯、阿弟、阿姨原角色。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
@@ -2072,6 +2075,7 @@
     state.roomCode = MJ.randomRoomCode();
     state.roomCodeReady = false;
     state.lobbySeats = [{ clientId: state.clientId, name: name, avatar: state.avatarId, connected: true }, null, null, null];
+    state.kickedClientIds = {}; closeKickConfirm(); // 新房間重新計算封鎖名單
     state.chatHistory = []; $('chat-history').innerHTML = '';
     showScreen('lobby');
     $('host-tools').classList.remove('hidden');
@@ -2132,11 +2136,55 @@
       var label, st;
       if (s) { label = s.name + (i === 0 ? '（房主）' : ''); st = s.connected ? '已加入' : '離線中'; }
       else { label = AI_NAMES[i - 1] || 'AI'; st = '空位，開始後由 AI 補'; }
+      // 房主大廳限定：每個客人旁邊紅色大 X 可踢人（房主自己與空位沒有 X；
+      // 客人畫面走 guestOnMessage 的座位列表，不會看到 X；對局中不顯示 X）
+      var kick = (s && MJ.canKickPlayer({ mode: state.mode, identity: i, hasSeat: true,
+        inMatch: !!(state.game || state.dicePending || state.inMatch) }))
+        ? '<button type="button" class="kick-btn" data-kick-identity="' + i +
+          '" aria-label="踢掉' + esc(s.name) + '" title="踢掉' + esc(s.name) + '">✕</button>' : '';
       return '<div class="seat-row">' + avatarHTML(i, 48, label, s ? s.avatar : AI_AVATARS[i - 1]) +
-        '<div class="who">' + esc(label) + '</div><div class="st">' + st + '</div></div>';
+        '<div class="who">' + esc(label) + '</div><div class="st">' + st + '</div>' + kick + '</div>';
     }).join('');
     $('seat-list').innerHTML = html;
+    Array.prototype.forEach.call($('seat-list').querySelectorAll('[data-kick-identity]'), function (btn) {
+      btn.addEventListener('click', function () {
+        openKickConfirm(Number(btn.getAttribute('data-kick-identity')));
+      });
+    });
     updateLobbyMoneyUI();
+  }
+  /* 房主踢人（只限大廳、開局前）：點紅 X 先跳確認防誤按，確定後座位空出、
+     被踢者收到通知回主畫面，且不能用同一房號/連結馬上重進本房間。 */
+  function openKickConfirm(identity) {
+    var s = state.lobbySeats[identity];
+    if (!MJ.canKickPlayer({ mode: state.mode, identity: identity, hasSeat: !!s,
+        inMatch: !!(state.game || state.dicePending || state.inMatch) })) return;
+    ensureAudio(); sfx('click');
+    state.kickConfirm = { identity: identity, clientId: s.clientId, name: s.name };
+    $('kick-title').textContent = '確定要踢掉「' + s.name + '」嗎？';
+    $('kick-overlay').classList.remove('hidden');
+  }
+  function closeKickConfirm() {
+    state.kickConfirm = null;
+    $('kick-overlay').classList.add('hidden');
+  }
+  function confirmKick() {
+    var k = state.kickConfirm;
+    closeKickConfirm();
+    if (!k) return;
+    var s = state.lobbySeats[k.identity];
+    // 確認期間座位可能已變（對方離開/換人）：clientId 對不上就不踢，避免踢錯人
+    if (!s || s.clientId !== k.clientId) { toast('這個人已經不在房間了'); return; }
+    if (!MJ.canKickPlayer({ mode: state.mode, identity: k.identity, hasSeat: true,
+        inMatch: !!(state.game || state.dicePending || state.inMatch) })) return;
+    state.kickedClientIds[k.clientId] = true; // 本房間封鎖，不能馬上重進
+    mqttPublish(topicGuest(k.clientId), { type: 'kicked' });
+    closeVoicePeer(k.clientId);
+    delete state.guestLastSeen[k.clientId];
+    state.lobbySeats[k.identity] = null; // 座位空出，可再讓別人加入
+    broadcastLobby(); // 同步座位列表＋房號紀錄人數
+    toast('已把「' + k.name + '」移出房間');
+    sfx('pong');
   }
   function lobbyPayload() {
     return {
@@ -2176,6 +2224,11 @@
   function hostOnMessage(msg) {
     if (!msg || !msg.clientId) return;
     if (msg.type === 'join') {
+      // 被房主踢掉的人不能用同一房號/連結馬上重進本房間
+      if (MJ.isKickedClient(state.kickedClientIds, msg.clientId)) {
+        mqttPublish(topicGuest(msg.clientId), { type: 'reject', reason: 'kicked' });
+        return;
+      }
       var seat = seatOfClient(msg.clientId);
       if (seat < 0) {
         // 新客人：比賽已開始不能中途加入（已在房內的人重連走上面 seat>=0，不受影響）
@@ -2459,11 +2512,21 @@
       render();
     } else if (msg.type === 'chat') {
       appendChat(msg.msg);
+    } else if (msg.type === 'kicked') {
+      // 被房主移出房間：回主畫面並大字提示；清掉記住的房間，避免房號重連誤判
+      try { localStorage.removeItem('catmj-last-room'); } catch (e) {}
+      leaveToHome();
+      showJoinError('你被房主移出房間了。可以自己開房間，或等房主重新邀請你。');
     } else if (msg.type === 'reject' || msg.type === 'full') {
       var reason = msg.type === 'full' ? 'full' : msg.reason;
-      var text = reason === 'started'
+      var text = reason === 'kicked'
+        ? '你被房主移出這個房間了，不能用同一房號馬上重進。可以自己開房間，或等房主重新開房間再邀請你。'
+        : reason === 'started'
         ? '這個房間已經開始比賽了，不能中途加入。請等他們打完，或請房主重新開房間。'
         : '房間滿了，已經有 4 個人了。請等有人離開，或請房主重新開房間。';
+      if (reason === 'kicked') {
+        try { localStorage.removeItem('catmj-last-room'); } catch (e) {}
+      }
       leaveToHome();
       showJoinError(text);
     }
@@ -2477,6 +2540,7 @@
     clearTimeout(state.autoplayNextTimer); state.myAutoplay = false; cancelPeek(); state.peek.key = null; cancelHuAnimation();
     if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} state.mqtt = null; }
     state.mode = null; state.game = null; state.view = null; state.mySeat = 0;
+    state.kickedClientIds = {}; closeKickConfirm();
     state.huTest = false;
     state.dicePending = false; state.inMatch = false;
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
@@ -2961,7 +3025,7 @@
     });
     $('hu-overlay').addEventListener('click', finishHuAnimation);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closeAvatarPicker(); closeRecords(); }
+      if (e.key === 'Escape') { closeAvatarPicker(); closeRecords(); closeKickConfirm(); }
     });
     $('btn-single').addEventListener('click', startSingle);
     $('btn-hu-test').addEventListener('click', startHuTest);
@@ -2995,6 +3059,11 @@
       else { $('invite-link').select(); document.execCommand('copy'); toast('連結複製好了'); }
     });
     $('btn-start-match').addEventListener('click', hostStartMatch);
+    $('btn-kick-confirm').addEventListener('click', function () { ensureAudio(); confirmKick(); });
+    $('btn-kick-cancel').addEventListener('click', function () { ensureAudio(); sfx('click'); closeKickConfirm(); });
+    $('kick-overlay').addEventListener('click', function (e) {
+      if (e.target === $('kick-overlay')) closeKickConfirm();
+    });
     $('btn-leave-lobby').addEventListener('click', leaveToHome);
     $('btn-exit').addEventListener('click', leaveToHome);
     $('btn-autoplay').addEventListener('click', toggleAutoplay);

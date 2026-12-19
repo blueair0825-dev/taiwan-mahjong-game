@@ -439,6 +439,24 @@
     if ((record.humans || 0) >= 4) return 'full';
     return 'ok';
   }
+
+  /* ---------- 房主踢人（只限大廳、開局前） ----------
+     房主在大廳座位列表每個客人旁邊有紅色 X，確認後把人移出房間；
+     被踢者的 clientId 記進本房間封鎖名單，不能用同一房號/連結馬上重進。
+     對局中不提供踢人（使用者 2026-12-19 修正）。 */
+  // opts: {mode, identity, hasSeat, inMatch}；identity 0 是房主自己，不能踢
+  function canKickPlayer(opts) {
+    opts = opts || {};
+    return opts.mode === 'host' && !opts.inMatch &&
+      Number.isInteger(opts.identity) && opts.identity >= 1 && opts.identity <= 3 &&
+      !!opts.hasSeat;
+  }
+  // kicked: {clientId:true} 物件或 clientId 陣列
+  function isKickedClient(kicked, clientId) {
+    if (!kicked || !clientId) return false;
+    if (Array.isArray(kicked)) return kicked.indexOf(clientId) >= 0;
+    return !!kicked[clientId];
+  }
   function Game(opts) {
     opts = opts || {};
     var money = normalizeMoneySettings(opts.money || { base: opts.base, perTai: opts.perTai });
@@ -1087,6 +1105,7 @@
     ROOM_RECORD_FRESH_MS: ROOM_RECORD_FRESH_MS,
     normalizeRoomCode: normalizeRoomCode, randomRoomCode: randomRoomCode,
     roomRecordStatus: roomRecordStatus,
+    canKickPlayer: canKickPlayer, isKickedClient: isKickedClient,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,
     normalizeAvatarId: normalizeAvatarId, defaultAvatarForName: defaultAvatarForName
   };

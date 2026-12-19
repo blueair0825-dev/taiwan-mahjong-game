@@ -1625,3 +1625,26 @@ html,body{overflow-x:clip}
   #btn-lobby-chat,#btn-leave-lobby{padding:7px 14px}
   .lobby-card{gap:6px}
 }
+
+/* 房主踢人（大廳限定）：每個客人旁邊紅色大 X，好按、老人家看得清 */
+.kick-btn{flex:none;width:52px;height:52px;border-radius:50%;border:3px solid #fff;
+  background:linear-gradient(180deg,#ef5350,#c62828);color:#fff;font-size:1.7rem;font-weight:900;
+  line-height:1;cursor:pointer;box-shadow:0 4px 12px rgba(198,40,40,.45);
+  display:flex;align-items:center;justify-content:center;padding:0}
+.kick-btn:active{transform:scale(.93)}
+#kick-overlay{z-index:80}
+.kick-card{width:min(440px,94vw);text-align:center}
+.kick-card h2{font-size:1.6rem;line-height:1.35}
+.kick-note{font-size:1.05rem;font-weight:700;color:#8a5a1e;line-height:1.6;margin:0}
+.kick-actions{display:flex;gap:12px}
+.kick-actions .btn{flex:1;padding:16px 10px;font-size:1.2rem}
+.btn-kick-confirm{background:linear-gradient(180deg,#ef5350,#c62828);color:#fff;
+  border:3px solid #fff;box-shadow:0 6px 16px rgba(198,40,40,.4)}
+@media (orientation:landscape) and (max-height:520px){
+  .kick-btn{width:40px;height:40px;font-size:1.35rem}
+}
+@media (orientation:portrait) and (max-height:920px){
+  /* 紅 X 不能把大廳擠出畫面：直向縮一點仍好按，座位列 padding 一併收 */
+  .kick-btn{width:44px;height:44px;font-size:1.45rem}
+  .seat-row{padding:3px 10px}
+}
