@@ -401,7 +401,19 @@
       '<span class="info-meta">' + MJ.WINDS[p.seatWind] + '風' +
       (p.isDealer ? '・莊家' + (p.dealerStreak ? '連' + p.dealerStreak : '') : '') +
       (p.autoplay ? '・代打中' : '') +
-      '・' + p.score + ' 分</span></button>';
+      '・' + p.score + ' 分</span>' +
+      '<span class="info-hand-count">手牌 ' + p.handCount + ' 張</span></button>';
+    // 手牌張數連牌背一起顯示：N 張綠色牌背排兩排，張數與實際一致；
+    // 自己的面板顯示自己牌面，別人的只顯示牌背、不洩漏牌面
+    html += '<div class="info-sec-title">手牌（共 ' + p.handCount + ' 張）</div>';
+    var handTiles = '';
+    if (seat === state.mySeat) {
+      handTiles = (v.myHand || []).map(function (t) { return tileHTML(t, cls); }).join('');
+    } else {
+      for (var bi = 0; bi < p.handCount; bi++)
+        handTiles += '<div class="tile-back info-hand-back">' + pawSVG() + '</div>';
+    }
+    html += '<div class="info-hand-backs" data-hand-count="' + p.handCount + '">' + handTiles + '</div>';
     html += '<div class="info-sec-title">門前牌（吃碰槓）</div>';
     if (p.melds.length)
       html += '<div class="info-melds">' + p.melds.map(function (m) { return infoMeldHTML(m, seat, compact); }).join('') + '</div>';
@@ -574,9 +586,10 @@
     return '<div class="flowers">' + flowers.map(function (t) { return tileHTML(t, 'sz-meld'); }).join('') + '</div>';
   }
   function backsHTML(n, vertical) {
+    // 牌背張數與實際剩餘手牌一致（16 張起、摸牌 17、吃碰槓後減少），不截斷
     var out = '';
     for (var i = 0; i < n; i++) out += '<div class="tile-back">' + pawSVG() + '</div>';
-    return '<div class="backs">' + out + '</div>';
+    return '<div class="backs" data-hand-count="' + n + '" title="手牌 ' + n + ' 張">' + out + '</div>';
   }
   function plateHTML(p, seat, view) {
     var turn = view.current === seat && (view.phase === 'discard');
@@ -618,14 +631,14 @@
     $('opp-top').setAttribute('data-info-seat', top);
     $('opp-top').title = '點看' + tp.name + '的門前牌';
     $('opp-top').innerHTML = avatarHTML(top, 64, tp.name, top + 1) + plateHTML(tp, top, v) +
-      '<div class="opp-stack">' + backsHTML(Math.min(tp.handCount, 14)) +
+      '<div class="opp-stack">' + backsHTML(tp.handCount) +
       '<div class="melds">' + tp.melds.map(function (m) { return meldHTML(m, top); }).join('') + flowersHTML(tp.flowers) + '</div></div>';
     [ ['opp-left', left], ['opp-right', right] ].forEach(function (pair) {
       var p = v.players[pair[1]];
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
       $(pair[0]).title = '點看' + p.name + '的門前牌';
       $(pair[0]).innerHTML = avatarHTML(pair[1], 68, p.name, pair[1] + 1) + plateHTML(p, pair[1], v) +
-        backsHTML(Math.min(p.handCount, 12), true) +
+        backsHTML(p.handCount, true) +
         '<div class="melds">' + p.melds.map(function (m) { return meldHTML(m, pair[1]); }).join('') + flowersHTML(p.flowers) + '</div>';
     });
     // discard pools
@@ -713,11 +726,13 @@
       // 代打中不顯示吃碰槓胡按鈕，電腦會自己判定；取消代打立即接手
       html = '<span class="rail-hint">電腦代打中…</span>';
     } else if (v.claimOptions) {
+      // 只顯示真的能做的動作＋「不要」，沒有的動作不顯示灰按鈕，
+      // 按鈕因此能做得很大，老人家看得清（20261219-11）
       var o = v.claimOptions;
-      html += '<button class="act-btn act-chi" data-act="chi" ' + (o.chi ? '' : 'disabled') + '>吃牌</button>';
-      html += '<button class="act-btn act-pong" data-act="pong" ' + (o.pong ? '' : 'disabled') + '>碰牌</button>';
-      html += '<button class="act-btn act-kong" data-act="kong" ' + (o.kong ? '' : 'disabled') + '>槓牌</button>';
-      html += '<button class="act-btn act-hu' + (o.hu ? ' ready' : '') + '" data-act="hu" ' + (o.hu ? '' : 'disabled') + '>胡牌</button>';
+      if (o.chi) html += '<button class="act-btn act-chi" data-act="chi">吃牌</button>';
+      if (o.pong) html += '<button class="act-btn act-pong" data-act="pong">碰牌</button>';
+      if (o.kong) html += '<button class="act-btn act-kong" data-act="kong">槓牌</button>';
+      if (o.hu) html += '<button class="act-btn act-hu ready" data-act="hu">胡牌</button>';
       html += '<button class="act-btn act-pass" data-act="pass">不要</button>';
     } else if (v.myTurn) {
       var so = v.selfOptions || {};
@@ -739,11 +754,14 @@
       });
     }
     bar.innerHTML = html;
-    // 操作按鈕堆高時（吃碰槓胡 5 顆，或自摸/暗槓/加槓合計 4 顆以上），
-    // 小橫向版面讓浮動聊天鈕暫時滑出讓位，避免擋住最下面的「不要」；
-    // 操作結束（按鈕變少）聊天鈕自動滑回。CSS 只在小橫向套用。
+    // 按鈕數量寫進 data-count，CSS 依數量決定大小與排法：
+    // 少顆就做得特別大，多顆自動排兩排（20261219-11）
     var btnCount = bar.querySelectorAll('button').length;
-    $('game').classList.toggle('actions-open', !!v.claimOptions || btnCount >= 4);
+    bar.setAttribute('data-count', btnCount);
+    // 操作按鈕堆高時（4 顆以上直排會碰到浮動聊天鈕），
+    // 小橫向版面讓聊天鈕暫時滑出讓位；2～3 顆大按鈕高度還碰不到，
+    // 聊天鈕留在原地。操作結束聊天鈕自動滑回。CSS 只在小橫向套用。
+    $('game').classList.toggle('actions-open', btnCount >= 4);
     Array.prototype.forEach.call(bar.querySelectorAll('button'), function (btn) {
       btn.addEventListener('click', function () { onActionButton(btn); });
     });
@@ -2131,6 +2149,13 @@
     });
     var g = state.game;
     g.startHand();
+    if (demo === 'backs') {
+      // 剛發完牌：對手牌背應為 16 張（莊家 17 張），驗證牌背張數正確
+      state.view = g.viewFor(0);
+      render();
+      window.__demoReady = true;
+      return;
+    }
     if (demo === 'dice') {
       // 擲骰畫面示意：座位已打亂（老婆在對家），三骰 3+5+6=14 點，老婆當莊家
       state.view = g.viewFor(0);
@@ -2159,8 +2184,9 @@
       } else if (!MJ.stepAI(g)) break;
       if (g.phase === 'over' && demo !== 'settle') { g.nextHand(); }
     }
-    if (demo === 'action') {
+    if (demo === 'action' || demo === 'pong' || demo === 'claim3' || demo === 'claim5') {
       // force a claim prompt for the human: pretend right player discarded a tile human can pong
+      // pong=只能碰（碰牌＋不要兩顆大按鈕）；claim3=吃碰＋不要；claim5=吃碰槓胡＋不要五顆
       var p0 = g.players[0];
       var counts = MJ.countsOf(p0.hand);
       var pairTile = counts.findIndex(function (c) { return c >= 2; });
@@ -2169,7 +2195,11 @@
         g.phase = 'claim';
         g.lastDiscard = { tile: pairTile, from: 3, houtei: false };
         g.players[3].discards.push(pairTile);
-        g.claimOptions = {}; g.claimOptions[0] = { pong: true, kong: counts[pairTile] >= 3, hu: false };
+        g.claimOptions = {};
+        if (demo === 'pong') g.claimOptions[0] = { pong: true };
+        else if (demo === 'claim3') g.claimOptions[0] = { chi: [[0, 1]], pong: true };
+        else if (demo === 'claim5') g.claimOptions[0] = { chi: [[0, 1]], pong: true, kong: true, hu: true };
+        else g.claimOptions[0] = { pong: true, kong: counts[pairTile] >= 3 };
         g.claimResponses = {};
       }
     }
@@ -2193,6 +2223,13 @@
     }
     state.view = g.viewFor(0);
     render();
+    if (demo === 'info') openPlayerInfo(2);
+    if (demo === 'infoall') openPlayerInfo('all');
+    if (demo === 'discard') {
+      // 「打出這張」寬大按鈕示意：輪到自己且已選一張手牌
+      state.selectedTileIdx = state.renderedHand.length - 1;
+      render();
+    }
     if (demo === 'voice') {
       state.mode = 'host';
       state.voice.on = true; state.voice.audioBlocked = true;

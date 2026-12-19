@@ -1015,3 +1015,90 @@ html,body{overflow-x:clip}
   .autoplay-badge{font-size:.88rem;padding:0 7px}
   #btn-autoplay{font-size:.8rem;padding:5px 10px}
 }
+
+/* ===== 動作按鈕放大（20261219-11） =====
+   沒有的動作不顯示（app.js 只產生能做的＋「不要」），
+   按鈕因此做得很大：字大、好按，老人家看得清。
+   直向/電腦：按鈕在牌桌與自己名牌之間橫排，用滿寬度；
+   4 顆排 2x2、5 顆以上排兩排，永遠不擋手牌與門前牌。
+   橫向：右側直欄，顆數越少每顆越高越大。 */
+#action-bar{gap:10px;min-height:76px;padding:2px 4px;align-content:center}
+#action-bar .act-btn{flex:1 1 0;max-width:230px;width:auto;height:72px;padding:0;
+  font-size:1.95rem;line-height:1.1;white-space:nowrap;border-radius:20px;border-width:3px}
+#action-bar .act-hu{width:auto;font-size:2.15rem}
+#action-bar .act-discard{flex:2 1 0;max-width:340px;font-size:1.9rem}
+#action-bar[data-count="3"] .act-btn{height:70px;font-size:1.72rem}
+#action-bar[data-count="3"] .act-discard{font-size:1.62rem}
+#action-bar[data-count="4"] .act-btn{flex-basis:40%;max-width:340px;height:64px;font-size:1.78rem}
+#action-bar[data-count="5"] .act-btn{flex-basis:29%;max-width:340px;height:62px;font-size:1.62rem}
+#action-bar[data-count="6"] .act-btn,
+#action-bar[data-count="7"] .act-btn,
+#action-bar[data-count="8"] .act-btn{flex-basis:29%;max-width:340px;height:58px;font-size:1.48rem}
+#action-bar .rail-hint{font-size:1.18rem}
+/* 吃牌選項的牌也放大，好認好點 */
+#chi-options{gap:12px;padding:6px}
+.chi-opt{gap:4px;padding:8px;border-width:4px;border-radius:18px}
+#chi-options .tile.sz-meld{width:34px;height:47px;font-size:18px;border-radius:7px}
+@media (orientation:portrait) and (max-width:600px){
+  #action-bar{min-height:76px}
+  #action-bar .act-btn{height:72px}
+  #action-bar[data-count="4"] .act-btn{height:64px}
+  #action-bar[data-count="5"] .act-btn{height:62px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  /* 右側直欄：寬度固定，依顆數給高度，2 顆時特別大；
+     5 顆總高也不碰手牌（底邊在手牌上方），4 顆以上聊天鈕滑出讓位 */
+  #action-bar{gap:6px;min-height:0;padding:0}
+  #action-bar .act-btn{flex:none;width:110px;max-width:none;height:88px;
+    font-size:1.7rem;border-radius:18px}
+  #action-bar .act-hu{width:110px;font-size:1.85rem}
+  #action-bar .act-discard{flex:none;max-width:none;font-size:1.42rem}
+  #action-bar[data-count="1"] .act-btn{height:96px}
+  #action-bar[data-count="1"] .act-discard{font-size:1.5rem}
+  #action-bar[data-count="3"] .act-btn{height:66px;font-size:1.55rem}
+  #action-bar[data-count="3"] .act-discard{font-size:1.34rem}
+  #action-bar[data-count="4"] .act-btn{height:60px;font-size:1.45rem}
+  #action-bar[data-count="5"] .act-btn{height:50px;font-size:1.34rem}
+  #action-bar[data-count="6"] .act-btn{height:40px;font-size:1.22rem}
+  #action-bar[data-count="7"] .act-btn{height:34px;font-size:1.12rem}
+  #action-bar[data-count="8"] .act-btn{height:29px;font-size:1.05rem}
+  #action-bar[data-count] .act-btn{flex-basis:auto}
+  #action-bar .rail-hint{font-size:.95rem}
+  #chi-options .tile.sz-meld{width:30px;height:42px;font-size:16px}
+}
+
+/* ===== 對手牌背張數正確（20261219-11） =====
+   三位對手牌背與實際剩餘手牌一致：16 張起、摸牌 17、吃碰槓後減少。
+   上家/下家改格狀排（直向 5 欄、橫向 6 欄、電腦 6 欄大張），
+   17 張全畫得出，不擋門前牌與棄牌。 */
+.side-opp .backs{display:grid;grid-template-columns:repeat(6,15px);gap:1px;
+  max-width:none;max-height:none;overflow:visible;justify-content:center}
+.side-opp .tile-back{width:15px;height:20px}
+.opp-stack .backs{flex-wrap:nowrap}
+@media (orientation:portrait) and (max-width:600px){
+  .side-opp .backs{grid-template-columns:repeat(5,10px)}
+  .side-opp .tile-back{width:10px;height:14px}
+  .opp-stack .backs .tile-back{width:11px;height:15px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .side-opp .backs{grid-template-columns:repeat(6,9px);max-height:none;overflow:visible}
+  .side-opp .tile-back{width:9px;height:12px}
+  .opp-stack .backs .tile-back{width:11px;height:15px}
+}
+
+/* ===== 玩家面板手牌張數大字（20261219-11）：只顯示張數，不洩漏牌面 ===== */
+.info-player-head{flex-wrap:wrap}
+.info-hand-count{font-size:1.38rem;font-weight:900;color:#ffe082;white-space:nowrap;
+  background:linear-gradient(180deg,#1b5e20,#0b3d22);border:2.5px solid #d4a017;
+  border-radius:999px;padding:3px 16px;box-shadow:0 3px 8px rgba(0,0,0,.3)}
+.info-player.compact .info-hand-count{font-size:1.22rem;padding:2px 13px}
+
+/* 面板手牌牌背：大字張數下方排 N 張綠色牌背（兩排），張數與實際一致 */
+.info-hand-backs{display:grid;grid-template-columns:repeat(9,max-content);gap:4px;margin:2px 0 4px}
+.tile-back.info-hand-back{width:34px;height:47px;border-radius:7px}
+.tile-back.info-hand-back svg{width:20px;height:20px}
+.info-hand-backs .tile{width:34px;height:47px;border-radius:7px}
+.info-player.compact .info-hand-backs{gap:3px}
+.info-player.compact .tile-back.info-hand-back{width:20px;height:28px;border-radius:5px}
+.info-player.compact .tile-back.info-hand-back svg{width:12px;height:12px}
+.info-player.compact .info-hand-backs .tile{width:20px;height:28px;border-radius:5px}
