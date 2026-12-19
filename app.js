@@ -1611,11 +1611,68 @@
   function saveRecords(list) {
     try { localStorage.setItem(RECORDS_KEY, JSON.stringify(list.slice(0, 100))); } catch (e) {}
   }
+  /* 家人排行榜（20261219-35）：依名字累計輸贏/胡牌/場次，AI 也記；
+     只存在自己裝置，每支手機各一份；同一場用 matchId 防重複累計。 */
+  var LEADERBOARD_KEY = 'catmj-leaderboard-v1';
+  function loadLeaderboard() {
+    try {
+      var data = JSON.parse(localStorage.getItem(LEADERBOARD_KEY) || '{}');
+      return {
+        entries: MJ.normalizeLeaderboard(data.entries),
+        counted: Array.isArray(data.counted) ? data.counted : []
+      };
+    } catch (e) { return { entries: [], counted: [] }; }
+  }
+  function saveLeaderboard(data) {
+    try {
+      localStorage.setItem(LEADERBOARD_KEY, JSON.stringify({
+        entries: MJ.normalizeLeaderboard(data.entries),
+        counted: (data.counted || []).slice(-200)
+      }));
+    } catch (e) {}
+  }
+  function recordLeaderboard(v, id) {
+    var data = loadLeaderboard();
+    if (data.counted.indexOf(id) >= 0) return;
+    var results = v.players.map(function (pl, seat) {
+      return {
+        name: pl.name, net: pl.score - MJ.START_SCORE,
+        hu: state.matchHuCounts[seat] || 0
+      };
+    });
+    data.entries = MJ.leaderboardApply(data.entries, results);
+    data.counted.push(id);
+    saveLeaderboard(data);
+  }
+  function formatMoney(n) {
+    var v = Number(n) || 0;
+    var sign = v > 0 ? '+' : v < 0 ? '−' : '';
+    return sign + Math.abs(v).toLocaleString('en-US') + ' 元';
+  }
+  function renderLeaderboard(entriesOverride) {
+    var list = MJ.normalizeLeaderboard(entriesOverride || loadLeaderboard().entries);
+    var medals = ['🥇', '🥈', '🥉'];
+    $('leaderboard-list').innerHTML = list.length ? list.map(function (e, i) {
+      return '<div class="leaderboard-row' + (i === 0 ? ' first' : '') + '">' +
+        '<span class="leaderboard-rank">' + (medals[i] || (i + 1)) + '</span>' +
+        '<span class="leaderboard-main"><span class="leaderboard-name">' + esc(e.name) + '</span>' +
+        '<span class="leaderboard-sub">胡 ' + e.hu + ' 次・' + e.matches + ' 場</span></span>' +
+        '<span class="leaderboard-net ' + (e.net >= 0 ? 'plus' : 'minus') + '">' +
+        esc(formatMoney(e.net)) + '</span></div>';
+    }).join('') : '<p class="records-empty">還沒有排行榜，打完一場就會記在這裡。</p>';
+  }
+  function openLeaderboard() {
+    ensureAudio(); sfx('click');
+    renderLeaderboard();
+    $('leaderboard-overlay').classList.remove('hidden');
+  }
+  function closeLeaderboard() { $('leaderboard-overlay').classList.add('hidden'); }
   function recordMatch(v) {
-    if (state.huTest || state.spectator) return; // 胡牌測試局/觀戰不計入戰績
+    if (state.huTest || state.spectator) return; // 胡牌測試局/觀戰不計入戰績與排行榜
     if (!v || v.phase !== 'matchOver') return;
     var id = state.matchId || ('match-' + Date.now());
     if (state.recordSavedFor === id) return;
+    recordLeaderboard(v, id);
     var list = loadRecords();
     if (list.some(function (r) { return r.id === id; })) { state.recordSavedFor = id; return; }
     var me = v.players[state.mySeat];
@@ -2128,6 +2185,7 @@
     '主畫面最下面有「測試用」：裡面有「測試胡牌」（自己跟 3 個 AI，自己大三元聽牌、兩輪內必自摸，測試瞇牌、心跳、胡牌動畫與結算）與「測試觀戰者模式」（不用連線，看 4 個 AI 打牌，可切換看四家與瞇牌），測試局都不計入戰績。' +
     '有人胡牌會全畫面大字加煙火金光約 2 秒（自摸更盛大），點一下可跳過進結算。聊天室有大表情貼圖，點一下就送出，會顯示在發送者名牌上約 2 秒。' +
     '打完整場後，戰績會記在本機（主畫面「戰績」可看日期、模式、名次、輸贏金額、胡牌次數和總輸贏）。' +
+    '主畫面「家人排行榜」會依名字累計每個人的輸贏、胡牌次數和場次（AI 也記），名字一樣才算在一起，家人固定用同一個暱稱就好；排行榜只存在自己手機，每支手機各一份。' +
     '暫時離開位置時可按「☰ 選單」裡的「開啟代打」，電腦會幫你出牌、吃碰槓胡，名牌會顯示「代打中」；回來按「取消代打」立即接手。單人與連線都可以用，連線時由房主的電腦代打。<br>' +
     '<b>計分</b>：每人初始資金 1000 元。底和一台多少錢可以自己設定，預設底 50 元、一台 20 元；' +
     '本局設定是底 ' + money.base + ' 元、一台 ' + money.perTai + ' 元。' +
@@ -4747,9 +4805,20 @@
     $('btn-clear-records').addEventListener('click', function () {
       if (window.confirm('確定要清除全部戰績嗎？')) { saveRecords([]); renderRecords(); toast('戰績清除了'); }
     });
+    $('btn-leaderboard').addEventListener('click', openLeaderboard);
+    $('btn-close-leaderboard').addEventListener('click', closeLeaderboard);
+    $('leaderboard-overlay').addEventListener('click', function (e) {
+      if (e.target === $('leaderboard-overlay')) closeLeaderboard();
+    });
+    $('btn-clear-leaderboard').addEventListener('click', function () {
+      if (window.confirm('確定要清除家人排行榜嗎？')) {
+        saveLeaderboard({ entries: [], counted: loadLeaderboard().counted });
+        renderLeaderboard(); toast('排行榜清除了');
+      }
+    });
     $('hu-overlay').addEventListener('click', finishHuAnimation);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closeAvatarPicker(); closeRecords(); closeKickConfirm(); closeTestMenu(); }
+      if (e.key === 'Escape') { closeAvatarPicker(); closeRecords(); closeLeaderboard(); closeKickConfirm(); closeTestMenu(); }
     });
     $('btn-single').addEventListener('click', function () { cancelJoinSearch(); startSingle(); });
     $('btn-test-menu').addEventListener('click', function () { cancelJoinSearch(); openTestMenu(); });
@@ -4996,6 +5065,17 @@
         { id: 'demo3', date: '2026-12-17T20:12:00+08:00', mode: '連線（客人）', rank: 4, net: -450, huCount: 1 }
       ]);
       $('records-overlay').classList.remove('hidden');
+      window.__demoReady = true; return;
+    }
+    if (demo === 'leaderboard') {
+      renderLeaderboard([
+        { name: '老婆', net: 1250, hu: 18, matches: 12 },
+        { name: '主人', net: 640, hu: 12, matches: 12 },
+        { name: '媽媽', net: -320, hu: 9, matches: 10 },
+        { name: '爸爸', net: -1570, hu: 6, matches: 11 },
+        { name: '阿伯', net: -2100, hu: 4, matches: 12 }
+      ]);
+      $('leaderboard-overlay').classList.remove('hidden');
       window.__demoReady = true; return;
     }
     if (demo === 'lobbyvq') {

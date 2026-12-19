@@ -1406,6 +1406,49 @@
     return { tiles: tiles, claimedIndex: -1 };
   }
 
+  /* 家人排行榜（20261219-35）：依名字累計，AI 也記；名字一樣算在一起。
+     entries: [{name, net, hu, matches}]；results: [{name, net, hu}] 一場四家。
+     同一場同名（例如兩個 AI 同名）先合併再累計，場次只加 1。回傳依輸贏排序的新陣列，不改原陣列。 */
+  function normalizeLeaderboard(entries) {
+    var out = [], seen = {};
+    (Array.isArray(entries) ? entries : []).forEach(function (e) {
+      if (!e) return;
+      var name = String(e.name || '').trim();
+      if (!name) return;
+      var row = seen[name];
+      if (!row) { row = seen[name] = { name: name, net: 0, hu: 0, matches: 0 }; out.push(row); }
+      row.net += Number(e.net) || 0;
+      row.hu += Math.max(0, Number(e.hu) || 0);
+      row.matches += Math.max(0, Number(e.matches) || 0);
+    });
+    return out.sort(function (a, b) {
+      return b.net - a.net || b.hu - a.hu || b.matches - a.matches;
+    });
+  }
+  function leaderboardApply(entries, results) {
+    var merged = {}, order = [];
+    (Array.isArray(results) ? results : []).forEach(function (r) {
+      if (!r) return;
+      var name = String(r.name || '').trim();
+      if (!name) return;
+      if (!merged[name]) { merged[name] = { name: name, net: 0, hu: 0 }; order.push(name); }
+      merged[name].net += Number(r.net) || 0;
+      merged[name].hu += Math.max(0, Number(r.hu) || 0);
+    });
+    var next = normalizeLeaderboard(entries).map(function (e) {
+      return { name: e.name, net: e.net, hu: e.hu, matches: e.matches };
+    });
+    order.forEach(function (name) {
+      var row = null;
+      next.forEach(function (e) { if (e.name === name) row = e; });
+      if (!row) { row = { name: name, net: 0, hu: 0, matches: 0 }; next.push(row); }
+      row.net += merged[name].net;
+      row.hu += merged[name].hu;
+      row.matches += 1;
+    });
+    return normalizeLeaderboard(next);
+  }
+
   return {
     WINDS: WINDS, meldDisplayTiles: meldDisplayTiles, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
     countsOf: countsOf, sortTiles: sortTiles, isWinningHand: isWinningHand,
@@ -1442,6 +1485,7 @@
     speechShouldRetry: speechShouldRetry,
     normalizeAnnounceStyle: normalizeAnnounceStyle,
     announceParts: announceParts,
+    normalizeLeaderboard: normalizeLeaderboard, leaderboardApply: leaderboardApply,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,
     normalizeAvatarId: normalizeAvatarId, defaultAvatarForName: defaultAvatarForName
   };

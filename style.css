@@ -2050,3 +2050,74 @@ html,body{overflow-x:clip}
   #chat-panel-input{font-size:1.1rem!important;padding:11px 18px!important}
   #btn-send-chat-panel{padding:10px 24px;font-size:1.05rem}
 }
+
+/* ===== 家人排行榜（20261219-35）大字排名，AI 也記 ===== */
+.btn-leaderboard{background:linear-gradient(180deg,#ffd54f,#ffb300);color:#5d2c00;border-color:#fff3c4}
+.leaderboard-card h2{margin:0}
+.leaderboard-note{text-align:center;background:#123f2a;border:3px solid #d4a017;border-radius:22px;
+  color:#ffe082;padding:12px;font-size:1.25rem;font-weight:900;line-height:1.5}
+#leaderboard-list{display:flex;flex-direction:column;gap:9px;max-height:52dvh;overflow-y:auto;padding-right:2px}
+.leaderboard-row{display:flex;align-items:center;gap:12px;background:#fffdf4;border:2.5px solid #d9b26a;
+  border-radius:18px;padding:11px 14px;color:#4a2c14}
+.leaderboard-row.first{background:linear-gradient(180deg,#fff3c4,#ffe082);border-color:#d4a017}
+.leaderboard-rank{font-size:1.9rem;font-weight:900;min-width:44px;text-align:center}
+.leaderboard-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.leaderboard-name{font-size:1.55rem;font-weight:900;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.leaderboard-sub{font-size:1.05rem;font-weight:900;color:#6d3b12}
+.leaderboard-net{font-size:1.5rem;font-weight:900;white-space:nowrap}
+.leaderboard-net.plus{color:#2e7d32}.leaderboard-net.minus{color:#c62828}
+/* 首頁加排行榜按鈕後仍一屏：直向再壓縮標題/卡片間距（按鈕仍大顆好按） */
+@media (orientation:portrait) and (max-height:920px){
+  #home{gap:2px;padding-top:2px}
+  #home-cat svg{width:40px;height:40px}
+  h1.title{font-size:1.5rem}
+  .subtitle{font-size:.6rem}
+  #home .home-card{gap:4px;padding:8px 12px}
+  #home .home-card .btn{padding:6px 10px;font-size:.98rem}
+  #home .home-row .btn{padding:5px 4px;font-size:.92rem}
+  #home .btn-leaderboard{padding:7px 10px;font-size:1.08rem}
+  #selected-avatar-preview .avatar{width:32px;height:32px}
+  #home .toggles{gap:4px}
+  #home .toggles .small-btn{padding:3px 7px;font-size:.78rem}
+  #home .btn-sound-test{padding:7px!important;font-size:1.08rem!important}
+  #home .audio-status{font-size:.82rem;padding:4px 8px;line-height:1.25}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #home .home-card{gap:3px;padding:6px 12px}
+  #home .home-card .btn{padding:5px 10px;font-size:.92rem}
+  #home .btn-leaderboard{padding:5px 10px}
+}
+.leaderboard-sub{white-space:nowrap}
+@media (orientation:landscape) and (max-height:520px){
+  #home{padding:2px 10px}
+  #home .home-card{gap:3px;padding:6px 12px}
+  #home .home-card label{font-size:.74rem}
+  #home .nickname-row{margin-top:1px}
+  #btn-avatar-select{padding:2px 8px}
+  #selected-avatar-preview .avatar{width:26px;height:26px}
+  #nickname{height:34px;min-height:34px;padding:3px 10px;font-size:1rem}
+  #match-length{height:30px;min-height:30px;padding:2px 8px;font-size:.92rem}
+  #home .money-settings{padding:4px 10px}
+  #home .money-settings-title{font-size:.82rem;margin-bottom:1px}
+  #home .money-input-row{margin-top:2px}
+  #home .money-input-row input{height:28px;min-height:28px;padding:1px 6px;font-size:1rem}
+  #home .home-card .btn{padding:4px 10px;font-size:.9rem}
+  #home .home-row .btn{padding:4px 2px;font-size:.88rem}
+  #home .toggles{gap:4px}
+  #home .toggles .small-btn{padding:2px 6px;font-size:.74rem}
+  #home .btn-sound-test{padding:5px!important;font-size:.95rem!important}
+  #home .audio-status{display:none}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #home .home-card{gap:2px;padding:5px 12px}
+  #home .home-card .btn{padding:3px 10px;font-size:.86rem}
+  #home .btn-sound-test{padding:4px!important;font-size:.9rem!important}
+  #nickname{height:30px;min-height:30px}
+  #match-length{height:27px;min-height:27px}
+  #home .money-input-row input{height:25px;min-height:25px}
+  #home .toggles .small-btn{padding:1px 6px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #match-length{height:31px;min-height:31px;line-height:1.2}
+  #home .money-input-row input{height:23px;min-height:23px}
+}
