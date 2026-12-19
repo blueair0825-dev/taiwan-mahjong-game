@@ -65,7 +65,8 @@
     voice: {
       on: false, muted: false, stream: null, rawStream: null, sid: null, peers: {},
       // 按住說話模式（家人坐太近防回音尖叫）：記住上次選擇
-      mode: localStorage.getItem('catmj-voice-mode') === 'ptt' ? 'ptt' : 'free',
+      // 預設自由聊天；舊版記住的按住說話不沿用（新版記憶 key）
+      mode: localStorage.getItem('catmj-voice-mode-v2') === 'ptt' ? 'ptt' : 'free',
       pttHeld: false,
       // 回授保護：偵測尖叫自動降遠端音量/麥克風增益並短暫不收音
       micGainNode: null, micGain: 0.6, remoteVolume: 1,
@@ -1549,6 +1550,10 @@
       var p = v.players[pair[1]];
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
       $(pair[0]).title = '點看' + p.name + '的門前牌';
+      // 棄牌越多牌自動縮小換行，完整顯示不被切掉（密度分級見 style.css）
+      var n = p.discards.length;
+      $(pair[0]).dataset.count = n;
+      $(pair[0]).dataset.density = n >= 16 ? 'xmany' : (n >= 10 ? 'many' : 'normal');
       setHTMLIfChanged($(pair[0]), p.discards.map(function (t, i) {
         var isLast = v.lastDiscard && v.lastDiscard.from === pair[1] && i === p.discards.length - 1;
         return tileHTML(t, 'sz-pool' + (isLast ? ' last' : ''));
@@ -3133,7 +3138,7 @@
     var counts = voiceCounts();
     var peerSig = Object.keys(v.peers).sort().map(function (id) {
       var p = v.peers[id];
-      return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p);
+      return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
     var sig = [state.mode, v.on, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
       v.audioBlocked, peerSig].join('|');
@@ -3156,7 +3161,8 @@
             var p = v.peers[id], st = peerVoiceStatus(p);
             return '<span class="voice-peer' + (st === '已連通' ? ' ok' :
               st.indexOf('連不上') === 0 ? ' bad' : ' warn') + '">' +
-              esc(peerDisplayName(p)) + '：' + st + '</span>';
+              esc(peerDisplayName(p)) + '：' + st +
+              (st === '已連通' && p.connLabel ? '（' + p.connLabel + '）' : '') + '</span>';
           }).join('') + '</span>';
         }
         if (v.on && v.audioBlocked)
@@ -3282,7 +3288,7 @@
       if (peer.audio) peer.audio.volume = v.remoteVolume;
     });
   }
-  // 麥克風處理鏈：原始麥克風 -> 高通濾波 -> 增益降低 -> 壓縮 -> 送出串流。
+  // 麥克風處理鏈：原始麥克風 -> 高通濾波 -> 增益降低 -> 送出串流（低延遲，無壓縮器）。
   // 增益降到約六成，家人坐太近時比較不容易回授尖叫；失敗就用原始串流。
   function processMicStream(rawStream) {
     var v = state.voice;
@@ -3295,12 +3301,10 @@
       var highpass = AC.createBiquadFilter();
       highpass.type = 'highpass'; highpass.frequency.value = 90;
       var gain = AC.createGain(); gain.gain.value = v.micGain;
-      var comp = AC.createDynamicsCompressor();
-      comp.threshold.value = -24; comp.ratio.value = 8;
-      comp.attack.value = 0.003; comp.release.value = 0.18;
       var dest = AC.createMediaStreamDestination();
+      // 低延遲：拿掉壓縮器（會增加處理延遲），只留高通＋增益
       source.connect(highpass); highpass.connect(gain);
-      gain.connect(comp); comp.connect(dest);
+      gain.connect(dest);
       v.micGainNode = gain;
       v.micSourceNode = source;
       return dest.stream;
@@ -3309,7 +3313,7 @@
   function setVoiceMode(mode) {
     var v = state.voice;
     v.mode = MJ.normalizeVoiceMode(mode);
-    try { localStorage.setItem('catmj-voice-mode', v.mode); } catch (e) {}
+    try { localStorage.setItem('catmj-voice-mode-v2', v.mode); } catch (e) {}
     v.pttHeld = false;
     applyMicState();
     v.uiSig = ''; updateVoiceUI();
@@ -3535,6 +3539,27 @@
           })) makeVoiceOffer(peer);
         } else if (now - (peer.createdAt || now) > 12000) requestVoiceRestart(peer);
       }
+      // 連線方式（直連/中繼）顯示：同 WiFi 應該直連，走中繼會比較慢
+      if (st === 'connected' && pc.getStats && now - (peer.statsAt || 0) > 5000) {
+        peer.statsAt = now;
+        pc.getStats().then(function (stats) {
+          var pair = null, cands = {};
+          stats.forEach(function (r) {
+            if (r.type === 'candidate-pair' && (r.selected || r.state === 'succeeded') &&
+                (!pair || r.selected)) pair = r;
+            if (r.type === 'local-candidate' || r.type === 'remote-candidate') cands[r.id] = r;
+          });
+          if (pair) {
+            var label = MJ.voiceConnLabel(
+              cands[pair.localCandidateId] && cands[pair.localCandidateId].candidateType,
+              cands[pair.remoteCandidateId] && cands[pair.remoteCandidateId].candidateType);
+            if (label && label !== peer.connLabel) {
+              peer.connLabel = label;
+              state.voice.uiSig = ''; updateVoiceUI();
+            }
+          }
+        }).catch(function () {});
+      }
       // 對方很久沒 hello 又沒連通，多半已離開語音，清掉避免假狀態
       if (st !== 'connected' && peer.lastHelloAt && now - peer.lastHelloAt > 20000)
         closeVoicePeer(id);
@@ -3559,10 +3584,22 @@
       restartAttempts: 0, recreations: 0, restarting: false, restartTimer: null,
       disconnectTimer: null, disconnectSince: null, gaveUp: false, gaveUpUntil: 0,
       trackMuted: false, trackMutedSince: null, playPending: false, audioRetryAt: 0,
-      lastRestartRequestAt: 0, lastIceError: null
+      lastRestartRequestAt: 0, lastIceError: null, connLabel: ''
     };
     v.peers[remoteId] = peer;
-    if (v.stream) v.stream.getTracks().forEach(function (track) { pc.addTrack(track, v.stream); });
+    if (v.stream) v.stream.getTracks().forEach(function (track) {
+      try { track.contentHint = 'speech'; } catch (e) {}
+      var sender = pc.addTrack(track, v.stream);
+      try {
+        var params = sender.getParameters();
+        if (params.encodings && params.encodings[0]) {
+          params.encodings[0].maxBitrate = 32000;
+          params.encodings[0].priority = 'high';
+          params.encodings[0].networkPriority = 'high';
+          sender.setParameters(params).catch(function () {});
+        }
+      } catch (e) {}
+    });
     pc.onicecandidate = function (ev) {
       if (ev.candidate) publishVoice({ kind: 'ice', to: remoteId, candidate: ev.candidate.toJSON() });
     };
@@ -3570,6 +3607,13 @@
       peer.lastIceError = (ev && (ev.errorText || ev.errorCode)) || 'ice-error';
     };
     pc.ontrack = function (ev) {
+      // 低延遲：播放緩衝縮到最小（Chrome 支援，Safari 自動忽略）
+      try {
+        if (ev.receiver) {
+          if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 0;
+          if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0;
+        }
+      } catch (e) {}
       peer.remoteStream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
       peer.trackMuted = !!(ev.track && ev.track.muted);
       peer.trackMutedSince = peer.trackMuted ? Date.now() : null;
@@ -3645,6 +3689,7 @@
         await peer.pc.setLocalDescription({ type: 'rollback' });
       if (peer.pc.signalingState !== 'stable') { peer.makingOffer = false; return; }
       var offer = await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+      offer = { type: offer.type, sdp: MJ.voiceLowLatencySdp(offer.sdp) };
       await peer.pc.setLocalDescription(offer);
       peer.lastOfferAt = Date.now();
       publishVoice({ kind: 'offer', to: peer.id, sdp: peer.pc.localDescription });
@@ -3718,6 +3763,7 @@
         await p2.pc.setRemoteDescription(msg.sdp);
         await flushPendingIce(p2);
         var answer = await p2.pc.createAnswer();
+        answer = { type: answer.type, sdp: MJ.voiceLowLatencySdp(answer.sdp) };
         await p2.pc.setLocalDescription(answer);
         publishVoice({ kind: 'answer', to: msg.from, sdp: p2.pc.localDescription });
       } catch (e) { scheduleVoiceRestart(p2); }
@@ -4246,6 +4292,18 @@
       g.prevailingWind = 1; g.roundStartDealer = 0; g.dealer = 2; g.dealerStreak = 1;
       g.current = 2; g.phase = 'discard'; g.drawnTile = null;
       g.event('start', 2, null, g.roundLabel() + '・老婆 做莊');
+      state.view = g.viewFor(0); state.view.matchId = state.matchId;
+      render();
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'pools20') {
+      // 每家 20 張棄牌：驗證左右家棄牌池自動縮小完整顯示、不被切掉
+      g.players.forEach(function (p, s) {
+        p.discards = [];
+        for (var i = 0; i < 20; i++) p.discards.push((s * 7 + i * 3) % 34);
+      });
+      g.current = 0; g.phase = 'discard'; g.drawnTile = null;
       state.view = g.viewFor(0); state.view.matchId = state.matchId;
       render();
       window.__demoReady = true;

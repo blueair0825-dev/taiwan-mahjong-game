@@ -562,6 +562,35 @@
     return { trigger: trigger, streak: streak, volume: volume, micGain: micGain };
   }
 
+  /* ---------- 語音低延遲（純函式，app.js 執行） ----------
+     同 WiFi 還延遲約 2 秒，多半是播放緩衝太大或走了中繼。
+     Opus 改小封包（ptime 10ms）、關 DTX（避免開頭被吃掉/緩衝）、
+     開 FEC 抗遺失；連線方式由 ICE 選到的候選類型判定直連/中繼。 */
+  function voiceLowLatencySdp(sdp) {
+    if (!sdp || typeof sdp !== 'string') return sdp;
+    return sdp.replace(/a=fmtp:(\d+) ([^\r\n]*)/g, function (line, pt, params) {
+      // 只改 opus 的 fmtp（同段有 rtpmap opus 才算，這裡用參數特徵判斷：
+      // opus fmtp 含 minptime/useinbandfec/stereo 之一）
+      if (!/(minptime|useinbandfec|stereo|usedtx|maxaveragebitrate)/.test(params)) return line;
+      var map = {};
+      params.split(';').forEach(function (kv) {
+        var i = kv.indexOf('=');
+        if (i > 0) map[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
+      });
+      map.minptime = '10'; map.ptime = '10';
+      map.maxaveragebitrate = '32000';
+      map.useinbandfec = '1'; map.usedtx = '0'; map.stereo = '0';
+      var out = Object.keys(map).map(function (k) { return k + '=' + map[k]; }).join(';');
+      return 'a=fmtp:' + pt + ' ' + out;
+    });
+  }
+  // ICE 選到的候選類型 -> 白話連線方式（relay=中繼，其餘直連）
+  function voiceConnLabel(localType, remoteType) {
+    if (!localType && !remoteType) return '';
+    if (localType === 'relay' || remoteType === 'relay') return '中繼';
+    return '直連';
+  }
+
   /* ---------- 語音播報看門狗（純判定，app.js 執行） ----------
      Chrome speechSynthesis 已知會無聲卡住（speaking 卻沒聲音、onend
      不觸發），使用者得一直開關播報才恢復。播報超過預估時間就 cancel
@@ -1286,6 +1315,8 @@
     normalizeVoiceMode: normalizeVoiceMode,
     voiceMicEnabled: voiceMicEnabled,
     voiceFeedbackGuard: voiceFeedbackGuard,
+    voiceLowLatencySdp: voiceLowLatencySdp,
+    voiceConnLabel: voiceConnLabel,
     speechWatchdogMs: speechWatchdogMs,
     speechShouldRetry: speechShouldRetry,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,

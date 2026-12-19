@@ -1722,3 +1722,29 @@ html,body{overflow-x:clip}
   #voice-bar-game .voice-btn.voice-ptt{flex:1 1 auto;min-width:150px;min-height:50px;
     font-size:1.05rem;padding:11px 18px}
 }
+
+/* ===== 棄牌池自動縮小（20261219-23）：張數多時縮小換行完整顯示，不被切掉 =====
+   密度由 app.js 依張數設定：normal <10、many 10-15、xmany >=16。
+   左右家池同時放寬一點借用中央空間，牌縮小後每列更多張、列數不爆高。 */
+.pool{min-height:0}
+.pool[data-density="many"]{gap:1px}
+.pool[data-density="xmany"]{gap:1px}
+.pool[data-density="many"] .tile.sz-pool{width:17px;height:24px;font-size:10px}
+.pool[data-density="xmany"] .tile.sz-pool{width:15px;height:21px;font-size:9px}
+.pool-left[data-density="many"],.pool-right[data-density="many"]{max-width:132px}
+.pool-left[data-density="xmany"],.pool-right[data-density="xmany"]{max-width:132px}
+@media (orientation:portrait) and (max-width:600px){
+  .pool[data-density="many"] .tile.sz-pool{width:15px;height:21px;font-size:9.5px}
+  .pool[data-density="xmany"] .tile.sz-pool{width:13.5px;height:19px;font-size:8.5px}
+  .pool-left[data-density="many"],.pool-right[data-density="many"]{max-width:82px}
+  .pool-left[data-density="xmany"],.pool-right[data-density="xmany"]{max-width:82px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .pool[data-density="many"] .tile.sz-pool{width:15px;height:21px;font-size:9.5px}
+  .pool[data-density="xmany"] .tile.sz-pool{width:13px;height:18.5px;font-size:8.5px}
+  .pool-left[data-density="many"],.pool-right[data-density="many"]{max-width:118px}
+  .pool-left[data-density="xmany"],.pool-right[data-density="xmany"]{max-width:118px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .pool[data-density="xmany"] .tile.sz-pool{width:12px;height:17px;font-size:8px}
+}
