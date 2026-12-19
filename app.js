@@ -237,21 +237,47 @@
       return !!(AC && AC.state === 'running');
     }).catch(function () { updateAudioStatus(); return false; });
   }
-  function ensureAudio() {
+  var audioRebuilds = 0;
+  function createAudioContext() {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return false;
+    AC = new Ctx();
+    masterGain = AC.createGain(); masterGain.gain.value = 0.95; masterGain.connect(AC.destination);
+    musicGain = AC.createGain(); musicGain.gain.value = bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN;
+    musicGain.connect(masterGain);
+    heartbeatBus = null; heartbeatDuckUntil = 0; nextNoteTime = 0;
+    var ctx = AC;
+    if (AC.addEventListener) AC.addEventListener('statechange', function () {
+      if (AC !== ctx) return; // 舊 context 的事件不要干擾新的
+      if (AC.state === 'running') { restoreMusicGain(); if (state.musicOn) startBGM(true); }
+      updateAudioStatus();
+    });
+    return true;
+  }
+  function rebuildAudioContext() {
+    // iOS 上 context 可能卡在 interrupted/suspended 且 resume() 永遠不成功
+    // （開麥通話、切背景後常見），整個 WebAudio 就全死。手勢當下直接關掉重建，
+    // 新 context 在手勢內建立＋resume，最有機會真的出聲。
+    var old = AC;
+    AC = null; masterGain = null; musicGain = null; heartbeatBus = null;
+    stopBGM();
+    if (old && old.close) { try { old.close(); } catch (e) {} }
+    audioRebuilds++;
+    return createAudioContext();
+  }
+  function ensureAudio(forceRebuildIfStuck) {
     setAudioSessionType();
+    if (AC && AC.state !== 'running' &&
+        (forceRebuildIfStuck || AC.state === 'interrupted' || AC.state === 'closed')) {
+      try { rebuildAudioContext(); } catch (e) { AC = null; }
+    }
     if (AC) { startAudioWatchdog(); return resumeAudio(); }
     try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) { updateAudioStatus('這個瀏覽器不支援遊戲聲音，請換 Chrome 或 Safari 試試'); return Promise.resolve(false); }
-      AC = new Ctx();
-      masterGain = AC.createGain(); masterGain.gain.value = 0.95; masterGain.connect(AC.destination);
-      musicGain = AC.createGain(); musicGain.gain.value = bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN;
-      musicGain.connect(masterGain);
+      if (!createAudioContext()) {
+        updateAudioStatus('這個瀏覽器不支援遊戲聲音，請換 Chrome 或 Safari 試試');
+        return Promise.resolve(false);
+      }
       startAudioWatchdog();
-      if (AC.addEventListener) AC.addEventListener('statechange', function () {
-        if (AC.state === 'running') { restoreMusicGain(); if (state.musicOn) startBGM(true); }
-        updateAudioStatus();
-      });
       return resumeAudio();
     } catch (e) {
       AC = null; masterGain = null; musicGain = null;
@@ -259,21 +285,39 @@
       return Promise.resolve(false);
     }
   }
+  var lastTestSound = null;
   function playConfirmSound() {
     if (!AC) return;
-    var t = AC.currentTime + 0.03;
-    [784, 1046, 1318].forEach(function (f, i) { tone(f, t + i * 0.11, 0.24, 'triangle', 0.34); });
+    // 同步排程（呼叫端在手勢當下呼叫）：iOS 需要在手勢內建立/喚醒並播放，
+    // 排在 resume() 的 .then 之後可能失去手勢授權而沒聲。
+    // 直達 destination 繞過 masterGain，排除 gain 被壓低的因素；音量加大。
+    var dest = AC.createGain(); dest.gain.value = 0.9; dest.connect(AC.destination);
+    var t = AC.currentTime + 0.02;
+    // 明顯叮咚：高音叮＋低音咚，各疊泛音，手機喇叭聽得清楚
+    [[1046, 0], [784, 0.22]].forEach(function (n) {
+      tone(n[0], t + n[1], 0.38, 'sine', 0.65, dest);
+      tone(n[0] * 2, t + n[1], 0.25, 'sine', 0.22, dest);
+    });
+    lastTestSound = { at: Date.now(), state: AC.state, currentTime: AC.currentTime };
   }
   function testSound() {
     audioStatusOverride = '';
-    ensureAudio().then(function (running) {
+    var p = ensureAudio(true); // 手勢當下同步建立/resume；舊 context 卡住就直接重建
+    if (!AC) {
+      updateAudioStatus('聲音開啟失敗：這個瀏覽器不支援遊戲聲音，請換 Chrome 或 Safari 試試');
+      return;
+    }
+    // 不等 resume 的 Promise：立刻在手勢內排叮咚聲（context 若還 suspended，
+    // currentTime 凍結，resume 成功後會馬上播出來）。
+    restoreMusicGain();
+    playConfirmSound(); // 不受音樂/音效開關影響，專門確認裝置聽不聽得到
+    p.then(function (running) {
       if (!running || !AC) {
-        updateAudioStatus('聲音還沒開啟：請再點一次「測試聲音」，並確認手機媒體音量有開');
+        updateAudioStatus('聲音還沒開啟（狀態：' + (AC ? AC.state : '無') +
+          '）：請再點一次「測試聲音」，並確認手機媒體音量有開');
         return;
       }
-      restoreMusicGain();
       if (state.musicOn) startBGM(true);
-      playConfirmSound(); // 不受音樂/音效開關影響，專門確認裝置聽不聽得到
       updateAudioStatus('聲音已開啟：有聽到叮咚聲就正常。沒聽到請檢查 iPhone 側邊靜音開關與媒體音量' +
         (!state.musicOn || !state.sfxOn ? '；另外目前' + (!state.musicOn ? '音樂' : '') +
           (!state.musicOn && !state.sfxOn ? '和' : '') + (!state.sfxOn ? '音效' : '') + '是關的' : ''));
@@ -282,11 +326,14 @@
   }
   var audioWatchdogTimer = null;
   function setAudioSessionType() {
-    // iOS Safari 17+：語音通話時要 play-and-record，離開語音切回 playback，
+    // iOS Safari 17+：語音通話時要 play-and-record，離開語音切回 auto，
     // 不然 WebAudio 可能被系統留在通話音訊路徑、變得很小聲或被中斷。
     try {
       if (navigator.audioSession)
-        navigator.audioSession.type = (state.voice && state.voice.on) ? 'play-and-record' : 'playback';
+        // 注意：'playback' 在 iPhone 會受側邊靜音開關影響，靜音開著就完全沒聲
+        // （語音通話 play-and-record 不受影響，所以會變成聊天有聲、遊戲沒聲）。
+        // 非通話時用 'auto' 交給系統，不要用 'playback'。
+        navigator.audioSession.type = (state.voice && state.voice.on) ? 'play-and-record' : 'auto';
     } catch (e) {}
   }
   function audioWatchdogTick() {
@@ -445,8 +492,10 @@
     localStorage.setItem('catmj-music', state.musicOn ? '1' : '0');
     audioStatusOverride = '';
     if (!state.musicOn) stopBGM();
-    ensureAudio().then(function (running) {
-      if (state.musicOn && running) { startBGM(true); playConfirmSound(); }
+    var pm = ensureAudio();
+    if (state.musicOn && AC) playConfirmSound(); // 手勢當下同步播
+    pm.then(function (running) {
+      if (state.musicOn && running) startBGM(true);
       updateAudioStatus();
     });
     refreshToggles(); updateAudioStatus();
@@ -455,10 +504,9 @@
     state.sfxOn = !state.sfxOn;
     localStorage.setItem('catmj-sfx', state.sfxOn ? '1' : '0');
     audioStatusOverride = '';
-    ensureAudio().then(function (running) {
-      if (state.sfxOn && running) playConfirmSound();
-      updateAudioStatus();
-    });
+    var ps = ensureAudio();
+    if (state.sfxOn && AC) playConfirmSound(); // 手勢當下同步播
+    ps.then(function () { updateAudioStatus(); });
     refreshToggles(); updateAudioStatus();
   }
 
@@ -3242,7 +3290,7 @@
     v.micGainNode = null;
     try {
       ensureAudio();
-      if (!AC || !AC.createMediaStreamDestination) return rawStream;
+      if (!AC || AC.state !== 'running' || !AC.createMediaStreamDestination) return rawStream; // context 沒在跑時處理鏈會送出靜音，退回原始串流
       var source = AC.createMediaStreamSource(rawStream);
       var highpass = AC.createBiquadFilter();
       highpass.type = 'highpass'; highpass.frequency.value = 90;
@@ -3709,9 +3757,7 @@
     if (micReacquiring || !v.on) return;
     micReacquiring = true;
     try {
-      var raw = await navigator.mediaDevices.getUserMedia({
-        audio: MJ.voiceMicConstraints(), video: false
-      });
+      var raw = await getMicStream();
       if (!v.on) { raw.getTracks().forEach(function (t) { t.stop(); }); return; }
       var old = v.stream, oldRaw = v.rawStream;
       var stream = processMicStream(raw);
@@ -3754,6 +3800,25 @@
     window.addEventListener('pageshow', recover);
     window.addEventListener('online', recover);
   }
+  // 麥克風三段退回：進階約束被某些瀏覽器拒絕（Overconstrained/TypeError）
+  // 時自動退回基本約束、再退回 audio:true，不要直接開不起來。
+  // 權限被拒（NotAllowed）不重試，避免一直跳權限視窗。
+  async function getMicStream() {
+    var attempts = [
+      { audio: MJ.voiceMicConstraints(), video: false },
+      { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false },
+      { audio: true, video: false }
+    ];
+    var lastErr = null;
+    for (var i = 0; i < attempts.length; i++) {
+      try { return await navigator.mediaDevices.getUserMedia(attempts[i]); }
+      catch (err) {
+        lastErr = err;
+        if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) throw err;
+      }
+    }
+    throw lastErr;
+  }
   async function enableVoice() {
     var v = state.voice;
     if (v.on) return;
@@ -3770,17 +3835,15 @@
     unlockAudioPlayback();
     var stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: MJ.voiceMicConstraints(), video: false
-      });
+      stream = await getMicStream();
     } catch (err) {
       var name = err && err.name;
       if (name === 'NotAllowedError' || name === 'SecurityError')
         v.note = '麥克風權限被拒絕，請在瀏覽器設定允許這個網站使用麥克風後再按一次開啟語音';
       else if (name === 'NotFoundError' || name === 'OverconstrainedError')
-        v.note = '找不到麥克風，請確認裝置有麥克風後再試一次';
+        v.note = '找不到麥克風（' + name + '），請確認裝置有麥克風後再試一次';
       else
-        v.note = '麥克風開啟失敗，先用文字聊天也可以';
+        v.note = '麥克風開啟失敗（' + (name || '未知錯誤') + '），請再按一次開啟語音；還是不行請重新整理頁面再試';
       v.uiSig = ''; updateVoiceUI();
       toast('語音沒有開啟，遊戲可以照常玩');
       return;
@@ -3848,6 +3911,7 @@
       musicGain: musicGain ? musicGain.gain.value : null,
       bgmDucked: bgmDucked, watchdog: !!audioWatchdogTimer,
       audioSession: (navigator.audioSession && navigator.audioSession.type) || null,
+      lastTestSound: lastTestSound, audioRebuilds: audioRebuilds,
       status: $('audio-status') ? $('audio-status').textContent : ''
     };
   };
