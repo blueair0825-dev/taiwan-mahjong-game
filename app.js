@@ -67,6 +67,7 @@
     musicOn: localStorage.getItem('catmj-music') !== '0',
     sfxOn: localStorage.getItem('catmj-sfx') !== '0',
     announceOn: localStorage.getItem('catmj-announce') !== '0',
+    announceStyle: MJ.normalizeAnnounceStyle(localStorage.getItem('catmj-announce-style')), // 播報方式：name 名稱加動作 / tile 只喊牌名
     zoomOn: localStorage.getItem('catmj-discard-zoom') !== '0',
     moneySettings: null, roomMoney: null, // 金額設定：底/一台（預設50/20），每人初始1000元
     voice: {
@@ -554,6 +555,7 @@
       el.textContent = x[2] + '：' + (x[1] ? '開' : '關');
       el.classList.toggle('off', !x[1]);
     });
+    if (typeof refreshAnnounceStyle === 'function') refreshAnnounceStyle();
   }
   function toggleMusic() {
     state.musicOn = !state.musicOn;
@@ -649,7 +651,8 @@
     unlocked: false, speaking: false, speakStartedAt: 0, queue: [], pending: [],
     prevDiscards: null, prevMeldCount: 0, discardSeq: 0, meldSeq: 0,
     lastTurnKey: null, lastHandKey: null, voice: null,
-    utteranceSeq: 0, currentId: 0, watchdogTimer: null, resumeTimer: null, resumeCount: 0
+    utteranceSeq: 0, currentId: 0, watchdogTimer: null, resumeTimer: null, resumeCount: 0,
+    partTimer: null, lastEventKey: null
   };
   function spokenTileName(t) {
     if (t < 27) return MJ.tileName(t); // 一萬..九萬 / 一筒..九筒 / 一條..九條
@@ -699,19 +702,32 @@
       }
     }, 4000);
   }
-  function speakNow(item, isRetry) {
+  function speakNow(item, isRetry, partIdx) {
+    partIdx = partIdx || 0;
+    var part = item.parts ? item.parts[partIdx] : null;
+    if (item.parts && !part) { ann.speaking = false; var nx = ann.queue.shift(); if (nx) speakNow(nx); return; }
     var id = ++ann.utteranceSeq;
     ann.currentId = id;
     ann.speaking = true; ann.speakStartedAt = Date.now();
     var u;
-    try { u = new window.SpeechSynthesisUtterance(item.text); }
+    try { u = new window.SpeechSynthesisUtterance(part ? part.text : item.text); }
     catch (e) { ann.speaking = false; return; }
-    u.lang = 'zh-TW'; u.rate = item.rate || 1.15; u.pitch = 1; u.volume = 1;
+    u.lang = 'zh-TW'; u.rate = (part && part.rate) || item.rate || 1.15; u.pitch = 1; u.volume = 1;
     pickZhVoice();
     if (ann.voice) { try { u.voice = ann.voice; } catch (e) { ann.voice = null; } }
     var finish = function () {
       if (ann.currentId !== id) return; // 已被取消/取代，舊事件不理
       clearTimeout(ann.watchdogTimer);
+      // 名稱加動作：唸完名字間隔 0.5 秒再唸動作（delayBeforeMs）
+      if (item.parts && partIdx + 1 < item.parts.length) {
+        var delay = item.parts[partIdx + 1].delayBeforeMs || 0;
+        ann.speaking = true; ann.speakStartedAt = Date.now();
+        clearTimeout(ann.partTimer);
+        ann.partTimer = setTimeout(function () {
+          if (ann.currentId === id) speakNow(item, false, partIdx + 1);
+        }, delay);
+        return;
+      }
       ann.speaking = false;
       var next = ann.queue.shift();
       if (next) speakNow(next);
@@ -724,7 +740,7 @@
       resumeSpeech();
       if (!isRetry && state.announceOn) {
         setTimeout(function () {
-          if (state.announceOn && !ann.speaking) speakNow(item, true);
+          if (state.announceOn && !ann.speaking) speakNow(item, true, partIdx);
           else if (state.announceOn) ann.queue = [item];
         }, 150);
       } else {
@@ -742,21 +758,21 @@
     clearTimeout(ann.watchdogTimer);
     ann.watchdogTimer = setTimeout(function () {
       if (ann.currentId === id && ann.speaking) retryOrFinish();
-    }, MJ.speechWatchdogMs(item.text, item.rate));
+    }, MJ.speechWatchdogMs(part ? part.text : item.text, (part && part.rate) || item.rate));
     resumeSpeech();
     try { window.speechSynthesis.speak(u); } catch (e) { retryOrFinish(); }
   }
   // 佇列最多排一句（新的取代排隊中的舊句），唸太久的直接取消，避免越唸越落後
-  function speak(text, kind) {
+  function speak(text, kind, parts) {
     if (!state.announceOn || !speechSupported()) return;
-    var item = { text: text, kind: kind, rate: kind === 'tile' ? 1.3 : 1.12 };
+    var item = { text: text, kind: kind, rate: kind === 'tile' ? 1.45 : 1.12, parts: parts || null };
     if (!ann.unlocked) { ann.pending = [item]; return; } // 解鎖前只留最新一句
     startSpeechKeepAlive();
     if (!ann.speaking) { speakNow(item); return; }
     if (Date.now() - ann.speakStartedAt > 1500) {
       ann.queue = [];
       ann.currentId = ++ann.utteranceSeq; // 讓舊 utterance 的 onend 失效
-      clearTimeout(ann.watchdogTimer);
+      clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
       try { window.speechSynthesis.cancel(); } catch (e) {}
       resumeSpeech();
       ann.speaking = false;
@@ -768,7 +784,7 @@
   function stopSpeech() {
     ann.queue = []; ann.pending = []; ann.speaking = false;
     ann.currentId = ++ann.utteranceSeq;
-    clearTimeout(ann.watchdogTimer);
+    clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
     if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
   }
   function unlockSpeech() {
@@ -788,14 +804,14 @@
       } catch (e) {}
     }
     var p = ann.pending; ann.pending = [];
-    if (p.length && state.announceOn) speak(p[p.length - 1].text, p[p.length - 1].kind);
+    if (p.length && state.announceOn) speak(p[p.length - 1].text, p[p.length - 1].kind, p[p.length - 1].parts);
   }
   // 測試/除錯用：播報狀態與手動觸發一句（不含牌局資訊）
   window.__speechDebug = function () {
     return {
       unlocked: ann.unlocked, speaking: ann.speaking, queue: ann.queue.length,
       voice: ann.voice ? (ann.voice.lang + ' ' + ann.voice.name) : null,
-      resumeCount: ann.resumeCount,
+      resumeCount: ann.resumeCount, style: state.announceStyle,
       synthSpeaking: speechSupported() ? !!window.speechSynthesis.speaking : null,
       synthPaused: speechSupported() ? !!window.speechSynthesis.paused : null
     };
@@ -813,12 +829,33 @@
       speak('語音播報開啟', 'turn');
     } else stopSpeech();
   }
+  // 依播報方式播報一個動作：name 名稱加動作（名字…間隔0.5秒…動作）/ tile 只喊牌名
+  function speakAction(name, action, tileId) {
+    var tileName = tileId != null ? spokenTileName(tileId) : '';
+    var parts = MJ.announceParts(state.announceStyle, name, action, tileName);
+    speak(parts.map(function (p) { return p.text; }).join(' '), 'tile', parts);
+  }
+  function refreshAnnounceStyle() {
+    [['announce-style-name', 'name'], ['announce-style-tile', 'tile']].forEach(function (x) {
+      var el = $(x[0]); if (!el) return;
+      var on = state.announceStyle === x[1];
+      el.classList.toggle('selected', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function setAnnounceStyle(style) {
+    state.announceStyle = MJ.normalizeAnnounceStyle(style);
+    localStorage.setItem('catmj-announce-style', state.announceStyle);
+    refreshAnnounceStyle();
+    ensureAudio(); unlockSpeech();
+    if (state.announceOn) { stopSpeech(); speakAction('主人', '打', 20); } // 試聽：主人…打三條 / 三條
+  }
   function resetAnnouncer() {
     hideDiscardZoom();
     cancelPeek(); state.peek.key = null;
     ann.prevDiscards = null; ann.prevMeldCount = 0;
     ann.discardSeq = 0; ann.meldSeq = 0;
-    ann.lastTurnKey = null; ann.lastHandKey = null;
+    ann.lastTurnKey = null; ann.lastHandKey = null; ann.lastEventKey = null;
   }
   // 從 view 差異偵測「有人打牌」與「換人」，單人/房主/客人共用；同一 view 重複 render 不重複播報
   function observeView(v) {
@@ -849,13 +886,32 @@
             var name = spokenTileName(now[i]);
             showBubble({ seat: seat, text: name }, { tile: true, tileId: now[i] });
             showDiscardZoom(seat, now[i], v.players[seat].name);
-            speak(name, 'tile');
+            speakAction(v.players[seat].name, '打', now[i]);
           }
         }
       }
       if (meldCount > ann.prevMeldCount) {
         ann.meldSeq += meldCount - ann.prevMeldCount;
         hideDiscardZoom(); // 有人吃碰槓：特寫提前結束，讓動作進行
+      }
+      // 吃碰槓胡播報：用 lastEvent 判定，同一事件只唸一次（meldCount/discardSeq 防重）
+      var ev = v.lastEvent;
+      if (ev && ev.seat != null && v.players[ev.seat] &&
+          ['chi', 'pong', 'kong', 'ankong', 'hu', 'flower'].indexOf(ev.type) >= 0) {
+        var evKey = handKey + '|' + ev.type + '|' + ev.seat + '|' + ev.tile + '|' +
+          meldCount + '|' + ann.discardSeq;
+        if (evKey !== ann.lastEventKey) {
+          ann.lastEventKey = evKey;
+          var evName = v.players[ev.seat].name;
+          if (ev.type === 'chi') speakAction(evName, '吃', ev.tile);
+          else if (ev.type === 'pong') speakAction(evName, '碰', ev.tile);
+          else if (ev.type === 'kong')
+            speakAction(evName, /加槓/.test(ev.text || '') ? '加槓' : '槓', ev.tile);
+          else if (ev.type === 'ankong') speakAction(evName, '暗槓', ev.tile);
+          else if (ev.type === 'flower') speakAction(evName, '補花', ev.tile);
+          else if (ev.type === 'hu')
+            speakAction(evName, /自摸/.test(ev.text || '') ? '自摸' : '胡了', null);
+        }
       }
       ann.prevDiscards = discards; ann.prevMeldCount = meldCount;
     }
@@ -2041,7 +2097,7 @@
     '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 維持阿伯、阿弟、阿姨原角色。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
     '大廳和對局中都可以按「開啟語音」邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以切換「按住說話」模式：平常麥克風關著，按住大按鈕才說話、放開就關；' +
-    '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。' +
+    '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。播報方式可在「☰ 選單」選「名稱加動作」（先唸名字、停一下再唸動作，如「主人…打三條」）或「只喊牌名」（快速喊「三條」），每個人自己選、會記住。' +
     '自己聽牌時，手牌上方會大字顯示「聽牌！聽哪幾張、各剩幾張」，名牌旁也有提示，只有自己看得到，不會洩漏給連線其他人（觀戰者看你的畫面時看得到）。' +
     '出牌方式：點手牌選牌（選中的牌會跳高放大），再按黃色「打出這張」才打出去，連點兩下不會打出，防誤觸。音樂、音效、語音播報、出牌特寫、代打、規則、離開都在右上角「☰ 選單」裡。' +
     '<b>觀戰</b>：加入房間時可選「👀 觀戰」，不佔座位，房間滿了或已經開始打也能進去看；大廳裡也能改成觀戰或上場（開局後不能換）。' +
@@ -4767,6 +4823,9 @@
     ['toggle-music', 'toggle-music-home'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
     ['toggle-sfx', 'toggle-sfx-home'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
     ['toggle-announce', 'toggle-announce-home'].forEach(function (id) { $(id).addEventListener('click', toggleAnnounce); });
+    $('announce-style-name').addEventListener('click', function () { setAnnounceStyle('name'); });
+    $('announce-style-tile').addEventListener('click', function () { setAnnounceStyle('tile'); });
+    refreshAnnounceStyle();
     ['toggle-zoom', 'toggle-zoom-home'].forEach(function (id) { $(id).addEventListener('click', toggleZoom); });
     function openChat() {
       state.chatOpen = true; state.unread = 0;

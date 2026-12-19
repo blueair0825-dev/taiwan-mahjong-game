@@ -694,6 +694,25 @@
     if (isRetry) return false;
     return error !== 'canceled' && error !== 'cancelled' && error !== 'interrupted';
   }
+  /* 播報方式（每人自己選、記在自己手機）：
+     name=名稱加動作（先唸名字、間隔 0.5 秒、再唸動作，語速加快）
+     tile=只喊牌名（打牌只快速喊牌名；吃碰槓胡喊動作＋牌名） */
+  function normalizeAnnounceStyle(style) {
+    return style === 'tile' ? 'tile' : 'name';
+  }
+  function announceParts(style, name, action, tileName) {
+    var act = String(action || '');
+    var tile = String(tileName || '');
+    var actionText = act + tile;
+    if (normalizeAnnounceStyle(style) === 'tile') {
+      if (act === '打') return [{ text: tile, rate: 1.55, delayBeforeMs: 0 }];
+      return [{ text: actionText, rate: 1.45, delayBeforeMs: 0 }];
+    }
+    var parts = [];
+    if (name) parts.push({ text: String(name), rate: 1.4, delayBeforeMs: 0 });
+    parts.push({ text: actionText, rate: 1.4, delayBeforeMs: name ? 500 : 0 });
+    return parts;
+  }
   function Game(opts) {
     opts = opts || {};
     var money = normalizeMoneySettings(opts.money || { base: opts.base, perTai: opts.perTai });
@@ -1416,6 +1435,8 @@
     voiceConnLabel: voiceConnLabel,
     speechWatchdogMs: speechWatchdogMs,
     speechShouldRetry: speechShouldRetry,
+    normalizeAnnounceStyle: normalizeAnnounceStyle,
+    announceParts: announceParts,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,
     normalizeAvatarId: normalizeAvatarId, defaultAvatarForName: defaultAvatarForName
   };
