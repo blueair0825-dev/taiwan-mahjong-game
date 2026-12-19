@@ -1775,3 +1775,14 @@ html,body{overflow-x:clip}
   #hand{padding-top:22px}
   #hand .tile.selected{transform:translateY(-12px) scale(1.14)}
 }
+
+/* ===== 左右家頭像完整顯示（20261219-27） =====
+   上家／下家頭像太貼上面、頭頂與外框會被切掉一點：
+   左右家欄位上方留白、頭像往下移，容器與 SVG 不裁切，
+   直向／橫向／電腦頭部都完整顯示，也不擋棄牌池。 */
+.side-opp{padding-top:10px;overflow:visible}
+.side-opp .avatar-wrap{flex:none;margin-top:2px;overflow:visible}
+.side-opp .avatar{display:block;overflow:visible}
+@media (orientation:landscape) and (max-height:520px){
+  .side-opp{padding-top:8px}
+}
