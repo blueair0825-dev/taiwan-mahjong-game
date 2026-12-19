@@ -252,6 +252,8 @@ h1.title .t2{color:#ff7043}
 .nameplate .wind.dealer{background:#f4a942;color:#5d3405}
 .nameplate.turn{outline:3px solid #ffd54f;box-shadow:0 0 16px #ffd54f}
 .tile{background:linear-gradient(180deg,#fffef8,#f3ead2);border:1.5px solid #cbb98d;border-bottom:4px solid #2e7d4f}
+.tile{overflow:hidden}
+.tile-sprite{position:absolute;inset:0;border-radius:inherit;background-image:var(--tiles-img);background-size:900% 500%;background-repeat:no-repeat}
 .tile.last{outline:3px solid #ffd54f}
 .tile.drawn{box-shadow:0 0 0 2.5px #ffd54f,0 0 16px rgba(255,213,79,.85)}
 #hand .tile.selected{outline:3px solid #ff7043}

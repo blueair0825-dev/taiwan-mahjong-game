@@ -3,6 +3,11 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var MJ = window.MJ;
+  /* 牌面 sprite 以 base64 data URI 內嵌在 tiles-data.js（上傳工具只接受文字檔），
+     啟動時寫入 CSS 變數供 .tile-sprite 使用，不依賴 tiles.jpg 檔案 */
+  if (window.TILES_DATA) {
+    document.documentElement.style.setProperty('--tiles-img', 'url("' + window.TILES_DATA + '")');
+  }
   var AI_NAMES = ['阿伯', '阿弟', '阿姨'];
   var QUICK = ['好牌！', '等我一下', '哈哈哈', '不要打我啦', '碰！', '快胡了喔'];
   var AI_LINES = ['這張我不要啦', '嘿嘿，我聽牌了喔', '好牌好牌！', '不要打我啦', '阿娘喂…', '穩住穩住', '這把我很有感覺喔'];
@@ -525,196 +530,12 @@
   }
 
   /* ---------------- tile faces ---------------- */
-  /* 經典傳統牌面（照使用者參考圖 SVG 重繪）：筒子黑/深綠圓環＋紅點綴，
-     條子黑色細竹節、萬子上黑下紅（伍萬）、風字黑色書法風、中紅、發黑、
-     白板黑色花邊框、花牌帶數字與花朵。線條略加粗，老人家看得清。 */
-  var TC = { ink: '#141414', green: '#123d24', red: '#c1272d' };
-  // 筒子小圓環：外環＋四瓣花心（參考圖的傳統筒紋）
-  function dotSVG(x, y, r, col) {
-    x = +x; y = +y; r = +r;
-    var petals = '';
-    for (var i = 0; i < 4; i++) {
-      var a = i * Math.PI / 2 + Math.PI / 4;
-      petals += '<circle cx="' + (x + Math.cos(a) * r * 0.42).toFixed(1) + '" cy="' + (y + Math.sin(a) * r * 0.42).toFixed(1) +
-        '" r="' + (r * 0.3).toFixed(1) + '" fill="none" stroke="' + col + '" stroke-width="' + (r * 0.16).toFixed(1) + '"/>';
-    }
-    return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="#fff" stroke="' + col +
-      '" stroke-width="' + (r * 0.34).toFixed(1) + '"/>' + petals +
-      '<circle cx="' + x + '" cy="' + y + '" r="' + (r * 0.2).toFixed(1) + '" fill="' + col + '"/>';
-  }
-  function pinFace(n) {
-    var K = TC.ink, G = TC.green, R = TC.red, out = '';
-    if (n === 1) {
-      // 一筒：大圓環花紋，中央紅色花心
-      out += '<circle cx="42" cy="56" r="37" fill="#fff" stroke="' + K + '" stroke-width="5.5"/>';
-      out += '<circle cx="42" cy="56" r="31" fill="none" stroke="' + K + '" stroke-width="2.2"/>';
-      for (var i = 0; i < 12; i++) {
-        var a = i * Math.PI / 6;
-        out += '<circle cx="' + (42 + Math.cos(a) * 24.5).toFixed(1) + '" cy="' + (56 + Math.sin(a) * 24.5).toFixed(1) +
-          '" r="5.6" fill="none" stroke="' + K + '" stroke-width="2.4"/>';
-      }
-      out += '<circle cx="42" cy="56" r="16" fill="#fff" stroke="' + K + '" stroke-width="2.6"/>';
-      out += dotSVG(42, 56, 12.5, R);
-      return out;
-    }
-    var L = {
-      2: [19, [[42, 28, K], [42, 84, G]]],
-      3: [17, [[23, 24, K], [42, 56, R], [61, 88, K]]],
-      4: [16.5, [[25, 29, K], [59, 29, K], [25, 83, K], [59, 83, G]]],
-      5: [15, [[23, 26, K], [61, 26, K], [42, 56, R], [23, 86, K], [61, 86, G]]],
-      6: [14, [[26, 21, K], [58, 21, K], [26, 56, R], [58, 56, R], [26, 90, R], [58, 90, R]]],
-      7: [13, [[17, 17, K], [34, 28, K], [51, 39, K], [27, 69, R], [57, 69, R], [27, 95, R], [57, 95, R]]],
-      8: [12.5, [[26, 17, K], [58, 17, K], [26, 43, K], [58, 43, K], [26, 69, K], [58, 69, K], [26, 95, K], [58, 95, K]]],
-      9: [12.5, [[19, 21, K], [42, 21, K], [65, 21, K], [19, 56, R], [42, 56, R], [65, 56, R], [19, 91, K], [42, 91, K], [65, 91, K]]]
-    }[n];
-    return L[1].map(function (p) { return dotSVG(p[0], p[1], n === 5 && p[2] === R ? 16.5 : L[0], p[2]); }).join('');
-  }
-  // 條子：黑色細竹節——一串小橢圓節段（參考圖樣式，線條略加粗）
-  function bambooSVG(x, y, w, h, col, angle) {
-    w = +w; h = +h;
-    var seg = Math.max(3, Math.round(h / 10)), cells = '';
-    for (var i = 0; i < seg; i++) {
-      var cy = -h / 2 + h * (i + 0.5) / seg, ch = h / seg;
-      cells += '<rect x="' + (-w / 2).toFixed(1) + '" y="' + (cy - ch / 2 + 0.8).toFixed(1) +
-        '" width="' + w + '" height="' + (ch - 1.6).toFixed(1) + '" rx="' + (w * 0.42).toFixed(1) +
-        '" fill="#fff" stroke="' + col + '" stroke-width="2.6"/>' +
-        '<circle cx="0" cy="' + cy.toFixed(1) + '" r="' + (w * 0.17).toFixed(1) + '" fill="' + col + '"/>';
-    }
-    return '<g transform="translate(' + x + ',' + y + ') rotate(' + (angle || 0) + ')">' + cells + '</g>';
-  }
-  function souFace(n) {
-    var K = TC.ink, G = TC.green, R = TC.red;
-    if (n === 1) {
-      // 一條鳥：黑色孔雀尾羽在上、紅色鳥身在下（照參考圖）
-      var tail = '';
-      for (var i = 0; i < 9; i++) {
-        var a = (-64 + i * 16) * Math.PI / 180;
-        var tx = 50 + Math.sin(a) * 30, ty = 40 - Math.cos(a) * 30;
-        tail += '<path d="M42 66 Q' + (42 + Math.sin(a) * 20).toFixed(1) + ' ' + (50 - Math.cos(a) * 16).toFixed(1) +
-          ' ' + tx.toFixed(1) + ' ' + ty.toFixed(1) + '" stroke="' + K + '" stroke-width="2.6" fill="none"/>' +
-          '<ellipse cx="' + tx.toFixed(1) + '" cy="' + ty.toFixed(1) + '" rx="5.2" ry="7" fill="none" stroke="' + K +
-          '" stroke-width="2.4" transform="rotate(' + (a * 180 / Math.PI).toFixed(0) + ' ' + tx.toFixed(1) + ' ' + ty.toFixed(1) + ')"/>' +
-          '<circle cx="' + tx.toFixed(1) + '" cy="' + ty.toFixed(1) + '" r="2" fill="' + K + '"/>';
-      }
-      return tail +
-        '<path d="M24 88 Q16 66 30 54 Q48 46 56 60 Q62 76 48 88 Q34 96 24 88Z" fill="#fff" stroke="' + R + '" stroke-width="3.4"/>' +
-        '<path d="M32 58 Q22 46 24 34" stroke="' + R + '" stroke-width="7" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="25" cy="30" r="7.5" fill="#fff" stroke="' + R + '" stroke-width="3.2"/>' +
-        '<circle cx="23" cy="28.5" r="1.9" fill="' + K + '"/>' +
-        '<path d="M18 31 L7 36 L18 40Z" fill="' + R + '"/>' +
-        '<path d="M25 23 Q21 14 15 12 M28 23 Q28 13 23 9" stroke="' + R + '" stroke-width="2.6" fill="none" stroke-linecap="round"/>' +
-        '<path d="M32 70 Q44 60 52 70 Q44 82 33 78Z" fill="none" stroke="' + R + '" stroke-width="3"/>' +
-        '<path d="M34 90 L32 103 M32 103 L25 107 M32 103 L39 107 M47 89 L50 102 M50 102 L43 106 M50 102 L57 106" stroke="' + R + '" stroke-width="3" fill="none" stroke-linecap="round"/>';
-    }
-    if (n === 8) {
-      // 八條 W+M 黑色竹節
-      var pts = [[13, 15], [29, 42], [42, 21], [55, 42], [71, 15], [13, 97], [29, 70], [42, 91], [55, 70], [71, 97]], out = '';
-      [[0, 1], [1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [8, 9]].forEach(function (s) {
-        var p = pts[s[0]], q = pts[s[1]], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-        var len = Math.hypot(q[0] - p[0], q[1] - p[1]) + 4;
-        var ang = Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI + 90;
-        out += bambooSVG(mx.toFixed(1), my.toFixed(1), 10.5, len.toFixed(1), K, ang.toFixed(1));
-      });
-      return out;
-    }
-    var cols3 = [19, 42, 65], L = {
-      2: [13, 42, [[42, 29, K], [42, 83, K]]],
-      3: [12.5, 38, [[42, 27, K], [24, 82, K], [60, 82, K]]],
-      4: [12.5, 40, [[25, 29, K], [59, 29, K], [25, 83, K], [59, 83, K]]],
-      5: [12, 36, [[23, 27, K], [61, 27, K], [42, 58, R], [23, 86, K], [61, 86, K]]],
-      6: [11.5, 38, cols3.reduce(function (a, x) { return a.concat([[x, 28, K], [x, 84, K]]); }, [])],
-      7: [11.5, 30, [[42, 17, R]].concat(cols3.reduce(function (a, x) { return a.concat([[x, 56, K], [x, 91, K]]); }, []))],
-      9: [11.5, 30, cols3.reduce(function (a, x, ci) {
-        return a.concat([21, 56, 91].map(function (y) { return [x, y, ci === 1 ? R : K]; }));
-      }, [])]
-    }[n];
-    return L[2].map(function (p, i) {
-      var h = (n === 7 && i === 0) ? 24 : (n === 5 && p[2] === R ? 30 : L[1]);
-      return bambooSVG(p[0], p[1], L[0], h, p[2]);
-    }).join('');
-  }
-  // 白板：黑色花邊長框（照參考圖）
-  function whiteFace() {
-    var K = TC.ink, s = '';
-    s += '<rect x="17" y="14" width="50" height="84" fill="#fff" stroke="' + K + '" stroke-width="4.5"/>';
-    s += '<rect x="24" y="21" width="36" height="70" fill="none" stroke="' + K + '" stroke-width="2"/>';
-    // 框邊小花紋：沿內框一圈小菱形
-    var pts = [];
-    for (var x = 24; x <= 60; x += 9) { pts.push([x, 21]); pts.push([x, 91]); }
-    for (var y = 30; y <= 82; y += 9.3) { pts.push([24, y]); pts.push([60, y]); }
-    pts.forEach(function (p) {
-      s += '<path d="M' + p[0] + ' ' + (p[1] - 3.4).toFixed(1) + ' L' + (p[0] + 3.4) + ' ' + p[1] +
-        ' L' + p[0] + ' ' + (p[1] + 3.4).toFixed(1) + ' L' + (p[0] - 3.4) + ' ' + p[1] + 'Z" fill="' + K + '"/>';
-    });
-    return s;
-  }
-  // 花牌：數字＋字＋花朵圖案（春1夏2秋3冬4、梅1蘭2菊3竹4，照參考圖）
-  function flowerFace(t) {
-    var names = ['春', '夏', '秋', '冬', '梅', '蘭', '菊', '竹'];
-    var idx = t - 34, num = (idx % 4) + 1, K = TC.ink, G = TC.green, R = TC.red;
-    var charCol = idx < 4 ? R : (idx === 6 ? R : G);
-    // 數字與字的位置照參考圖：春夏秋冬數字在左、字在右；梅蘭菊竹字在左、數字在右
-    var numX = idx < 4 ? 13 : 71, charX = idx < 4 ? 62 : 24;
-    var s = '<text x="' + numX + '" y="27" font-size="21" font-weight="900" fill="' + K +
-      '" text-anchor="middle" font-family="Georgia,serif">' + num + '</text>' +
-      '<text x="' + charX + '" y="30" font-size="25" font-weight="900" fill="' + charCol +
-      '" text-anchor="middle" font-family="\'Noto Serif TC\',serif">' + names[idx] + '</text>';
-    // 花朵：紅花＋綠葉莖，每張略不同
-    function bloom(cx, cy, r, petals) {
-      var o = '';
-      for (var i = 0; i < petals; i++) {
-        var a = i * 2 * Math.PI / petals;
-        o += '<circle cx="' + (cx + Math.cos(a) * r * 0.62).toFixed(1) + '" cy="' + (cy + Math.sin(a) * r * 0.62).toFixed(1) +
-          '" r="' + (r * 0.52).toFixed(1) + '" fill="#fff" stroke="' + R + '" stroke-width="2.6"/>';
-      }
-      o += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 0.42).toFixed(1) + '" fill="' + R + '"/>';
-      return o;
-    }
-    function leaves(cx, cy) {
-      return '<path d="M' + cx + ' ' + cy + ' Q' + (cx - 20) + ' ' + (cy + 8) + ' ' + (cx - 24) + ' ' + (cy + 24) +
-        ' Q' + (cx - 8) + ' ' + (cy + 22) + ' ' + cx + ' ' + cy + 'Z" fill="#fff" stroke="' + G + '" stroke-width="2.8"/>' +
-        '<path d="M' + cx + ' ' + cy + ' Q' + (cx + 20) + ' ' + (cy + 6) + ' ' + (cx + 25) + ' ' + (cy + 22) +
-        ' Q' + (cx + 9) + ' ' + (cy + 21) + ' ' + cx + ' ' + cy + 'Z" fill="#fff" stroke="' + G + '" stroke-width="2.8"/>' +
-        '<path d="M' + cx + ' ' + cy + ' Q' + (cx - 3) + ' ' + (cy + 18) + ' ' + (cx - 6) + ' ' + (cy + 32) +
-        '" stroke="' + G + '" stroke-width="3" fill="none" stroke-linecap="round"/>';
-    }
-    if (idx === 7) {
-      // 竹：綠竹竿與竹葉
-      s += '<path d="M34 104 L36 52 M48 104 L47 46 M60 104 L58 58" stroke="' + G + '" stroke-width="4.5" stroke-linecap="round"/>' +
-        '<path d="M30 78 L40 78 M43 72 L53 72 M54 84 L64 84" stroke="' + G + '" stroke-width="3"/>';
-      [[36, 52, -1], [47, 46, 1], [58, 58, 1], [36, 66, 1], [47, 62, -1]].forEach(function (p) {
-        s += '<path d="M' + p[0] + ' ' + p[1] + ' Q' + (p[0] + p[2] * 15) + ' ' + (p[1] - 9) + ' ' + (p[0] + p[2] * 22) + ' ' + (p[1] - 3) +
-          ' Q' + (p[0] + p[2] * 10) + ' ' + (p[1] + 3) + ' ' + p[0] + ' ' + p[1] + 'Z" fill="#fff" stroke="' + G + '" stroke-width="2.6"/>';
-      });
-    } else if (idx === 5) {
-      // 蘭：細長葉＋小粉花
-      s += '<path d="M42 106 Q30 76 18 62 M42 106 Q40 72 34 50 M42 106 Q52 74 66 60 M42 106 Q58 84 72 78" stroke="' + G +
-        '" stroke-width="3.2" fill="none" stroke-linecap="round"/>' + bloom(58, 66, 11, 5) + bloom(28, 84, 8, 5);
-    } else if (idx === 4) {
-      // 梅：枝幹＋梅花
-      s += '<path d="M20 106 Q34 84 30 64 Q44 76 58 58" stroke="' + K + '" stroke-width="3.6" fill="none" stroke-linecap="round"/>' +
-        bloom(56, 74, 14, 5) + bloom(30, 54, 9, 5);
-    } else {
-      s += leaves(42, 72) + bloom(42, 62, idx === 6 ? 17 : 15, idx === 6 ? 9 : 6);
-      if (idx === 1 || idx === 3) s += bloom(63, 84, 8, 5);
-    }
-    return s;
-  }
+  /* 牌面直接裁切使用者提供的傳統牌面參考圖（sprite 內嵌於 tiles-data.js 的
+     window.TILES_DATA，9欄x5列，依牌號 0-41 排列），照抄原圖不重繪。牌背維持綠色。 */
   function tileFace(t) {
-    if (t < 9) {
-      var num = ['一', '二', '三', '四', '伍', '六', '七', '八', '九'][t];
-      return '<div class="face c-dark face-man-num">' + num + '</div><div class="face c-red face-man">萬</div>';
-    }
-    if (t < 27) {
-      var n = t % 9 + 1;
-      var items = t < 18 ? pinFace(n) : souFace(n);
-      return '<div class="pips"><svg viewBox="0 0 84 112" preserveAspectRatio="xMidYMid meet">' + items + '</svg></div>';
-    }
-    if (t < 31) return '<div class="face c-dark face-honor">' + MJ.WINDS[t - 27] + '</div>';
-    if (t === 31) return '<div class="face c-red face-honor">中</div>';
-    if (t === 32) return '<div class="face c-dark face-honor">發</div>';
-    if (t === 33) return '<div class="pips"><svg viewBox="0 0 84 112" preserveAspectRatio="xMidYMid meet">' + whiteFace() + '</svg></div>';
-    return '<div class="pips"><svg viewBox="0 0 84 112" preserveAspectRatio="xMidYMid meet">' + flowerFace(t) + '</svg></div>';
+    var col = t % 9, row = Math.floor(t / 9);
+    var x = (col / 8 * 100).toFixed(3), y = (row / 4 * 100).toFixed(3);
+    return '<span class="tile-sprite" style="background-position:' + x + '% ' + y + '%"></span>';
   }
   function tileHTML(t, cls, extra) {
     return '<div class="tile ' + (cls || '') + '" ' + (extra || '') + ' title="' + MJ.tileName(t) + '">' + tileFace(t) + '</div>';
