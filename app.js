@@ -38,7 +38,6 @@
     roomCodeClaim: null, // 房主搶房號進行中 {code, token, attempt, timer}
     joinSearch: null, // 客人輸入房號尋找中 {code, cancel}
     lobbySeats: [], // host: [{clientId,name,connected}] index=身分編號(大廳順序), null=empty/AI
-    kickedClientIds: {}, // 本房間被房主踢掉的人：不能用同一房號/連結馬上重進
     kickConfirm: null, // 待確認踢人 {identity, clientId, name}
     // 開局打亂座位後：identityOfGameSeat[遊戲座位]=身分編號，gameSeatOfIdentity[身分]=遊戲座位
     // 身分編號：連線=大廳座位序（房主0），單人=0自己/1-3 AI。聊天/語音/連線都靠身分對照，不會亂。
@@ -63,7 +62,7 @@
     voice: {
       on: false, muted: false, stream: null, sid: null, peers: {},
       speakingSelf: false, selfAnalyser: null, selfSource: null,
-      helloTimer: null, levelTimer: null, note: '', uiSig: '', unlockBound: false, audioBlocked: false
+      helloTimer: null, levelTimer: null, watchdogTimer: null, note: '', uiSig: '', unlockBound: false, audioBlocked: false
     }
   };
   // 每家名牌上的固定顯示槽：喊牌（優先）與聊天泡泡，誰打牌/說話就顯示在誰的名牌上
@@ -363,7 +362,8 @@
   var ann = {
     unlocked: false, speaking: false, speakStartedAt: 0, queue: [], pending: [],
     prevDiscards: null, prevMeldCount: 0, discardSeq: 0, meldSeq: 0,
-    lastTurnKey: null, lastHandKey: null, voice: null
+    lastTurnKey: null, lastHandKey: null, voice: null,
+    utteranceSeq: 0, currentId: 0, watchdogTimer: null, resumeTimer: null, resumeCount: 0
   };
   function spokenTileName(t) {
     if (t < 27) return MJ.tileName(t); // 一萬..九萬 / 一筒..九筒 / 一條..九條
@@ -376,6 +376,8 @@
   function pickZhVoice() {
     try {
       var voices = window.speechSynthesis.getVoices() || [];
+      if (!voices.length) return; // 語音清單還沒載入，等 voiceschanged 再選
+      // 每次都重選最好的：清單晚到時 zh-TW 可能後來才出現，要換過去
       ann.voice = voices.filter(function (v) { return /^zh[-_]TW/i.test(v.lang); })[0] ||
         voices.filter(function (v) { return /^zh[-_](Hant|HK)/i.test(v.lang); })[0] ||
         voices.filter(function (v) { return /^zh/i.test(v.lang); })[0] || null;
@@ -385,55 +387,142 @@
     return typeof window !== 'undefined' && 'speechSynthesis' in window &&
       typeof window.SpeechSynthesisUtterance === 'function';
   }
-  function speakNow(item) {
+  function resumeSpeech() {
+    if (!speechSupported()) return;
+    try {
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+    } catch (e) {}
+  }
+  // Chrome 已知 bug：speechSynthesis 會自己進入 paused 或無聲卡住，
+  // 定期 resume 喚醒；同時偵測「我們以為在唸、瀏覽器卻沒在唸」的卡死。
+  function startSpeechKeepAlive() {
+    if (ann.resumeTimer || !speechSupported()) return;
+    ann.resumeTimer = setInterval(function () {
+      if (!state.announceOn) return;
+      ann.resumeCount++;
+      resumeSpeech();
+      var synth = window.speechSynthesis;
+      if (ann.speaking && !synth.speaking && !synth.pending &&
+          Date.now() - ann.speakStartedAt > 1200) {
+        // onend 遺失：當作唸完了，播下一句，不要卡死佇列
+        ann.currentId = ++ann.utteranceSeq;
+        ann.speaking = false;
+        clearTimeout(ann.watchdogTimer);
+        var next = ann.queue.shift();
+        if (next) speakNow(next);
+      }
+    }, 4000);
+  }
+  function speakNow(item, isRetry) {
+    var id = ++ann.utteranceSeq;
+    ann.currentId = id;
     ann.speaking = true; ann.speakStartedAt = Date.now();
     var u;
     try { u = new window.SpeechSynthesisUtterance(item.text); }
     catch (e) { ann.speaking = false; return; }
     u.lang = 'zh-TW'; u.rate = item.rate || 1.15; u.pitch = 1; u.volume = 1;
-    if (!ann.voice) pickZhVoice();
+    pickZhVoice();
     if (ann.voice) { try { u.voice = ann.voice; } catch (e) { ann.voice = null; } }
-    var done = function () {
-      if (!ann.speaking) return;
+    var finish = function () {
+      if (ann.currentId !== id) return; // 已被取消/取代，舊事件不理
+      clearTimeout(ann.watchdogTimer);
       ann.speaking = false;
       var next = ann.queue.shift();
       if (next) speakNow(next);
     };
-    u.onend = done; u.onerror = done;
-    try { window.speechSynthesis.speak(u); } catch (e) { done(); }
+    var retryOrFinish = function () {
+      if (ann.currentId !== id) return;
+      clearTimeout(ann.watchdogTimer);
+      ann.speaking = false;
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+      resumeSpeech();
+      if (!isRetry && state.announceOn) {
+        setTimeout(function () {
+          if (state.announceOn && !ann.speaking) speakNow(item, true);
+          else if (state.announceOn) ann.queue = [item];
+        }, 150);
+      } else {
+        var next = ann.queue.shift();
+        if (next) speakNow(next);
+      }
+    };
+    u.onend = finish;
+    u.onerror = function (ev) {
+      var err = ev && ev.error;
+      if (MJ.speechShouldRetry(err, isRetry)) retryOrFinish();
+      else finish();
+    };
+    // 看門狗：超過預估時間還沒唸完 = 卡住，cancel 後重播一次
+    clearTimeout(ann.watchdogTimer);
+    ann.watchdogTimer = setTimeout(function () {
+      if (ann.currentId === id && ann.speaking) retryOrFinish();
+    }, MJ.speechWatchdogMs(item.text, item.rate));
+    resumeSpeech();
+    try { window.speechSynthesis.speak(u); } catch (e) { retryOrFinish(); }
   }
   // 佇列最多排一句（新的取代排隊中的舊句），唸太久的直接取消，避免越唸越落後
   function speak(text, kind) {
     if (!state.announceOn || !speechSupported()) return;
     var item = { text: text, kind: kind, rate: kind === 'tile' ? 1.3 : 1.12 };
     if (!ann.unlocked) { ann.pending = [item]; return; } // 解鎖前只留最新一句
+    startSpeechKeepAlive();
     if (!ann.speaking) { speakNow(item); return; }
     if (Date.now() - ann.speakStartedAt > 1500) {
       ann.queue = [];
+      ann.currentId = ++ann.utteranceSeq; // 讓舊 utterance 的 onend 失效
+      clearTimeout(ann.watchdogTimer);
       try { window.speechSynthesis.cancel(); } catch (e) {}
+      resumeSpeech();
       ann.speaking = false;
-      setTimeout(function () { if (!ann.speaking) speakNow(item); else ann.queue = [item]; }, 40);
+      setTimeout(function () { if (!ann.speaking) speakNow(item); else ann.queue = [item]; }, 60);
       return;
     }
     ann.queue = [item];
   }
   function stopSpeech() {
     ann.queue = []; ann.pending = []; ann.speaking = false;
+    ann.currentId = ++ann.utteranceSeq;
+    clearTimeout(ann.watchdogTimer);
     if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
   }
   function unlockSpeech() {
-    if (ann.unlocked) return;
-    ann.unlocked = true;
     pickZhVoice();
+    startSpeechKeepAlive();
+    if (ann.unlocked) { resumeSpeech(); return; }
+    ann.unlocked = true;
+    // 在使用者手勢當下真的唸一句（靜音）解鎖，iOS/Chrome 之後才肯播；
+    // 只設旗標不唸，第一次播報常被擋或無聲卡住。
+    // 使用者關閉播報就不播（連靜音解鎖也不做），開關由使用者決定。
+    if (speechSupported() && state.announceOn) {
+      try {
+        var u = new window.SpeechSynthesisUtterance(' ');
+        u.volume = 0; u.rate = 2;
+        window.speechSynthesis.speak(u);
+        resumeSpeech();
+      } catch (e) {}
+    }
     var p = ann.pending; ann.pending = [];
     if (p.length && state.announceOn) speak(p[p.length - 1].text, p[p.length - 1].kind);
   }
+  // 測試/除錯用：播報狀態與手動觸發一句（不含牌局資訊）
+  window.__speechDebug = function () {
+    return {
+      unlocked: ann.unlocked, speaking: ann.speaking, queue: ann.queue.length,
+      voice: ann.voice ? (ann.voice.lang + ' ' + ann.voice.name) : null,
+      resumeCount: ann.resumeCount,
+      synthSpeaking: speechSupported() ? !!window.speechSynthesis.speaking : null,
+      synthPaused: speechSupported() ? !!window.speechSynthesis.paused : null
+    };
+  };
+  window.__speechTest = function (text) { unlockSpeech(); speak(text || '三萬', 'tile'); };
   function toggleAnnounce() {
     state.announceOn = !state.announceOn;
     localStorage.setItem('catmj-announce', state.announceOn ? '1' : '0');
     ensureAudio(); unlockSpeech(); refreshToggles();
-    if (state.announceOn) speak('語音播報開啟', 'turn');
-    else stopSpeech();
+    if (state.announceOn) {
+      stopSpeech(); resumeSpeech(); // 清掉可能卡住的舊播報再唸
+      speak('語音播報開啟', 'turn');
+    } else stopSpeech();
   }
   function resetAnnouncer() {
     hideDiscardZoom();
@@ -1458,12 +1547,12 @@
     '<b>模式</b>：單人跟阿伯、阿弟、阿姨開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
     '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。加入房間有兩種方式：輸入房主給的 4 碼房號，或點邀請連結；' +
     '房號只有 4 碼比較好猜，適合家人朋友，想更安全就傳邀請連結（裡面有長密鑰）；' +
-    '開局前房主可以在大廳座位旁按紅色 X 把人移出房間（例如有人離線卡住），被踢的人不能用同一房號馬上重進；對局開始後就不能踢人了。' +
+    '開局前房主可以在大廳座位旁按紅色 X 把人移出房間（例如有人離線卡住），被踢的人可以再輸入房號或點連結重新進來；對局開始後就不能踢人了。' +
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
     '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 維持阿伯、阿弟、阿姨原角色。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
     '大廳和對局中都可以按「開啟語音」邊打邊聊（要允許麥克風，建議戴耳機避免回音）；' +
-    '網路環境不同，語音偶爾可能連不上，那就先用文字聊天。' +
+    '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。' +
     '自己聽牌時，名牌旁會大字顯示「聽牌」和聽哪幾張、每張剩幾張，只有自己看得到，不會洩漏給連線其他人。' +
     '自己聽牌時摸牌會有瞇牌動畫：一開始牌面整張蓋住看不到，大拇指指尖朝左、從牌下方慢慢往上滑約 2.5 秒，牌面才慢慢露出全貌，全程有越來越快的心跳聲，自摸會金光大字加震動；未聽牌不播，不拖慢節奏，代打中也不播。' +
     '主畫面最下面有「胡牌測試」：自己跟 3 個 AI，自己大三元聽牌、兩輪內必自摸，專門測試瞇牌、心跳、胡牌動畫與結算，不計入戰績。' +
@@ -2028,7 +2117,6 @@
     var status = MJ.codeJoinStatus({
       started: !!(state.game || state.dicePending || state.inMatch),
       humans: state.lobbySeats.filter(function (s) { return !!s; }).length,
-      kicked: MJ.isKickedClient(state.kickedClientIds, msg.clientId),
       alreadySeated: state.lobbySeats.some(function (s) { return s && s.clientId === msg.clientId; })
     });
     state.mqtt.publish(topicRoomCodeReply(state.roomCode, msg.clientId), JSON.stringify({
@@ -2126,7 +2214,7 @@
     state.roomCode = MJ.randomRoomCode();
     state.roomCodeReady = false;
     state.lobbySeats = [{ clientId: state.clientId, name: name, avatar: state.avatarId, connected: true }, null, null, null];
-    state.kickedClientIds = {}; closeKickConfirm(); // 新房間重新計算封鎖名單
+    closeKickConfirm();
     state.chatHistory = []; $('chat-history').innerHTML = '';
     showScreen('lobby');
     $('host-tools').classList.remove('hidden');
@@ -2175,7 +2263,7 @@
     updateLobbyMoneyUI();
   }
   /* 房主踢人（只限大廳、開局前）：點紅 X 先跳確認防誤按，確定後座位空出、
-     被踢者收到通知回主畫面，且不能用同一房號/連結馬上重進本房間。 */
+     被踢者收到通知回主畫面；不封鎖，被踢的人可以再輸入房號/點連結重新進來。 */
   function openKickConfirm(identity) {
     var s = state.lobbySeats[identity];
     if (!MJ.canKickPlayer({ mode: state.mode, identity: identity, hasSeat: !!s,
@@ -2198,7 +2286,6 @@
     if (!s || s.clientId !== k.clientId) { toast('這個人已經不在房間了'); return; }
     if (!MJ.canKickPlayer({ mode: state.mode, identity: k.identity, hasSeat: true,
         inMatch: !!(state.game || state.dicePending || state.inMatch) })) return;
-    state.kickedClientIds[k.clientId] = true; // 本房間封鎖，不能馬上重進
     mqttPublish(topicGuest(k.clientId), { type: 'kicked' });
     closeVoicePeer(k.clientId);
     delete state.guestLastSeen[k.clientId];
@@ -2244,11 +2331,6 @@
   function hostOnMessage(msg) {
     if (!msg || !msg.clientId) return;
     if (msg.type === 'join') {
-      // 被房主踢掉的人不能用同一房號/連結馬上重進本房間
-      if (MJ.isKickedClient(state.kickedClientIds, msg.clientId)) {
-        mqttPublish(topicGuest(msg.clientId), { type: 'reject', reason: 'kicked' });
-        return;
-      }
       var seat = seatOfClient(msg.clientId);
       if (seat < 0) {
         // 新客人：比賽已開始不能中途加入（已在房內的人重連走上面 seat>=0，不受影響）
@@ -2422,8 +2504,6 @@
         showJoinError('房號 ' + code + ' 的房間已經開始比賽了，不能中途加入。請等他們打完，或請房主重新開房間。');
       } else if (reply.status === 'full') {
         showJoinError('房號 ' + code + ' 的房間滿了，已經有 4 個人了。請等有人離開，或請房主重新開房間。');
-      } else if (reply.status === 'kicked') {
-        showJoinError('你被房主移出這個房間了，不能用同一房號馬上重進。可以自己開房間，或等房主重新開房間再邀請你。');
       } else if (reply.status === 'ok' && reply.token) {
         startGuest(reply.token, code);
       } else {
@@ -2549,20 +2629,14 @@
     } else if (msg.type === 'chat') {
       appendChat(msg.msg);
     } else if (msg.type === 'kicked') {
-      // 被房主移出房間：回主畫面並大字提示；清掉記住的房間，避免房號重連誤判
-      try { localStorage.removeItem('catmj-last-room'); } catch (e) {}
+      // 被房主移出房間：回主畫面並大字提示；不封鎖，可以再輸入房號重新進來
       leaveToHome();
-      showJoinError('你被房主移出房間了。可以自己開房間，或等房主重新邀請你。');
+      showJoinError('你被房主移出房間了。可以再輸入房號重新進來，或自己開房間。');
     } else if (msg.type === 'reject' || msg.type === 'full') {
       var reason = msg.type === 'full' ? 'full' : msg.reason;
-      var text = reason === 'kicked'
-        ? '你被房主移出這個房間了，不能用同一房號馬上重進。可以自己開房間，或等房主重新開房間再邀請你。'
-        : reason === 'started'
+      var text = reason === 'started'
         ? '這個房間已經開始比賽了，不能中途加入。請等他們打完，或請房主重新開房間。'
         : '房間滿了，已經有 4 個人了。請等有人離開，或請房主重新開房間。';
-      if (reason === 'kicked') {
-        try { localStorage.removeItem('catmj-last-room'); } catch (e) {}
-      }
       leaveToHome();
       showJoinError(text);
     }
@@ -2576,7 +2650,7 @@
     clearTimeout(state.autoplayNextTimer); state.myAutoplay = false; cancelPeek(); state.peek.key = null; cancelHuAnimation();
     if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} state.mqtt = null; }
     state.mode = null; state.game = null; state.view = null; state.mySeat = 0;
-    state.kickedClientIds = {}; closeKickConfirm();
+    closeKickConfirm();
     state.huTest = false;
     state.dicePending = false; state.inMatch = false;
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
@@ -2603,7 +2677,14 @@
   }
   function publishVoiceHello(to) {
     var msg = { kind: 'hello', name: state.nickname || '玩家', seat: state.mySeat };
-    if (to) msg.to = to;
+    // 帶上我這邊看到的連線狀態：對方發現兩邊看法不一致（我說連通、
+    // 他沒連上，或反過來）就能主動修復，不用等聲音消失才發現。
+    msg.peers = Object.keys(state.voice.peers);
+    if (to) {
+      msg.to = to;
+      var peer = state.voice.peers[to];
+      if (peer) msg.pc = peer.pc.connectionState;
+    }
     publishVoice(msg);
   }
   function peerDisplayName(peer) {
@@ -2613,11 +2694,14 @@
     return '隊友';
   }
   function peerVoiceStatus(peer) {
-    var st = peer.pc.connectionState;
-    if (st === 'connected') return peer.audioBlocked ? '已連通，聲音被擋' : '已連通';
-    if (st === 'failed') return '連不上';
-    if (st === 'disconnected') return '斷線重連中';
-    return '連線中';
+    return MJ.voiceStatusLabel({
+      connectionState: peer.pc.connectionState,
+      iceState: peer.pc.iceConnectionState,
+      audioBlocked: !!peer.audioBlocked,
+      trackMuted: !!peer.trackMuted,
+      restarting: !!peer.restarting,
+      gaveUp: !!peer.gaveUp
+    });
   }
   function duckBGM(duck) {
     if (musicGain) musicGain.gain.value = duck ? 0.035 : 0.16;
@@ -2625,9 +2709,9 @@
   function voiceCounts() {
     var connected = 0, connecting = 0;
     Object.keys(state.voice.peers).forEach(function (id) {
-      var st = state.voice.peers[id].pc.connectionState;
-      if (st === 'connected') connected++;
-      else if (st === 'new' || st === 'connecting') connecting++;
+      var p = state.voice.peers[id], st = p.pc.connectionState;
+      if (st === 'connected' && !p.trackMuted) connected++;
+      else connecting++; // 連線中/重新連線中/聲音中斷都算還沒好
     });
     return { connected: connected, connecting: connecting };
   }
@@ -2650,15 +2734,16 @@
         var status;
         if (!v.on) status = '語音未開啟';
         else if (counts.connected > 0) status = '語音共 ' + (counts.connected + 1) + ' 人' +
-          (counts.connecting ? '（連線中…）' : '');
-        else if (counts.connecting > 0) status = '語音連線中…';
+          (counts.connecting ? '（有人重新連線中…）' : '');
+        else if (counts.connecting > 0) status = '語音重新連線中…';
         else status = '語音已開啟，等其他人';
         if (v.note) status += '。' + v.note;
         html = '<span class="voice-status">' + esc(status) + '</span>';
         if (v.on && Object.keys(v.peers).length) {
           html += '<span class="voice-peers">' + Object.keys(v.peers).sort().map(function (id) {
             var p = v.peers[id], st = peerVoiceStatus(p);
-            return '<span class="voice-peer' + (st === '已連通' ? ' ok' : st === '連不上' ? ' bad' : '') + '">' +
+            return '<span class="voice-peer' + (st === '已連通' ? ' ok' :
+              st.indexOf('連不上') === 0 ? ' bad' : ' warn') + '">' +
               esc(peerDisplayName(p)) + '：' + st + '</span>';
           }).join('') + '</span>';
         }
@@ -2728,27 +2813,36 @@
       state.voice.uiSig = ''; updateVoiceUI();
     }
   }
-  function playRemoteAudio(peer) {
-    if (!peer.audio) return;
+  function playRemoteAudio(peer, force) {
+    if (!peer.audio || peer.playPending) return;
+    // 自動重試要節流：被瀏覽器擋住時一直呼叫 play 只會一直被拒絕，
+    // 每 10 秒試一次就好，同時顯示「點這裡開啟聲音」大按鈕。
+    var now = Date.now();
+    if (!force && peer.audioRetryAt && now < peer.audioRetryAt) return;
+    peer.audioRetryAt = now + (peer.audioBlocked ? 10000 : 1500);
     peer.audio.muted = false;
     peer.audio.volume = 1;
+    peer.playPending = true;
     var p;
     try { p = peer.audio.play(); } catch (e) { p = Promise.reject(e); }
     if (p && p.then) p.then(function () {
+      peer.playPending = false;
       peer.audioBlocked = false; refreshAudioBlocked();
     }).catch(function () {
+      peer.playPending = false;
       // 行動瀏覽器自動播放被擋：顯示大按鈕讓使用者一按開啟，不要默默沒聲音
       peer.audioBlocked = true;
       state.voice.note = '聽不到聲音嗎？按「點這裡開啟聲音」';
       refreshAudioBlocked();
       state.voice.uiSig = ''; updateVoiceUI();
     });
+    else peer.playPending = false;
   }
   function unlockAllRemoteAudio() {
     ensureAudio();
     if (AC && AC.state === 'suspended') AC.resume();
     Object.keys(state.voice.peers).forEach(function (id) {
-      playRemoteAudio(state.voice.peers[id]);
+      playRemoteAudio(state.voice.peers[id], true);
     });
   }
   // 在使用者按「開啟語音」的手勢當下先解鎖音訊播放，之後遠端聲音才不會被擋
@@ -2770,24 +2864,194 @@
     } catch (e) {}
     unlockAllRemoteAudio();
   }
+  function isVoiceOfferer(remoteId) { return state.clientId < remoteId; }
+  // 請對方（指定發起方）做 ICE restart；自己不是發起方時用這個，
+  // 不然只有一邊發現斷線、另一邊沒動作，聲音就一直回不來。
+  function requestVoiceRestart(peer) {
+    var now = Date.now();
+    if (peer.lastRestartRequestAt && now - peer.lastRestartRequestAt < 4000) return;
+    peer.lastRestartRequestAt = now;
+    publishVoice({ kind: 'restart-request', to: peer.id });
+    publishVoiceHello(peer.id);
+  }
+  // 安排 ICE restart 重新協商：退避間隔、一輪上限次數；
+  // 用完就整條連線重建，重建也失敗先顯示連不上，30 秒後自動再試一輪。
+  function scheduleVoiceRestart(peer, immediate) {
+    var v = state.voice;
+    if (!v.on || v.peers[peer.id] !== peer || peer.restartTimer) return;
+    if (peer.pc.connectionState === 'connected' && !peer.trackMuted) return;
+    var delay = MJ.voiceRestartDelayMs(peer.restartAttempts);
+    if (delay === null) {
+      if (peer.recreations < 2) { recreateVoicePeer(peer.id); return; }
+      peer.gaveUp = true;
+      peer.gaveUpUntil = Date.now() + 30000;
+      peer.restarting = false;
+      v.note = '有人的語音連不上，可能是網路環境擋住，30 秒後會自動再試，先用文字聊天也可以';
+      v.uiSig = ''; updateVoiceUI();
+      return;
+    }
+    peer.restartAttempts++;
+    peer.restarting = true;
+    peer.restartTimer = setTimeout(function () {
+      peer.restartTimer = null;
+      if (!state.voice.on || state.voice.peers[peer.id] !== peer) return;
+      if (peer.pc.connectionState === 'connected' && !peer.trackMuted) {
+        peer.restarting = false; return;
+      }
+      if (isVoiceOfferer(peer.id)) makeVoiceOffer(peer, true);
+      else requestVoiceRestart(peer);
+    }, immediate ? Math.min(delay, 500) : delay);
+    v.uiSig = ''; updateVoiceUI();
+  }
+  function teardownVoicePeer(peer) {
+    clearTimeout(peer.disconnectTimer);
+    clearTimeout(peer.restartTimer);
+    peer.disconnectTimer = null; peer.restartTimer = null;
+    try {
+      peer.pc.onicecandidate = null; peer.pc.ontrack = null;
+      peer.pc.onconnectionstatechange = null; peer.pc.oniceconnectionstatechange = null;
+      peer.pc.onicecandidateerror = null;
+    } catch (e) {}
+    try { peer.pc.close(); } catch (e) {}
+    if (peer.source) { try { peer.source.disconnect(); } catch (e) {} }
+    if (peer.audio) {
+      try { peer.audio.pause(); peer.audio.srcObject = null; peer.audio.remove(); } catch (e) {}
+    }
+  }
+  // 整條連線重建（ICE restart 修不回來時）：保留名字/座位/session，
+  // 新的 RTCPeerConnection 重新協商；對方收到新 offer 會照常回覆，
+  // 若對方舊連線卡住，他那邊的看門狗也會重建。
+  function recreateVoicePeer(remoteId) {
+    var v = state.voice, old = v.peers[remoteId];
+    if (!v.on || !old) return;
+    var keep = {
+      sid: old.sid, name: old.name, seat: old.seat,
+      recreations: (old.recreations || 0) + 1, lastHelloAt: old.lastHelloAt
+    };
+    delete v.peers[remoteId];
+    teardownVoicePeer(old);
+    var peer = ensureVoicePeer(remoteId, keep.sid);
+    peer.name = keep.name; peer.seat = keep.seat;
+    peer.recreations = keep.recreations; peer.lastHelloAt = keep.lastHelloAt;
+    peer.restarting = true;
+    if (isVoiceOfferer(remoteId)) makeVoiceOffer(peer);
+    else requestVoiceRestart(peer);
+    v.uiSig = ''; updateVoiceUI();
+  }
+  function handleVoiceStateChange(peer) {
+    var v = state.voice, pc = peer.pc;
+    var st = pc.connectionState, ice = pc.iceConnectionState;
+    if (st === 'connected' || ice === 'connected' || ice === 'completed') {
+      peer.restartAttempts = 0; peer.recreations = 0;
+      peer.gaveUp = false; peer.restarting = false; peer.disconnectSince = null;
+      clearTimeout(peer.disconnectTimer); peer.disconnectTimer = null;
+      clearTimeout(peer.restartTimer); peer.restartTimer = null;
+      if (v.note.indexOf('連不上') >= 0) v.note = '';
+      playRemoteAudio(peer);
+    } else if (st === 'failed' || ice === 'failed') {
+      scheduleVoiceRestart(peer, true);
+    } else if (st === 'disconnected' || ice === 'disconnected') {
+      // disconnected 常常自己會恢復，先等 3 秒，沒恢復才 ICE restart；
+      // 舊版等 6 秒直接把連線砍掉，是突然聽不到聲音的主因之一。
+      if (!peer.disconnectSince) peer.disconnectSince = Date.now();
+      peer.restarting = true;
+      clearTimeout(peer.disconnectTimer);
+      peer.disconnectTimer = setTimeout(function () {
+        peer.disconnectTimer = null;
+        if (v.peers[peer.id] !== peer) return;
+        var s2 = pc.connectionState, i2 = pc.iceConnectionState;
+        if (s2 === 'disconnected' || s2 === 'failed' || i2 === 'disconnected' || i2 === 'failed')
+          scheduleVoiceRestart(peer, true);
+      }, 3000);
+    } else if (st === 'closed') {
+      if (v.on && v.peers[peer.id] === peer) recreateVoicePeer(peer.id);
+      return;
+    }
+    v.uiSig = ''; updateVoiceUI();
+  }
+  // 看門狗：每 2 秒巡檢，補上事件沒觸發/信令遺失/音訊被暫停的情況
+  function voiceWatchdogTick() {
+    var v = state.voice;
+    if (!v.on) return;
+    if (AC && AC.state === 'suspended' && !document.hidden) {
+      try { AC.resume(); } catch (e) {}
+    }
+    var now = Date.now();
+    Object.keys(v.peers).slice().forEach(function (id) {
+      var peer = v.peers[id];
+      if (!peer) return;
+      var pc = peer.pc, st = pc.connectionState, ice = pc.iceConnectionState;
+      // 遠端音訊被瀏覽器暫停（切換 App、來電、省電）就自動播回來
+      if (peer.audio && peer.audio.paused && peer.remoteStream &&
+          peer.remoteStream.getAudioTracks().some(function (t) { return t.readyState === 'live'; }))
+        playRemoteAudio(peer);
+      if (peer.gaveUp) {
+        if (now >= (peer.gaveUpUntil || 0)) {
+          peer.gaveUp = false; peer.restartAttempts = 0; peer.recreations = 0;
+          scheduleVoiceRestart(peer, true);
+        }
+        return;
+      }
+      if (st === 'failed' || ice === 'failed') { scheduleVoiceRestart(peer); return; }
+      if ((st === 'disconnected' || ice === 'disconnected') &&
+          peer.disconnectSince && now - peer.disconnectSince > 3000) {
+        scheduleVoiceRestart(peer); return;
+      }
+      // 連通但對方聲音軌道長時間沒資料（mute 超過 6 秒）視同斷線修復
+      if (peer.trackMuted && peer.trackMutedSince && now - peer.trackMutedSince > 6000) {
+        peer.trackMutedSince = now; // 避免每 2 秒重複排程，退避會控制節奏
+        scheduleVoiceRestart(peer, true);
+        return;
+      }
+      // 信令遺失補救：一直沒拿到對方描述就重發 offer / 請對方發
+      if (st !== 'connected' && !pc.remoteDescription &&
+          now - (peer.createdAt || now) > 8000) {
+        if (isVoiceOfferer(id)) {
+          if (MJ.voiceNeedsOffer({
+            isOfferer: true, connectionState: st, iceState: ice,
+            hasRemoteDescription: false,
+            msSinceOffer: peer.lastOfferAt ? now - peer.lastOfferAt : 0
+          })) makeVoiceOffer(peer);
+        } else if (now - (peer.createdAt || now) > 12000) requestVoiceRestart(peer);
+      }
+      // 對方很久沒 hello 又沒連通，多半已離開語音，清掉避免假狀態
+      if (st !== 'connected' && peer.lastHelloAt && now - peer.lastHelloAt > 20000)
+        closeVoicePeer(id);
+    });
+  }
   function ensureVoicePeer(remoteId, sid) {
     var v = state.voice;
     var peer = v.peers[remoteId];
     if (peer && sid && peer.sid && sid !== peer.sid) { closeVoicePeer(remoteId); peer = null; }
     if (peer) return peer;
-    var pc = new RTCPeerConnection({ iceServers: VOICE_ICE });
+    // TURN 備援在 VOICE_ICE 裡（openrelay 80/443/TCP）；iceCandidatePoolSize
+    // 讓瀏覽器提早收集候選（含 relay），重連時不用從零等收集。
+    var pc = new RTCPeerConnection({
+      iceServers: VOICE_ICE, iceCandidatePoolSize: 4,
+      bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require'
+    });
     peer = {
       id: remoteId, sid: sid || null, pc: pc, audio: null, analyser: null, source: null,
-      speaking: false, makingOffer: false, pendingIce: [], remoteStream: null, name: null, seat: null, audioBlocked: false,
-      restartTried: false, disconnectTimer: null
+      speaking: false, makingOffer: false, makingOfferAt: 0, pendingIce: [],
+      remoteStream: null, name: null, seat: null, audioBlocked: false,
+      createdAt: Date.now(), lastHelloAt: 0, lastOfferAt: 0,
+      restartAttempts: 0, recreations: 0, restarting: false, restartTimer: null,
+      disconnectTimer: null, disconnectSince: null, gaveUp: false, gaveUpUntil: 0,
+      trackMuted: false, trackMutedSince: null, playPending: false, audioRetryAt: 0,
+      lastRestartRequestAt: 0, lastIceError: null
     };
     v.peers[remoteId] = peer;
     if (v.stream) v.stream.getTracks().forEach(function (track) { pc.addTrack(track, v.stream); });
     pc.onicecandidate = function (ev) {
       if (ev.candidate) publishVoice({ kind: 'ice', to: remoteId, candidate: ev.candidate.toJSON() });
     };
+    pc.onicecandidateerror = function (ev) {
+      peer.lastIceError = (ev && (ev.errorText || ev.errorCode)) || 'ice-error';
+    };
     pc.ontrack = function (ev) {
       peer.remoteStream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
+      peer.trackMuted = !!(ev.track && ev.track.muted);
+      peer.trackMutedSince = peer.trackMuted ? Date.now() : null;
       if (!peer.audio) {
         peer.audio = document.createElement('audio');
         peer.audio.autoplay = true;
@@ -2798,72 +3062,72 @@
         peer.audio.addEventListener('playing', function () {
           peer.audioBlocked = false; refreshAudioBlocked();
         });
+        // 被系統暫停（切 App/來電/省電）或串流卡住就自動播回來
+        ['pause', 'stalled', 'waiting', 'error'].forEach(function (evt) {
+          peer.audio.addEventListener(evt, function () {
+            if (state.voice.on && v.peers[remoteId] === peer) playRemoteAudio(peer);
+          });
+        });
         $('voice-audios').appendChild(peer.audio);
       }
-      peer.audio.srcObject = peer.remoteStream;
+      if (peer.audio.srcObject !== peer.remoteStream) peer.audio.srcObject = peer.remoteStream;
       if (ev.track) {
-        ev.track.onunmute = function () { playRemoteAudio(peer); };
+        ev.track.onmute = function () {
+          peer.trackMuted = true; peer.trackMutedSince = Date.now();
+          state.voice.uiSig = ''; updateVoiceUI();
+        };
+        ev.track.onunmute = function () {
+          peer.trackMuted = false; peer.trackMutedSince = null;
+          playRemoteAudio(peer, true);
+          state.voice.uiSig = ''; updateVoiceUI();
+        };
         ev.track.onended = function () {
+          peer.trackMuted = false; peer.trackMutedSince = null;
           peer.audioBlocked = false; refreshAudioBlocked();
+          // 對方還在語音（hello 還新鮮）就修復連線；已離開等 bye/看門狗清理
+          if (state.voice.on && v.peers[remoteId] === peer &&
+              Date.now() - (peer.lastHelloAt || 0) < 12000)
+            scheduleVoiceRestart(peer, true);
           state.voice.uiSig = ''; updateVoiceUI();
         };
       }
-      playRemoteAudio(peer);
+      playRemoteAudio(peer, true);
       if (!peer.analyser) {
         var made = makeAnalyser(peer.remoteStream);
         if (made) { peer.analyser = made.analyser; peer.source = made.source; }
       }
+      state.voice.uiSig = ''; updateVoiceUI();
     };
-    pc.onconnectionstatechange = function () {
-      var st = pc.connectionState;
-      if (st === 'connected') {
-        peer.restartTried = false;
-        clearTimeout(peer.disconnectTimer);
-        if (state.voice.note.indexOf('連不上') >= 0) state.voice.note = '';
-      } else if (st === 'failed') {
-        state.voice.note = '語音連不上，可能是網路環境擋住，先用文字聊天也可以';
-        if (state.clientId < remoteId && !peer.restartTried) {
-          peer.restartTried = true;
-          try { pc.restartIce(); } catch (e) {}
-          makeVoiceOffer(peer, true);
-        }
-      } else if (st === 'disconnected') {
-        clearTimeout(peer.disconnectTimer);
-        peer.disconnectTimer = setTimeout(function () {
-          if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed')
-            closeVoicePeer(remoteId);
-        }, 6000);
-      } else if (st === 'closed') {
-        closeVoicePeer(remoteId);
-        return;
-      }
-      state.voice.uiSig = '';
-      updateVoiceUI();
-    };
+    pc.onconnectionstatechange = function () { handleVoiceStateChange(peer); };
+    pc.oniceconnectionstatechange = function () { handleVoiceStateChange(peer); };
     return peer;
   }
   function closeVoicePeer(remoteId) {
     var peer = state.voice.peers[remoteId];
     if (!peer) return;
     delete state.voice.peers[remoteId];
-    clearTimeout(peer.disconnectTimer);
-    try { peer.pc.onicecandidate = null; peer.pc.ontrack = null; peer.pc.onconnectionstatechange = null; } catch (e) {}
-    try { peer.pc.close(); } catch (e) {}
-    if (peer.source) { try { peer.source.disconnect(); } catch (e) {} }
-    if (peer.audio) {
-      try { peer.audio.pause(); peer.audio.srcObject = null; peer.audio.remove(); } catch (e) {}
-    }
+    teardownVoicePeer(peer);
     state.voice.uiSig = '';
     updateVoiceUI();
   }
   async function makeVoiceOffer(peer, iceRestart) {
-    if (!state.voice.on || peer.makingOffer || peer.pc.signalingState !== 'stable') return;
+    var v = state.voice;
+    if (!v.on || v.peers[peer.id] !== peer) return;
+    if (peer.makingOffer && Date.now() - peer.makingOfferAt < 10000) return;
     peer.makingOffer = true;
+    peer.makingOfferAt = Date.now();
     try {
+      // 上次 offer 沒等到 answer（信令遺失）卡在 have-local-offer：
+      // 先 rollback 再重新 offer，不然這條連線永遠修不回來。
+      if (peer.pc.signalingState === 'have-local-offer' &&
+          Date.now() - (peer.lastOfferAt || 0) > 8000)
+        await peer.pc.setLocalDescription({ type: 'rollback' });
+      if (peer.pc.signalingState !== 'stable') { peer.makingOffer = false; return; }
       var offer = await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
       await peer.pc.setLocalDescription(offer);
+      peer.lastOfferAt = Date.now();
       publishVoice({ kind: 'offer', to: peer.id, sdp: peer.pc.localDescription });
-    } catch (e) { /* 連線狀態會反映在 UI */ }
+    } catch (e) { /* 連線狀態會反映在 UI，看門狗會再試 */ }
     peer.makingOffer = false;
   }
   async function flushPendingIce(peer) {
@@ -2878,18 +3142,46 @@
     if (msg.to && msg.to !== state.clientId) return;
     if (msg.kind === 'hello') {
       var peer = ensureVoicePeer(msg.from, msg.sid);
+      peer.lastHelloAt = Date.now();
       if (msg.name) peer.name = String(msg.name).slice(0, 20);
       if (msg.seat != null) peer.seat = msg.seat;
       if (!msg.to) publishVoiceHello(msg.from); // 回應廣播，讓對方知道我在語音裡
-      // clientId 較小者發起 offer，避免雙方同時 offer 撞車
-      if (state.clientId < msg.from) makeVoiceOffer(peer);
+      var st = peer.pc.connectionState, ice = peer.pc.iceConnectionState;
+      var connected = st === 'connected' || ice === 'connected' || ice === 'completed';
+      if (connected && !peer.trackMuted) {
+        // 已連通就什麼都不做。舊版每收到 hello（4 秒一次）就重新 offer，
+        // 反覆重新協商可能讓聲音突然中斷，這是這次修復的重點之一。
+      } else if (st === 'failed' || st === 'disconnected' || st === 'closed' ||
+                 ice === 'failed' || ice === 'disconnected' || peer.trackMuted ||
+                 (msg.pc && msg.pc !== 'connected' && msg.pc !== 'connecting' && msg.pc !== 'new')) {
+        // 我這邊或對方那邊連線壞了：安排 ICE restart 修復
+        scheduleVoiceRestart(peer);
+      } else if (MJ.voiceNeedsOffer({
+        isOfferer: isVoiceOfferer(msg.from), connectionState: st, iceState: ice,
+        hasRemoteDescription: !!peer.pc.remoteDescription,
+        msSinceOffer: peer.lastOfferAt ? Date.now() - peer.lastOfferAt : 0
+      })) {
+        // clientId 較小者發起 offer；信令遺失時 4 秒後 hello 會再觸發重發
+        makeVoiceOffer(peer);
+      } else if (!isVoiceOfferer(msg.from) && !peer.pc.remoteDescription &&
+                 Date.now() - peer.createdAt > 12000) {
+        requestVoiceRestart(peer); // 等不到 offer，請發起方重新發
+      }
       v.uiSig = ''; updateVoiceUI();
+    } else if (msg.kind === 'restart-request') {
+      var pr = ensureVoicePeer(msg.from, msg.sid);
+      pr.lastHelloAt = Date.now();
+      if (isVoiceOfferer(msg.from)) scheduleVoiceRestart(pr, true);
     } else if (msg.kind === 'bye') {
       closeVoicePeer(msg.from);
     } else if (msg.kind === 'offer' && msg.sdp) {
       var p2 = ensureVoicePeer(msg.from, msg.sid);
+      p2.lastHelloAt = Date.now();
       var collision = p2.makingOffer || p2.pc.signalingState !== 'stable';
-      if (collision && state.clientId < msg.from) return; // 我是指定發起方，忽略對方 offer
+      // 我是指定發起方且我的 offer 還新鮮：忽略對方 offer；
+      // 我的 offer 已卡住超過 8 秒就讓步接受，避免雙方僵持。
+      if (collision && isVoiceOfferer(msg.from) &&
+          Date.now() - (p2.lastOfferAt || 0) < 8000) return;
       try {
         if (collision) await p2.pc.setLocalDescription({ type: 'rollback' });
         await p2.pc.setRemoteDescription(msg.sdp);
@@ -2897,20 +3189,87 @@
         var answer = await p2.pc.createAnswer();
         await p2.pc.setLocalDescription(answer);
         publishVoice({ kind: 'answer', to: msg.from, sdp: p2.pc.localDescription });
-      } catch (e) {}
+      } catch (e) { scheduleVoiceRestart(p2); }
     } else if (msg.kind === 'answer' && msg.sdp) {
       var p3 = v.peers[msg.from];
       if (!p3) return;
+      p3.lastHelloAt = Date.now();
       try {
-        await p3.pc.setRemoteDescription(msg.sdp);
-        await flushPendingIce(p3);
-      } catch (e) {}
+        if (p3.pc.signalingState === 'have-local-offer') {
+          await p3.pc.setRemoteDescription(msg.sdp);
+          await flushPendingIce(p3);
+        }
+      } catch (e) { scheduleVoiceRestart(p3); }
     } else if (msg.kind === 'ice' && msg.candidate) {
       var p4 = ensureVoicePeer(msg.from, msg.sid);
+      p4.lastHelloAt = Date.now();
       if (p4.pc.remoteDescription) {
         try { await p4.pc.addIceCandidate(msg.candidate); } catch (e) {}
-      } else p4.pendingIce.push(msg.candidate);
+      } else {
+        p4.pendingIce.push(msg.candidate);
+        if (p4.pendingIce.length > 100) p4.pendingIce.splice(0, p4.pendingIce.length - 100);
+      }
     }
+  }
+  // 麥克風被系統中斷（來電、切換裝置、iOS 回收）時自動重抓並換到每條連線，
+  // 不然別人會突然聽不到我、我自己完全不知道。
+  var micReacquiring = false;
+  function watchMicTracks(stream) {
+    stream.getAudioTracks().forEach(function (track) {
+      track.onended = function () {
+        if (state.voice.on && state.voice.stream === stream) reacquireMic();
+      };
+    });
+  }
+  async function reacquireMic() {
+    var v = state.voice;
+    if (micReacquiring || !v.on) return;
+    micReacquiring = true;
+    try {
+      var stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+      if (!v.on) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      var old = v.stream;
+      v.stream = stream;
+      stream.getAudioTracks().forEach(function (t) { t.enabled = !v.muted; });
+      watchMicTracks(stream);
+      var newTrack = stream.getAudioTracks()[0];
+      Object.keys(v.peers).forEach(function (id) {
+        var peer = v.peers[id];
+        peer.pc.getSenders().forEach(function (sender) {
+          if (sender.track && sender.track.kind === 'audio' && newTrack)
+            sender.replaceTrack(newTrack).catch(function () { scheduleVoiceRestart(peer, true); });
+        });
+      });
+      if (v.selfSource) { try { v.selfSource.disconnect(); } catch (e) {} }
+      var made = makeAnalyser(stream);
+      if (made) { v.selfAnalyser = made.analyser; v.selfSource = made.source; }
+      if (old) old.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      publishVoiceHello();
+    } catch (e) {
+      v.note = '麥克風中斷了，請按「離開語音」再重新開啟語音';
+      v.uiSig = ''; updateVoiceUI();
+    }
+    micReacquiring = false;
+  }
+  // 回到前景/網路恢復時主動修復：解鎖音訊、播回遠端聲音、打招呼觸發檢查
+  function bindVoiceRecoveryEvents() {
+    var v = state.voice;
+    if (v.unlockBound) return;
+    v.unlockBound = true;
+    function recover() {
+      if (!state.voice.on) return;
+      unlockAllRemoteAudio();
+      publishVoiceHello();
+      voiceWatchdogTick();
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) recover();
+    });
+    window.addEventListener('pageshow', recover);
+    window.addEventListener('online', recover);
   }
   async function enableVoice() {
     var v = state.voice;
@@ -2952,11 +3311,15 @@
     duckBGM(true);
     var made = makeAnalyser(stream);
     if (made) { v.selfAnalyser = made.analyser; v.selfSource = made.source; }
+    watchMicTracks(stream);
+    bindVoiceRecoveryEvents();
     publishVoiceHello();
     clearInterval(v.helloTimer);
     v.helloTimer = setInterval(function () { if (v.on) publishVoiceHello(); }, 4000);
     clearInterval(v.levelTimer);
     v.levelTimer = setInterval(voiceLevelTick, 120);
+    clearInterval(v.watchdogTimer);
+    v.watchdogTimer = setInterval(voiceWatchdogTick, 2000);
     v.uiSig = ''; updateVoiceUI();
     toast('語音開啟了，邊打邊聊吧');
   }
@@ -2973,8 +3336,8 @@
     if (!v.on && !v.stream && !Object.keys(v.peers).length) { updateVoiceUI(); return; }
     if (publishBye && v.on) publishVoice({ kind: 'bye' });
     Object.keys(v.peers).slice().forEach(closeVoicePeer);
-    clearInterval(v.helloTimer); clearInterval(v.levelTimer);
-    v.helloTimer = null; v.levelTimer = null;
+    clearInterval(v.helloTimer); clearInterval(v.levelTimer); clearInterval(v.watchdogTimer);
+    v.helloTimer = null; v.levelTimer = null; v.watchdogTimer = null;
     if (v.selfSource) { try { v.selfSource.disconnect(); } catch (e) {} }
     v.selfSource = null; v.selfAnalyser = null;
     if (v.stream) v.stream.getTracks().forEach(function (track) { track.stop(); });
@@ -2999,6 +3362,9 @@
           signalingState: p.pc.signalingState, speaking: p.speaking,
           hasRemoteStream: !!p.remoteStream, name: peerDisplayName(p),
           status: peerVoiceStatus(p), audioBlocked: !!p.audioBlocked,
+          restartAttempts: p.restartAttempts || 0, recreations: p.recreations || 0,
+          restarting: !!p.restarting, gaveUp: !!p.gaveUp, trackMuted: !!p.trackMuted,
+          lastIceError: p.lastIceError || null,
           audioPaused: p.audio ? p.audio.paused : null,
           audioMuted: p.audio ? p.audio.muted : null,
           audioVolume: p.audio ? p.audio.volume : null,
@@ -3034,10 +3400,15 @@
     });
     if (state.nickname) $('nickname').value = state.nickname;
     refreshToggles();
-    document.addEventListener('pointerdown', function () { ensureAudio(); unlockSpeech(); }, { once: true });
-    document.addEventListener('keydown', function () { unlockSpeech(); }, { once: true });
-    if (speechSupported() && window.speechSynthesis.addEventListener)
-      window.speechSynthesis.addEventListener('voiceschanged', pickZhVoice);
+    // 每次點按都喚醒播報（不只第一次）：Chrome 卡住後使用者點任何地方就能恢復
+    document.addEventListener('pointerdown', function () { ensureAudio(); unlockSpeech(); });
+    document.addEventListener('keydown', function () { unlockSpeech(); });
+    if (speechSupported()) {
+      pickZhVoice();
+      if (window.speechSynthesis.addEventListener)
+        window.speechSynthesis.addEventListener('voiceschanged', pickZhVoice);
+      else window.speechSynthesis.onvoiceschanged = pickZhVoice;
+    }
     ['money-base', 'money-per-tai'].forEach(function (id) {
       $(id).addEventListener('input', function () { onMoneyInput(''); });
       $(id).addEventListener('change', function () { onMoneyInput(''); });

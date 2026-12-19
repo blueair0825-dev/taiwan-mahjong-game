@@ -451,7 +451,6 @@
   // 房主回覆客人房號加入請求的判定：已在座位上的人斷線重連不受已開局/已滿擋
   function codeJoinStatus(opts) {
     opts = opts || {};
-    if (opts.kicked) return 'kicked';
     if (opts.alreadySeated) return 'ok';
     if (opts.started) return 'started';
     if ((opts.humans || 0) >= 4) return 'full';
@@ -460,7 +459,7 @@
 
   /* ---------- 房主踢人（只限大廳、開局前） ----------
      房主在大廳座位列表每個客人旁邊有紅色 X，確認後把人移出房間；
-     被踢者的 clientId 記進本房間封鎖名單，不能用同一房號/連結馬上重進。
+     不封鎖：被踢的人可以再用房號/連結重新進來（例如測試重新連線）。
      對局中不提供踢人（使用者 2026-12-19 修正）。 */
   // opts: {mode, identity, hasSeat, inMatch}；identity 0 是房主自己，不能踢
   function canKickPlayer(opts) {
@@ -469,11 +468,56 @@
       Number.isInteger(opts.identity) && opts.identity >= 1 && opts.identity <= 3 &&
       !!opts.hasSeat;
   }
-  // kicked: {clientId:true} 物件或 clientId 陣列
-  function isKickedClient(kicked, clientId) {
-    if (!kicked || !clientId) return false;
-    if (Array.isArray(kicked)) return kicked.indexOf(clientId) >= 0;
-    return !!kicked[clientId];
+
+  /* ---------- 語音連線穩定性（純判定，app.js 執行） ----------
+     ICE restart 退避：一輪最多重試 VOICE_MAX_RESTARTS 次，間隔越來越長，
+     用完改整條連線重建；重建也失敗就先顯示連不上，過一段時間再自動試，
+     不要無限緊密重試把網路和信令塞爆，也不要一次失敗就放棄。 */
+  var VOICE_MAX_RESTARTS = 5;
+  var VOICE_RESTART_DELAYS = [1000, 2000, 4000, 8000, 15000];
+  function voiceRestartDelayMs(attempt) {
+    if (!Number.isInteger(attempt) || attempt < 0 || attempt >= VOICE_MAX_RESTARTS) return null;
+    return VOICE_RESTART_DELAYS[attempt];
+  }
+  // 是否該（重新）發 offer：已連通絕對不要再 offer（舊版每 4 秒 hello 就
+  // 重新協商一次，是聲音突然中斷的可能原因）；沒拿到對方描述且上次
+  // offer 已超過 4 秒（信令可能遺失）才重發。
+  function voiceNeedsOffer(opts) {
+    opts = opts || {};
+    if (!opts.isOfferer) return false;
+    if (opts.connectionState === 'connected' || opts.iceState === 'connected' ||
+        opts.iceState === 'completed') return false;
+    if (opts.hasRemoteDescription) return false;
+    if (!opts.msSinceOffer) return true;
+    return opts.msSinceOffer >= 4000;
+  }
+  // 每位玩家的語音狀態白話標籤，讓使用者知道發生什麼事
+  function voiceStatusLabel(opts) {
+    opts = opts || {};
+    var st = opts.connectionState, ice = opts.iceState;
+    if (opts.gaveUp) return '連不上，請檢查網路';
+    if (st === 'connected' || ice === 'connected' || ice === 'completed') {
+      if (opts.audioBlocked) return '已連通，聲音被擋，請點開啟聲音';
+      if (opts.trackMuted) return '聲音中斷，重新連線中';
+      return '已連通';
+    }
+    if (opts.restarting || st === 'disconnected' || ice === 'disconnected' ||
+        st === 'failed' || ice === 'failed') return '重新連線中';
+    return '連線中';
+  }
+
+  /* ---------- 語音播報看門狗（純判定，app.js 執行） ----------
+     Chrome speechSynthesis 已知會無聲卡住（speaking 卻沒聲音、onend
+     不觸發），使用者得一直開關播報才恢復。播報超過預估時間就 cancel
+     重播一次；被 cancel/interrupted 的錯誤不重試，避免無限循環。 */
+  function speechWatchdogMs(text, rate) {
+    var len = String(text || '').length;
+    var ms = Math.round(1200 + len * 420 / (rate || 1.15));
+    return Math.max(2500, Math.min(7000, ms));
+  }
+  function speechShouldRetry(error, isRetry) {
+    if (isRetry) return false;
+    return error !== 'canceled' && error !== 'cancelled' && error !== 'interrupted';
   }
   function Game(opts) {
     opts = opts || {};
@@ -782,9 +826,29 @@
       if (!ok) return false;
     }
     this.claimResponses[seat] = action;
-    if (Object.keys(this.claimResponses).length >= Object.keys(this.claimOptions).length)
-      this.resolveClaims();
+    if (this.canResolveClaims()) this.resolveClaims();
     return true;
+  };
+  // 吃碰胡優先順序：胡 > 碰/槓 > 吃。
+  // 胡牌機會不可被吃碰搶先結案：只要還有能胡的人沒決定，就不能結案，
+  // 先按碰/吃的人只是先登記，要等胡牌者決定（胡或不要）才輪到碰吃。
+  // 多人可胡要等全部可胡者決定，取最接近放槍者；有人胡就立即結案，
+  // 不必等碰/吃的人回應。同理碰/槓未決定前，吃也不能搶先結案。
+  Game.prototype.canResolveClaims = function () {
+    var options = this.claimOptions, resp = this.claimResponses;
+    var seats = Object.keys(options).map(Number);
+    if (!seats.length) return false;
+    function pendingWith(kind) {
+      return seats.some(function (s) { return options[s][kind] && !resp[s]; });
+    }
+    function respondedWith(kind) {
+      return seats.some(function (s) { return resp[s] && resp[s].kind === kind; });
+    }
+    if (pendingWith('hu')) return false; // 等胡牌者決定
+    if (respondedWith('hu')) return true; // 有人胡，立即結案
+    if (!pendingWith('pong') && !pendingWith('kong') &&
+        (respondedWith('pong') || respondedWith('kong'))) return true; // 碰/槓贏吃
+    return seats.every(function (s) { return !!resp[s]; });
   };
   Game.prototype.resolveClaims = function () {
     var self = this;
@@ -1124,7 +1188,13 @@
     normalizeRoomCode: normalizeRoomCode, randomRoomCode: randomRoomCode,
     roomRecordStatus: roomRecordStatus, roomRecordTaken: roomRecordTaken,
     codeJoinStatus: codeJoinStatus,
-    canKickPlayer: canKickPlayer, isKickedClient: isKickedClient,
+    canKickPlayer: canKickPlayer,
+    VOICE_MAX_RESTARTS: VOICE_MAX_RESTARTS,
+    voiceRestartDelayMs: voiceRestartDelayMs,
+    voiceNeedsOffer: voiceNeedsOffer,
+    voiceStatusLabel: voiceStatusLabel,
+    speechWatchdogMs: speechWatchdogMs,
+    speechShouldRetry: speechShouldRetry,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,
     normalizeAvatarId: normalizeAvatarId, defaultAvatarForName: defaultAvatarForName
   };
