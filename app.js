@@ -1637,8 +1637,15 @@
     else if (v.myTurn) status = '輪到你了，點一張牌再點一次打出';
     else if (v.phase === 'claim' || v.phase === 'robkong') status = '等大家決定要不要…';
     else status = '輪到 ' + esc(v.players[v.current].name) + ' 出牌';
-    if (v.lastEvent && v.lastEvent.text && v.phase !== 'over')
-      status = esc(v.lastEvent.text) + '・' + status;
+    if (v.lastEvent && v.lastEvent.text && v.phase !== 'over') {
+      // 牌名金字再放大，老人家一眼看清「XXX 打了什麼牌」
+      var evText = v.lastEvent.text, evTile = v.lastEvent.tile;
+      var evName = (evTile != null) ? MJ.tileName(evTile) : '';
+      var evHtml = (evName && evText.slice(-evName.length) === evName)
+        ? esc(evText.slice(0, -evName.length)) + '<span class="hl">' + esc(evName) + '</span>'
+        : esc(evText);
+      status = evHtml + '・' + status;
+    }
     $('status-line').innerHTML = status;
     // own area
     var me = v.players[state.mySeat];

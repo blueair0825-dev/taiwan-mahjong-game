@@ -1792,3 +1792,44 @@ html,body{overflow-x:clip}
 .voice-quality-btn{flex:1;padding:14px 8px;font-size:1.15rem;font-weight:900;border-radius:14px;border:3px solid #d4a017;background:#fff8e6;color:var(--brown);cursor:pointer;line-height:1.3}
 .voice-quality-btn small{display:block;font-size:.85rem;font-weight:700;opacity:.75}
 .voice-quality-btn.selected{background:linear-gradient(180deg,#ffe9a8,#f5c542);border-color:#b8860b;box-shadow:0 0 0 3px #fff3c4,0 4px 10px rgba(0,0,0,.25)}
+
+
+/* ===== 狀態列加高放大（20261219-29，照示意圖） =====
+   綠底白字那條整條橫貫牌桌下方：深綠底＋金邊＋白字粗體，
+   牌名（.hl）金字再大一點，老人家更容易看清楚誰打了什麼牌。
+   在版面流內不浮動，長句自動換行，不擋棄牌池與手牌。 */
+#status-line{
+  width:100%;justify-self:stretch;margin:0;box-sizing:border-box;
+  min-height:46px;display:flex;align-items:center;justify-content:center;
+  flex-wrap:wrap;gap:0 .15em;padding:6px 14px;
+  background:rgba(7,44,25,.82);border:2px solid #d4a017;border-radius:14px;
+  color:#fff;font-weight:900;font-size:1.22rem;line-height:1.25;
+  text-align:center;text-shadow:0 1px 3px #000;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 3px 10px rgba(0,0,0,.35);
+}
+#status-line .hl{color:#ffd54f;font-size:1.18em;line-height:1.15;text-shadow:0 1px 3px #000}
+@media (orientation:portrait){
+  #status-line{min-height:42px;padding:5px 10px;font-size:1.08rem;border-radius:12px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #status-line{min-height:30px;padding:3px 10px;font-size:.95rem;border-radius:10px}
+}
+@media (min-width:900px) and (min-height:600px){
+  #status-line{min-height:46px;padding:6px 14px;font-size:1.22rem;border-radius:14px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  /* 狀態列加高後橫向牌桌更擠：收一點牌桌內距與中央徽章，
+     每家 20 張棄牌仍完整顯示不被切掉 */
+  #table{gap:1px;padding-top:2px;padding-bottom:2px}
+  #field{padding:0}
+  #center-badge{width:54px;height:54px}
+  #center-badge .pw{font-size:1.05rem}
+  .opp-bar .avatar{width:34px;height:34px}
+  #status-line{line-height:1.1;padding-top:2px;padding-bottom:2px}
+  #status-line .hl{line-height:1}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #table{padding-top:1px;padding-bottom:1px}
+  #center-badge{width:48px;height:48px}
+  #center-badge .pw{font-size:.95rem}
+}
