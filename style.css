@@ -2008,3 +2008,45 @@ html,body{overflow-x:clip}
   .announce-style-btn{flex:1;min-height:44px;font-size:1rem;padding:6px 8px}
   .announce-style-btn span{font-size:.85rem}
 }
+
+/* ===== 聊天滿屏（20261219-34）：聊天鈕在選單左邊，聊天框幾乎滿屏大字 ===== */
+#btn-float-chat{position:relative;right:auto;top:auto;bottom:auto;width:auto;z-index:auto;
+  padding:7px 16px;font-size:.95rem;flex:none}
+#game.actions-open #btn-float-chat{transform:none;opacity:1;pointer-events:auto}
+#game.spectating #btn-float-chat{top:auto;bottom:auto}
+#chat-panel{left:6px;right:6px;top:52px;bottom:6px;width:auto;max-height:none;height:auto;
+  border-radius:22px;transform:translateY(calc(100% + 20px));visibility:hidden;
+  transition:transform .25s,visibility 0s .25s;padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
+#chat-panel.open{transform:translateY(0);visibility:visible;transition:transform .25s}
+#chat-panel h3{font-size:1.5rem;margin:0 0 10px}
+#btn-close-chat{padding:10px 26px;font-size:1.15rem}
+#chat-history{flex:1;min-height:0;gap:12px}
+.chat-msg{gap:12px}
+.chat-msg .avatar{width:54px;height:54px}
+.chat-msg .bubble{font-size:1.38rem;line-height:1.45;padding:10px 16px;border-radius:6px 20px 20px 20px;max-width:86%}
+.chat-msg .who{font-size:1rem}
+.chat-sticker-emoji{font-size:2.6rem}
+.chat-sticker-label{font-size:1.4rem}
+.sticker-title{font-size:1.1rem;margin-top:12px}
+.sticker-row{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:10px;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+.sticker-btn{flex:none;min-height:64px;padding:8px 18px;font-size:1.2rem}
+.sticker-btn-emoji{font-size:2.1rem}
+.quick-row{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+.quick-btn{flex:none;padding:11px 20px;font-size:1.12rem}
+#chat-panel-input{font-size:1.25rem!important;padding:14px 20px!important}
+#btn-send-chat-panel{padding:13px 30px;font-size:1.2rem}
+@media (orientation:landscape) and (max-height:520px){
+  #btn-float-chat{padding:5px 14px;font-size:.9rem;width:auto;bottom:auto;top:auto}
+  #game.spectating #btn-float-chat{top:auto;bottom:auto}
+  #chat-panel{left:6px;right:6px;top:46px;bottom:6px;width:auto;max-height:none;padding:10px 14px}
+  #chat-panel h3{font-size:1.25rem;margin:0 0 6px}
+  #btn-close-chat{padding:7px 20px;font-size:1rem}
+  .chat-msg .avatar{width:44px;height:44px}
+  .chat-msg .bubble{font-size:1.2rem;padding:8px 14px}
+  .sticker-title{margin-top:7px;font-size:1rem}
+  .sticker-btn{min-height:52px;font-size:1.05rem;padding:6px 14px}
+  .sticker-btn-emoji{font-size:1.8rem}
+  .quick-btn{padding:8px 16px;font-size:1rem}
+  #chat-panel-input{font-size:1.1rem!important;padding:11px 18px!important}
+  #btn-send-chat-panel{padding:10px 24px;font-size:1.05rem}
+}
