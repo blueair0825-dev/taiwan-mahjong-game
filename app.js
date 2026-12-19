@@ -34,6 +34,7 @@
       MJ.defaultAvatarForName(localStorage.getItem('catmj-name') || '')),
     clientId: localStorage.getItem('catmj-client-id') || '',
     mqtt: null, token: null, roomCode: null,
+    roomCodeTimer: null, roomCodeReady: false, // 4 碼房號：retained 對應紀錄心跳
     lobbySeats: [], // host: [{clientId,name,connected}] index=身分編號(大廳順序), null=empty/AI
     // 開局打亂座位後：identityOfGameSeat[遊戲座位]=身分編號，gameSeatOfIdentity[身分]=遊戲座位
     // 身分編號：連線=大廳座位序（房主0），單人=0自己/1-3 AI。聊天/語音/連線都靠身分對照，不會亂。
@@ -1451,7 +1452,8 @@
     '兩個人同時胡時，離放槍者最近的人胡。摸到花牌會自動補花，槓牌後會補摸一張。加槓的牌可以被搶槓胡。' +
     '牌摸完沒人胡就是流局，莊家連莊。<br>' +
     '<b>模式</b>：單人跟阿伯、阿弟、阿姨開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
-    '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。邀請連結裡有長密鑰，沒拿到連結的人進不來；' +
+    '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。加入房間有兩種方式：輸入房主給的 4 碼房號，或點邀請連結；' +
+    '房號只有 4 碼比較好猜，適合家人朋友，想更安全就傳邀請連結（裡面有長密鑰）；' +
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
     '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 維持阿伯、阿弟、阿姨原角色。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
@@ -1935,17 +1937,102 @@
   function topicToHost() { return topicBase() + '/tohost'; }
   function topicGuest(clientId) { return topicBase() + '/guest/' + clientId; }
   function topicVoice() { return topicBase() + '/voice'; }
+  /* 4 碼房號：房主把「房號 -> 房間密鑰」發布成 MQTT retained 訊息，
+     客人輸入房號查到密鑰後走與邀請連結相同的加入流程。
+     房主每 30 秒心跳更新紀錄、離開時清除（另有 MQTT will 兜底），
+     房號只在房間存活期間有效。4 碼比較好猜，適合家人朋友（README 有說明）。 */
+  function topicRoomCode(code) { return 'catmj-roomcode/' + code; }
+  function roomRecordPayload() {
+    return {
+      v: 1, token: state.token, roomCode: state.roomCode, host: state.clientId,
+      humans: state.lobbySeats.filter(function (s) { return !!s; }).length,
+      started: !!(state.game || state.dicePending || state.inMatch),
+      ts: Date.now()
+    };
+  }
+  function publishRoomCodeRecord() {
+    if (state.mode !== 'host' || !state.roomCodeReady) return;
+    if (state.mqtt && state.mqtt.connected)
+      state.mqtt.publish(topicRoomCode(state.roomCode),
+        JSON.stringify(roomRecordPayload()), { qos: 1, retain: true });
+  }
+  function clearRoomCodeRecord() {
+    clearInterval(state.roomCodeTimer); state.roomCodeTimer = null;
+    if (state.mode === 'host' && state.roomCodeReady) {
+      if (state.mqtt && state.mqtt.connected)
+        state.mqtt.publish(topicRoomCode(state.roomCode), '', { qos: 1, retain: true });
+      else // 還在搶房號/連線中就離開：用短命連線清掉，避免殘留殭屍房號
+        publishRetainedOnce(topicRoomCode(state.roomCode), '');
+    }
+    state.roomCodeReady = false;
+  }
+  function startRoomCodeHeartbeat() {
+    clearInterval(state.roomCodeTimer);
+    state.roomCodeTimer = setInterval(publishRoomCodeRecord, 30000);
+  }
+  // 短命 MQTT 連線：查房號 retained 紀錄用，查完就斷，不影響正式連線
+  function lookupRoomRecord(code, waitMs, done) {
+    if (typeof mqtt === 'undefined') { done(null, 'no-mqtt'); return; }
+    var finished = false, client = null;
+    var timer = setTimeout(function () { finish(null); }, waitMs);
+    function finish(record, err) {
+      if (finished) return; finished = true;
+      clearTimeout(timer);
+      if (client) { try { client.end(true); } catch (e) {} }
+      done(record, err);
+    }
+    try {
+      client = mqtt.connect(BROKER, {
+        clientId: 'catmj-lookup-' + state.clientId + '-' + Math.random().toString(36).slice(2, 8),
+        clean: true, reconnectPeriod: 0, connectTimeout: 8000
+      });
+    } catch (e) { finish(null, 'no-mqtt'); return; }
+    client.on('connect', function () { client.subscribe(topicRoomCode(code), { qos: 1 }); });
+    client.on('message', function (topic, payload) {
+      if (topic !== topicRoomCode(code)) return;
+      var text = payload.toString();
+      if (!text) return; // 已清除的 retained
+      try { finish(JSON.parse(text)); } catch (e) { /* 壞紀錄當沒找到，繼續等逾時 */ }
+    });
+    client.on('error', function () { /* 等逾時統一處理 */ });
+  }
+  // 短命連線發布一筆 retained（搶房號成功先佔位，正式連線接手心跳）
+  function publishRetainedOnce(topic, payload, done, guard) {
+    if (typeof mqtt === 'undefined') { done && done(); return; }
+    var finished = false, client = null;
+    var timer = setTimeout(finish, 4000);
+    function finish() {
+      if (finished) return; finished = true;
+      clearTimeout(timer);
+      if (client) { try { client.end(true); } catch (e) {} }
+      done && done();
+    }
+    try {
+      client = mqtt.connect(BROKER, {
+        clientId: 'catmj-claim-' + state.clientId + '-' + Math.random().toString(36).slice(2, 8),
+        clean: true, reconnectPeriod: 0, connectTimeout: 8000
+      });
+    } catch (e) { finish(); return; }
+    client.on('connect', function () {
+      if (guard && !guard()) { finish(); return; } // 已離開房間就不要再發布
+      client.publish(topic, payload, { qos: 1, retain: true }, finish);
+    });
+    client.on('error', function () { /* 等逾時 */ });
+  }
   function mqttPublish(topic, obj) {
     if (state.mqtt && state.mqtt.connected)
       state.mqtt.publish(topic, JSON.stringify(obj), { qos: 1 });
   }
-  function mqttConnect(onReady) {
+  function mqttConnect(onReady, willTopic) {
     if (typeof mqtt === 'undefined') { toast('連線元件載入失敗，請檢查網路後重新整理'); return; }
     if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} }
-    var client = mqtt.connect(BROKER, {
+    var opts = {
       clientId: 'catmj-' + state.clientId + '-' + Math.random().toString(36).slice(2, 6),
       clean: true, reconnectPeriod: 2500, connectTimeout: 12000
-    });
+    };
+    // 房主異常斷線（關頁面/斷網）時 broker 自動清除房號 retained，避免留殭屍房號
+    if (willTopic) opts.will = { topic: willTopic, payload: '', qos: 1, retain: true };
+    var client = mqtt.connect(BROKER, opts);
     state.mqtt = client;
     client.on('connect', function () {
       if (state.token) client.subscribe(topicVoice(), { qos: 1 });
@@ -1982,7 +2069,8 @@
     state.mode = 'host'; state.mySeat = 0; state.inMatch = false; state.game = null; state.view = null;
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
     state.token = randomToken();
-    state.roomCode = String(Math.floor(100000 + Math.random() * 900000));
+    state.roomCode = MJ.randomRoomCode();
+    state.roomCodeReady = false;
     state.lobbySeats = [{ clientId: state.clientId, name: name, avatar: state.avatarId, connected: true }, null, null, null];
     state.chatHistory = []; $('chat-history').innerHTML = '';
     showScreen('lobby');
@@ -1991,13 +2079,53 @@
     $('lobby-title').textContent = '等待大家進房間';
     $('invite-link').value = inviteLink();
     $('room-code').textContent = state.roomCode;
+    $('room-code-status').textContent = '房號產生中，請等一下下…';
     renderLobby();
     updateLobbyMoneyUI();
-    mqttConnect(function () {
-      state.mqtt.subscribe(topicToHost(), { qos: 1 });
-      toast('房間開好了，把邀請連結傳給大家');
-    });
+    claimRoomCode(0);
     startHostWatchdog();
+  }
+  /* 開房先搶 4 碼房號：查 retained 有沒有別人正在用（新鮮紀錄），
+     有就換一組重查；沒有就發布自己的紀錄，再開正式連線（will 綁房號清除）。 */
+  function claimRoomCode(attempt) {
+    if (state.mode !== 'host') return;
+    var code = state.roomCode, token = state.token;
+    lookupRoomRecord(code, 900, function (record, err) {
+      if (state.mode !== 'host' || state.token !== token) return; // 已離開/重開房
+      var taken = record && record.token !== token &&
+        MJ.roomRecordStatus(record, Date.now(), null) !== 'stale' &&
+        MJ.roomRecordStatus(record, Date.now(), null) !== 'missing';
+      if (taken && attempt < 12) {
+        state.roomCode = MJ.randomRoomCode();
+        $('room-code').textContent = state.roomCode;
+        $('invite-link').value = inviteLink();
+        claimRoomCode(attempt + 1);
+        return;
+      }
+      state.roomCodeReady = !taken; // 搶不到（極少見）就只用邀請連結
+      $('room-code-status').textContent = taken
+        ? '房號產生失敗，請改傳邀請連結給大家'
+        : '輸入這 4 碼就能進來，也可以傳邀請連結';
+      var openMain = function () {
+        if (state.mode !== 'host' || state.token !== token) return;
+        var firstConnect = true;
+        mqttConnect(function () {
+          state.mqtt.subscribe(topicToHost(), { qos: 1 });
+          publishRoomCodeRecord(); // 首次與每次重連都補發，will 清掉的紀錄會回來
+          if (firstConnect) {
+            firstConnect = false;
+            toast('房間開好了，房號 ' + state.roomCode + '，告訴大家吧');
+          }
+        }, state.roomCodeReady ? topicRoomCode(state.roomCode) : null);
+        startRoomCodeHeartbeat();
+      };
+      // 先發布 retained 佔住房號，再開正式連線，避免同時開房撞號
+      if (state.roomCodeReady)
+        publishRetainedOnce(topicRoomCode(state.roomCode),
+          JSON.stringify(roomRecordPayload()), openMain,
+          function () { return state.mode === 'host' && state.token === token; });
+      else openMain();
+    });
   }
   function renderLobby() {
     var html = state.lobbySeats.map(function (s, i) {
@@ -2021,6 +2149,7 @@
   }
   function broadcastLobby() {
     renderLobby();
+    publishRoomCodeRecord(); // 人數變了，更新房號紀錄（滿員判定用）
     state.lobbySeats.forEach(function (s, i) {
       if (s && i !== 0) mqttPublish(topicGuest(s.clientId), lobbyPayload());
     });
@@ -2049,9 +2178,14 @@
     if (msg.type === 'join') {
       var seat = seatOfClient(msg.clientId);
       if (seat < 0) {
+        // 新客人：比賽已開始不能中途加入（已在房內的人重連走上面 seat>=0，不受影響）
+        if (state.game || state.dicePending || state.inMatch) {
+          mqttPublish(topicGuest(msg.clientId), { type: 'reject', reason: 'started' });
+          return;
+        }
         seat = state.lobbySeats.findIndex(function (s) { return !s; });
         if (seat < 0) {
-          mqttPublish(topicGuest(msg.clientId), { type: 'full' });
+          mqttPublish(topicGuest(msg.clientId), { type: 'reject', reason: 'full' });
           return;
         }
         var name = String(msg.name || '客人').slice(0, 10);
@@ -2163,9 +2297,52 @@
     var connectedByIdentity = state.lobbySeats.map(function (s) { return s ? s.connected : true; });
     resetAnnouncer();
     beginMatch(playersByIdentity, Number($('match-length').value), connectedByIdentity, state.roomMoney);
+    publishRoomCodeRecord(); // 房號紀錄標記已開局，新客人輸入房號會看到提示
     toast('座位打亂了，先擲骰決定莊家');
   }
 
+  function showJoinError(text) {
+    $('join-box').classList.remove('hidden');
+    var el = $('join-error');
+    el.textContent = text;
+    el.classList.remove('hidden');
+    toast(text);
+  }
+  function hideJoinError() { $('join-error').classList.add('hidden'); }
+  /* 輸入 4 碼房號加入：查 retained 紀錄拿到房間密鑰，
+     之後與邀請連結完全相同的流程（暱稱頭像、語音、聊天、重連）。 */
+  function joinByRoomCode() {
+    var code = MJ.normalizeRoomCode($('join-code').value);
+    if (!code) {
+      showJoinError('房號要打 4 個數字喔（例如 1234），請再確認一次。');
+      $('join-code').focus();
+      return;
+    }
+    hideJoinError();
+    ensureAudio();
+    var btn = $('btn-join-code');
+    btn.disabled = true; btn.textContent = '找房間中…';
+    lookupRoomRecord(code, 4000, function (record, err) {
+      btn.disabled = false; btn.textContent = '加入房間';
+      if (state.mode) return; // 已用其他方式進房
+      if (err === 'no-mqtt') {
+        showJoinError('連線元件載入失敗，請檢查網路後重新整理再試。');
+        return;
+      }
+      var saved = null;
+      try { saved = JSON.parse(localStorage.getItem('catmj-last-room') || 'null'); } catch (e) {}
+      var status = MJ.roomRecordStatus(record, Date.now(), saved && saved.token);
+      if (status === 'missing' || status === 'stale') {
+        showJoinError('找不到房號 ' + code + ' 的房間。請確認數字有沒有打錯，或請房主看一下房號再告訴你；房主關掉頁面房間也會結束喔。');
+      } else if (status === 'started') {
+        showJoinError('房號 ' + code + ' 的房間已經開始比賽了，不能中途加入。請等他們打完，或請房主重新開房間。');
+      } else if (status === 'full') {
+        showJoinError('房號 ' + code + ' 的房間滿了，已經有 4 個人了。請等有人離開，或請房主重新開房間。');
+      } else {
+        startGuest(record.token, code);
+      }
+    });
+  }
   function parseInvite(text) {
     try {
       var u = new URL(text.trim());
@@ -2182,24 +2359,32 @@
     saveNickname(name);
     resetAnnouncer();
     state.mode = 'guest'; state.token = token; state.roomCode = roomCode;
-    state.inMatch = false; state.view = null;
+    state.inMatch = false; state.view = null; state.guestWelcomed = false;
+    // 記住這間房：之後用房號重連時，已開局/已滿不擋已在房內的人
+    try { localStorage.setItem('catmj-last-room', JSON.stringify({ token: token, roomCode: roomCode })); } catch (e) {}
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
     state.chatHistory = []; $('chat-history').innerHTML = '';
     showScreen('lobby');
     $('host-tools').classList.add('hidden');
     $('lobby-money-host').classList.add('hidden');
     $('guest-wait-note').classList.remove('hidden');
+    $('guest-wait-note').textContent = roomCode
+      ? '房號 ' + roomCode + '，你已經進房間了，等房主開始比賽喔。'
+      : '你已經進房間了，等房主開始比賽喔。';
     $('lobby-title').textContent = '加入房間中…';
     $('seat-list').innerHTML = '<p class="waiting-note">連線中，請等一下下</p>';
+    var sendJoin = function () {
+      mqttPublish(topicToHost(), { type: 'join', clientId: state.clientId, name: name, avatar: state.avatarId });
+    };
     mqttConnect(function () {
-      state.mqtt.subscribe(topicGuest(state.clientId), { qos: 1 }, function () {
-        mqttPublish(topicToHost(), { type: 'join', clientId: state.clientId, name: name, avatar: state.avatarId });
-      });
+      state.mqtt.subscribe(topicGuest(state.clientId), { qos: 1 }, sendJoin);
     });
     state.lastHostSeen = Date.now();
     clearInterval(state.pingTimer);
     state.pingTimer = setInterval(function () {
       if (state.mode !== 'guest') return;
+      // 房主還沒回 welcome 就重送 join（房主剛開房還沒訂閱時訊息會遺失）
+      if (!state.guestWelcomed) sendJoin();
       mqttPublish(topicToHost(), { type: 'ping', clientId: state.clientId });
       if (Date.now() - state.lastHostSeen > 20000)
         toast('房主好像離線了，房間可能結束了');
@@ -2208,6 +2393,8 @@
   function guestOnMessage(msg) {
     state.lastHostSeen = Date.now();
     if (msg.type === 'welcome') {
+      state.guestWelcomed = true;
+      if (msg.roomCode) state.roomCode = msg.roomCode;
       state.mySeat = msg.seat; state.guestSeat = msg.seat;
       $('lobby-title').textContent = '等待房主開始比賽';
       if (msg.chatHistory) {
@@ -2272,13 +2459,18 @@
       render();
     } else if (msg.type === 'chat') {
       appendChat(msg.msg);
-    } else if (msg.type === 'full') {
-      toast('房間滿了，已經有 4 個人');
+    } else if (msg.type === 'reject' || msg.type === 'full') {
+      var reason = msg.type === 'full' ? 'full' : msg.reason;
+      var text = reason === 'started'
+        ? '這個房間已經開始比賽了，不能中途加入。請等他們打完，或請房主重新開房間。'
+        : '房間滿了，已經有 4 個人了。請等有人離開，或請房主重新開房間。';
       leaveToHome();
+      showJoinError(text);
     }
   }
   function leaveToHome() {
     stopVoice(true); stopSpeech(); resetAnnouncer();
+    if (state.mode === 'host') clearRoomCodeRecord(); // 房號只在房間存活期間有效
     if (state.mode === 'guest')
       mqttPublish(topicToHost(), { type: 'leave', clientId: state.clientId });
     clearTimeout(state.aiTimer); clearInterval(state.pingTimer);
@@ -2774,11 +2966,28 @@
     $('btn-single').addEventListener('click', startSingle);
     $('btn-hu-test').addEventListener('click', startHuTest);
     $('btn-host').addEventListener('click', startHost);
-    $('btn-join-show').addEventListener('click', function () { $('join-box').classList.toggle('hidden'); });
+    $('btn-join-show').addEventListener('click', function () {
+      $('join-box').classList.toggle('hidden');
+      if (!$('join-box').classList.contains('hidden')) $('join-code').focus();
+    });
+    $('btn-join-code').addEventListener('click', joinByRoomCode);
+    $('join-code').addEventListener('input', function () {
+      this.value = this.value.replace(/\D/g, '').slice(0, 4);
+      hideJoinError();
+    });
+    $('join-code').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') joinByRoomCode();
+    });
     $('btn-join').addEventListener('click', function () {
       var inv = parseInvite($('join-link').value);
-      if (!inv) { toast('連結看不懂，請貼上完整的邀請連結'); return; }
+      if (!inv) { showJoinError('連結看不懂，請貼上完整的邀請連結，或改輸入 4 碼房號。'); return; }
+      hideJoinError();
       startGuest(inv.token, inv.roomCode);
+    });
+    $('btn-copy-code').addEventListener('click', function () {
+      var code = state.roomCode || '';
+      if (navigator.clipboard) navigator.clipboard.writeText(code).then(function () { toast('房號 ' + code + ' 複製好了，告訴大家吧'); });
+      else toast('房號是 ' + code);
     });
     $('btn-copy-link').addEventListener('click', function () {
       var link = $('invite-link').value;
@@ -2874,6 +3083,7 @@
     });
     window.addEventListener('beforeunload', function () {
       if (state.voice.on) publishVoice({ kind: 'bye' });
+      if (state.mode === 'host') clearRoomCodeRecord(); // 另有 MQTT will 兜底清除
     });
     updateVoiceUI();
     // invite link in URL -> guest join screen prefilled
@@ -2885,7 +3095,7 @@
       }
       $('join-box').classList.remove('hidden');
       $('join-link').value = location.href;
-      toast('收到邀請了！確認暱稱後按「加入房間」');
+      toast('收到邀請了！確認暱稱後按「用連結加入」');
     }
     demoHook(params.get('demo'));
   }

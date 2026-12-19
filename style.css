@@ -1551,3 +1551,77 @@ html,body{overflow-x:clip}
 #settle-card .settle-actions{position:sticky;bottom:-13px;z-index:2;display:flex;gap:10px;flex:none;
   background:linear-gradient(180deg,rgba(255,248,230,0),#fff3d6 30%);padding-top:8px}
 #settle-card .settle-actions .btn{position:static;flex:1}
+
+/* ===== 4 碼房號加入（20261219-14）老人家大字好按 ===== */
+#join-box{display:flex;flex-direction:column;gap:8px}
+#join-box.hidden{display:none}
+#join-code{width:100%;padding:10px 8px;border-radius:16px;border:3px solid #d9b26a;background:#fffdf4;
+  color:#4a2c14;font-size:2.6rem;font-weight:900;text-align:center;letter-spacing:.45em;text-indent:.45em}
+#join-code::placeholder{color:#c9a86a;font-size:1.4rem;letter-spacing:.1em;text-indent:.1em}
+.btn-join-big{padding:16px!important;font-size:1.35rem!important}
+.btn-join-big:disabled{opacity:.55}
+.join-error{margin:0;padding:10px 12px;border-radius:14px;background:#fdecea;border:2px solid #e05252;
+  color:#b71c1c;font-weight:900;font-size:1.05rem;line-height:1.45;text-align:center}
+.join-divider{display:flex;align-items:center;gap:10px;color:#8a5a1e;font-weight:900;font-size:.95rem;margin-top:2px}
+.join-divider:before,.join-divider:after{content:"";flex:1;border-top:2px dashed #d9b26a}
+.room-code-box{background:linear-gradient(180deg,#fff8e6,#ffe9c4);border:3px solid #d4a017;border-radius:18px;
+  padding:10px 14px;text-align:center;margin-bottom:10px}
+.room-code-label{font-weight:900;color:#6d3b12;font-size:.95rem}
+.room-code-row{display:flex;align-items:center;justify-content:center;gap:14px;margin:2px 0}
+.room-code-big{font-size:3.4rem;font-weight:900;letter-spacing:.18em;text-indent:.18em;color:#b71c1c;line-height:1.1}
+#btn-copy-code{padding:12px 18px;font-size:1.05rem;flex:none}
+.room-code-status{font-weight:700;color:#8a5a1e;font-size:.9rem}
+@media (orientation:landscape) and (max-height:520px){
+  .room-code-big{font-size:2.5rem}
+  .room-code-box{padding:7px 10px;margin-bottom:7px}
+  #join-code{font-size:2rem;padding:6px}
+  .btn-join-big{padding:11px!important;font-size:1.15rem!important}
+}
+
+/* 房號加入後大廳壓縮：開始比賽按鈕一屏看得到、客人提示字看得清 */
+#lobby .lobby-card .waiting-note{color:#8a5a1e}
+#guest-wait-note{font-size:1rem}
+@media (orientation:portrait) and (max-height:920px){
+  .lobby-card{gap:7px;padding:12px 14px}
+  .lobby-card h2{font-size:1.35rem}
+  .seat-list{gap:6px}
+  .seat-row{padding:3px 10px}
+  .seat-row .avatar{width:34px;height:34px}
+  .money-summary{padding:7px 10px;font-size:1rem}
+  .lobby-money .money-settings{padding:7px 10px}
+  .room-code-box{padding:7px 10px;margin-bottom:7px}
+  .room-code-big{font-size:2.7rem}
+  #btn-copy-code{padding:10px 14px}
+  .room-code-status{font-size:.85rem}
+  #host-tools .waiting-note{display:none}
+  .link-box input{padding:8px 10px}
+  #btn-copy-link{padding:8px 12px!important}
+  #btn-start-match{padding:12px!important}
+  #voice-bar-lobby{padding:6px 10px}
+  #btn-lobby-chat,#btn-leave-lobby{padding:8px 14px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .lobby-card{gap:5px;padding:8px 12px}
+  .lobby-card h2{font-size:1.25rem}
+  .seat-row{padding:2px 8px}
+  .seat-row .avatar{width:28px;height:28px}
+  .money-summary{padding:5px 8px;font-size:.95rem}
+  .lobby-money .money-settings{padding:5px 8px}
+  .lobby-money .money-input-row input{height:32px}
+  .room-code-box{padding:5px 8px;margin-bottom:5px}
+  .room-code-label{font-size:.85rem}
+  .room-code-big{font-size:2.1rem}
+  #btn-copy-code{padding:8px 12px;font-size:.95rem}
+  .room-code-status{font-size:.8rem}
+  #host-tools .waiting-note{display:none}
+  .link-box input{padding:6px 8px}
+  #btn-copy-link{padding:6px 10px!important}
+  #btn-start-match{padding:8px!important}
+}
+@media (orientation:portrait) and (max-height:920px){
+  .money-summary{font-size:.92rem;padding:6px 8px}
+  .seat-row .avatar{width:32px;height:32px}
+  .room-code-big{font-size:2.5rem}
+  #btn-lobby-chat,#btn-leave-lobby{padding:7px 14px}
+  .lobby-card{gap:6px}
+}

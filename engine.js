@@ -413,6 +413,32 @@
     if (!m.ok) m = normalizeMoneySettings(null);
     return m.base + m.perTai * totalTai;
   }
+
+  /* ---------- 4 碼房號 ----------
+     房主開房時把「房號 -> 房間密鑰 token」以 MQTT retained 訊息發布，
+     客人輸入 4 碼查到 token 後走與邀請連結相同的加入流程。
+     房主每 30 秒更新紀錄時間（心跳），離開時清除 retained；
+     紀錄超過 ROOM_RECORD_FRESH_MS 沒更新視為房間已結束。
+     注意：4 碼只有 9000 種組合、比較好猜，適合家人朋友；邀請連結的長密鑰較安全。 */
+  var ROOM_RECORD_FRESH_MS = 180000; // 3 分鐘沒心跳 = 房間結束
+  function normalizeRoomCode(input) {
+    var s = String(input == null ? '' : input).replace(/[\s-]/g, '');
+    return /^[1-9]\d{3}$/.test(s) ? s : null; // 1000-9999，不用開頭 0 避免唸錯
+  }
+  function randomRoomCode(rng) {
+    rng = rng || Math.random;
+    return String(1000 + Math.floor(rng() * 9000));
+  }
+  // record: {token, roomCode, humans, started, ts}；savedToken: 這台裝置上次加入的房間密鑰
+  // 回傳 ok / missing / stale / started / full。已在房內的人（savedToken 相符）重連不受 started/full 擋。
+  function roomRecordStatus(record, now, savedToken) {
+    if (!record || !record.token || !normalizeRoomCode(record.roomCode)) return 'missing';
+    if (!record.ts || now - record.ts > ROOM_RECORD_FRESH_MS) return 'stale';
+    if (savedToken && savedToken === record.token) return 'ok';
+    if (record.started) return 'started';
+    if ((record.humans || 0) >= 4) return 'full';
+    return 'ok';
+  }
   function Game(opts) {
     opts = opts || {};
     var money = normalizeMoneySettings(opts.money || { base: opts.base, perTai: opts.perTai });
@@ -1058,6 +1084,9 @@
     BASE: BASE, PER_TAI: PER_TAI, START_SCORE: START_SCORE,
     MONEY_LIMITS: MONEY_LIMITS, normalizeMoneySettings: normalizeMoneySettings,
     moneyAmount: moneyAmount,
+    ROOM_RECORD_FRESH_MS: ROOM_RECORD_FRESH_MS,
+    normalizeRoomCode: normalizeRoomCode, randomRoomCode: randomRoomCode,
+    roomRecordStatus: roomRecordStatus,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,
     normalizeAvatarId: normalizeAvatarId, defaultAvatarForName: defaultAvatarForName
   };
