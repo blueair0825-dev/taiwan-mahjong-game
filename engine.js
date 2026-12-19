@@ -398,7 +398,7 @@
     if (o.ankong.indexOf(tile) < 0) return false;
     var p = this.players[seat];
     p.hand = p.hand.filter(function (t) { return t !== tile; });
-    p.melds.push({ type: 'ankong', tiles: [tile, tile, tile, tile], from: seat });
+    p.melds.push({ type: 'ankong', tiles: [tile, tile, tile, tile], from: seat, claimed: null });
     this.event('kong', seat, tile, p.name + ' 暗槓');
     this.afterKong(seat);
     return true;
@@ -426,7 +426,7 @@
     var pk = this.pendingRobKong, p = this.players[pk.seat];
     var i = p.hand.indexOf(pk.tile);
     if (i >= 0) p.hand.splice(i, 1);
-    p.melds[pk.meldIdx] = { type: 'addkong', tiles: [pk.tile, pk.tile, pk.tile, pk.tile], from: p.melds[pk.meldIdx].from };
+    p.melds[pk.meldIdx] = { type: 'addkong', tiles: [pk.tile, pk.tile, pk.tile, pk.tile], from: p.melds[pk.meldIdx].from, claimed: p.melds[pk.meldIdx].claimed != null ? p.melds[pk.meldIdx].claimed : pk.tile };
     this.pendingRobKong = null;
     this.event('kong', pk.seat, pk.tile, p.name + ' 加槓 ' + tileName(pk.tile));
     this.current = pk.seat; this.phase = 'discard';
@@ -541,20 +541,20 @@
     }
     if (kongs.length) {
       removeTiles([tile, tile, tile]);
-      p.melds.push({ type: 'kong', tiles: [tile, tile, tile, tile], from: from });
+      p.melds.push({ type: 'kong', tiles: [tile, tile, tile, tile], from: from, claimed: tile });
       this.event('kong', claimSeat, tile, p.name + ' 槓 ' + tileName(tile));
       this.current = claimSeat; this.phase = 'discard';
       this.afterKong(claimSeat);
     } else if (pongs.length) {
       removeTiles([tile, tile]);
-      p.melds.push({ type: 'pong', tiles: [tile, tile, tile], from: from });
+      p.melds.push({ type: 'pong', tiles: [tile, tile, tile], from: from, claimed: tile });
       this.event('pong', claimSeat, tile, p.name + ' 碰 ' + tileName(tile));
       p.hand = sortTiles(p.hand);
       this.current = claimSeat; this.drawnTile = null; this.phase = 'discard';
     } else {
       var ct = resp[claimSeat].chiTiles;
       removeTiles(ct);
-      p.melds.push({ type: 'chi', tiles: sortTiles(ct.concat([tile])), from: from });
+      p.melds.push({ type: 'chi', tiles: sortTiles(ct.concat([tile])), from: from, claimed: tile });
       this.event('chi', claimSeat, tile, p.name + ' 吃 ' + tileName(tile));
       p.hand = sortTiles(p.hand);
       this.current = claimSeat; this.drawnTile = null; this.phase = 'discard';
@@ -764,8 +764,28 @@
     return total;
   };
 
+
+  // 門前顯示順序：吃牌被吃的那張放中間（如四條+五條吃三條 -> 四、三、五）；
+  // 碰/槓被碰的那張依來源家位置擺（上家最左、對家中間、下家最右）並標記 claimedIndex。
+  function meldDisplayTiles(m, ownerSeat) {
+    var tiles = m.tiles.slice();
+    if (m.type === 'chi' && m.claimed != null) {
+      var others = tiles.slice();
+      others.splice(others.indexOf(m.claimed), 1);
+      others = sortTiles(others);
+      return { tiles: [others[0], m.claimed, others[1]], claimedIndex: 1 };
+    }
+    if ((m.type === 'pong' || m.type === 'kong' || m.type === 'addkong') &&
+        m.from != null && ownerSeat != null && m.from !== ownerSeat) {
+      var rel = (m.from - ownerSeat + 4) % 4; // 3=上家 2=對家 1=下家
+      var idx = rel === 3 ? 0 : rel === 2 ? 1 : tiles.length - 1;
+      return { tiles: tiles, claimedIndex: idx };
+    }
+    return { tiles: tiles, claimedIndex: -1 };
+  }
+
   return {
-    WINDS: WINDS, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
+    WINDS: WINDS, meldDisplayTiles: meldDisplayTiles, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
     countsOf: countsOf, sortTiles: sortTiles, isWinningHand: isWinningHand,
     waitingTiles: waitingTiles, shanten: shanten, ukeire: ukeire,
     scoreHand: scoreHand, Game: Game, stepAI: stepAI,

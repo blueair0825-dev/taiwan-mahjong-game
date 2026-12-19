@@ -29,6 +29,8 @@
       helloTimer: null, levelTimer: null, note: '', uiSig: '', unlockBound: false
     }
   };
+  // 每家名牌上的固定顯示槽：喊牌（優先）與聊天泡泡，誰打牌/說話就顯示在誰的名牌上
+  var seatOverlay = [0, 1, 2, 3].map(function () { return { callout: null, chat: null, timer: null }; });
   if (!state.clientId) {
     state.clientId = 'c' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     localStorage.setItem('catmj-client-id', state.clientId);
@@ -232,7 +234,7 @@
           for (var i = prev.length; i < now.length; i++) {
             ann.discardSeq++;
             var name = spokenTileName(now[i]);
-            showBubble({ seat: seat, text: name }, { tile: true });
+            showBubble({ seat: seat, text: name }, { tile: true, tileId: now[i] });
             speak(name, 'tile');
           }
         }
@@ -293,7 +295,10 @@
         return '<div class="tile-back info-back' + (compact ? ' sm' : '') + '">' + pawSVG() + '</div>';
       }).join('');
     } else {
-      tiles = m.tiles.map(function (t) { return tileHTML(t, cls); }).join('');
+      var disp = MJ.meldDisplayTiles(m, seat);
+      tiles = disp.tiles.map(function (t, i) {
+        return tileHTML(t, cls + (i === disp.claimedIndex ? ' claimed' : ''));
+      }).join('');
     }
     var from = (m.from != null && m.from !== seat && state.view)
       ? '（' + esc(state.view.players[m.from].name) + '的牌）' : '';
@@ -561,11 +566,12 @@
   function tileHTML(t, cls, extra) {
     return '<div class="tile ' + (cls || '') + '" ' + (extra || '') + ' title="' + MJ.tileName(t) + '">' + tileFace(t) + '</div>';
   }
-  function meldHTML(m) {
-    var tiles = m.tiles.map(function (t, i) {
+  function meldHTML(m, ownerSeat) {
+    var disp = MJ.meldDisplayTiles(m, ownerSeat);
+    var tiles = disp.tiles.map(function (t, i) {
       if (m.type === 'ankong' && (i === 0 || i === 3))
         return '<div class="tile-back" style="width:21px;height:29px">' + pawSVG() + '</div>';
-      return tileHTML(t, 'sz-meld');
+      return tileHTML(t, 'sz-meld' + (i === disp.claimedIndex ? ' claimed' : ''));
     }).join('');
     return '<div class="meld">' + tiles + '</div>';
   }
@@ -581,10 +587,12 @@
   function plateHTML(p, seat, view) {
     var turn = view.current === seat && (view.phase === 'discard');
     var off = !p.isAI && p.connected === false;
-    return '<div class="nameplate' + (turn ? ' turn' : '') + '">' +
+    var relCls = ['rel-bottom', 'rel-right', 'rel-top', 'rel-left'][(seat - state.mySeat + 4) % 4];
+    return '<div class="nameplate ' + relCls + (turn ? ' turn' : '') + '" data-plate-seat="' + seat + '">' +
       '<span class="wind' + (p.isDealer ? ' dealer' : '') + '">' + MJ.WINDS[p.seatWind] + '</span>' +
       '<span>' + esc(p.name) + (p.isDealer ? '・莊' : '') + (off ? '（離線）' : '') + '</span>' +
-      '<span class="score">' + p.score + ' 分</span></div>';
+      '<span class="score">' + p.score + ' 分</span>' +
+      '<span class="plate-overlay" data-overlay-seat="' + seat + '">' + plateOverlayHTML(seat) + '</span></div>';
   }
 
   /* ---------------- rendering ---------------- */
@@ -609,14 +617,14 @@
     $('opp-top').title = '點看' + tp.name + '的門前牌';
     $('opp-top').innerHTML = avatarHTML(top, 64, tp.name, top + 1) + plateHTML(tp, top, v) +
       '<div class="opp-stack">' + backsHTML(Math.min(tp.handCount, 14)) +
-      '<div class="melds">' + tp.melds.map(meldHTML).join('') + flowersHTML(tp.flowers) + '</div></div>';
+      '<div class="melds">' + tp.melds.map(function (m) { return meldHTML(m, top); }).join('') + flowersHTML(tp.flowers) + '</div></div>';
     [ ['opp-left', left], ['opp-right', right] ].forEach(function (pair) {
       var p = v.players[pair[1]];
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
       $(pair[0]).title = '點看' + p.name + '的門前牌';
       $(pair[0]).innerHTML = avatarHTML(pair[1], 68, p.name, pair[1] + 1) + plateHTML(p, pair[1], v) +
         backsHTML(Math.min(p.handCount, 12), true) +
-        '<div class="melds">' + p.melds.map(meldHTML).join('') + flowersHTML(p.flowers) + '</div>';
+        '<div class="melds">' + p.melds.map(function (m) { return meldHTML(m, pair[1]); }).join('') + flowersHTML(p.flowers) + '</div>';
     });
     // discard pools
     var poolMap = [['pool-bottom', state.mySeat], ['pool-right', right], ['pool-top', top], ['pool-left', left]];
@@ -655,7 +663,7 @@
     });
     $('own-avatar').innerHTML = avatarHTML(state.mySeat, 56, me.name);
     $('own-plate').innerHTML = plateHTML(me, state.mySeat, v);
-    $('own-melds').innerHTML = me.melds.map(meldHTML).join('') + flowersHTML(me.flowers);
+    $('own-melds').innerHTML = me.melds.map(function (m) { return meldHTML(m, state.mySeat); }).join('') + flowersHTML(me.flowers);
     var hint = $('wait-hint');
     if (v.waitHint && v.waitHint.length && v.phase === 'discard') {
       hint.innerHTML = '<span>聽牌等：</span>' + v.waitHint.slice(0, 6).map(function (w) {
@@ -794,7 +802,7 @@
       html += '<div class="settle-hand">' + s.hand.map(function (t) {
         return tileHTML(t, t === s.winTile ? 'last' : '');
       }).join('') + '</div>';
-      if (s.melds.length) html += '<div class="melds">' + s.melds.map(meldHTML).join('') + '</div>';
+      if (s.melds.length) html += '<div class="melds">' + s.melds.map(function (m) { return meldHTML(m, s.winner); }).join('') + '</div>';
       if (s.flowers.length) html += '<div class="melds">' + flowersHTML(s.flowers) + '</div>';
       html += '<table class="tai-table">' + s.items.map(function (it) {
         return '<tr><td>' + esc(it.name) + '</td><td>' + it.tai + ' 台</td></tr>';
@@ -860,17 +868,52 @@
     }
     if (!silent && msg.seat !== state.mySeat) sfx('chat');
   }
+  /* 喊牌/聊天固定顯示在該玩家自己的名牌上（暫時蓋住名字與分數），位置不飄移。
+     喊牌優先：聊天若與喊牌同時，排在喊牌消失後才顯示；喊牌插進來時聊天順延。 */
+  function plateOverlayHTML(seat) {
+    var o = seatOverlay[seat], now = Date.now();
+    if (o.callout && o.callout.until > now)
+      return '<span class="callout-overlay">' +
+        (o.callout.tileId != null ? '<span class="tile sz-callout">' + tileFace(o.callout.tileId) + '</span>' : '') +
+        '<span class="callout-text">' + esc(o.callout.text) + '</span></span>';
+    if (o.chat && o.chat.until > now)
+      return '<span class="chat-overlay">' + esc(o.chat.text) + '</span>';
+    return '';
+  }
+  function refreshSeatOverlay(seat) {
+    var html = plateOverlayHTML(seat);
+    document.querySelectorAll('[data-overlay-seat="' + seat + '"]').forEach(function (el) {
+      el.innerHTML = html;
+    });
+  }
+  function scheduleSeatOverlay(seat) {
+    var o = seatOverlay[seat];
+    clearTimeout(o.timer);
+    var now = Date.now(), next = Infinity;
+    if (o.callout) next = Math.min(next, o.callout.until);
+    if (o.chat) next = Math.min(next, o.chat.until);
+    if (!isFinite(next)) return;
+    o.timer = setTimeout(function () {
+      var t = Date.now();
+      if (o.callout && o.callout.until <= t) o.callout = null;
+      if (o.chat && o.chat.until <= t) o.chat = null;
+      refreshSeatOverlay(seat);
+      scheduleSeatOverlay(seat);
+    }, Math.max(30, next - now + 20));
+  }
   function showBubble(msg, opts) {
-    var box = $('bubbles'); if (!box) return;
-    var relPos = (msg.seat - state.mySeat + 4) % 4;
-    var cls = ['bubble-bottom', 'bubble-right', 'bubble-top', 'bubble-left'][relPos];
-    var old = box.querySelector('.' + cls);
-    if (old) old.remove();
-    var el = document.createElement('div');
-    el.className = 'bubble-pop ' + cls + (opts && opts.tile ? ' tile-bubble' : '');
-    el.textContent = msg.text;
-    box.appendChild(el);
-    setTimeout(function () { el.remove(); }, opts && opts.tile ? 1500 : 3600);
+    var seat = msg.seat;
+    if (seat == null || seat < 0 || seat > 3) return;
+    var o = seatOverlay[seat], now = Date.now();
+    if (opts && opts.tile) {
+      o.callout = { text: msg.text, tileId: opts.tileId != null ? opts.tileId : null, until: now + 1500 };
+      if (o.chat && o.chat.until > now) o.chat.until += 1500; // 聊天被喊牌蓋住，順延顯示
+    } else {
+      var start = (o.callout && o.callout.until > now) ? o.callout.until : now;
+      o.chat = { text: msg.text, until: start + 3600 };
+    }
+    refreshSeatOverlay(seat);
+    scheduleSeatOverlay(seat);
   }
   function sendChat(text) {
     text = String(text || '').trim().slice(0, 80);
