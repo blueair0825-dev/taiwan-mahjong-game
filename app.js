@@ -193,6 +193,64 @@
     if (prefix === 'lobby-' && state.mode === 'host') broadcastLobby();
   }
 
+  /* ---------------- 語音模式：房主選音質/速度，同步全房 ----------------
+     音質優先（預設）：瀏覽器預設參數，無雜音。
+     速度優先：小播放緩衝＋Opus 小封包，延遲低但可能雜音。 */
+  state.voiceQuality = MJ.normalizeVoiceQuality(localStorage.getItem('catmj-voice-quality'));
+  state.roomVoiceQuality = state.voiceQuality;
+  function voiceQualityText(mode) {
+    return MJ.normalizeVoiceQuality(mode) === 'speed'
+      ? '語音模式：速度優先（低延遲・可能雜音）'
+      : '語音模式：音質優先（無雜音）';
+  }
+  function updateLobbyVoiceUI() {
+    var summary = $('lobby-voice-summary');
+    if (summary) summary.textContent = voiceQualityText(state.roomVoiceQuality) +
+      (state.mode === 'guest' ? '（房主設定）' : '');
+    var hostBox = $('lobby-voice-host');
+    if (hostBox) hostBox.classList.toggle('hidden', state.mode !== 'host');
+    ['quality', 'speed'].forEach(function (m) {
+      var btn = $('vq-' + m);
+      if (btn) btn.classList.toggle('selected', state.roomVoiceQuality === m);
+    });
+  }
+  function applyVoiceQualityToReceivers() {
+    // 播放緩衝即時套用；Opus 參數下次建立連線（重新開啟語音）時套用
+    Object.keys(state.voice.peers).forEach(function (id) {
+      var pc = state.voice.peers[id].pc;
+      if (!pc || !pc.getReceivers) return;
+      pc.getReceivers().forEach(function (r) { setReceiverBuffer(r); });
+    });
+  }
+  function setReceiverBuffer(receiver) {
+    try {
+      if (!receiver) return;
+      if (state.roomVoiceQuality === 'speed') {
+        if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 60;
+        if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0.06;
+      } else {
+        if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = null;
+        if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = null;
+      }
+    } catch (e) {}
+  }
+  function applyRoomVoiceQuality(mode) {
+    var m = MJ.normalizeVoiceQuality(mode);
+    if (m === state.roomVoiceQuality) { updateLobbyVoiceUI(); return; }
+    state.roomVoiceQuality = m;
+    updateLobbyVoiceUI();
+    applyVoiceQualityToReceivers();
+  }
+  function setVoiceQuality(mode) { // 房主在大廳選
+    if (state.mode !== 'host') return;
+    var m = MJ.normalizeVoiceQuality(mode);
+    state.voiceQuality = m;
+    try { localStorage.setItem('catmj-voice-quality', m); } catch (e) {}
+    applyRoomVoiceQuality(m);
+    broadcastLobby();
+    toast(m === 'speed' ? '語音改速度優先（可能有雜音）' : '語音改音質優先（無雜音）');
+  }
+
   /* ---------------- audio: happy BGM + cute SFX (WebAudio synth) ---------------- */
   var AC = null, masterGain = null, musicGain = null, heartbeatBus = null, bgmTimer = null, bgmStep = 0, nextNoteTime = 0;
   var MUSIC_GAIN = 0.28, MUSIC_DUCK_GAIN = 0.06, bgmDucked = false, heartbeatDuckUntil = 0;
@@ -1514,6 +1572,7 @@
     var v = state.view;
     if (!v) return;
     if (v.money) applyRoomMoney(v.money);
+    if (v.voiceQuality) applyRoomVoiceQuality(v.voiceQuality);
     if (v.matchId && v.matchId !== state.matchId) {
       state.matchId = v.matchId; state.matchHuCounts = [0, 0, 0, 0];
       state.lastSettlementKey = null; state.recordSavedFor = null;
@@ -1753,7 +1812,8 @@
         ' 台×' + money.perTai + '）</td><td>' + s.totalTai + ' 台</td><td>' +
         s.amount + ' 元</td></tr>' +
         (s.dealerExtraTai
-          ? '<tr><td>莊家多付（只有莊家）</td><td>' +
+          ? '<tr><td>莊家多付（' + esc(MJ.dealerTaiName(s.dealerStreak)) +
+            '，只有莊家）</td><td>' +
             s.dealerExtraTai + ' 台</td><td>' + s.dealerExtraAmount + ' 元</td></tr>'
           : '') +
         '</table>' +
@@ -1822,8 +1882,8 @@
     '<b>計分</b>：每人初始資金 1000 元。底和一台多少錢可以自己設定，預設底 50 元、一台 20 元；' +
     '本局設定是底 ' + money.base + ' 元、一台 ' + money.perTai + ' 元。' +
     '胡牌金額＝底＋台數×一台金額。自摸三家都付，放槍只有放槍的人付。' +
-    '莊家台：莊家胡牌多 1 台；閒家胡莊家打出的牌也多 1 台；閒家自摸時莊家多付 1 台的金額（其他閒家正常）；連莊台照樣疊加。' +
-    '台數：莊家 1、連莊每連 1、自摸 1、門清 1、門清自摸 3、平胡 2、碰碰胡 4、混一色 4、清一色 8、字一色 8、' +
+    '莊家台：沒連莊 1 台、連一共 3 台、連二共 5 台（每連一次多 2 台）。莊家胡牌算莊家台；閒家胡莊家打出的牌也算；閒家自摸時莊家多付莊家台的金額（其他閒家正常）。' +
+    '台數：莊家 1（連一 3、連二 5）、自摸 1、門清 1、門清自摸 3、平胡 2、碰碰胡 4、混一色 4、清一色 8、字一色 8、' +
     '三元刻每組 1、小三元 4、大三元 8、風刻（碰到這一圈的風或自己座位的風，如「東風」1 台；' +
     '兩個都符合如「東風東」2 台）、' +
     '正花每張 1、花槓 2、全求人 2、半求人 1、' +
@@ -2609,6 +2669,7 @@
       });
     });
     updateLobbyMoneyUI();
+    updateLobbyVoiceUI();
   }
   /* 房主踢人（只限大廳、開局前）：點紅 X 先跳確認防誤按，確定後座位空出、
      被踢者收到通知回主畫面；不封鎖，被踢的人可以再輸入房號/點連結重新進來。 */
@@ -2644,7 +2705,7 @@
   }
   function lobbyPayload() {
     return {
-      type: 'lobby', roomCode: state.roomCode, money: state.roomMoney,
+      type: 'lobby', roomCode: state.roomCode, money: state.roomMoney, voiceQuality: state.roomVoiceQuality,
       seats: state.lobbySeats.map(function (s, i) {
         return s ? { name: s.name, avatar: s.avatar, connected: s.connected, isHost: i === 0, clientId: s.clientId }
                  : { name: AI_NAMES[i - 1] || 'AI', avatar: AI_AVATARS[i - 1], ai: true };
@@ -2661,6 +2722,7 @@
     var view = state.game.viewFor(gameSeatOfIdentity(identity));
     view.matchId = state.matchId;
     view.seating = state.identityOfGameSeat.slice(); // 客人重連時還原座位身分對照
+    view.voiceQuality = state.roomVoiceQuality;
     return view;
   }
   function broadcastViews(ackIdentity, ackId) {
@@ -2918,6 +2980,8 @@
     showScreen('lobby');
     $('host-tools').classList.add('hidden');
     $('lobby-money-host').classList.add('hidden');
+    $('lobby-voice-host').classList.add('hidden');
+    updateLobbyVoiceUI();
     $('guest-wait-note').classList.remove('hidden');
     $('guest-wait-note').textContent = roomCode
       ? '房號 ' + roomCode + '，你已經進房間了，等房主開始比賽喔。'
@@ -2976,6 +3040,7 @@
       toast('進房間了，你是第 ' + (msg.seat + 1) + ' 位');
     } else if (msg.type === 'lobby') {
       if (msg.money) applyRoomMoney(msg.money);
+      if (msg.voiceQuality) applyRoomVoiceQuality(msg.voiceQuality);
       state.lobbySeats = msg.seats.map(function (s) {
         return s.ai ? null : { clientId: s.clientId, name: s.name, avatar: s.avatar, connected: s.connected };
       });
@@ -3297,27 +3362,14 @@
       if (peer.audio) peer.audio.volume = v.remoteVolume;
     });
   }
-  // 麥克風處理鏈：原始麥克風 -> 高通濾波 -> 增益降低 -> 送出串流（低延遲，無壓縮器）。
-  // 增益降到約六成，家人坐太近時比較不容易回授尖叫；失敗就用原始串流。
+  // 麥克風直接用原始串流送出：WebAudio 處理鏈（高通/增益/重新取樣）
+  // 實測會帶來雜音，退回瀏覽器原生回音消除/降噪/自動增益。
+  // 回授尖叫保護仍在（自動降對方音量＋短暫不收音）。
   function processMicStream(rawStream) {
     var v = state.voice;
     v.rawStream = rawStream;
     v.micGainNode = null;
-    try {
-      ensureAudio();
-      if (!AC || AC.state !== 'running' || !AC.createMediaStreamDestination) return rawStream; // context 沒在跑時處理鏈會送出靜音，退回原始串流
-      var source = AC.createMediaStreamSource(rawStream);
-      var highpass = AC.createBiquadFilter();
-      highpass.type = 'highpass'; highpass.frequency.value = 70;
-      var gain = AC.createGain(); gain.gain.value = v.micGain;
-      var dest = AC.createMediaStreamDestination();
-      // 低延遲：拿掉壓縮器（會增加處理延遲），只留高通＋增益
-      source.connect(highpass); highpass.connect(gain);
-      gain.connect(dest);
-      v.micGainNode = gain;
-      v.micSourceNode = source;
-      return dest.stream;
-    } catch (e) { return rawStream; }
+    return rawStream;
   }
   function setVoiceMode(mode) {
     var v = state.voice;
@@ -3635,17 +3687,7 @@
     };
     v.peers[remoteId] = peer;
     if (v.stream) v.stream.getTracks().forEach(function (track) {
-      try { track.contentHint = 'speech'; } catch (e) {}
-      var sender = pc.addTrack(track, v.stream);
-      try {
-        var params = sender.getParameters();
-        if (params.encodings && params.encodings[0]) {
-          params.encodings[0].maxBitrate = 64000;
-          params.encodings[0].priority = 'high';
-          params.encodings[0].networkPriority = 'high';
-          sender.setParameters(params).catch(function () {});
-        }
-      } catch (e) {}
+      pc.addTrack(track, v.stream); // 瀏覽器預設編碼參數，不強制碼率（強制曾造成雜音）
     });
     pc.onicecandidate = function (ev) {
       if (ev.candidate) publishVoice({ kind: 'ice', to: remoteId, candidate: ev.candidate.toJSON() });
@@ -3654,14 +3696,7 @@
       peer.lastIceError = (ev && (ev.errorText || ev.errorCode)) || 'ice-error';
     };
     pc.ontrack = function (ev) {
-      // 平衡音質與延遲：播放緩衝給小量 60ms（零緩衝會雜音斷續；
-      // Chrome 支援，Safari 自動忽略）
-      try {
-        if (ev.receiver) {
-          if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 60;
-          if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0.06;
-        }
-      } catch (e) {}
+      setReceiverBuffer(ev.receiver); // 音質優先=瀏覽器預設緩衝；速度優先=小緩衝
       peer.remoteStream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
       peer.trackMuted = !!(ev.track && ev.track.muted);
       peer.trackMutedSince = peer.trackMuted ? Date.now() : null;
@@ -3737,7 +3772,7 @@
         await peer.pc.setLocalDescription({ type: 'rollback' });
       if (peer.pc.signalingState !== 'stable') { peer.makingOffer = false; return; }
       var offer = await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
-      offer = { type: offer.type, sdp: MJ.voiceLowLatencySdp(offer.sdp) };
+      offer = { type: offer.type, sdp: MJ.voiceLowLatencySdp(offer.sdp, state.roomVoiceQuality) };
       await peer.pc.setLocalDescription(offer);
       peer.lastOfferAt = Date.now();
       publishVoice({ kind: 'offer', to: peer.id, sdp: peer.pc.localDescription });
@@ -3869,7 +3904,7 @@
         await p2.pc.setRemoteDescription(msg.sdp);
         await flushPendingIce(p2);
         var answer = await p2.pc.createAnswer();
-        answer = { type: answer.type, sdp: MJ.voiceLowLatencySdp(answer.sdp) };
+        answer = { type: answer.type, sdp: MJ.voiceLowLatencySdp(answer.sdp, state.roomVoiceQuality) };
         await p2.pc.setLocalDescription(answer);
         publishVoice({ kind: 'answer', to: msg.from, sdp: p2.pc.localDescription });
       } catch (e) { scheduleVoiceRestart(p2); }
@@ -4150,6 +4185,8 @@
       $(id).addEventListener('input', function () { onMoneyInput('lobby-'); });
       $(id).addEventListener('change', function () { onMoneyInput('lobby-'); });
     });
+    $('vq-quality').addEventListener('click', function () { setVoiceQuality('quality'); });
+    $('vq-speed').addEventListener('click', function () { setVoiceQuality('speed'); });
     $('btn-avatar-select').addEventListener('click', openAvatarPicker);
     $('btn-close-avatar').addEventListener('click', closeAvatarPicker);
     $('avatar-overlay').addEventListener('click', function (e) {
@@ -4359,6 +4396,15 @@
       $('records-overlay').classList.remove('hidden');
       window.__demoReady = true; return;
     }
+    if (demo === 'lobbyvq') {
+      state.mode = 'host'; state.mySeat = 0; state.roomCode = '8888';
+      state.lobbySeats = [
+        { clientId: state.clientId, name: '主人', avatar: 'handsome', connected: true },
+        { clientId: 'demo-wife', name: '老婆', avatar: 'beauty', connected: true },
+        null, null];
+      showScreen('lobby'); renderLobby();
+      window.__demoReady = true; return;
+    }
     if (demo === 'voiceptt') {
       // 語音列示意：連線對局中、按住說話模式（截圖用，不真的開麥克風）
       state.mode = 'host'; state.mySeat = 0;
@@ -4465,7 +4511,7 @@
       return;
     }
     if (demo === 'dealertai') {
-      // 結算莊家台示意：阿伯做莊連1、自己閒家自摸，莊家多付莊家台＋連莊台
+      // 結算莊家台示意：阿伯做莊連1、自己閒家自摸，莊家多付莊家連一 3 台
       g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 1;
       g.players[0].melds = []; g.players[0].flowers = [];
       g.players[0].hand = [0,1,2,3,4,5,6,7,8,9,10,11,22,23,24,27,27];

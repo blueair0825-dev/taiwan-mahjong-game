@@ -244,7 +244,15 @@
   // opts: handTiles (concealed incl winning tile), melds, flowers, seatWind,
   // prevailingWind, isDealer, dealerStreak, selfDraw, winTile, haitei, houtei,
   // kongDraw （槓上開花）, robKong （搶槓）, dealerTai （莊家台適用：
-  // 莊家胡牌、或閒家胡莊家打出的牌時，結算列「莊家」1 台＋連莊台）
+  // 莊家胡牌、或閒家胡莊家打出的牌時，結算列莊家台；連莊算法
+  // 2×連數+1（含莊家台）：沒連莊 1 台、連一 3 台、連二 5 台）
+  function dealerTaiCount(streak) { return 2 * Math.max(0, streak || 0) + 1; }
+  function dealerTaiName(streak) {
+    var n = Math.max(0, streak || 0);
+    if (!n) return '莊家';
+    var cn = ['','一','二','三','四','五','六','七','八','九'][n] || String(n);
+    return '莊家連' + cn;
+  }
   function scoreHand(opts) {
     var melds = opts.melds || [];
     var counts = countsOf(opts.handTiles);
@@ -292,10 +300,8 @@
     var waits = waitingTiles(before, melds.length);
     var singleWait = waits.length === 1;
 
-    if (opts.isDealer || opts.dealerTai) {
-      add('莊家', 1);
-      if (opts.dealerStreak > 0) add('連莊', opts.dealerStreak);
-    }
+    if (opts.isDealer || opts.dealerTai)
+      add(dealerTaiName(opts.dealerStreak), dealerTaiCount(opts.dealerStreak));
     if (menqing && opts.selfDraw) add('門清自摸', 3);
     else {
       if (opts.selfDraw) add('自摸', 1);
@@ -608,12 +614,15 @@
     return { trigger: trigger, streak: streak, volume: volume, micGain: micGain };
   }
 
-  /* ---------- 語音低延遲（純函式，app.js 執行） ----------
-     同 WiFi 還延遲約 2 秒，多半是播放緩衝太大或走了中繼。
-     Opus 平衡音質與延遲（ptime 20ms、64kbps；ptime 10＋32kbps＋零緩衝
-     曾造成雜音斷續）、關 DTX（避免開頭被吃掉/緩衝）、
-     開 FEC 抗遺失；連線方式由 ICE 選到的候選類型判定直連/中繼。 */
-  function voiceLowLatencySdp(sdp) {
+  /* ---------- 語音 SDP（純函式，app.js 執行） ----------
+     低延遲參數（強制 ptime/碼率、縮小播放緩衝）實測造成雜音，
+     已退回瀏覽器預設，只保留 FEC 抗遺失；連線方式由 ICE
+     選到的候選類型判定直連/中繼。 */
+  function normalizeVoiceQuality(mode) { return mode === 'speed' ? 'speed' : 'quality'; }
+  // mode: 'quality' 音質優先（瀏覽器預設，只保留 FEC）；
+  //       'speed' 速度優先（小封包/固定碼率，可能雜音，房主選）
+  function voiceLowLatencySdp(sdp, mode) {
+    mode = normalizeVoiceQuality(mode);
     if (!sdp || typeof sdp !== 'string') return sdp;
     return sdp.replace(/a=fmtp:(\d+) ([^\r\n]*)/g, function (line, pt, params) {
       // 只改 opus 的 fmtp（同段有 rtpmap opus 才算，這裡用參數特徵判斷：
@@ -624,9 +633,13 @@
         var i = kv.indexOf('=');
         if (i > 0) map[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
       });
-      map.minptime = '20'; map.ptime = '20';
-      map.maxaveragebitrate = '64000';
-      map.useinbandfec = '1'; map.usedtx = '0'; map.stereo = '0';
+      if (mode === 'speed') {
+        map.minptime = '20'; map.ptime = '20';
+        map.maxaveragebitrate = '64000'; map.usedtx = '0'; map.stereo = '0';
+      } else {
+        delete map.ptime; delete map.maxaveragebitrate; delete map.usedtx;
+      }
+      map.useinbandfec = '1';
       var out = Object.keys(map).map(function (k) { return k + '=' + map[k]; }).join(';');
       return 'a=fmtp:' + pt + ' ' + out;
     });
@@ -1077,12 +1090,13 @@
   };
   Game.prototype.finishWin = function (winner, winTile, selfDraw, discarder, flags) {
     var p = this.players[winner];
-    // 莊家台（1 台＋連莊台）：莊家胡牌、閒家胡莊家打出的牌都算進台數；
-    // 閒家自摸時不算進總台數（其他閒家正常付），只有莊家多付這幾台的金額。
-    var dealerTaiCount = 1 + this.dealerStreak;
+    // 莊家台 2×連數+1（含莊家台，連一 3 台、連二 5 台）：莊家胡牌、
+    // 閒家胡莊家打出的牌都算進台數；閒家自摸時不算進總台數
+    // （其他閒家正常付），只有莊家多付這幾台的金額。
+    var dealerTaiTotal = dealerTaiCount(this.dealerStreak);
     var dealerTaiInItems = winner === this.dealer ||
       (!selfDraw && discarder === this.dealer);
-    var dealerExtraTai = (selfDraw && winner !== this.dealer) ? dealerTaiCount : 0;
+    var dealerExtraTai = (selfDraw && winner !== this.dealer) ? dealerTaiTotal : 0;
     var dealerExtraAmount = dealerExtraTai * this.money.perTai;
     var scored = scoreHand({
       handTiles: p.hand, melds: p.melds, flowers: p.flowers,
@@ -1110,7 +1124,7 @@
       type: 'win', winner: winner, winTile: winTile, selfDraw: selfDraw,
       discarder: discarder, items: scored.items, totalTai: scored.total,
       amount: amount, payments: payments,
-      dealer: this.dealer, dealerExtraTai: dealerExtraTai,
+      dealer: this.dealer, dealerStreak: this.dealerStreak, dealerExtraTai: dealerExtraTai,
       dealerExtraAmount: dealerExtraAmount,
       money: { base: this.money.base, perTai: this.money.perTai, startScore: this.money.startScore },
       hand: sortTiles(p.hand), melds: JSON.parse(JSON.stringify(p.melds)),
@@ -1342,7 +1356,7 @@
     WINDS: WINDS, meldDisplayTiles: meldDisplayTiles, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
     countsOf: countsOf, sortTiles: sortTiles, isWinningHand: isWinningHand,
     waitingTiles: waitingTiles, peekDrawInfo: peekDrawInfo, shanten: shanten, ukeire: ukeire,
-    scoreHand: scoreHand, Game: Game, stepAI: stepAI, isAutoSeat: isAutoSeat,
+    scoreHand: scoreHand, dealerTaiCount: dealerTaiCount, dealerTaiName: dealerTaiName, Game: Game, stepAI: stepAI, isAutoSeat: isAutoSeat,
     rollDealerDice: rollDealerDice,
     shuffleOrder: shuffleOrder, planMatchStart: planMatchStart,
     aiChooseDiscard: aiChooseDiscard, aiClaimResponse: aiClaimResponse,
@@ -1364,7 +1378,7 @@
     normalizeVoiceMode: normalizeVoiceMode,
     voiceMicEnabled: voiceMicEnabled,
     voiceFeedbackGuard: voiceFeedbackGuard,
-    voiceLowLatencySdp: voiceLowLatencySdp,
+    voiceLowLatencySdp: voiceLowLatencySdp, normalizeVoiceQuality: normalizeVoiceQuality,
     voiceConnLabel: voiceConnLabel,
     speechWatchdogMs: speechWatchdogMs,
     speechShouldRetry: speechShouldRetry,
