@@ -1562,6 +1562,13 @@ html,body{overflow-x:clip}
 .btn-join-big:disabled{opacity:.55}
 .join-error{margin:0;padding:10px 12px;border-radius:14px;background:#fdecea;border:2px solid #e05252;
   color:#b71c1c;font-weight:900;font-size:1.05rem;line-height:1.45;text-align:center}
+.join-searching{padding:14px 12px;border-radius:16px;background:linear-gradient(180deg,#e8f6ec,#cdeeda);
+  border:3px solid #2e9e6b;text-align:center}
+.join-searching.hidden{display:none}
+.join-searching-text{font-size:1.7rem;font-weight:900;color:#14532d;animation:join-search-pulse 1s ease-in-out infinite}
+.join-searching-sub{margin-top:4px;font-size:1.05rem;font-weight:700;color:#2f6b45}
+.join-cancel-btn{margin-top:10px;padding:10px 34px!important;font-size:1.1rem!important}
+@keyframes join-search-pulse{0%,100%{opacity:1}50%{opacity:.45}}
 .join-divider{display:flex;align-items:center;gap:10px;color:#8a5a1e;font-weight:900;font-size:.95rem;margin-top:2px}
 .join-divider:before,.join-divider:after{content:"";flex:1;border-top:2px dashed #d9b26a}
 .room-code-box{background:linear-gradient(180deg,#fff8e6,#ffe9c4);border:3px solid #d4a017;border-radius:18px;

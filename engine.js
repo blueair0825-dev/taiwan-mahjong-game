@@ -440,6 +440,24 @@
     return 'ok';
   }
 
+  // 房主搶房號時判斷 retained 紀錄是不是別的房間正在用（新鮮紀錄才算佔用；
+  // 自己的紀錄、已結束房間的殘留紀錄都不算，可以直接覆寫發布）
+  function roomRecordTaken(record, now, myToken) {
+    if (!record || !record.token || record.token === myToken) return false;
+    var st = roomRecordStatus(record, now, null);
+    return st !== 'missing' && st !== 'stale';
+  }
+
+  // 房主回覆客人房號加入請求的判定：已在座位上的人斷線重連不受已開局/已滿擋
+  function codeJoinStatus(opts) {
+    opts = opts || {};
+    if (opts.kicked) return 'kicked';
+    if (opts.alreadySeated) return 'ok';
+    if (opts.started) return 'started';
+    if ((opts.humans || 0) >= 4) return 'full';
+    return 'ok';
+  }
+
   /* ---------- 房主踢人（只限大廳、開局前） ----------
      房主在大廳座位列表每個客人旁邊有紅色 X，確認後把人移出房間；
      被踢者的 clientId 記進本房間封鎖名單，不能用同一房號/連結馬上重進。
@@ -1104,7 +1122,8 @@
     moneyAmount: moneyAmount,
     ROOM_RECORD_FRESH_MS: ROOM_RECORD_FRESH_MS,
     normalizeRoomCode: normalizeRoomCode, randomRoomCode: randomRoomCode,
-    roomRecordStatus: roomRecordStatus,
+    roomRecordStatus: roomRecordStatus, roomRecordTaken: roomRecordTaken,
+    codeJoinStatus: codeJoinStatus,
     canKickPlayer: canKickPlayer, isKickedClient: isKickedClient,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,
     normalizeAvatarId: normalizeAvatarId, defaultAvatarForName: defaultAvatarForName
