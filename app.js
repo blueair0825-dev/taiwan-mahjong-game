@@ -188,14 +188,113 @@
 
   /* ---------------- audio: happy BGM + cute SFX (WebAudio synth) ---------------- */
   var AC = null, masterGain = null, musicGain = null, heartbeatBus = null, bgmTimer = null, bgmStep = 0, nextNoteTime = 0;
-  function ensureAudio() {
-    if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  var MUSIC_GAIN = 0.28, MUSIC_DUCK_GAIN = 0.06, bgmDucked = false, heartbeatDuckUntil = 0;
+  var audioStatusOverride = '';
+  function audioStateText() {
+    if (!AC) return '聲音：點「測試聲音」確認聽不聽得到';
+    if (AC.state === 'running')
+      return '聲音已開啟（音樂' + (state.musicOn ? '開' : '關') + '、音效' + (state.sfxOn ? '開' : '關') + '）';
+    return '聲音被瀏覽器擋住了，請點「測試聲音」開啟';
+  }
+  function updateAudioStatus(text) {
+    if (text != null) audioStatusOverride = text;
+    var el = $('audio-status'); if (!el) return;
+    el.textContent = audioStatusOverride || audioStateText();
+    el.classList.toggle('audio-ok', !!(AC && AC.state === 'running'));
+  }
+  function restoreMusicGain() {
+    if (!AC || !musicGain) return;
+    if (masterGain) masterGain.gain.value = 0.95;
+    // 瞇牌心跳期間的壓低排程不要被一般點按取消；時間過了就恢復。
+    if (AC.currentTime < heartbeatDuckUntil) return;
+    var target = bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN;
     try {
-      AC = new (window.AudioContext || window.webkitAudioContext)();
-      masterGain = AC.createGain(); masterGain.gain.value = 0.9; masterGain.connect(AC.destination);
-      musicGain = AC.createGain(); musicGain.gain.value = 0.16; musicGain.connect(masterGain);
+      musicGain.gain.cancelScheduledValues(AC.currentTime);
+      musicGain.gain.setValueAtTime(target, AC.currentTime);
+    } catch (e) { musicGain.gain.value = target; }
+  }
+  function resumeAudio() {
+    if (!AC) return Promise.resolve(false);
+    restoreMusicGain();
+    if (AC.state === 'running') {
       if (state.musicOn) startBGM();
-    } catch (e) { /* no audio */ }
+      updateAudioStatus();
+      return Promise.resolve(true);
+    }
+    // iOS 會出現 suspended / interrupted；兩種都要 resume，不能只處理 suspended。
+    var result;
+    try { result = AC.resume(); } catch (e) { result = null; }
+    return Promise.resolve(result).then(function () {
+      restoreMusicGain();
+      if (AC && AC.state === 'running' && state.musicOn) startBGM(true);
+      updateAudioStatus();
+      return !!(AC && AC.state === 'running');
+    }).catch(function () { updateAudioStatus(); return false; });
+  }
+  function ensureAudio() {
+    setAudioSessionType();
+    if (AC) { startAudioWatchdog(); return resumeAudio(); }
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) { updateAudioStatus('這個瀏覽器不支援遊戲聲音，請換 Chrome 或 Safari 試試'); return Promise.resolve(false); }
+      AC = new Ctx();
+      masterGain = AC.createGain(); masterGain.gain.value = 0.95; masterGain.connect(AC.destination);
+      musicGain = AC.createGain(); musicGain.gain.value = bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN;
+      musicGain.connect(masterGain);
+      startAudioWatchdog();
+      if (AC.addEventListener) AC.addEventListener('statechange', function () {
+        if (AC.state === 'running') { restoreMusicGain(); if (state.musicOn) startBGM(true); }
+        updateAudioStatus();
+      });
+      return resumeAudio();
+    } catch (e) {
+      AC = null; masterGain = null; musicGain = null;
+      updateAudioStatus('聲音開啟失敗，請點「測試聲音」再試一次');
+      return Promise.resolve(false);
+    }
+  }
+  function playConfirmSound() {
+    if (!AC) return;
+    var t = AC.currentTime + 0.03;
+    [784, 1046, 1318].forEach(function (f, i) { tone(f, t + i * 0.11, 0.24, 'triangle', 0.34); });
+  }
+  function testSound() {
+    audioStatusOverride = '';
+    ensureAudio().then(function (running) {
+      if (!running || !AC) {
+        updateAudioStatus('聲音還沒開啟：請再點一次「測試聲音」，並確認手機媒體音量有開');
+        return;
+      }
+      restoreMusicGain();
+      if (state.musicOn) startBGM(true);
+      playConfirmSound(); // 不受音樂/音效開關影響，專門確認裝置聽不聽得到
+      updateAudioStatus('聲音已開啟：有聽到叮咚聲就正常。沒聽到請檢查 iPhone 側邊靜音開關與媒體音量' +
+        (!state.musicOn || !state.sfxOn ? '；另外目前' + (!state.musicOn ? '音樂' : '') +
+          (!state.musicOn && !state.sfxOn ? '和' : '') + (!state.sfxOn ? '音效' : '') + '是關的' : ''));
+      toast('有聽到叮咚聲嗎？沒聽到請檢查靜音開關和媒體音量');
+    });
+  }
+  var audioWatchdogTimer = null;
+  function setAudioSessionType() {
+    // iOS Safari 17+：語音通話時要 play-and-record，離開語音切回 playback，
+    // 不然 WebAudio 可能被系統留在通話音訊路徑、變得很小聲或被中斷。
+    try {
+      if (navigator.audioSession)
+        navigator.audioSession.type = (state.voice && state.voice.on) ? 'play-and-record' : 'playback';
+    } catch (e) {}
+  }
+  function audioWatchdogTick() {
+    if (!AC) return;
+    // 語音通話（getUserMedia）可能讓 context 變 interrupted/suspended，
+    // ducking 也可能卡住沒恢復：定期檢查並修復，不等使用者開關開關。
+    if (AC.state !== 'running') { resumeAudio(); return; }
+    restoreMusicGain();
+    if (state.musicOn && !bgmTimer) startBGM(true);
+    else if (state.musicOn) scheduleBGM();
+  }
+  function startAudioWatchdog() {
+    if (audioWatchdogTimer) return;
+    audioWatchdogTimer = setInterval(audioWatchdogTick, 2000);
   }
   function tone(freq, t0, dur, type, vol, dest) {
     if (!AC) return;
@@ -216,24 +315,39 @@
               131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 165, 0, 131, 0, 0, 0,
               110, 0, 165, 0, 131, 0, 165, 0, 110, 0, 165, 0, 147, 0, 196, 0,
               131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 131, 0, 131, 0, 0, 0];
-  function startBGM() {
-    if (!AC || bgmTimer) return;
-    bgmStep = 0; nextNoteTime = AC.currentTime + 0.1;
+  function scheduleBGM() {
+    if (!AC || !state.musicOn || AC.state !== 'running') return;
     var spb = 60 / 132 / 2;
-    bgmTimer = setInterval(function () {
-      if (!state.musicOn) return;
-      while (nextNoteTime < AC.currentTime + 0.35) {
-        var m = MEL[bgmStep % 64], b = BASS[bgmStep % 64];
-        if (m) tone(m, nextNoteTime, spb * 1.7, 'triangle', 0.5, musicGain);
-        if (b) tone(b, nextNoteTime, spb * 1.8, 'sine', 0.65, musicGain);
-        if (bgmStep % 2 === 0) tone(1568, nextNoteTime, 0.05, 'sine', 0.05, musicGain);
-        nextNoteTime += spb; bgmStep++;
-      }
-    }, 120);
+    // 關音樂、切背景或 context suspended 後 nextNoteTime 會過期；
+    // 舊版 while 會一次排入大量過期音符，造成爆音、卡頓甚至之後沒聲。
+    if (!nextNoteTime || nextNoteTime < AC.currentTime + 0.03 || nextNoteTime > AC.currentTime + 1) {
+      nextNoteTime = AC.currentTime + 0.06;
+    }
+    var guard = 0;
+    while (nextNoteTime < AC.currentTime + 0.35 && guard++ < 8) {
+      var m = MEL[bgmStep % 64], b = BASS[bgmStep % 64];
+      if (m) tone(m, nextNoteTime, spb * 1.7, 'triangle', 0.5, musicGain);
+      if (b) tone(b, nextNoteTime, spb * 1.8, 'sine', 0.65, musicGain);
+      if (bgmStep % 2 === 0) tone(1568, nextNoteTime, 0.05, 'sine', 0.08, musicGain);
+      nextNoteTime += spb; bgmStep++;
+    }
+  }
+  function startBGM(resetSchedule) {
+    if (!AC || !state.musicOn) return;
+    restoreMusicGain();
+    if (resetSchedule || !bgmTimer) nextNoteTime = AC.currentTime + 0.06;
+    if (!bgmTimer) bgmTimer = setInterval(scheduleBGM, 120);
+    scheduleBGM();
+  }
+  function stopBGM() {
+    if (bgmTimer) clearInterval(bgmTimer);
+    bgmTimer = null; nextNoteTime = 0;
   }
   function sfx(kind) {
-    if (!AC || !state.sfxOn) return;
-    var t = AC.currentTime;
+    if (!state.sfxOn) return;
+    if (!AC) { ensureAudio(); return; }
+    if (AC.state !== 'running') resumeAudio();
+    var t = AC.currentTime + 0.02;
     if (kind === 'discard') { tone(880, t, 0.09, 'sine', 0.25); tone(1320, t + 0.03, 0.08, 'sine', 0.15); }
     else if (kind === 'draw') tone(1046, t, 0.08, 'sine', 0.14);
     else if (kind === 'pong' || kind === 'chi') { tone(784, t, 0.12, 'triangle', 0.3); tone(1046, t + 0.08, 0.14, 'triangle', 0.3); }
@@ -246,7 +360,7 @@
     else if (kind === 'chat') tone(1568, t, 0.07, 'sine', 0.1);
     else if (kind === 'turn') { tone(1046, t, 0.12, 'triangle', 0.3); tone(1568, t + 0.1, 0.16, 'triangle', 0.3); }
     else if (kind === 'turn-mine') { [1046, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.09, 0.16, 'triangle', 0.34); }); }
-    else if (kind === 'click') tone(1175, t, 0.05, 'sine', 0.1);
+    else if (kind === 'click') tone(1175, t, 0.07, 'sine', 0.24);
     else if (kind === 'heartbeat') {
       // 瞇牌心跳：跟拇指由下往上滑同步的「咚—咚」雙拍，
       // 間隔越來越短、音量越來越大，越接近翻開越緊張。
@@ -276,9 +390,10 @@
         var mg = musicGain.gain;
         mg.cancelScheduledValues(t);
         mg.setValueAtTime(mg.value, t);
-        mg.linearRampToValueAtTime(0.035, t + 0.12);
-        mg.setValueAtTime(0.035, t + 2.45);
-        mg.linearRampToValueAtTime(state.voice && state.voice.on ? 0.035 : 0.16, t + 2.75);
+        heartbeatDuckUntil = t + 2.75;
+        mg.linearRampToValueAtTime(MUSIC_DUCK_GAIN, t + 0.12);
+        mg.setValueAtTime(MUSIC_DUCK_GAIN, t + 2.45);
+        mg.linearRampToValueAtTime(bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN, t + 2.75);
       }
       beats.forEach(function (b) {
         [[0, 1, 1], [b.gap, 0.72, 1.18]].forEach(function (hit) {
@@ -322,13 +437,23 @@
   function toggleMusic() {
     state.musicOn = !state.musicOn;
     localStorage.setItem('catmj-music', state.musicOn ? '1' : '0');
-    ensureAudio(); if (state.musicOn) startBGM();
-    refreshToggles();
+    audioStatusOverride = '';
+    if (!state.musicOn) stopBGM();
+    ensureAudio().then(function (running) {
+      if (state.musicOn && running) { startBGM(true); playConfirmSound(); }
+      updateAudioStatus();
+    });
+    refreshToggles(); updateAudioStatus();
   }
   function toggleSfx() {
     state.sfxOn = !state.sfxOn;
     localStorage.setItem('catmj-sfx', state.sfxOn ? '1' : '0');
-    ensureAudio(); refreshToggles();
+    audioStatusOverride = '';
+    ensureAudio().then(function (running) {
+      if (state.sfxOn && running) playConfirmSound();
+      updateAudioStatus();
+    });
+    refreshToggles(); updateAudioStatus();
   }
 
   /* ---------------- 出牌放大特寫（老人家看清誰打什麼） ----------------
@@ -1622,6 +1747,7 @@
     '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。' +
     '自己聽牌時，名牌旁會大字顯示「聽牌」和聽哪幾張、每張剩幾張，只有自己看得到，不會洩漏給連線其他人。' +
     '自己聽牌時摸牌會有瞇牌動畫：一開始牌面整張蓋住看不到，大拇指指尖朝左、從牌下方慢慢往上滑約 2.5 秒，牌面才慢慢露出全貌，全程有越來越快的心跳聲，自摸會金光大字加震動；未聽牌不播，不拖慢節奏，代打中也不播。' +
+    '<b>聲音</b>：主畫面有大顆「🔊 測試聲音」按鈕，一按會播叮咚聲確認聽不聽得到，旁邊會顯示聲音狀態；音樂/音效切到開也會立刻播確認聲。iPhone 請注意側邊靜音開關與媒體音量，靜音開著網頁聲音也會聽不到。' +
     '主畫面最下面有「胡牌測試」：自己跟 3 個 AI，自己大三元聽牌、兩輪內必自摸，專門測試瞇牌、心跳、胡牌動畫與結算，不計入戰績。' +
     '有人胡牌會全畫面大字加煙火金光約 2 秒（自摸更盛大），點一下可跳過進結算。聊天室有大表情貼圖，點一下就送出，會顯示在發送者名牌上約 2 秒。' +
     '打完整場後，戰績會記在本機（主畫面「戰績」可看日期、模式、名次、輸贏金額、胡牌次數和總輸贏）。' +
@@ -2921,7 +3047,8 @@
     });
   }
   function duckBGM(duck) {
-    if (musicGain) musicGain.gain.value = duck ? 0.035 : 0.16;
+    bgmDucked = !!duck;
+    restoreMusicGain();
   }
   function voiceCounts() {
     var connected = 0, connecting = 0;
@@ -3057,7 +3184,6 @@
   }
   function unlockAllRemoteAudio() {
     ensureAudio();
-    if (AC && AC.state === 'suspended') AC.resume();
     Object.keys(state.voice.peers).forEach(function (id) {
       playRemoteAudio(state.voice.peers[id], true);
     });
@@ -3066,7 +3192,6 @@
   var unlockAudioEl = null;
   function unlockAudioPlayback() {
     ensureAudio();
-    if (AC && AC.state === 'suspended') AC.resume();
     try {
       if (!unlockAudioEl) {
         unlockAudioEl = document.createElement('audio');
@@ -3534,6 +3659,7 @@
     v.note = '';
     v.sid = 'v' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     duckBGM(true);
+    setAudioSessionType(); ensureAudio(); // 開麥可能中斷 WebAudio，立刻 resume，音樂音效不要跟著消失
     var made = makeAnalyser(stream);
     if (made) { v.selfAnalyser = made.analyser; v.selfSource = made.source; }
     watchMicTracks(stream);
@@ -3571,6 +3697,19 @@
     duckBGM(false);
     v.uiSig = ''; updateVoiceUI();
   }
+  window.__audioDebug = function () {
+    return {
+      hasContext: !!AC, state: AC ? AC.state : null,
+      musicOn: state.musicOn, sfxOn: state.sfxOn,
+      bgmTimer: !!bgmTimer, nextNoteTime: nextNoteTime,
+      currentTime: AC ? AC.currentTime : null,
+      masterGain: masterGain ? masterGain.gain.value : null,
+      musicGain: musicGain ? musicGain.gain.value : null,
+      bgmDucked: bgmDucked, watchdog: !!audioWatchdogTimer,
+      audioSession: (navigator.audioSession && navigator.audioSession.type) || null,
+      status: $('audio-status') ? $('audio-status').textContent : ''
+    };
+  };
   // 測試/除錯用：只回報連線狀態，不含任何牌局資訊
   window.__voiceDebug = function () {
     var v = state.voice;
@@ -3627,7 +3766,13 @@
     refreshToggles();
     // 每次點按都喚醒播報（不只第一次）：Chrome 卡住後使用者點任何地方就能恢復
     document.addEventListener('pointerdown', function () { ensureAudio(); unlockSpeech(); });
-    document.addEventListener('keydown', function () { unlockSpeech(); });
+    document.addEventListener('touchend', function () { ensureAudio(); }, { passive: true });
+    document.addEventListener('keydown', function () { ensureAudio(); unlockSpeech(); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) ensureAudio(); });
+    window.addEventListener('pageshow', function () { ensureAudio(); });
+    window.addEventListener('focus', function () { ensureAudio(); });
+    if ($('btn-test-sound')) $('btn-test-sound').addEventListener('click', testSound);
+    updateAudioStatus();
     if (speechSupported()) {
       pickZhVoice();
       if (window.speechSynthesis.addEventListener)
