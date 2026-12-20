@@ -7,12 +7,12 @@
 <title>歡樂台灣麻將</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261219-39">
+<link rel="stylesheet" href="style.css?v=20261219-41">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新：開啟時比對 version.txt，有新版自動重載到新版（保留邀請參數、防迴圈、對局中不打斷） */
 (function(){
-  var CURRENT='20261219-39';
+  var CURRENT='20261219-41';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -62,34 +62,78 @@
       </div>
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
-      <button class="btn btn-cream" id="btn-entry-home">單人／房號／邀請連結</button>
     </div>
-    <p class="version-tag">版本 20261219-39</p>
+    <p class="version-tag">版本 20261219-41</p>
   </section>
 
-  <!-- HALL：共同大廳，大家同一個大廳語音聊天，再選麻將房間 -->
+  <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
   <section id="hall" class="hidden">
     <div class="hall-card">
       <div class="hall-head">
-        <h2>🏠 家人遊戲大廳</h2>
-        <button class="small-btn" id="btn-hall-profile">改姓名／頭像</button>
+        <button class="small-btn hidden" id="btn-hall-back">回大廳</button>
+        <h2 id="hall-title">家人遊戲大廳</h2>
+        <div class="hall-head-actions">
+          <button class="small-btn" id="btn-hall-profile">改姓名／頭像</button>
+          <button class="small-btn game-menu-btn" id="btn-hall-menu" aria-haspopup="true">☰ 選單</button>
+        </div>
+      </div>
+      <div id="hall-menu" class="hidden" role="menu">
+        <div class="game-menu-scroll">
+          <button class="game-menu-item" id="toggle-music-hall">音樂：開</button>
+          <button class="game-menu-item" id="toggle-sfx-hall">音效：開</button>
+          <button class="game-menu-item" id="toggle-turn-announce-hall">換誰打牌播報：開</button>
+          <button class="game-menu-item" id="toggle-announce-hall">喊話打牌播報：開</button>
+          <div class="announce-style-box" role="group" aria-label="如何喊話">
+            <div class="announce-style-title">如何喊話</div>
+            <button class="announce-style-btn" id="announce-style-name-hall" aria-pressed="true">名稱加動作<span>「老媽…打三條」</span></button>
+            <button class="announce-style-btn" id="announce-style-tile-hall" aria-pressed="false">只喊牌名<span>「三條」</span></button>
+          </div>
+          <button class="game-menu-item" id="toggle-zoom-hall">出牌特寫：開</button>
+          <button class="game-menu-item" id="btn-rules-hall">規則</button>
+        </div>
       </div>
       <div class="hall-me" id="hall-me"></div>
       <div class="hall-section-title">大廳裡的人</div>
       <div class="hall-people" id="hall-people"><p class="waiting-note">連線中，請等一下下…</p></div>
       <div class="voice-bar" id="voice-bar-hall"></div>
-      <div class="hall-actions">
-        <button class="btn btn-pink" id="btn-hall-single">🀄 單人遊玩</button>
-        <button class="btn btn-cream" id="btn-hall-code">輸入房號</button>
+      <!-- 大廳第一層：選遊戲（未來加新遊戲就多一張卡片） -->
+      <div class="hall-panel" id="hall-games">
+        <div class="hall-section-title">選擇要玩的遊戲</div>
+        <div class="hall-game-card">
+          <div class="hall-game-tile" aria-hidden="true"><span class="hall-game-tile-top">中</span><span class="hall-game-tile-bottom">發</span></div>
+          <div class="hall-game-main">
+            <div class="hall-game-name">台灣麻將</div>
+            <div class="hall-game-meta" id="hall-mahjong-meta">還沒有房間，可以開新房間</div>
+          </div>
+          <button class="btn btn-pink hall-game-enter" id="btn-enter-mahjong">進入</button>
+        </div>
+        <div class="hall-game-card hall-game-soon" aria-disabled="true">
+          <div class="hall-game-tile hall-game-tile-soon" aria-hidden="true"><span class="hall-game-tile-top">♠</span><span class="hall-game-tile-bottom">♥</span></div>
+          <div class="hall-game-main">
+            <div class="hall-game-name">其他遊戲</div>
+            <div class="hall-game-meta">敬請期待</div>
+          </div>
+        </div>
+        <div class="hall-small-row">
+          <button class="small-btn hall-small-btn" id="btn-hall-chat">打字聊天</button>
+        </div>
+        <button class="small-btn hall-test-small" id="btn-hall-test-menu">測試用</button>
       </div>
-      <p class="hall-actions-note">單人：跟阿伯、阿弟、阿姨打／房號：輸入家人給的 4 碼加入</p>
-      <button class="small-btn hall-chat-small" id="btn-hall-chat">💬 打字聊天</button>
-      <div class="hall-section-title">台灣麻將房間</div>
-      <div class="hall-rooms" id="hall-rooms"><p class="waiting-note">還沒有房間，開一間邀大家進來吧。</p></div>
-      <label class="hall-room-name-label" for="hall-room-name">新房間名稱（預設你的名字，可以改）</label>
-      <input type="text" id="hall-room-name" maxlength="16" aria-label="新房間名稱">
-      <button class="btn btn-pink btn-create-room" id="btn-hall-create">➕ 開新房間</button>
-      <p class="hall-note">在大廳開啟語音後，進房間會自動開啟語音，只跟同房間的人講話。</p>
+      <!-- 大廳第二層：點進台灣麻將才看到單人／房間清單／開新房間 -->
+      <div class="hall-panel hidden" id="hall-mahjong">
+        <button class="btn btn-blue btn-hall-single" id="btn-hall-single">單人遊玩</button>
+        <p class="hall-actions-note">單人：跟阿伯、阿弟、阿姨打</p>
+        <div class="hall-section-title">目前已開的房間</div>
+        <div class="hall-rooms" id="hall-rooms"><p class="waiting-note">還沒有房間，開一間邀大家進來吧。</p></div>
+        <div class="hall-small-row">
+          <button class="small-btn hall-small-btn" id="btn-hall-code">輸入房號</button>
+          <button class="small-btn hall-small-btn" id="btn-hall-chat-mahjong">打字聊天</button>
+        </div>
+        <label class="hall-room-name-label" for="hall-room-name">新房間名稱（預設你的名字，可以改）</label>
+        <input type="text" id="hall-room-name" maxlength="16" aria-label="新房間名稱">
+        <button class="btn btn-pink btn-create-room" id="btn-hall-create">開新房間</button>
+        <p class="hall-note">進房間後語音自動開啟，只跟同房間的人講話。</p>
+      </div>
     </div>
   </section>
 
@@ -170,7 +214,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261219-39</p>
+  <p class="version-tag">版本 20261219-41</p>
   </section>
 
   <!-- LOBBY -->
@@ -408,8 +452,8 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261219-39"></script>
-<script src="tiles-data.js?v=20261219-39"></script>
-<script src="app.js?v=20261219-39"></script>
+<script src="engine.js?v=20261219-41"></script>
+<script src="tiles-data.js?v=20261219-41"></script>
+<script src="app.js?v=20261219-41"></script>
 </body>
 </html>

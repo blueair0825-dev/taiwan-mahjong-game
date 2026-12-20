@@ -36,6 +36,7 @@
     mqtt: null, token: null, roomCode: null, roomName: '',
     // 共同大廳（20261219-37）：姓名頁 -> 共同大廳（語音/打字）-> 麻將房間列表
     screen: 'entry', hallJoined: false, hallPeople: {}, hallRooms: {},
+    hallView: 'games', // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
     hallTimer: null, hallChatSeen: {}, pendingInvite: null, mqttReadyCallbacks: [],
     subscribedTopics: {},
     roomCodeReady: false, // 4 碼房號：請求頻道已定案可加入
@@ -87,7 +88,10 @@
       feedbackStreak: 0, feedbackGuardUntil: 0,
       speakingSelf: false, selfAnalyser: null, selfSource: null,
       helloTimer: null, levelTimer: null, watchdogTimer: null, note: '', uiSig: '', unlockBound: false, audioBlocked: false,
-      scope: 'hall' // 語音範圍：hall 共同大廳 / room 麻將房間（進房自動切換，只跟同房講）
+      scope: 'hall', // 語音範圍：hall 共同大廳 / room 麻將房間（進房自動切換，只跟同房講）
+      // 大廳語音預設打開：第一次進大廳請允許麥克風，成功後記住自動開；
+      // 自己按「離開語音」就記住不要自動開（開關由使用者決定，不強制）。
+      auto: localStorage.getItem('catmj-voice-auto') !== '0', enabling: false
     }
   };
   // 每家名牌上的固定顯示槽：喊牌（優先）與聊天泡泡，誰打牌/說話就顯示在誰的名牌上
@@ -560,11 +564,11 @@
     }
   }
   function refreshToggles() {
-    [['toggle-music', state.musicOn, '音樂'], ['toggle-music-home', state.musicOn, '音樂'],
-     ['toggle-sfx', state.sfxOn, '音效'], ['toggle-sfx-home', state.sfxOn, '音效'],
-     ['toggle-turn-announce', state.turnAnnounceOn, '換誰打牌播報'],
-     ['toggle-announce', state.announceOn, '喊話打牌播報'], ['toggle-announce-home', state.announceOn, '喊話打牌播報'],
-     ['toggle-zoom', state.zoomOn, '出牌特寫'], ['toggle-zoom-home', state.zoomOn, '出牌特寫']].forEach(function (x) {
+    [['toggle-music', state.musicOn, '音樂'], ['toggle-music-home', state.musicOn, '音樂'], ['toggle-music-hall', state.musicOn, '音樂'],
+     ['toggle-sfx', state.sfxOn, '音效'], ['toggle-sfx-home', state.sfxOn, '音效'], ['toggle-sfx-hall', state.sfxOn, '音效'],
+     ['toggle-turn-announce', state.turnAnnounceOn, '換誰打牌播報'], ['toggle-turn-announce-hall', state.turnAnnounceOn, '換誰打牌播報'],
+     ['toggle-announce', state.announceOn, '喊話打牌播報'], ['toggle-announce-home', state.announceOn, '喊話打牌播報'], ['toggle-announce-hall', state.announceOn, '喊話打牌播報'],
+     ['toggle-zoom', state.zoomOn, '出牌特寫'], ['toggle-zoom-home', state.zoomOn, '出牌特寫'], ['toggle-zoom-hall', state.zoomOn, '出牌特寫']].forEach(function (x) {
       var el = $(x[0]); if (!el) return;
       el.textContent = x[2] + '：' + (x[1] ? '開' : '關');
       el.classList.toggle('off', !x[1]);
@@ -893,7 +897,8 @@
     speak(parts.map(function (p) { return p.text; }).join(' '), 'tile', parts);
   }
   function refreshAnnounceStyle() {
-    [['announce-style-name', 'name'], ['announce-style-tile', 'tile']].forEach(function (x) {
+    [['announce-style-name', 'name'], ['announce-style-tile', 'tile'],
+     ['announce-style-name-hall', 'name'], ['announce-style-tile-hall', 'tile']].forEach(function (x) {
       var el = $(x[0]); if (!el) return;
       var on = state.announceStyle === x[1];
       el.classList.toggle('selected', on);
@@ -2221,7 +2226,7 @@
   }
   function rulesHTML() {
     var money = state.roomMoney || state.moneySettings || defaultMoney();
-    return     '<b>共同大廳</b>：進入網址先輸入姓名選頭像（會記住），大家進同一個大廳，可以開語音聊天、打字聊天，再選麻將房間進入；房間可開多間，房名預設開房人名稱、可以改。在大廳開過語音，進房間自動開啟語音、只跟同房間的人講話。<br>' +
+    return     '<b>共同大廳</b>：進入網址先輸入姓名選頭像（會記住），大家進同一個大廳，語音預設打開（第一次請允許麥克風，之後記住自動開；自己按離開語音就不會自動開），先聊天再選要玩的遊戲；點進台灣麻將才看到單人遊玩、目前已開的房間清單與開新房間，房間可開多間，房名預設開房人名稱、可以改。進房間語音自動開啟、只跟同房間的人講話。<br>' +
     '<b>開局</b>：比賽開始先把四家座位打亂，再由房主（單人時是你）擲三顆骰子，' +
     '從擲骰的人算起依點數數，數到的人當莊家；之後座位固定，莊家連莊時名牌會顯示「連1、連2…」；牌桌中央大字顯示目前是東風幾（例如東風一、東風二、南風三），連莊不跳號。' +
     '<b>怎麼玩</b>：台灣 16 張麻將，每人 16 張、莊家 17 張，湊滿 5 組面子＋1 對將眼就胡牌。' +
@@ -2235,7 +2240,7 @@
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
     '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 維持阿伯、阿弟、阿姨原角色。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
-    '大廳和對局中都可以按「開啟語音」邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以切換「按住說話」模式：平常麥克風關著，按住大按鈕才說話、放開就關；' +
+    '大廳語音預設打開、對局中自動延續邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以切換「按住說話」模式：平常麥克風關著，按住大按鈕才說話、放開就關；' +
     '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。選單播報順序：「換誰打牌播報」開關、「喊話打牌播報」開關、「如何喊話」選「名稱加動作」（先唸名字、停一下再唸動作，如「老媽…打三條」）或「只喊牌名」（快速喊「三條」），兩個開關各自記住、每個人自己決定。' +
     '自己聽牌時，手牌上方會大字顯示「聽牌！聽哪幾張、各剩幾張」，名牌旁也有提示，只有自己看得到，不會洩漏給連線其他人（觀戰者看你的畫面時看得到）。' +
     '出牌方式：點手牌選牌（選中的牌會跳高放大），再按黃色「打出這張」才打出去，連點兩下不會打出，防誤觸。音樂、音效、換誰打牌播報、喊話打牌播報、出牌特寫、代打、規則、離開都在右上角「☰ 選單」裡，離開牌局固定在選單底部。' +
@@ -2903,11 +2908,28 @@
     name = String(name).trim().slice(0, 10);
     return name || fallback || state.nickname || '主人';
   }
+  function setHallView(view) {
+    state.hallView = view === 'mahjong' ? 'mahjong' : 'games';
+    state.hallRenderSig = null; // 切層強制重繪標題/面板/房間數
+    if (state.screen === 'hall') renderHall();
+  }
+  // 大廳語音預設打開：進大廳自動開啟（第一次瀏覽器會跳麥克風允許，
+  // 成功後記住）；自己按過「離開語音」或拒絕過麥克風就不自動開，
+  // 改按「開啟語音聊天」手動開，成功後又會記住自動開。
+  function maybeAutoEnableHallVoice() {
+    var v = state.voice;
+    if (!v.auto || v.on || v.enabling) return;
+    if (!state.hallJoined || state.screen !== 'hall' || state.mode) return;
+    var listenOnly = false;
+    try { listenOnly = localStorage.getItem('catmj-spec-listen') === '1'; } catch (e) {}
+    enableVoice(listenOnly);
+  }
   function enterHall() {
     ensureAudio();
     var name = currentName('主人');
     saveNickname(name); syncNameInputs(name);
     state.hallJoined = true;
+    state.hallView = 'games'; // 進大廳先選遊戲
     if (!state.mode) state.voice.scope = 'hall';
     showScreen('hall');
     renderHall();
@@ -2916,7 +2938,9 @@
       publishHallPresence();
     });
     startHallTimer();
-    toast('進大廳了，可以開語音聊天，再選麻將房間');
+    maybeAutoEnableHallVoice();
+    toast(state.voice.auto ? '進大廳了，語音預設打開，選要玩的遊戲'
+      : '進大廳了，選要玩的遊戲');
   }
   function startHallTimer() {
     if (state.hallTimer) return;
@@ -3010,6 +3034,12 @@
   function renderHall() {
     var me = $('hall-me'), people = $('hall-people'), roomsEl = $('hall-rooms');
     if (!me || !people || !roomsEl) return;
+    var inMahjong = state.hallView === 'mahjong';
+    $('hall-games').classList.toggle('hidden', inMahjong);
+    $('hall-mahjong').classList.toggle('hidden', !inMahjong);
+    $('btn-hall-back').classList.toggle('hidden', !inMahjong);
+    $('btn-hall-profile').classList.toggle('hidden', inMahjong);
+    $('hall-title').textContent = inMahjong ? '台灣麻將' : '家人遊戲大廳';
     me.textContent = '你是「' + (state.nickname || '家人') + '」';
     var now = Date.now();
     var list = [{ clientId: state.clientId, name: state.nickname || '家人', avatar: state.avatarId,
@@ -3034,7 +3064,7 @@
       return [x.clientId, x.name, x.avatar, x.voiceOn, x.speaking].join(':');
     }).join(',') + '|' + rooms.map(function (r) {
       return [r.roomId, r.name, r.humans, r.spectators, r.status].join(':');
-    }).join(',') + '|' + state.nickname + '|' + state.mode + '|' + state.token + '|' + state.roomName + '|' + state.voice.on + '|' + state.voice.speakingSelf;
+    }).join(',') + '|' + state.nickname + '|' + state.mode + '|' + state.token + '|' + state.roomName + '|' + state.voice.on + '|' + state.voice.speakingSelf + '|' + state.hallView;
     if (sig === state.hallRenderSig) { updateVoiceUI(); return; }
     state.hallRenderSig = sig;
     // 自己開的房間也列出來（廣告是自己發的，不會收到自己的）
@@ -3046,6 +3076,10 @@
         spectators: state.spectators.length,
         status: (state.game || state.inMatch) ? 'playing' : 'waiting', ts: now });
     }
+    var metaEl = $('hall-mahjong-meta');
+    if (metaEl) metaEl.textContent = !rooms.length ? '還沒有房間，可以開新房間'
+      : rooms.length + ' 間房間' + (rooms.some(function (r) { return r.status === 'playing'; })
+        ? '・可以觀戰' : '・等待開始');
     if (!rooms.length) {
       roomsEl.innerHTML = '<p class="waiting-note">還沒有房間，開一間邀大家進來吧。</p>';
     } else {
@@ -3087,7 +3121,7 @@
     var room = state.hallRooms[roomId];
     if (!room) { toast('這間房間好像結束了，請看其他房間'); renderHall(); return; }
     ensureAudio();
-    var name = currentName('老婆'); saveNickname(name); syncNameInputs(name);
+    var name = currentName(''); saveNickname(name); syncNameInputs(name);
     startGuest(room.roomId, room.roomCode, !!spectator, room.name);
   }
   /* 語音範圍切換：大廳 <-> 房間。麥克風串流保留、不用再點開啟語音；
@@ -3624,7 +3658,7 @@
           return;
         }
         var name = String(msg.name || '客人').slice(0, 10);
-        if (seat === 1 && (!msg.name || msg.name === '主人')) name = '老婆';
+        if (seat === 1 && !msg.name) name = '老婆';
         state.lobbySeats[seat] = { clientId: msg.clientId, name: name,
           avatar: MJ.normalizeAvatarId(msg.avatar, MJ.defaultAvatarForName(name)), connected: true };
         if (state.game) {
@@ -3637,7 +3671,7 @@
       } else {
         state.lobbySeats[seat].connected = true;
         var joinName = String(msg.name || state.lobbySeats[seat].name || '客人').slice(0, 10);
-        if (seat === 1 && (!msg.name || msg.name === '主人')) joinName = '老婆';
+        if (seat === 1 && !msg.name) joinName = '老婆';
         state.lobbySeats[seat].name = joinName;
         state.lobbySeats[seat].avatar = MJ.normalizeAvatarId(msg.avatar,
           state.lobbySeats[seat].avatar || MJ.defaultAvatarForName(joinName));
@@ -3908,7 +3942,7 @@
   function startGuest(token, roomCode, spectator, roomName) {
     ensureAudio();
     var name = currentName('');
-    if (!name || name === '主人') name = spectator ? '觀戰者' : '老婆';
+    if (!name) name = spectator ? '觀戰者' : '老婆'; // 姓名頁輸入的名字照用（含「主人」），不擅自改名
     saveNickname(name); syncNameInputs(name);
     state.roomName = roomName || '';
     resetAnnouncer();
@@ -4129,9 +4163,11 @@
     $('settle-overlay').classList.add('hidden');
     if (state.hallJoined) {
       ensureSubscriptions(); // 退訂房間頻道，保留大廳頻道
+      state.hallView = 'mahjong'; // 離開房間回麻將房間清單，可再選房或回大廳
       showScreen('hall');
       renderHall();
       publishHallPresence();
+      maybeAutoEnableHallVoice();
     } else {
       if (state.mqtt) { try { state.mqtt.end(true); } catch (e) {} state.mqtt = null; state.subscribedTopics = {}; }
       showScreen('home');
@@ -4220,14 +4256,15 @@
       var p = v.peers[id];
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
-    var sig = [state.mode, state.screen, v.scope, state.spectator, v.on, v.muted, v.mode, v.pttHeld, v.listenOnly, counts.connected, counts.connecting, v.note,
+    var sig = [state.mode, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, v.listenOnly, counts.connected, counts.connecting, v.note,
       v.audioBlocked, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig;
       var html = '';
       if (inRoom) {
         var status;
-        if (!v.on) status = inHall ? '大廳語音未開啟，開啟後大家就能聊天'
+        if (!v.on) status = inHall && v.enabling ? '語音開啟中…第一次請允許麥克風'
+          : inHall ? '大廳語音未開啟，開啟後大家就能聊天'
           : state.spectator ? '觀戰語音未開啟（預設只聽不說）'
           : '語音未開啟' + (v.mode === 'ptt' ? '（按住說話模式）' : '');
         else if (v.listenOnly) status = '🔊 只聽不說中（聽得到大家，麥克風關著）';
@@ -5045,19 +5082,22 @@
   }
   async function enableVoice(listenOnly) {
     var v = state.voice;
-    if (v.on) return;
+    if (v.on || v.enabling) return;
     if (state.mode !== 'host' && state.mode !== 'guest' &&
         !(state.hallJoined && state.screen === 'hall')) {
       toast('單人模式沒有語音，進大廳或開房間跟大家玩才能語音喔');
       return;
     }
     if (!window.RTCPeerConnection || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      v.auto = false;
+      try { localStorage.setItem('catmj-voice-auto', '0'); } catch (e) {}
       v.note = '這個瀏覽器不支援語音通話，先用文字聊天也可以';
       v.uiSig = ''; updateVoiceUI();
       toast('這個瀏覽器不支援語音通話');
       return;
     }
     unlockAudioPlayback();
+    v.enabling = true; v.uiSig = ''; updateVoiceUI();
     v.listenOnly = !!(listenOnly && (state.spectator || v.scope === 'hall'));
     try { localStorage.setItem('catmj-spec-listen', v.listenOnly ? '1' : '0'); } catch (e) {}
     var stream = null;
@@ -5071,11 +5111,19 @@
         v.note = '找不到麥克風（' + name + '），請確認裝置有麥克風後再試一次';
       else
         v.note = '麥克風開啟失敗（' + (name || '未知錯誤') + '），請再按一次開啟語音；還是不行請重新整理頁面再試';
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        // 拒絕過麥克風就不要每次進大廳都跳權限；手動按開啟成功後會重新記住
+        v.auto = false;
+        try { localStorage.setItem('catmj-voice-auto', '0'); } catch (e) {}
+      }
+      v.enabling = false;
       v.uiSig = ''; updateVoiceUI();
       toast('語音沒有開啟，遊戲可以照常玩');
       return;
     }
-    v.on = true;
+    v.on = true; v.enabling = false;
+    v.auto = true; // 開成功就記住：下次進大廳自動開
+    try { localStorage.setItem('catmj-voice-auto', '1'); } catch (e) {}
     v.muted = false;
     v.pttHeld = false;
     v.feedbackStreak = 0; v.feedbackGuardUntil = 0;
@@ -5157,7 +5205,8 @@
   window.__voiceDebug = function () {
     var v = state.voice;
     return {
-      on: v.on, scope: v.scope, screen: state.screen, hallJoined: state.hallJoined,
+      on: v.on, auto: v.auto, enabling: v.enabling, hallView: state.hallView,
+      scope: v.scope, screen: state.screen, hallJoined: state.hallJoined,
       muted: v.muted, speakingSelf: v.speakingSelf,
       mode: v.mode, pttHeld: v.pttHeld, listenOnly: !!v.listenOnly, micEnabled: micCurrentlyEnabled(),
       micGain: v.micGain, remoteVolume: v.remoteVolume,
@@ -5258,11 +5307,6 @@
       var rn = $('hall-room-name');
       if (rn && !rn.dataset.edited) rn.value = MJ.defaultRoomName(this.value.trim() || '家人');
     });
-    $('btn-entry-home').addEventListener('click', function () {
-      ensureAudio(); sfx('click');
-      var name = currentName('主人'); saveNickname(name); syncNameInputs(name);
-      showScreen('home');
-    });
     $('btn-home-hall').addEventListener('click', function () { cancelJoinSearch(); enterHall(); });
     $('btn-hall-profile').addEventListener('click', function () {
       ensureAudio(); sfx('click'); syncNameInputs(state.nickname); showScreen('entry');
@@ -5278,6 +5322,29 @@
       $('join-code').focus();
     });
     $('btn-hall-create').addEventListener('click', createRoomFromHall);
+    $('btn-enter-mahjong').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); setHallView('mahjong');
+    });
+    $('btn-hall-back').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); setHallView('games');
+    });
+    $('btn-hall-test-menu').addEventListener('click', function () { cancelJoinSearch(); openTestMenu(); });
+    function closeHallMenu() { $('hall-menu').classList.add('hidden'); }
+    window.__closeHallMenu = closeHallMenu;
+    $('btn-hall-menu').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); refreshToggles();
+      $('hall-menu').classList.toggle('hidden');
+    });
+    document.addEventListener('pointerdown', function (e) {
+      var menu = $('hall-menu');
+      if (!menu || menu.classList.contains('hidden')) return;
+      var t = e.target;
+      if (t.closest && (t.closest('#hall-menu') || t.closest('#btn-hall-menu'))) return;
+      closeHallMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeHallMenu();
+    });
     $('hall-room-name').addEventListener('input', function () { this.dataset.edited = '1'; });
     $('room-name-input').addEventListener('change', function () {
       if (state.mode !== 'host') return;
@@ -5402,15 +5469,16 @@
     }
     $('btn-rules').addEventListener('click', openRules);
     $('btn-rules-home').addEventListener('click', openRules);
+    $('btn-rules-hall').addEventListener('click', function () { closeHallMenu(); openRules(); });
     $('btn-close-rules').addEventListener('click', function () { $('rules-overlay').classList.add('hidden'); });
-    ['toggle-music', 'toggle-music-home'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
-    ['toggle-sfx', 'toggle-sfx-home'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
-    ['toggle-announce', 'toggle-announce-home'].forEach(function (id) { $(id).addEventListener('click', toggleAnnounce); });
-    $('toggle-turn-announce').addEventListener('click', toggleTurnAnnounce);
-    $('announce-style-name').addEventListener('click', function () { setAnnounceStyle('name'); });
-    $('announce-style-tile').addEventListener('click', function () { setAnnounceStyle('tile'); });
+    ['toggle-music', 'toggle-music-home', 'toggle-music-hall'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
+    ['toggle-sfx', 'toggle-sfx-home', 'toggle-sfx-hall'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
+    ['toggle-announce', 'toggle-announce-home', 'toggle-announce-hall'].forEach(function (id) { $(id).addEventListener('click', toggleAnnounce); });
+    ['toggle-turn-announce', 'toggle-turn-announce-hall'].forEach(function (id) { $(id).addEventListener('click', toggleTurnAnnounce); });
+    ['announce-style-name', 'announce-style-name-hall'].forEach(function (id) { $(id).addEventListener('click', function () { setAnnounceStyle('name'); }); });
+    ['announce-style-tile', 'announce-style-tile-hall'].forEach(function (id) { $(id).addEventListener('click', function () { setAnnounceStyle('tile'); }); });
     refreshAnnounceStyle();
-    ['toggle-zoom', 'toggle-zoom-home'].forEach(function (id) { $(id).addEventListener('click', toggleZoom); });
+    ['toggle-zoom', 'toggle-zoom-home', 'toggle-zoom-hall'].forEach(function (id) { $(id).addEventListener('click', toggleZoom); });
     function openChat() {
       state.chatOpen = true; state.unread = 0;
       $('chat-badge').classList.add('hidden');
@@ -5429,7 +5497,7 @@
     document.addEventListener('pointerdown', function (e) {
       if (!state.chatOpen) return;
       var t = e.target;
-      if (t.closest && (t.closest('#chat-panel') || t.closest('#btn-float-chat') || t.closest('#btn-lobby-chat') || t.closest('#btn-hall-chat'))) return;
+      if (t.closest && (t.closest('#chat-panel') || t.closest('#btn-float-chat') || t.closest('#btn-lobby-chat') || t.closest('#btn-hall-chat') || t.closest('#btn-hall-chat-mahjong'))) return;
       closeChat();
     });
     document.addEventListener('keydown', function (e) {
@@ -5443,6 +5511,7 @@
     });
     $('btn-lobby-chat').addEventListener('click', openChat);
     $('btn-hall-chat').addEventListener('click', openChat);
+    $('btn-hall-chat-mahjong').addEventListener('click', openChat);
     $('btn-close-chat').addEventListener('click', closeChat);
     // 點玩家頭像/名牌/門前牌/棄牌池 -> 該家資訊；點中央牌池空白/中央風向徽章 -> 四家總覽
     $('game').addEventListener('click', function (e) {
@@ -5496,7 +5565,11 @@
         else if (act === 'mute') toggleVoiceMute();
         else if (act === 'mode')
           setVoiceMode(state.voice.mode === 'ptt' ? 'free' : 'ptt');
-        else if (act === 'leave') { stopVoice(true); toast('離開語音了'); }
+        else if (act === 'leave') {
+          state.voice.auto = false; // 自己離開語音：記住下次進大廳不要自動開
+          try { localStorage.setItem('catmj-voice-auto', '0'); } catch (e) {}
+          stopVoice(true); toast('離開語音了');
+        }
         // ptt 按鈕用 pointer 事件（按住/放開），click 不處理
       });
       // 按住說話：pointerdown 開始收音；放開在 document 監聽，
@@ -5569,6 +5642,7 @@
         'demo-room-1': { roomId: 'demo-room-1', roomCode: '1234', name: '老婆的房間', hostName: '老婆', hostClientId: 'demo-wife', humans: 3, spectators: 1, status: 'waiting', ts: nowD },
         'demo-room-2': { roomId: 'demo-room-2', roomCode: '5678', name: '媽媽的房間', hostName: '媽媽', hostClientId: 'demo-mom', humans: 4, spectators: 0, status: 'playing', ts: nowD - 1000 }
       };
+      state.hallView = demo === 'hallrooms' ? 'mahjong' : 'games';
       showScreen('hall'); renderHall();
       window.__demoReady = true; return;
     }
