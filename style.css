@@ -3198,3 +3198,99 @@ html,body{overflow-x:clip}
   #btn-close-player-info{font-size:.9rem;padding:5px 13px;white-space:nowrap}
   #player-info-head{gap:6px}
 }
+
+/* ===== 本批（20261219-51）：棄牌面板加「四家門前牌」切換＋直向棄牌牌寬修正 =====
+   點棄牌池的四家棄牌面板右上角金色大按鈕切到四家吃碰槓＋花牌，
+   再點「四家棄牌」切回；點名字仍看該家牌背。別人的暗槓蓋牌。
+   直向棄牌改 10 欄格線、牌寬跟欄寬走，修 -49 百分比以每張棄牌
+   小容器為基準塌陷成 2px 的問題。 */
+#player-info-body{overflow-x:hidden}
+.pool-grid,.melds-grid{min-width:0}
+.pool-player,.melds-player{min-width:0;box-sizing:border-box}
+#btn-player-info-all{background:linear-gradient(180deg,#ffd54f,#f0a202);color:#4a2c00;
+  border:2.5px solid #fff3c4;box-shadow:0 4px 12px rgba(0,0,0,.28);white-space:nowrap}
+.melds-player{border-bottom:3px dashed rgba(180,130,40,.45);padding:6px 2px 10px}
+.melds-player:last-child{border-bottom:none}
+.all-melds{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:6px}
+.all-melds .info-meld{gap:2px;min-width:0;align-items:flex-start}
+.all-melds .info-meld .meld{gap:2px;padding:3px;flex-wrap:nowrap}
+.tile.sz-info-melds{width:42px;height:58px;font-size:22px;border-radius:8px}
+.tile-back.info-back.sz-info-melds-back{width:42px;height:58px;border-radius:8px}
+#player-info-body[data-density="many"] .tile.sz-info-melds,
+#player-info-body[data-density="many"] .tile-back.info-back.sz-info-melds-back{width:36px;height:50px}
+#player-info-body[data-density="xmany"] .tile.sz-info-melds,
+#player-info-body[data-density="xmany"] .tile-back.info-back.sz-info-melds-back{width:31px;height:43px}
+@media (orientation:landscape) and (max-height:520px){
+  .melds-player{padding:2px 2px 6px}
+  .melds-player .info-player-head{padding:2px 10px;gap:8px;flex-wrap:nowrap}
+  .melds-player .info-player-head .avatar{width:30px;height:30px;flex:none}
+  .melds-player .info-name{font-size:1.12rem;white-space:nowrap}
+  .melds-player .info-meta{font-size:.95rem;white-space:nowrap}
+  .all-melds{flex-wrap:nowrap;gap:8px;margin-top:4px}
+  .all-melds .info-meld-label{font-size:.92rem;line-height:1.15}
+  .all-melds .info-meld .meld{padding:2px}
+  .tile.sz-info-melds{width:28px;height:39px;font-size:15px;border-radius:6px}
+  .tile-back.info-back.sz-info-melds-back{width:28px;height:39px;border-radius:6px}
+  #player-info-body[data-density="many"] .all-melds,
+  #player-info-body[data-density="xmany"] .all-melds{flex-wrap:wrap}
+  #player-info-body[data-density="many"] .tile.sz-info-melds,
+  #player-info-body[data-density="many"] .tile-back.info-back.sz-info-melds-back{width:25px;height:35px}
+  #player-info-body[data-density="xmany"] .tile.sz-info-melds,
+  #player-info-body[data-density="xmany"] .tile-back.info-back.sz-info-melds-back{width:22px;height:31px}
+}
+@media (orientation:portrait) and (max-width:700px){
+  /* 直向棄牌：10 欄格線，欄寬由面板寬決定，牌不再塌陷 */
+  .pool-discards{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));
+    gap:6px 3px;width:100%;margin-top:6px}
+  .pool-discards .info-discard{min-width:0;width:100%}
+  .tile.sz-info-pool{width:100%;max-width:31px;height:auto;aspect-ratio:31/43}
+  #player-info-body[data-density="many"] .pool-discards,
+  #player-info-body[data-density="xmany"] .pool-discards{display:grid;flex-wrap:initial}
+  #player-info-body[data-density="many"] .tile.sz-info-pool{width:100%;max-width:32px}
+  #player-info-body[data-density="xmany"] .tile.sz-info-pool{width:100%;max-width:27px}
+  /* 直向四家門前牌：每家兩欄排吃碰＋花牌，一屏看完 */
+  .melds-player{padding:3px 2px 5px}
+  .melds-player .info-player-head{padding:2px 10px;gap:8px;flex-wrap:nowrap}
+  .melds-player .info-player-head .avatar{width:30px;height:30px;flex:none}
+  .melds-player .info-name{font-size:1.08rem;white-space:nowrap}
+  .melds-player .info-meta{font-size:.9rem;white-space:nowrap}
+  .all-melds{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:3px}
+  .all-melds .info-meld-label{font-size:.86rem;line-height:1.12}
+  .all-melds .info-meld .meld{padding:2px}
+  .tile.sz-info-melds{width:26px;height:36px;font-size:15px;border-radius:7px}
+  .tile-back.info-back.sz-info-melds-back{width:26px;height:36px;border-radius:7px}
+  #player-info-body[data-density="many"] .tile.sz-info-melds,
+  #player-info-body[data-density="many"] .tile-back.info-back.sz-info-melds-back{width:30px;height:42px}
+  #player-info-body[data-density="xmany"] .tile.sz-info-melds,
+  #player-info-body[data-density="xmany"] .tile-back.info-back.sz-info-melds-back{width:26px;height:36px}
+}
+@media (orientation:portrait) and (max-width:370px){
+  .tile.sz-info-melds{width:31px;height:43px}
+  .tile-back.info-back.sz-info-melds-back{width:31px;height:43px}
+  .melds-player .info-name{font-size:1.05rem}
+  .melds-player .info-meta{font-size:.86rem}
+}
+
+/* ===== 本批（20261219-51 續）：棄牌池下家第一＋相對位置標籤 =====
+   點棄牌池四家棄牌一律下家排第一（下家→對家→上家→自己）；
+   門前牌與棄牌面板每家名字前紅色標籤「下家／對家／上家」、
+   自己綠色「自己」（觀戰以被看的那一家為自己），老人家一眼分清。 */
+.info-rel-label{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  min-width:52px;padding:3px 12px;border-radius:999px;white-space:nowrap;
+  background:linear-gradient(180deg,#e53935,#b71c1c);color:#fff;
+  border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.25);
+  font-size:1.02rem;font-weight:900;line-height:1.25;letter-spacing:1px}
+.info-rel-label.self{background:linear-gradient(180deg,#43a047,#2e7d32)}
+@media (orientation:landscape) and (max-height:520px){
+  .info-rel-label{min-width:44px;padding:2px 9px;font-size:.9rem}
+  .pool-player .info-meta,.melds-player .info-meta{font-size:.88rem}
+}
+@media (orientation:portrait) and (max-width:700px){
+  .info-rel-label{min-width:46px;padding:2px 10px;font-size:.94rem}
+}
+@media (orientation:portrait) and (max-width:370px){
+  .info-rel-label{min-width:40px;padding:2px 7px;font-size:.84rem;letter-spacing:0}
+  .pool-player .info-name{font-size:1.02rem}
+  .pool-player .info-meta{font-size:.84rem}
+  .pool-player .info-player-head,.melds-player .info-player-head{gap:6px;padding:2px 8px}
+}

@@ -67,7 +67,7 @@
     recordSavedFor: null,
     huTest: false, // 胡牌測試局：大三元聽牌兩輪內自摸，不計戰績、不影響正式對局
     spectatorTest: false, // 觀戰測試局：本機 4 個 AI 對局，自己觀戰切換四家，不用連線、不計戰績
-    infoSeat: null, infoMode: null, infoPrevClaim: false, // 資訊面板：座位/'all'＋'pool'(四家棄牌)/'player'(牌背吃碰)
+    infoSeat: null, infoMode: null, infoStartSeat: null, infoPrevClaim: false, // 資訊面板：座位/'all'＋'pool'(四家棄牌)/'melds'(四家門前牌)/'player'(牌背吃碰)
     discardHistory: [[], [], [], []], histKey: null, histPrevPools: null,
     musicOn: localStorage.getItem('catmj-music') !== '0',
     sfxOn: localStorage.getItem('catmj-sfx') !== '0',
@@ -1024,13 +1024,14 @@
     state.histPrevPools = pools;
   }
   var MELD_LABEL = { chi: '吃', pong: '碰', kong: '明槓', ankong: '暗槓', addkong: '加槓' };
-  function infoMeldHTML(m, seat, compact) {
-    var cls = compact ? 'sz-info-sm' : 'sz-info';
+  function infoMeldHTML(m, seat, compact, opts) {
+    opts = opts || {};
+    var cls = opts.tileCls || (compact ? 'sz-info-sm' : 'sz-info');
     var tiles;
     if (m.type === 'ankong' && seat !== state.mySeat) {
       // 別人的暗槓：只顯示蓋牌，不洩漏牌面
       tiles = [0, 1, 2, 3].map(function () {
-        return '<div class="tile-back info-back' + (compact ? ' sm' : '') + '">' + pawSVG() + '</div>';
+        return '<div class="tile-back info-back' + (compact ? ' sm' : '') + (opts.tileCls ? ' ' + opts.tileCls + '-back' : '') + '">' + pawSVG() + '</div>';
       }).join('');
     } else {
       var disp = MJ.meldDisplayTiles(m, seat);
@@ -1038,10 +1039,18 @@
         return tileHTML(t, cls + (i === disp.claimedIndex ? ' claimed' : ''));
       }).join('');
     }
-    var from = (m.from != null && m.from !== seat && state.view)
+    var from = (!opts.noFrom && m.from != null && m.from !== seat && state.view)
       ? '（' + esc(state.view.players[m.from].name) + '的牌）' : '';
     return '<div class="info-meld"><span class="info-meld-label">' +
       (MELD_LABEL[m.type] || m.type) + from + '</span><div class="meld">' + tiles + '</div></div>';
+  }
+  // 相對位置標籤：以自己（觀戰時以被看的那一家）為基準，
+  // 出手順序下一家是下家、再來對家、再來上家。門前牌與棄牌面板都標。
+  function relSeatLabelHTML(seat) {
+    var diff = (seat - state.mySeat + 4) % 4;
+    var label = ['自己', '下家', '對家', '上家'][diff];
+    return '<span class="info-rel-label' + (diff === 0 ? ' self' : '') +
+      '" data-rel-label="' + label + '">' + label + '</span>';
   }
   function playerInfoSectionHTML(seat, compact, mode) {
     var v = state.view, p = v.players[seat];
@@ -1049,7 +1058,8 @@
     var html = '<div class="info-player' + (compact ? ' compact' : '') + '">';
     html += '<button class="info-player-head" data-info-open="' + seat + '" title="點看這一家詳細">' +
       avatarHTML(seat, compact ? 44 : 56, p.name, p.avatar) +
-      '<span class="info-name">' + esc(p.name) + (seat === state.mySeat ? '（你）' : '') + '</span>' +
+      relSeatLabelHTML(seat) +
+      '<span class="info-name">' + esc(p.name) + (seat === state.mySeat && !state.spectator ? '（你）' : '') + '</span>' +
       '<span class="info-meta">' + MJ.WINDS[p.seatWind] + '風' +
       (p.isDealer ? '・莊家' + (p.dealerStreak ? '連' + p.dealerStreak : '') : '') +
       (p.autoplay ? '・代打中' : '') +
@@ -1097,7 +1107,8 @@
     var html = '<div class="info-player pool-player">';
     html += '<button class="info-player-head" data-info-open="' + seat + '" title="點看' + esc(p.name) + '的牌背與吃碰牌">' +
       avatarHTML(seat, 48, p.name, p.avatar) +
-      '<span class="info-name">' + esc(p.name) + (seat === state.mySeat ? '（你）' : '') + '</span>' +
+      relSeatLabelHTML(seat) +
+      '<span class="info-name">' + esc(p.name) + (seat === state.mySeat && !state.spectator ? '（你）' : '') + '</span>' +
       '<span class="info-meta">' + MJ.WINDS[p.seatWind] + '風' +
       (p.isDealer ? '・莊家' + (p.dealerStreak ? '連' + p.dealerStreak : '') : '') +
       '・打過 ' + hist.length + ' 張</span></button>';
@@ -1115,27 +1126,72 @@
     html += '</div>';
     return html;
   }
+  function meldsInfoSectionHTML(seat) {
+    var v = state.view, p = v.players[seat];
+    var html = '<div class="info-player melds-player">';
+    html += '<button class="info-player-head" data-info-open="' + seat + '" title="點看' + esc(p.name) + '的牌背與吃碰牌">' +
+      avatarHTML(seat, 48, p.name, p.avatar) +
+      relSeatLabelHTML(seat) +
+      '<span class="info-name">' + esc(p.name) + (seat === state.mySeat && !state.spectator ? '（你）' : '') + '</span>' +
+      '<span class="info-meta">' + MJ.WINDS[p.seatWind] + '風' +
+      (p.isDealer ? '・莊家' + (p.dealerStreak ? '連' + p.dealerStreak : '') : '') +
+      (p.autoplay ? '・代打中' : '') +
+      '・' + p.score + ' 元</span></button>';
+    var groups = p.melds.map(function (m) {
+      return infoMeldHTML(m, seat, false, { tileCls: 'sz-info-melds', noFrom: true });
+    });
+    if (p.flowers.length) {
+      groups.push('<div class="info-meld info-flower-group"><span class="info-meld-label">花牌</span>' +
+        '<div class="meld">' + p.flowers.map(function (t) { return tileHTML(t, 'sz-info-melds'); }).join('') + '</div></div>');
+    }
+    if (groups.length) html += '<div class="all-melds">' + groups.join('') + '</div>';
+    else html += '<p class="info-empty">還沒有吃、碰、槓，門前是空的。</p>';
+    html += '</div>';
+    return html;
+  }
   function renderPlayerInfo() {
     if (state.infoSeat === null || !state.view) return;
     var body = $('player-info-body');
     var scroll = body.scrollTop;
     var panel = $('player-info');
     panel.dataset.infoMode = state.infoMode || 'player';
-    $('btn-player-info-all').textContent = '四家棄牌';
-    $('btn-player-info-all').classList.toggle('hidden', state.infoMode === 'pool');
-    $('player-info-hint').textContent = state.infoMode === 'pool'
-      ? '四家打過的牌由左至右依順序；點名字看那一家的牌背與吃碰牌，點外面或按 Esc 關閉。'
-      : '點「四家棄牌」看四家打過的牌；點外面或按 Esc 關閉。';
-    if (state.infoMode === 'pool' || state.infoSeat === 'all') {
-      $('player-info-title').textContent = '四家打過的牌';
-      var order = [0, 1, 2, 3].map(function (o) { return (state.mySeat + o) % 4; });
-      var maxHist = Math.max.apply(null, order.map(function (seat) {
-        return (state.discardHistory[seat] || []).length;
-      }).concat([0]));
-      body.dataset.density = maxHist >= 16 ? 'xmany' : (maxHist >= 11 ? 'many' : 'normal');
-      body.innerHTML = '<div class="pool-grid">' + order.map(function (seat) {
-        return poolInfoSectionHTML(seat);
-      }).join('') + '</div>';
+    var allBtn = $('btn-player-info-all');
+    allBtn.classList.remove('hidden');
+    if (state.infoMode === 'pool') {
+      allBtn.textContent = '四家門前牌';
+      $('player-info-hint').textContent = state.infoStartSeat === (state.mySeat + 1) % 4
+        ? '點棄牌池：下家排第一，依出手順序往下；點「四家門前牌」看吃碰槓與花牌。'
+        : '依出手順序往下，標籤是上家／對家／下家／自己；點「四家門前牌」看吃碰槓與花牌。';
+    } else if (state.infoMode === 'melds') {
+      allBtn.textContent = '四家棄牌';
+      $('player-info-hint').textContent = '依出手順序往下，標籤是上家／對家／下家／自己；點「四家棄牌」看打過的牌。';
+    } else {
+      allBtn.textContent = '四家棄牌';
+      $('player-info-hint').textContent = '點「四家棄牌」看四家打過的牌；點外面或按 Esc 關閉。';
+    }
+    if (state.infoMode === 'pool' || state.infoMode === 'melds' || state.infoSeat === 'all') {
+      var startSeat = state.infoStartSeat != null ? state.infoStartSeat : state.mySeat;
+      var order = [0, 1, 2, 3].map(function (o) { return (startSeat + o) % 4; });
+      if (state.infoMode === 'melds') {
+        $('player-info-title').textContent = '四家門前牌';
+        var maxGroups = Math.max.apply(null, order.map(function (seat) {
+          var pp = state.view.players[seat];
+          return pp.melds.length + (pp.flowers.length ? 1 : 0);
+        }).concat([0]));
+        body.dataset.density = maxGroups >= 6 ? 'xmany' : (maxGroups >= 5 ? 'many' : 'normal');
+        body.innerHTML = '<div class="pool-grid melds-grid">' + order.map(function (seat) {
+          return meldsInfoSectionHTML(seat);
+        }).join('') + '</div>';
+      } else {
+        $('player-info-title').textContent = '四家打過的牌';
+        var maxHist = Math.max.apply(null, order.map(function (seat) {
+          return (state.discardHistory[seat] || []).length;
+        }).concat([0]));
+        body.dataset.density = maxHist >= 16 ? 'xmany' : (maxHist >= 11 ? 'many' : 'normal');
+        body.innerHTML = '<div class="pool-grid">' + order.map(function (seat) {
+          return poolInfoSectionHTML(seat);
+        }).join('') + '</div>';
+      }
     } else {
       var p = state.view.players[state.infoSeat];
       $('player-info-title').textContent = p.name + ' 的手牌與吃碰牌';
@@ -1144,17 +1200,27 @@
     }
     body.scrollTop = scroll;
   }
-  function openPlayerInfo(seat, mode) {
+  function openPlayerInfo(seat, mode, startSeat) {
     if (!state.view) return;
     ensureAudio(); sfx('click');
-    state.infoSeat = seat;
     state.infoMode = mode || (seat === 'all' ? 'pool' : 'player');
+    if (state.infoMode === 'melds' && typeof seat === 'number') {
+      // 點頭像/門前牌：四家門前牌，被點的那一家排第一，依出手順序往下
+      state.infoStartSeat = seat;
+      state.infoSeat = 'all';
+    } else {
+      state.infoSeat = seat;
+      // 點棄牌池（或中央）開四家棄牌：一律下家排第一，依出手順序往下
+      // （下家→對家→上家→自己）；面板內按鈕切換時傳入 startSeat 保持順序不跳。
+      state.infoStartSeat = startSeat != null ? startSeat
+        : (seat === 'all' ? (state.mySeat + 1) % 4 : seat);
+    }
     $('player-info').classList.remove('hidden');
     $('player-info-body').scrollTop = 0;
     renderPlayerInfo();
   }
   function closePlayerInfo() {
-    state.infoSeat = null; state.infoMode = null;
+    state.infoSeat = null; state.infoMode = null; state.infoStartSeat = null;
     $('player-info').classList.add('hidden');
   }
 
@@ -1985,7 +2051,7 @@
     var tp = v.players[top];
     $('opp-top').dataset.meldTiles = meldTiles(tp);
     $('opp-top').setAttribute('data-info-seat', top);
-    $('opp-top').title = '點看' + tp.name + '的牌背與吃碰牌';
+    $('opp-top').title = '點頭像或門前牌看四家門前牌（' + tp.name + '排第一）';
     setHTMLIfChanged($('opp-top'), avatarHTML(top, 64, tp.name, tp.avatar) + plateHTML(tp, top, v) +
       '<div class="opp-stack">' + backsHTML(tp.handCount) +
       '<div class="melds">' + tp.melds.map(function (m) { return meldHTML(m, top); }).join('') + flowersHTML(tp.flowers) + '</div></div>');
@@ -1993,7 +2059,7 @@
       var p = v.players[pair[1]];
       $(pair[0]).dataset.meldTiles = meldTiles(p);
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
-      $(pair[0]).title = '點看' + p.name + '的牌背與吃碰牌';
+      $(pair[0]).title = '點頭像或門前牌看四家門前牌（' + p.name + '排第一）';
       setHTMLIfChanged($(pair[0]), avatarHTML(pair[1], 68, p.name, p.avatar) + plateHTML(p, pair[1], v) +
         backsHTML(p.handCount, true) +
         '<div class="melds">' + p.melds.map(function (m) { return meldHTML(m, pair[1]); }).join('') + flowersHTML(p.flowers) + '</div>');
@@ -2069,7 +2135,7 @@
     var me = v.players[state.mySeat];
     ['own-avatar', 'own-plate', 'own-melds'].forEach(function (id) {
       $(id).setAttribute('data-info-seat', state.mySeat);
-      $(id).title = '點看自己的手牌與吃碰牌';
+      $(id).title = id === 'own-plate' ? '點看自己的手牌與吃碰牌' : '點看四家門前牌（自己排第一）';
     });
     setHTMLIfChanged($('own-avatar'), avatarHTML(state.mySeat, 56, me.name, me.avatar));
     setHTMLIfChanged($('own-plate'), plateHTML(me, state.mySeat, v));
@@ -5770,7 +5836,16 @@
       if (t.closest('[data-info-pool]') || t.closest('#pool-bottom') || t.closest('#pool-top') ||
           t.closest('#pool-left') || t.closest('#pool-right')) { openPlayerInfo('all', 'pool'); return; }
       var seatEl = t.closest('[data-info-seat]');
-      if (seatEl) { openPlayerInfo(Number(seatEl.getAttribute('data-info-seat')), 'player'); return; }
+      if (seatEl) {
+        var clickSeat = Number(seatEl.getAttribute('data-info-seat'));
+        // 點頭像或門前牌：四家門前牌，被點的第一個、依出手順序往下；
+        // 點名牌/牌背：該家牌背與吃碰牌（觀戰者點頭像已在上面切換觀看）
+        if (t.closest('.avatar-wrap') || t.closest('#own-avatar') ||
+            t.closest('.melds') || t.closest('#own-melds'))
+          openPlayerInfo(clickSeat, 'melds');
+        else openPlayerInfo(clickSeat, 'player');
+        return;
+      }
       if (t.closest('#field') || t.closest('#center-badge')) openPlayerInfo('all', 'pool');
     });
     $('player-info').addEventListener('click', function (e) {
@@ -5778,7 +5853,7 @@
       if (head) openPlayerInfo(Number(head.getAttribute('data-info-open')), 'player');
     });
     $('btn-close-player-info').addEventListener('click', closePlayerInfo);
-    $('btn-player-info-all').addEventListener('click', function () { openPlayerInfo('all', 'pool'); });
+    $('btn-player-info-all').addEventListener('click', function () { openPlayerInfo('all', state.infoMode === 'pool' ? 'melds' : 'pool', state.infoStartSeat); });
     document.addEventListener('pointerdown', function (e) {
       if (state.infoSeat === null) return;
       var t = e.target;
