@@ -336,7 +336,10 @@
   }
   function ensureAudio(forceRebuildIfStuck) {
     setAudioSessionType();
-    if (AC && AC.state !== 'running' &&
+    if (AC && AC.state !== 'running' && AC.state !== 'closed' &&
+        state.voice && state.voice.on) {
+      // 語音期間不重建 AudioContext（analyser 掛在上面，重建會擾動通話），只 resume
+    } else if (AC && AC.state !== 'running' &&
         (forceRebuildIfStuck || AC.state === 'interrupted' || AC.state === 'closed')) {
       try { rebuildAudioContext(); } catch (e) { AC = null; }
     }
@@ -393,7 +396,7 @@
       toast('有聽到叮咚聲嗎？沒聽到請檢查靜音開關和媒體音量');
     });
   }
-  var audioWatchdogTimer = null;
+  var audioWatchdogTimer = null, lastAudioSessionType = null;
   function setAudioSessionType() {
     // iOS Safari 17+：語音通話時要 play-and-record，離開語音切回 auto，
     // 不然 WebAudio 可能被系統留在通話音訊路徑、變得很小聲或被中斷。
@@ -402,7 +405,11 @@
         // 注意：'playback' 在 iPhone 會受側邊靜音開關影響，靜音開著就完全沒聲
         // （語音通話 play-and-record 不受影響，所以會變成聊天有聲、遊戲沒聲）。
         // 非通話時用 'auto' 交給系統，不要用 'playback'。
-        navigator.audioSession.type = (state.voice && state.voice.on) ? 'play-and-record' : 'auto';
+        var wantType = (state.voice && state.voice.on) ? 'play-and-record' : 'auto';
+        if (wantType !== lastAudioSessionType) { // 只在改變時設定，每次點按重設會擾動通話音訊
+          navigator.audioSession.type = wantType;
+          lastAudioSessionType = wantType;
+        }
     } catch (e) {}
   }
   function audioWatchdogTick() {
@@ -4184,11 +4191,15 @@
           peer.disconnectSince && now - peer.disconnectSince > 3000) {
         scheduleVoiceRestart(peer); return;
       }
-      // 連通但對方聲音軌道長時間沒資料（mute 超過 6 秒）視同斷線修復
-      if (peer.trackMuted && peer.trackMutedSince && now - peer.trackMutedSince > 6000) {
-        peer.trackMutedSince = now; // 避免每 2 秒重複排程，退避會控制節奏
-        scheduleVoiceRestart(peer, true);
-        return;
+      // 連通但軌道 mute：多半是播報/音效搶 iOS 音訊的短暫沒聲，
+      // 先嘗試播回來，超過 25 秒才視同斷線修復，不要修成真斷線。
+      if (peer.trackMuted && peer.trackMutedSince) {
+        if (peer.audio && peer.audio.paused) playRemoteAudio(peer);
+        if (now - peer.trackMutedSince > 25000) {
+          peer.trackMutedSince = now;
+          scheduleVoiceRestart(peer, true);
+          return;
+        }
       }
       // 每對獨立監控（mesh 部分連通修復）：某一對卡在 connecting/checking
       // 太久（有 remoteDescription 也算，舊版這種卡住永遠沒人修），
@@ -4421,13 +4432,16 @@
         // 不對稱：我這邊連通、對方說沒連通。舊版直接忽略，對方永遠
         // 聽不到。節流後強制修復這一對（發起方 ICE restart，
         // 非發起方請對方 restart）。
-        if (Date.now() - (peer.lastForcedRestartAt || 0) > 10000) {
+        if (Date.now() - (peer.lastForcedRestartAt || 0) > 30000) { // 拉長，避免播報期間反覆重連
           peer.lastForcedRestartAt = Date.now();
           if (isVoiceOfferer(msg.from)) scheduleVoiceRestart(peer, true, true);
           else requestVoiceRestart(peer);
         }
+      } else if (connected && peer.trackMuted && !senderNotConnected) {
+        // 連通但短暫 mute（播報搶音訊）：先播回來，不重連；看門狗 25 秒才修
+        if (peer.audio && peer.audio.paused) playRemoteAudio(peer);
       } else if (st === 'failed' || st === 'disconnected' || st === 'closed' ||
-                 ice === 'failed' || ice === 'disconnected' || peer.trackMuted ||
+                 ice === 'failed' || ice === 'disconnected' ||
                  senderNotConnected) {
         // 我這邊或對方那邊連線壞了：安排 ICE restart 修復
         scheduleVoiceRestart(peer);

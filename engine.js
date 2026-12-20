@@ -540,7 +540,7 @@
     var connected = st === 'connected' || ice === 'connected' || ice === 'completed';
     if (connected && !opts.trackMuted) return 'none';
     if (connected && opts.trackMuted)
-      return (opts.trackMutedMs || 0) >= 6000 ? 'restart' : 'none';
+      return (opts.trackMutedMs || 0) >= 25000 ? 'restart' : 'none'; // 播報搶音訊短暫mute不要修成真斷線
     if (opts.gaveUp) return 'none'; // gaveUp 到期後由看門狗重置再試
     var age = opts.ageMs || 0;
     var totalAge = opts.totalAgeMs == null ? age : opts.totalAgeMs;
@@ -622,14 +622,14 @@
   function voiceFeedbackGuard(opts) {
     opts = opts || {};
     var selfLevel = opts.selfLevel || 0, remoteLevel = opts.remoteLevel || 0;
-    var hot = (selfLevel > 0.32 && remoteLevel > 0.06) || selfLevel > 0.55;
+    var hot = (selfLevel > 0.45 && remoteLevel > 0.12) || selfLevel > 0.7; // 門檻提高，遊戲播報/音效不要誤觸發
     var streak = hot ? (opts.streak || 0) + 1 : 0;
-    var trigger = streak >= 4;
+    var trigger = streak >= 8;
     var volume = opts.volume == null ? 1 : opts.volume;
     var micGain = opts.micGain == null ? 0.6 : opts.micGain;
     if (trigger) {
-      volume = Math.max(0.2, volume * 0.5);
-      micGain = Math.max(0.25, micGain * 0.6);
+      volume = Math.max(0.5, volume * 0.7); // 不把對方壓太小聲
+      micGain = Math.max(0.35, micGain * 0.7);
       streak = 0;
     }
     return { trigger: trigger, streak: streak, volume: volume, micGain: micGain };
