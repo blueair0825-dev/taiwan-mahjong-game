@@ -2924,3 +2924,47 @@ html,body{overflow-x:clip}
   #player-info-body[data-density="xmany"] .pool-discards{flex-wrap:wrap}
 }
 .info-discard-tag{white-space:nowrap}
+
+/* ===== 本批（20261219-48）：每人名牌旁語音狀態牌＋語音總覽 =====
+   對局中每位真人名牌旁一張狀態牌（說話中・直連／已連通／已靜音／
+   只聽不說／重新連線中／連不上／聲音被擋／未連通／未開語音），
+   AI 與單人局不顯示；語音列改總覽「🎙 語音 N連通・N重連・N連不上」
+   ＋原有按鈕，逐人細節看狀態牌。只改顯示，不動語音連通邏輯。 */
+.voice-seat-badge{display:inline-flex;align-items:center;gap:5px;flex:none;
+  border-radius:999px;padding:1px 9px;font-size:.78rem;font-weight:900;
+  line-height:1.4;border:2px solid;white-space:nowrap}
+.voice-seat-badge:empty{display:none}
+.voice-seat-badge::before{content:'';width:8px;height:8px;border-radius:50%;
+  background:currentColor;flex:none}
+.voice-seat-badge.ok{background:#e8f7ee;color:#146c2e;border-color:#37b24d}
+.voice-seat-badge.ok.speaking{background:#b9f2c9;color:#0b5d24;border-color:#1e9e4a;
+  box-shadow:0 0 8px rgba(46,204,113,.75)}
+.voice-seat-badge.warn{background:#fff4d6;color:#8a5a00;border-color:#f0a202}
+.voice-seat-badge.bad{background:#ffe3e3;color:#b42318;border-color:#e03131}
+.voice-seat-badge.off{background:#eceff1;color:#546e7a;border-color:#90a4ae}
+.voice-overview{display:inline-flex;align-items:center;border-radius:999px;
+  padding:5px 14px;font-weight:900;font-size:.95rem;color:#ffe082;
+  background:rgba(6,40,24,.88);border:2px solid #d4a017;white-space:nowrap}
+#voice-bar-game .voice-overview{font-size:.92rem}
+@media (orientation:landscape) and (max-height:520px){
+  /* 橫向：總覽在左上角第一排、按鈕第二排，不擠對家名牌與門前牌 */
+  #voice-bar-game{flex-wrap:wrap;max-width:292px;row-gap:4px}
+  #voice-bar-game .voice-overview{flex:0 1 auto;justify-content:center;
+    font-size:.84rem;padding:3px 10px}
+  .voice-seat-badge{font-size:.68rem;padding:0 7px;gap:4px}
+  .voice-seat-badge::before{width:7px;height:7px}
+  .opp-bar .voice-seat-badge{font-size:.72rem}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #voice-bar-game{max-width:248px}
+  #voice-bar-game .voice-overview{font-size:.78rem;padding:2px 8px}
+  .voice-seat-badge{font-size:.64rem;padding:0 6px}
+}
+@media (orientation:portrait) and (max-width:700px){
+  /* 直向：總覽列在自己那排，總覽靠左、按鈕靠右，字大好讀 */
+  #voice-bar-game{order:-1;flex:1 1 100%;justify-content:flex-end;flex-wrap:nowrap;gap:5px}
+  #voice-bar-game .voice-overview{margin-right:auto;font-size:.8rem;padding:4px 8px}
+  #voice-bar-game .voice-btn{padding:5px 7px;font-size:.76rem;white-space:nowrap}
+  .voice-seat-badge{font-size:.74rem;padding:1px 8px}
+  .side-opp .voice-seat-badge{font-size:.72rem}
+}

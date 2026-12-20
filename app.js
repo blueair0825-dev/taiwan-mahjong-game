@@ -1460,6 +1460,62 @@
     }
     return flags.join(' ');
   }
+  // 每人名牌旁語音狀態牌（20261219-48）：只讀既有 peer 狀態顯示，
+  // 不碰連通/修復邏輯。觀戰者看的那家照該玩家本人判定，不算觀戰者自己。
+  function voiceBadgeForSeat(seat) {
+    var v = state.voice;
+    if (!state.view || (state.mode !== 'host' && state.mode !== 'guest')) return null;
+    var p = state.view.players[seat];
+    if (!p) return null;
+    var isSelf = seat === state.mySeat && !state.spectator;
+    if (isSelf) {
+      return MJ.voiceSeatBadge({ isAI: p.isAI, isSelf: true, voiceOn: v.on,
+        listenOnly: v.listenOnly, speaking: v.speakingSelf,
+        muted: v.muted || (v.mode === 'ptt' && !v.pttHeld),
+        anyConnected: voiceCounts().connected > 0 });
+    }
+    var identity = state.identityOfGameSeat[seat];
+    var lobbySeat = state.lobbySeats[identity == null ? seat : identity];
+    var cid = lobbySeat ? lobbySeat.clientId : null;
+    var peer = cid && cid !== state.clientId ? v.peers[cid] : null;
+    return MJ.voiceSeatBadge({ isAI: p.isAI, isSelf: false, hasPeer: !!peer,
+      statusLabel: peer ? peerVoiceStatus(peer) : '',
+      connLabel: peer ? peer.connLabel : '',
+      speaking: !!(peer && (peer.speaking || peer.pttSpeaking)) });
+  }
+  function refreshVoiceSeatBadges() {
+    Array.prototype.forEach.call(document.querySelectorAll('.voice-seat-badge'), function (el) {
+      var badge = voiceBadgeForSeat(Number(el.getAttribute('data-voice-seat')));
+      var text = badge ? badge.text : '';
+      var cls = 'voice-seat-badge' + (badge ? ' ' + badge.cls : '');
+      if (el.textContent !== text) el.textContent = text;
+      if (el.className !== cls) el.className = cls;
+      el.setAttribute('data-voice-cat', badge ? badge.cat : '');
+    });
+  }
+  // 語音總覽文字：幾人連通/重連/連不上（AI 不算；自己未開就直說）
+  function voiceOverviewText() {
+    var v = state.voice;
+    if (!v.on) return '🎙 語音未開啟';
+    var ok = 0, warn = 0, bad = 0;
+    if (state.view) {
+      state.view.players.forEach(function (p, seat) {
+        var badge = voiceBadgeForSeat(seat);
+        if (!badge) return;
+        if (badge.cat === 'ok') ok++;
+        else if (badge.cat === 'warn') warn++;
+        else if (badge.cat === 'bad') bad++;
+      });
+    }
+    var parts = [];
+    if (ok) parts.push(ok + '連通');
+    if (warn) parts.push(warn + '重連');
+    if (bad) parts.push(bad + '連不上');
+    var text = parts.length ? '🎙 ' + parts.join('・') : '🎙 語音已開啟';
+    if (v.listenOnly) text += '・只聽不說';
+    if (v.note) text += '。' + v.note;
+    return text;
+  }
   // 觀戰者小頭像標示：出現在被看玩家頭像旁邊，所有人看得到（名單經 view 同步）
   function spectatorBadgesHTML(seat) {
     if (!state.view || !state.inMatch || !state.spectators.length) return '';
@@ -1534,6 +1590,7 @@
       '<span class="wind' + (p.isDealer ? ' dealer' : '') + '">' + MJ.WINDS[p.seatWind] + '</span>' +
       '<span>' + esc(p.name) + (p.isDealer ? '・莊' : '') + (off ? '（離線）' : '') + '</span>' + streak + auto +
       '<span class="score">' + p.score + ' 元</span>' +
+      '<span class="voice-seat-badge" data-voice-seat="' + seat + '" role="status"></span>' +
       '<span class="plate-overlay" data-overlay-seat="' + seat + '">' + plateOverlayHTML(seat) + '</span></div>';
   }
 
@@ -4430,40 +4487,51 @@
               (st === '已連通' && p.connLabel ? '（' + p.connLabel + '）' : '') + '</span>';
           }).join('') + '</span>';
         }
+        var buttonsHtml = '';
         if (v.on && v.audioBlocked)
-          html += '<button class="voice-btn voice-unblock" data-voice-act="unblock">點這裡開啟聲音</button>';
+          buttonsHtml += '<button class="voice-btn voice-unblock" data-voice-act="unblock">點這裡開啟聲音</button>';
         if (!v.on) {
           if (state.spectator && !inHall) {
-            html += '<button class="voice-btn voice-listen' + (v.listenOnly ? ' voice-listen-on' : '') +
+            buttonsHtml += '<button class="voice-btn voice-listen' + (v.listenOnly ? ' voice-listen-on' : '') +
               '" data-voice-act="listen">🔊 只聽不說</button>';
-            html += '<button class="voice-btn" data-voice-act="speak">🎙 開麥說話</button>';
+            buttonsHtml += '<button class="voice-btn" data-voice-act="speak">🎙 開麥說話</button>';
           } else {
-            html += '<button class="voice-btn" data-voice-act="enable">' +
+            buttonsHtml += '<button class="voice-btn" data-voice-act="enable">' +
               (inHall ? '🎙 開啟語音聊天' : '開啟語音') + '</button>';
-            html += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
+            buttonsHtml += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
               (v.mode === 'ptt' ? '切換自由聊天' : '切換按住說話') + '</button>';
           }
         } else if (v.listenOnly) {
-          html += '<button class="voice-btn" data-voice-act="speak">🎙 開麥說話</button>';
-          html += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
+          buttonsHtml += '<button class="voice-btn" data-voice-act="speak">🎙 開麥說話</button>';
+          buttonsHtml += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
         } else {
           if (v.mode === 'ptt')
-            html += '<button type="button" class="voice-btn voice-ptt' + (v.pttHeld ? ' voice-ptt-held' : '') +
+            buttonsHtml += '<button type="button" class="voice-btn voice-ptt' + (v.pttHeld ? ' voice-ptt-held' : '') +
               '" data-voice-act="ptt" aria-pressed="' + (v.pttHeld ? 'true' : 'false') + '">' +
               (v.pttHeld ? '🎙 說話中…放開關閉' : '🎙 按住說話') + '</button>';
           else
-            html += '<button class="voice-btn voice-mute' + (v.muted ? ' voice-muted-on' : '') +
+            buttonsHtml += '<button class="voice-btn voice-mute' + (v.muted ? ' voice-muted-on' : '') +
               '" data-voice-act="mute">' + (v.muted ? '取消靜音' : '靜音') + '</button>';
-          html += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
+          buttonsHtml += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
             (v.mode === 'ptt' ? '切換自由聊天' : '切換按住說話') + '</button>';
           if (state.spectator || inHall)
-            html += '<button class="voice-btn voice-listen" data-voice-act="listen">🔊 只聽不說</button>';
-          html += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
+            buttonsHtml += '<button class="voice-btn voice-listen" data-voice-act="listen">🔊 只聽不說</button>';
+          buttonsHtml += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
         }
+        html += buttonsHtml;
+        // 對局中改顯示總覽（幾人連通/重連/連不上）＋按鈕；
+        // 每個人細節看名牌旁狀態牌，不再擠一排逐人小牌。
+        var gameHtml = '<span class="voice-overview" role="status">' +
+          esc(voiceOverviewText()) + '</span>' + buttonsHtml;
+        bars.forEach(function (bar) {
+          bar.innerHTML = bar.id === 'voice-bar-game' ? gameHtml : html;
+        });
+      } else {
+        bars.forEach(function (bar) { bar.innerHTML = ''; });
       }
-      bars.forEach(function (bar) { bar.innerHTML = html; });
     }
     refreshAvatarVoiceClasses();
+    refreshVoiceSeatBadges();
   }
   function refreshAvatarVoiceClasses() {
     Array.prototype.forEach.call(document.querySelectorAll('.avatar-wrap'), function (el) {
@@ -4539,7 +4607,7 @@
       var speaking = analyserLevel(peer.analyser) > 0.04;
       if (speaking !== peer.speaking) { peer.speaking = speaking; changed = true; }
     });
-    if (changed) refreshAvatarVoiceClasses();
+    if (changed) { refreshAvatarVoiceClasses(); refreshVoiceSeatBadges(); }
   }
   // 麥克風此刻該不該收音（自由聊天/按住說話/靜音/回授保護統一判定）
   function micCurrentlyEnabled() {
@@ -5966,7 +6034,8 @@
       return;
     }
     if (demo === 'layout45claim' || demo === 'layout45discard' || demo === 'layout45many' ||
-        demo === 'layout45portrait' || demo === 'layout45portraitclaim') {
+        demo === 'layout45portrait' || demo === 'layout45portraitclaim' ||
+        demo === 'voicestatus' || demo === 'voicestatusportrait' || demo === 'voicestatusoff') {
       // -45 版面示意：三家各 3 組吃碰、棄牌 8/9/10 張（主人規定示意圖標準）
       g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0; g.roundStartDealer = 1;
       g.wall = new Array(77).fill(0); // 中央顯示剩 61 張
@@ -5986,7 +6055,7 @@
       g.players[3].hand = [2, 5, 8, 12, 17, 22, 26];
       g.players[3].discards = [2, 11, 20, 4, 15, 24, 29, 3];
       g.players[0].discards = [0, 9, 18, 5, 13, 21, 27, 8, 16];
-      if (demo === 'layout45portrait' || demo === 'layout45portraitclaim') {
+      if (demo === 'layout45portrait' || demo === 'layout45portraitclaim' || demo === 'voicestatusportrait') {
         g.players[0].melds = [mk45('pong', [27,27,27], 3), mk45('chi', [18,19,20], 3), mk45('pong', [31,31,31], 1)];
         g.players[0].flowers = [34, 38];
         g.players[0].hand = [0, 2, 4, 9, 12, 14, 16, 25];
@@ -6000,7 +6069,7 @@
         g.players[0].flowers = [34, 38, 39];
         g.players[0].hand = [0, 2, 4, 6, 25];
       }
-      if (demo === 'layout45claim' || demo === 'layout45portraitclaim') {
+      if (demo === 'layout45claim' || demo === 'layout45portraitclaim' || demo === 'voicestatus' || demo === 'voicestatusoff') {
         g.current = 1; g.phase = 'claim'; g.drawnTile = null;
         g.lastDiscard = { tile: 26, from: 1, houtei: false };
         g.claimOptions = { 0: { chi: [[24, 25], [23, 24]], pong: true, kong: true, hu: true } };
@@ -6013,8 +6082,37 @@
         state.selectedTileIdx = demo === 'layout45many' ? 16 :
           (demo === 'layout45portrait' ? 2 : 4);
       }
+      if (demo.indexOf('voicestatus') === 0) {
+        // 語音狀態牌示意（截圖用，不真的開麥克風）：四真人，
+        // 老婆說話中直連、阿伯重新連線中、阿弟連不上、自己已連通
+        state.mode = 'host'; state.inMatch = true;
+        g.players.forEach(function (p) { p.isAI = false; });
+        state.lobbySeats = g.players.map(function (p, i) {
+          return { clientId: i === 0 ? state.clientId : 'demo-voice-' + i,
+            name: p.name, avatar: p.avatar, connected: true };
+        });
+        state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
+        state.voice.scope = 'room';
+        if (demo !== 'voicestatusoff') {
+          state.voice.on = true; state.voice.muted = false; state.voice.mode = 'free'; state.voice.listenOnly = false;
+          var fakePeer = function (seat, connState, extra) {
+            var peer = { id: 'demo-voice-' + seat, name: g.players[seat].name, seat: seat,
+              pc: { connectionState: connState, iceConnectionState: connState },
+              speaking: false, pttSpeaking: false, audioBlocked: false,
+              trackMuted: false, restarting: false, gaveUp: false, connLabel: '' };
+            Object.keys(extra || {}).forEach(function (k) { peer[k] = extra[k]; });
+            return peer;
+          };
+          state.voice.peers = {
+            'demo-voice-1': fakePeer(1, 'disconnected', { restarting: true }),
+            'demo-voice-2': fakePeer(2, 'connected', { speaking: true, connLabel: '直連' }),
+            'demo-voice-3': fakePeer(3, 'failed', { gaveUp: true })
+          };
+        }
+      }
       state.view = g.viewFor(0); state.view.matchId = state.matchId;
       render();
+      state.voice.uiSig = ''; updateVoiceUI();
       window.__demoReady = true;
       return;
     }

@@ -585,6 +585,32 @@
     return '連線中';
   }
 
+  // 每人名牌旁的語音狀態牌（純判定，app.js 顯示）：一眼知道誰正常、誰出問題。
+  // 只讀既有連線狀態做顯示，不參與連通/修復邏輯。AI 不顯示（回 null）。
+  // cat 供總覽計數：ok=連通（含靜音/只聽不說）、warn=重連/被擋、bad=連不上、off=自己未開。
+  function voiceSeatBadge(opts) {
+    opts = opts || {};
+    if (opts.isAI) return null;
+    if (opts.isSelf) {
+      if (!opts.voiceOn) return { text: '未開語音', cls: 'off', cat: 'off' };
+      if (opts.listenOnly) return { text: '只聽不說', cls: 'ok', cat: 'ok' };
+      if (opts.speaking) return { text: '說話中', cls: 'ok speaking', cat: 'ok' };
+      if (opts.muted) return { text: '已靜音', cls: 'warn', cat: 'ok' };
+      return { text: opts.anyConnected ? '已連通' : '語音已開', cls: 'ok', cat: 'ok' };
+    }
+    if (!opts.hasPeer) return { text: '未連通', cls: 'bad', cat: 'bad' };
+    var label = opts.statusLabel || '';
+    if (label === '已連通') {
+      var conn = opts.connLabel ? '・' + opts.connLabel : '';
+      return opts.speaking
+        ? { text: '說話中' + conn, cls: 'ok speaking', cat: 'ok' }
+        : { text: '已連通' + conn, cls: 'ok', cat: 'ok' };
+    }
+    if (label.indexOf('連不上') === 0) return { text: '連不上', cls: 'bad', cat: 'bad' };
+    if (label.indexOf('聲音被擋') >= 0) return { text: '聲音被擋', cls: 'warn', cat: 'warn' };
+    if (label.indexOf('重新連線') >= 0) return { text: '重新連線中', cls: 'warn', cat: 'warn' };
+    return { text: '連線中', cls: 'warn', cat: 'warn' };
+  }
   /* ---------- 回音消除＋按住說話（純判定，app.js 執行） ----------
      家人坐太近時喇叭聲音被對方麥克風收回去放大，會尖叫回授。
      麥克風約束用進階寫法要求瀏覽器開啟回音消除/降噪/自動增益，
@@ -1543,7 +1569,7 @@
     voiceNeedsOffer: voiceNeedsOffer,
     voicePairRepairAction: voicePairRepairAction,
     voiceHelloShouldReply: voiceHelloShouldReply,
-    voiceStatusLabel: voiceStatusLabel,
+    voiceStatusLabel: voiceStatusLabel, voiceSeatBadge: voiceSeatBadge,
     voiceMicConstraints: voiceMicConstraints,
     normalizeVoiceMode: normalizeVoiceMode,
     voiceMicEnabled: voiceMicEnabled,
