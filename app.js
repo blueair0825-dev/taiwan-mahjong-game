@@ -8,8 +8,8 @@
   if (window.TILES_DATA) {
     document.documentElement.style.setProperty('--tiles-img', 'url("' + window.TILES_DATA + '")');
   }
-  var AI_NAMES = ['阿伯', '阿弟', '阿姨'];
-  var AI_AVATARS = ['uncle', 'brother', 'aunt']; // AI 維持原角色頭像
+  var AI_NAMES = ['媽媽', '弟弟', '妹妹']; // 名稱唸起來差別大，語音播報好分辨
+  var AI_AVATARS = ['aunt', 'brother', 'sister'];
   var AVATAR_OPTIONS = MJ.AVATARS;
   var QUICK = ['好牌！', '等我一下', '哈哈哈', '不要打我啦', '碰！', '快胡了喔'];
   var STICKERS = [
@@ -805,7 +805,7 @@
       var est = MJ.announceEstimateMs(ann.currentItem);
       var elapsed = Date.now() - (ann.itemStartedAt || ann.speakStartedAt);
       total += Math.max(0, est - elapsed);
-      // 估計時間到了但系統真的還在唸（例如「換阿伯打牌」唸比較慢）：
+      // 估計時間到了但系統真的還在唸（例如「換媽媽打牌」唸比較慢）：
       // 繼續等它唸完，AI 不可先打出下一張把播報擠掉；上限 8 秒防卡死。
       if (total === 0 && elapsed < 8000 && speechSupported() &&
           window.speechSynthesis.speaking) total += 300;
@@ -1227,7 +1227,7 @@
   /* ---------------- 頭像：12 款原創漫畫人物＋動物（inline SVG） ----------------
      真人可在主畫面暱稱旁選頭像，localStorage 記住；連線只同步 avatar id，
      大廳、擲骰、對局名牌、資訊面板、聊天與結算都用同一個 id 顯示。
-     AI 維持原角色：阿伯 uncle、阿弟 brother、阿姨 aunt。 */
+     AI 角色：媽媽 aunt、弟弟 brother、妹妹 sister。 */
   function avatarLabel(id) {
     var found = AVATAR_OPTIONS.filter(function (a) { return a.id === id; })[0];
     return found ? found.label : '帥哥';
@@ -2511,12 +2511,12 @@
     '上家打出的牌可以「吃」，任何人打出的牌可以「碰／槓／胡」，優先順序是胡＞碰槓＞吃；' +
     '兩個人同時胡時，離放槍者最近的人胡。摸到花牌會自動補花，槓牌後會補摸一張。加槓的牌可以被搶槓胡。' +
     '牌牆最後 16 張留著不摸，畫面中間「剩幾張」是還能摸的張數；摸到只剩 16 張還沒人胡就是流局，莊家連莊。<br>' +
-    '<b>模式</b>：單人跟阿伯、阿弟、阿姨開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
+    '<b>模式</b>：單人跟媽媽、弟弟、妹妹開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
     '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。加入房間有兩種方式：輸入房主給的 4 碼房號，或點邀請連結；' +
     '房號只有 4 碼比較好猜，適合家人朋友，想更安全就傳邀請連結（裡面有長密鑰）；' +
     '開局前房主可以在大廳座位旁按紅色 X 把人移出房間（例如有人離線卡住），被踢的人可以再輸入房號或點連結重新進來；對局開始後就不能踢人了。' +
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
-    '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 維持阿伯、阿弟、阿姨原角色。' +
+    '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 是媽媽、弟弟、妹妹（名字唸起來差別大，播報好分辨）。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
     '大廳語音預設打開、對局中自動延續邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以切換「按住說話」模式：平常麥克風關著，按住大按鈕才說話、放開就關；' +
     '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。選單播報順序：「換誰打牌播報」開關、「喊話打牌播報」開關、「如何喊話」選「名稱加動作」（先唸名字、停一下再唸動作，如「老媽…打三條」）或「只喊牌名」（快速喊「三條」），兩個開關各自記住、每個人自己決定。' +
@@ -3137,8 +3137,8 @@
     state.spectators = [{ clientId: state.clientId, name: name, avatar: state.avatarId,
       connected: true, watchIdentity: 0 }];
     state.chatHistory = []; $('chat-history').innerHTML = '';
-    var names = ['阿伯', '阿弟', '阿姨', '阿妹'];
-    var avatars = ['uncle', 'brother', 'aunt', 'sister'];
+    var names = ['媽媽', '弟弟', '妹妹', '爸爸'];
+    var avatars = ['aunt', 'brother', 'sister', 'uncle'];
     state.game = new MJ.Game({
       players: names.map(function (n, i) {
         return { name: n, isAI: true, avatar: avatars[i] };
@@ -6015,9 +6015,9 @@
         rng: mulberry32(20261219), roundsTotal: 1, money: state.moneySettings,
         players: [
           { name: '主人', isAI: false, avatar: 'handsome' },
-          { name: '阿伯', isAI: true, avatar: 'uncle' },
+          { name: '媽媽', isAI: true, avatar: 'aunt' },
           { name: '老婆', isAI: false, avatar: 'beauty' },
-          { name: '阿弟', isAI: true, avatar: 'brother' }]
+          { name: '弟弟', isAI: true, avatar: 'brother' }]
       });
       state.game.startHand();
       state.view = state.game.viewFor(0);
@@ -6040,9 +6040,9 @@
         rng: mulberry32(20261219), roundsTotal: 1, money: state.moneySettings,
         players: [
           { name: '主人', isAI: false, avatar: 'handsome' },
-          { name: '阿伯', isAI: true, avatar: 'uncle' },
+          { name: '媽媽', isAI: true, avatar: 'aunt' },
           { name: '老婆', isAI: false, avatar: 'beauty' },
-          { name: '阿弟', isAI: true, avatar: 'brother' }]
+          { name: '弟弟', isAI: true, avatar: 'brother' }]
       });
       var sg = state.game;
       sg.startHand();
@@ -6079,9 +6079,9 @@
       rng: mulberry32(20261219), roundsTotal: 1, money: state.moneySettings,
       players: [
         { name: '主人', isAI: false, avatar: ['avatargame','hu','hutsumo','tenpai','sticker'].indexOf(demo) >= 0 ? 'panda' : state.avatarId },
-        { name: '阿伯', isAI: true, avatar: 'uncle' },
+        { name: '媽媽', isAI: true, avatar: 'aunt' },
         { name: '老婆', isAI: demo !== 'avatargame', avatar: ['avatargame','hu','hutsumo','sticker'].indexOf(demo) >= 0 ? 'cat' : 'beauty' },
-        { name: '阿弟', isAI: true, avatar: 'brother' }]
+        { name: '弟弟', isAI: true, avatar: 'brother' }]
     });
     var g = state.game;
     g.startHand();
@@ -6124,8 +6124,12 @@
     }
     if (demo === 'layout45claim' || demo === 'layout45discard' || demo === 'layout45many' ||
         demo === 'layout45portrait' || demo === 'layout45portraitclaim' ||
-        demo === 'voicestatus' || demo === 'voicestatusportrait' || demo === 'voicestatusoff') {
+        demo === 'voicestatus' || demo === 'voicestatusportrait' || demo === 'voicestatusoff' ||
+        demo === 'ainames' || demo === 'ainamesportrait') {
       // -45 版面示意：三家各 3 組吃碰、棄牌 8/9/10 張（主人規定示意圖標準）
+      if (demo === 'ainames' || demo === 'ainamesportrait') {
+        g.players[2].name = '妹妹'; g.players[2].isAI = true; g.players[2].avatar = 'sister';
+      }
       g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0; g.roundStartDealer = 1;
       g.wall = new Array(77).fill(0); // 中央顯示剩 61 張
       var mk45 = function (type, tiles, from) {
@@ -6144,7 +6148,7 @@
       g.players[3].hand = [2, 5, 8, 12, 17, 22, 26];
       g.players[3].discards = [2, 11, 20, 4, 15, 24, 29, 3];
       g.players[0].discards = [0, 9, 18, 5, 13, 21, 27, 8, 16];
-      if (demo === 'layout45portrait' || demo === 'layout45portraitclaim' || demo === 'voicestatusportrait') {
+      if (demo === 'layout45portrait' || demo === 'layout45portraitclaim' || demo === 'voicestatusportrait' || demo === 'ainamesportrait') {
         g.players[0].melds = [mk45('pong', [27,27,27], 3), mk45('chi', [18,19,20], 3), mk45('pong', [31,31,31], 1)];
         g.players[0].flowers = [34, 38];
         g.players[0].hand = [0, 2, 4, 9, 12, 14, 16, 25];
@@ -6158,12 +6162,12 @@
         g.players[0].flowers = [34, 38, 39];
         g.players[0].hand = [0, 2, 4, 6, 25];
       }
-      if (demo === 'layout45claim' || demo === 'layout45portraitclaim' || demo === 'voicestatus' || demo === 'voicestatusoff') {
+      if (demo === 'layout45claim' || demo === 'layout45portraitclaim' || demo === 'voicestatus' || demo === 'voicestatusoff' || demo === 'ainames' || demo === 'ainamesportrait') {
         g.current = 1; g.phase = 'claim'; g.drawnTile = null;
         g.lastDiscard = { tile: 26, from: 1, houtei: false };
         g.claimOptions = { 0: { chi: [[24, 25], [23, 24]], pong: true, kong: true, hu: true } };
         g.claimResponses = {};
-        g.event('discard', 1, 26, '阿伯 打了九條');
+        g.event('discard', 1, 26, '媽媽 打了九條');
       } else {
         g.current = 0; g.phase = 'discard';
         g.drawnTile = demo === 'layout45many' ? 26 : 25;
@@ -6173,7 +6177,7 @@
       }
       if (demo.indexOf('voicestatus') === 0) {
         // 語音狀態牌示意（截圖用，不真的開麥克風）：四真人，
-        // 老婆說話中直連、阿伯重新連線中、阿弟連不上、自己已連通
+        // 老婆說話中直連、媽媽重新連線中、弟弟連不上、自己已連通
         state.mode = 'host'; state.inMatch = true;
         g.players.forEach(function (p) { p.isAI = false; });
         state.lobbySeats = g.players.map(function (p, i) {
@@ -6264,7 +6268,7 @@
       return;
     }
     if (demo === 'dealertai') {
-      // 結算莊家台示意：阿伯做莊連1、自己閒家自摸，莊家多付莊家連一 3 台
+      // 結算莊家台示意：媽媽做莊連1、自己閒家自摸，莊家多付莊家連一 3 台
       g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 1;
       g.players[0].melds = []; g.players[0].flowers = [];
       g.players[0].hand = [0,1,2,3,4,5,6,7,8,9,10,11,22,23,24,27,27];
@@ -6420,7 +6424,7 @@
       appendChat({ seat: 0, name: '主人', avatar: 'panda', sticker: 'good', text: '好牌', ts: Date.now() }, true);
     } else if (demo !== 'autoplay' && demo !== 'avatargame') {
       appendChat({ seat: 2, name: '老婆', avatar: g.players[2].avatar, text: '好牌！', ts: Date.now() }, true);
-      appendChat({ seat: 1, name: '阿伯', avatar: 'uncle', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
+      appendChat({ seat: 1, name: '媽媽', avatar: 'aunt', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
     }
     if (demo === 'chat') { state.chatOpen = true; $('chat-panel').classList.add('open'); }
     window.__demoReady = true;

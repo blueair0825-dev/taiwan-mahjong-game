@@ -27,10 +27,10 @@
   }
   function defaultAvatarForName(name) {
     name = String(name || '');
-    if (name.indexOf('阿伯') >= 0) return 'uncle';
-    if (name.indexOf('阿姨') >= 0) return 'aunt';
-    if (name.indexOf('阿弟') >= 0) return 'brother';
-    if (name.indexOf('阿妹') >= 0) return 'sister';
+    if (name.indexOf('媽媽') >= 0 || name.indexOf('阿姨') >= 0) return 'aunt';
+    if (name.indexOf('弟弟') >= 0 || name.indexOf('阿弟') >= 0) return 'brother';
+    if (name.indexOf('妹妹') >= 0 || name.indexOf('阿妹') >= 0) return 'sister';
+    if (name.indexOf('爸爸') >= 0 || name.indexOf('阿伯') >= 0) return 'uncle';
     if (name.indexOf('老婆') >= 0) return 'beauty';
     return 'handsome';
   }

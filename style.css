@@ -3294,3 +3294,30 @@ html,body{overflow-x:clip}
   .pool-player .info-meta{font-size:.84rem}
   .pool-player .info-player-head,.melds-player .info-player-head{gap:6px;padding:2px 8px}
 }
+
+/* ===== 本批（20261219-52 續）：房間清單直向被截一半修正 =====
+   真機直向（高度 700~850、瀏覽器工具列佔位）大廳只有自己一人時，
+   人物直排＋名字換行把高度吃掉，清單容器被壓到 min-height 56px，
+   房間卡約 78px 就被捲動區截掉下半（進入按鈕與人數看不到）。
+   直向人物一律橫排（跟矮直向/橫向一致）省高度，清單保底 92px
+   保證至少一張房間卡完整顯示；房間多時仍在清單內捲動。 */
+@media (orientation:portrait) and (max-width:700px){
+  .hall-people{gap:6px 14px}
+  .hall-person{flex-direction:row;width:auto;gap:5px;align-items:center;text-align:left}
+  .hall-person .avatar{width:40px;height:40px}
+  .hall-person .hall-person-name{font-size:.95rem;white-space:nowrap}
+  .hall-person .hall-person-st{white-space:nowrap}
+  #hall-mahjong .hall-rooms{flex:1 1 auto;min-height:92px}
+  .hall-room{flex:none}
+}
+@media (orientation:portrait) and (max-height:700px){
+  .hall-person .avatar{width:28px;height:28px}
+  #hall-mahjong .hall-rooms{min-height:64px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #hall-mahjong .hall-rooms{min-height:76px}
+  #hall-mahjong .hall-room{flex:1 1 205px}
+}
+@media (orientation:landscape) and (max-height:520px) and (max-width:800px){
+  #hall-mahjong .hall-room{flex:1 1 158px}
+}
