@@ -2031,7 +2031,8 @@
         html += '<button class="act-btn act-kong" data-act="addkong" data-idx="' + idx + '">加槓</button>';
       });
       if (state.selectedTileIdx >= 0)
-        html += '<button class="act-btn act-discard" data-act="discard">打出這張</button>';
+        html += '<button class="act-btn act-discard" data-act="discard">打出這張</button>' +
+          '<button class="act-btn act-cancel" data-act="cancel-select">取消</button>';
       else html += '<span class="rail-hint">點一張手牌</span>';
     } else if (state.mode === 'host' && v.phase !== 'over') {
       // host can convert disconnected human seats to AI
@@ -2087,7 +2088,11 @@
     if (state.peek.active) return;
     ensureAudio(); sfx('click');
     var act = btn.getAttribute('data-act'), v = state.view;
-    if (act === 'discard') {
+    if (act === 'cancel-select') {
+      // 取消選牌：牌放回去，重新點一張（防老人家選錯牌）
+      state.selectedTileIdx = -1;
+      render();
+    } else if (act === 'discard') {
       var tile = state.renderedHand[state.selectedTileIdx];
       state.selectedTileIdx = -1;
       sendAction({ kind: 'discard', tile: tile });
@@ -2243,7 +2248,7 @@
     '大廳語音預設打開、對局中自動延續邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以切換「按住說話」模式：平常麥克風關著，按住大按鈕才說話、放開就關；' +
     '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。選單播報順序：「換誰打牌播報」開關、「喊話打牌播報」開關、「如何喊話」選「名稱加動作」（先唸名字、停一下再唸動作，如「老媽…打三條」）或「只喊牌名」（快速喊「三條」），兩個開關各自記住、每個人自己決定。' +
     '自己聽牌時，手牌上方會大字顯示「聽牌！聽哪幾張、各剩幾張」，名牌旁也有提示，只有自己看得到，不會洩漏給連線其他人（觀戰者看你的畫面時看得到）。' +
-    '出牌方式：點手牌選牌（選中的牌會跳高放大），再按黃色「打出這張」才打出去，連點兩下不會打出，防誤觸。音樂、音效、換誰打牌播報、喊話打牌播報、出牌特寫、代打、規則、離開都在右上角「☰ 選單」裡，離開牌局固定在選單底部。' +
+    '出牌方式：點手牌選牌（選中的牌會跳高放大），再按黃色「打出這張」才打出去，選錯按「取消」重選，連點兩下不會打出，防誤觸。摸進來的牌跟手牌隔半張牌的距離，一眼分得出來。音樂、音效、換誰打牌播報、喊話打牌播報、出牌特寫、代打、規則、離開都在右上角「☰ 選單」裡，離開牌局固定在選單底部。' +
     '<b>觀戰／接管電腦</b>：加入房間時可選「👀 觀戰」，不佔座位，房間滿了或已經開始打也能進去看；已經開始的遊戲如果還有電腦位置，大廳房間會顯示「接管電腦上場」，點了就接管電腦的手牌和分數上場打，也可以先觀戰再接管。' +
     '觀戰者直接點牌桌上玩家頭像切換觀看對象（點棄牌池或名牌看打過的牌資訊），畫面跟該玩家一樣，含手牌、聽牌提示與瞇牌動畫；可以文字聊天和語音，但不能出牌操作。' +
     '觀戰者看得到手牌，請不要報牌；被看的玩家頭像旁會出現觀戰者的小頭像，大家都知道觀戰者在看誰。房主可以踢掉觀戰者。觀戰語音預設「只聽不說」（不開麥、只聽大家聊，比較不卡），想說話再按「開麥說話」。房主在大廳可選語音模式：音質優先（無雜音、延遲較高）、平衡（預設，音質好延遲小）、速度優先（低延遲、可能有雜音），全房同步。' +

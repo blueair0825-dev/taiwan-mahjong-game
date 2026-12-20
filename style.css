@@ -1064,7 +1064,7 @@ html,body{overflow-x:clip}
   #action-bar[data-count="6"] .act-btn{height:40px;font-size:1.22rem}
   #action-bar[data-count="7"] .act-btn{height:34px;font-size:1.12rem}
   #action-bar[data-count="8"] .act-btn{height:29px;font-size:1.05rem}
-  #action-bar[data-count] .act-btn{flex-basis:auto}
+  #action-bar[data-count] .act-btn{flex-basis:auto;height:40px}
   #action-bar .rail-hint{font-size:.95rem}
   #chi-options .tile.sz-meld{width:30px;height:42px;font-size:16px}
 }
@@ -2348,4 +2348,126 @@ html,body{overflow-x:clip}
   .hall-game-name{font-size:1.15rem}
   .hall-game-meta{font-size:.9rem}
   .hall-game-enter{padding:8px 20px;font-size:1.05rem}
+}
+
+/* ===== 本批（20261219-42）：橫向牌桌延伸／取消鈕／摸牌隔半張 =====
+   操作列搬進自己名牌那排（index.html）：直向整排在名牌上方（跟以前一樣），
+   橫向靠右橫排，牌桌因此延伸到右邊吃滿寬度、右上不再空一大格，
+   棄牌池的牌放大，老人家看得清目前棄牌。選中手牌加灰色「取消」鈕。
+   摸進來的牌跟手牌隔半張牌的距離，一樣大、完整露出不被切。 */
+.act-cancel{background:linear-gradient(180deg,#90a4ae,#546e7a);color:#fff}
+#own-bar #action-bar{order:-1;flex:1 1 100%;min-height:0;padding:2px 4px}
+#own-bar #action-bar.collapsed{display:none;min-height:0;padding:0;margin:0}
+/* 直向：第二排手牌右移半張，摸牌貼右欄，跟手牌隔半張（原本隔一整張） */
+@media (orientation:portrait) and (max-width:700px){
+  #hand .tile:nth-child(n+10):not(.drawn){transform:translateX(calc(var(--tw)*.5))}
+  #hand .tile:nth-child(n+10):not(.drawn).selected{
+    transform:translateX(calc(var(--tw)*.5)) translateY(-14px) scale(1.34)}
+}
+/* 電腦：摸牌右移半張（原本固定 12px），手牌寬度公式留半張間隔 */
+@media (min-width:701px) and (min-height:521px){
+  #hand{--tw:min(56px,calc((100vw - 96px)/17.5))}
+  #hand .tile.drawn{margin-left:calc(var(--tw)*.5);transform:none}
+  #hand .tile.drawn.selected{transform:translateY(-18px) scale(1.38)}
+}
+@media (orientation:landscape) and (max-height:520px){
+  /* 牌桌延伸到右邊：不再預留右側操作欄 */
+  #table{margin-right:0}
+  #own-bar{margin-right:0;min-height:46px;flex-wrap:nowrap;overflow:visible}
+  #own-melds{flex:1 1 auto;flex-wrap:nowrap;overflow:hidden;min-width:0}
+  #discard-zoom{left:50%}
+  #chi-options{right:8px;bottom:132px}
+  /* 操作按鈕在自己名牌排右邊橫排；沒按鈕不佔位，名牌排預留 46px 高，
+     按鈕出現／消失牌桌與手牌位置都不跳動 */
+  #own-bar #action-bar{order:0;flex:0 1 auto;margin-left:auto;position:relative;
+    width:auto;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;
+    align-items:center;gap:6px;padding:0;z-index:10}
+  #game.spectating #own-bar #action-bar{position:static;top:auto}
+  #own-bar #action-bar .act-btn{flex:0 1 auto;width:122px;min-width:58px;max-width:none;
+    height:44px;padding:0;font-size:1.35rem;border-radius:14px}
+  #own-bar #action-bar .act-discard{flex:0 1 auto;max-width:none;font-size:1.35rem}
+  #own-bar #action-bar .act-hu{width:122px;font-size:1.45rem}
+  #own-bar #action-bar[data-count="1"] .act-btn{width:170px;height:44px;font-size:1.3rem}
+  #own-bar #action-bar[data-count="3"] .act-btn{width:104px;font-size:1.28rem}
+  #own-bar #action-bar[data-count="3"] .act-discard{font-size:1.28rem}
+  #own-bar #action-bar[data-count="4"] .act-btn{width:92px;font-size:1.22rem}
+  #own-bar #action-bar[data-count="5"] .act-btn{width:84px;font-size:1.18rem}
+  #own-bar #action-bar[data-count="6"] .act-btn{width:76px;font-size:1.1rem}
+  #own-bar #action-bar[data-count="7"] .act-btn{width:68px;font-size:1.02rem}
+  #own-bar #action-bar[data-count="8"] .act-btn{width:62px;font-size:.98rem}
+  #own-bar #action-bar[data-count] .act-btn{flex-basis:auto}
+  #own-bar #action-bar .rail-hint{font-size:.95rem;max-width:none;white-space:nowrap}
+  #own-bar #action-bar .small-btn{font-size:.8rem;padding:5px 10px}
+  /* 棄牌池放大：牌桌變寬，棄牌跟著放大，老人家看得清 */
+  .tile.sz-pool{width:24px;height:32px;font-size:13px}
+  .pool[data-density="many"] .tile.sz-pool{width:20px;height:28px;font-size:11px}
+  .pool[data-density="xmany"] .tile.sz-pool{width:17px;height:24px;font-size:10px}
+  .pool-left,.pool-right{max-width:150px}
+  .pool-left[data-density="many"],.pool-right[data-density="many"],
+  .pool-left[data-density="xmany"],.pool-right[data-density="xmany"]{max-width:150px}
+  .pool-top,.pool-bottom{max-width:560px}
+  /* 手牌：留半張間隔給摸牌，17 張完整、摸牌右緣不被切 */
+  #hand{--tw:calc((100vw - 26px)/17.5);justify-content:flex-start;padding-left:4px}
+  #hand .tile.drawn{margin-left:calc(var(--tw)*.5);transform:none}
+  #hand .tile.drawn.selected{transform:translateY(-16px) scale(1.32)}
+  #game.spectating #hand{--tw:calc((100vw - 26px)/17.5)}
+}
+@media (orientation:landscape) and (max-height:380px){
+  /* 矮橫向（740×360）：棄牌略縮，20 張仍完整顯示 */
+  .tile.sz-pool{width:21px;height:29px;font-size:12px}
+  .pool[data-density="many"] .tile.sz-pool{width:18px;height:25px;font-size:10px}
+  .pool[data-density="xmany"] .tile.sz-pool{width:15px;height:21px;font-size:9px}
+  #own-bar #action-bar .act-btn{height:40px}
+  #own-bar{min-height:42px}
+}
+
+/* ===== 本批（20261219-43）：橫向按鈕貼牌桌下緣，不蓋選中牌 =====
+   操作列從自己名牌排搬到牌桌與名牌排之間（index.html）：
+   橫向牌桌往上略縮短，按鈕貼著牌桌下緣右邊橫排，
+   選中最右邊的牌跳高放大也整張完整看得到、不被按鈕蓋住。
+   沒按鈕時按鈕帶固定預留 42px，牌桌與手牌位置不跳動。
+   手牌上方預留由 38px 收為 18px（牌面位置不變，高度還給牌桌）。 */
+@media (orientation:landscape) and (max-height:520px){
+  #game{gap:2px}
+  #own-bar{min-height:42px;align-items:flex-end}
+  #hand{padding-top:18px;padding-left:2px}
+  /* 狀態列置中膠囊，不壓左右家金額名牌 */
+  #status-line{width:fit-content;max-width:560px;margin:0 auto;padding-left:22px;padding-right:22px}
+  /* 按鈕帶：貼牌桌下緣（game gap 2px）、靠右；帶高固定預留 22px，
+     按鈕高 40px 向下延伸到名牌排上方右邊空位，不蓋選中牌，
+     沒按鈕時牌桌與手牌位置不跳動（牌桌約 191px，同示意圖） */
+  #action-bar{flex:none;width:auto;height:22px;min-height:22px;padding:0 8px 0 0;margin:0;overflow:visible;
+    flex-direction:row;flex-wrap:nowrap;justify-content:flex-end;align-items:flex-start;
+    gap:6px;position:relative;top:auto;left:auto;right:auto;align-content:flex-start;z-index:10}
+  #action-bar.collapsed{display:flex;height:22px;min-height:22px;padding:0 8px 0 0;margin:0}
+  #game.spectating #action-bar{position:relative;top:auto}
+  #action-bar .act-btn{flex:0 1 auto;width:122px;min-width:58px;max-width:none;
+    height:40px;padding:0;font-size:1.35rem;border-radius:14px}
+  #action-bar .act-discard{flex:0 1 auto;max-width:none;font-size:1.35rem}
+  #action-bar .act-hu{width:122px;font-size:1.45rem}
+  #action-bar[data-count="1"] .act-btn{width:170px;height:40px;font-size:1.3rem}
+  #action-bar[data-count="3"] .act-btn{width:104px;font-size:1.28rem}
+  #action-bar[data-count="3"] .act-discard{font-size:1.28rem}
+  #action-bar[data-count="4"] .act-btn{width:92px;font-size:1.22rem}
+  #action-bar[data-count="5"] .act-btn{width:84px;font-size:1.18rem}
+  #action-bar[data-count="6"] .act-btn{width:76px;font-size:1.1rem}
+  #action-bar[data-count="7"] .act-btn{width:68px;font-size:1.02rem}
+  #action-bar[data-count="8"] .act-btn{width:62px;font-size:.98rem}
+  #action-bar[data-count] .act-btn{flex-basis:auto;height:40px}
+  #action-bar .rail-hint{font-size:.95rem;max-width:none;white-space:nowrap;align-self:center}
+  #action-bar .small-btn{font-size:.8rem;padding:5px 10px;align-self:center}
+  #chi-options{right:8px;bottom:172px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #action-bar{height:20px;min-height:20px}
+  #action-bar.collapsed{height:20px;min-height:20px}
+  #action-bar .act-btn{height:38px}
+  #action-bar[data-count] .act-btn{height:38px}
+  #own-bar{min-height:40px}
+  #chi-options{bottom:162px}
+}
+
+/* 直向吃碰按鈕左右留邊，胡牌脈動放大不超出螢幕 */
+@media (orientation:portrait) and (max-width:700px){
+  #action-bar{padding-left:10px;padding-right:10px}
 }
