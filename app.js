@@ -1881,8 +1881,13 @@
     $('dealer-info').textContent = v.players[v.dealer].name + '莊';
     var rel = function (offset) { return (state.mySeat + offset) % 4; };
     var top = rel(2), left = rel(3), right = rel(1);
+    // 門前牌張數寫進 data-meld-tiles，CSS 依張數縮小（4～5 組加花牌也完整顯示）
+    var meldTiles = function (p) {
+      return p.melds.reduce(function (a, m) { return a + (m.tiles ? m.tiles.length : 3); }, 0) + p.flowers.length;
+    };
     // top opponent
     var tp = v.players[top];
+    $('opp-top').dataset.meldTiles = meldTiles(tp);
     $('opp-top').setAttribute('data-info-seat', top);
     $('opp-top').title = '點看' + tp.name + '的門前牌';
     setHTMLIfChanged($('opp-top'), avatarHTML(top, 64, tp.name, tp.avatar) + plateHTML(tp, top, v) +
@@ -1890,6 +1895,7 @@
       '<div class="melds">' + tp.melds.map(function (m) { return meldHTML(m, top); }).join('') + flowersHTML(tp.flowers) + '</div></div>');
     [ ['opp-left', left], ['opp-right', right] ].forEach(function (pair) {
       var p = v.players[pair[1]];
+      $(pair[0]).dataset.meldTiles = meldTiles(p);
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
       $(pair[0]).title = '點看' + p.name + '的門前牌';
       setHTMLIfChanged($(pair[0]), avatarHTML(pair[1], 68, p.name, p.avatar) + plateHTML(p, pair[1], v) +
@@ -1956,6 +1962,7 @@
     });
     setHTMLIfChanged($('own-avatar'), avatarHTML(state.mySeat, 56, me.name, me.avatar));
     setHTMLIfChanged($('own-plate'), plateHTML(me, state.mySeat, v));
+    $('own-melds').dataset.meldTiles = meldTiles(me);
     setHTMLIfChanged($('own-melds'), me.melds.map(function (m) { return meldHTML(m, state.mySeat); }).join('') + flowersHTML(me.flowers));
     renderTenpaiHint(v);
     maybeStartPeek(v);
@@ -2053,6 +2060,8 @@
     // 少顆就做得特別大，多顆自動排兩排（20261219-11）
     var btnCount = bar.querySelectorAll('button').length;
     bar.setAttribute('data-count', btnCount);
+    // 橫向按鈕與自己名牌同排：依按鈕數在自己那排右邊預留寬度，門前牌不被按鈕蓋
+    $('game').dataset.actionCount = btnCount;
     // 沒吃碰/沒按鈕時操作列整排收起不佔位，高度全給牌桌；
     // 有吃碰槓胡/打出這張等按鈕才出現（20261219-38）
     bar.classList.toggle('collapsed', btnCount === 0);
@@ -2295,9 +2304,13 @@
     showBubble(msg);
     if (!state.chatOpen && !msg.own && msg.seat !== state.mySeat && !silent && state.screen !== 'hall') {
       state.unread++;
-      var badge = $('chat-badge');
-      badge.textContent = state.unread; badge.classList.remove('hidden');
+      // 未讀紅點：聊天鈕（直向）、選單鈕與選單內聊天項（橫向聊天併入選單）同步顯示
+      ['chat-badge', 'menu-chat-badge', 'menu-chat-item-badge'].forEach(function (id) {
+        var badge = $(id);
+        if (badge) { badge.textContent = state.unread; badge.classList.remove('hidden'); }
+      });
       var fb = $('btn-float-chat'); if (fb) fb.classList.add('has-unread');
+      var mb = $('btn-game-menu'); if (mb) mb.classList.add('has-unread');
     }
     if (!silent && !msg.own && msg.seat !== state.mySeat && state.screen !== 'hall') sfx('chat');
     if (state.screen === 'hall' && !silent && !msg.own) sfx('chat');
@@ -5486,8 +5499,11 @@
     ['toggle-zoom', 'toggle-zoom-home', 'toggle-zoom-hall'].forEach(function (id) { $(id).addEventListener('click', toggleZoom); });
     function openChat() {
       state.chatOpen = true; state.unread = 0;
-      $('chat-badge').classList.add('hidden');
+      ['chat-badge', 'menu-chat-badge', 'menu-chat-item-badge'].forEach(function (id) {
+        var badge = $(id); if (badge) badge.classList.add('hidden');
+      });
       $('btn-float-chat').classList.remove('has-unread');
+      $('btn-game-menu').classList.remove('has-unread');
       $('chat-panel').classList.add('open');
       var hist = $('chat-history'); hist.scrollTop = hist.scrollHeight;
     }
@@ -5499,10 +5515,14 @@
     $('btn-float-chat').addEventListener('click', function () {
       if (state.chatOpen) closeChat(); else openChat();
     });
+    // 聊天併入選單（橫向只留選單鈕）：選單第一項開聊天室
+    $('btn-menu-chat').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); closeGameMenu(); openChat();
+    });
     document.addEventListener('pointerdown', function (e) {
       if (!state.chatOpen) return;
       var t = e.target;
-      if (t.closest && (t.closest('#chat-panel') || t.closest('#btn-float-chat') || t.closest('#btn-lobby-chat') || t.closest('#btn-hall-chat') || t.closest('#btn-hall-chat-mahjong'))) return;
+      if (t.closest && (t.closest('#chat-panel') || t.closest('#btn-float-chat') || t.closest('#btn-menu-chat') || t.closest('#btn-lobby-chat') || t.closest('#btn-hall-chat') || t.closest('#btn-hall-chat-mahjong'))) return;
       closeChat();
     });
     document.addEventListener('keydown', function (e) {
@@ -5525,6 +5545,7 @@
       if (!t.closest) return;
       if (t.closest('#hand') || t.closest('#action-bar') || t.closest('#chi-options') ||
           t.closest('#btn-float-chat') || t.closest('.voice-bar') || t.closest('#topbar') ||
+          t.closest('#btn-game-menu') || t.closest('#game-menu') ||
           t.closest('#spectator-bar')) return;
       // 觀戰者點玩家頭像 = 切換觀看對象（點名牌/門前牌/棄牌池仍看資訊）
       if (state.spectator) {
@@ -5800,6 +5821,33 @@
       g.current = 0; g.phase = 'discard'; g.drawnTile = 26;
       state.view = g.viewFor(0); state.view.matchId = state.matchId;
       state.selectedTileIdx = 13;
+      render();
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'manymelds') {
+      // 多門前示意：四家 4～5 組吃碰加花牌、棄牌各 12 張，驗證橫向縮小後完整顯示
+      g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0; g.roundStartDealer = 1;
+      var mk = function (type, tiles, from) { return { type: type, tiles: tiles, from: from, claimed: tiles[0] }; };
+      g.players[0].melds = [mk('pong', [27,27,27], 3), mk('chi', [18,19,20], 3), mk('kong', [31,31,31,31], 1), mk('pong', [9,9,9], 2)];
+      g.players[0].flowers = [34, 38, 39];
+      g.players[0].hand = [0, 2, 4, 26, 8];
+      g.players[1].melds = [mk('pong', [30,30,30], 0), mk('chi', [10,11,12], 0), mk('pong', [5,5,5], 2), mk('chi', [21,22,23], 0), mk('pong', [28,28,28], 3)];
+      g.players[1].flowers = [35];
+      g.players[1].hand = [1, 3];
+      g.players[2].melds = [mk('pong', [29,29,29], 1), mk('chi', [3,4,5], 1), mk('kong', [32,32,32,32], 3), mk('chi', [12,13,14], 1), mk('pong', [17,17,17], 0)];
+      g.players[2].flowers = [36, 40];
+      g.players[2].hand = [6, 7];
+      g.players[3].melds = [mk('pong', [28,28,28], 2), mk('chi', [6,7,8], 2), mk('pong', [13,13,13], 0), mk('chi', [15,16,17], 2)];
+      g.players[3].flowers = [37, 41];
+      g.players[3].hand = [24, 25, 26, 27];
+      g.players.forEach(function (p, s) {
+        p.discards = [];
+        for (var i = 0; i < 12; i++) p.discards.push((s * 5 + i * 2) % 34);
+      });
+      g.current = 0; g.phase = 'discard'; g.drawnTile = 8;
+      state.view = g.viewFor(0); state.view.matchId = state.matchId;
+      state.selectedTileIdx = 4;
       render();
       window.__demoReady = true;
       return;

@@ -2471,3 +2471,191 @@ html,body{overflow-x:clip}
 @media (orientation:portrait) and (max-width:700px){
   #action-bar{padding-left:10px;padding-right:10px}
 }
+
+/* ===== 本批（20261219-44）：橫向移除標題列／聊天併入選單／牌桌放大 =====
+   聊天併入「☰ 選單」第一項，未讀紅點同步顯示在選單鈕與選單內聊天項
+   （直向聊天鈕保留，紅點三處同步）。橫向拿掉最上方標題列，
+   只留選單鈕疊在牌桌右上角，牌桌往上移明顯變大；
+   中央徽章往上、自己棄牌池在徽章下方完整露出；
+   自己名字與吃碰牌在牌桌下緣外側同一排，操作按鈕同排靠右不蓋選中牌；
+   每家吃碰牌完整顯示，門前 4～5 組加花牌自動縮小；
+   語音按鈕移到牌桌左上角不擠自己門前牌，聽牌提示留在自己名牌旁。 */
+.game-menu-chat{position:relative;text-align:center;color:#fff;
+  background:linear-gradient(180deg,#ffa726,#e65100);border-color:#ffe0b2}
+.game-menu-chat .badge{top:50%;right:14px;transform:translateY(-50%)}
+#btn-game-menu{position:relative}
+#btn-game-menu.has-unread{animation:chatWiggle .5s infinite alternate}
+@media (orientation:landscape) and (max-height:520px){
+  #game{gap:2px}
+  /* 標題列整排拿掉：只留選單鈕疊在牌桌右上角 */
+  #topbar{position:absolute;top:0;left:0;right:0;height:0;min-height:0;
+    pointer-events:none;z-index:65;overflow:visible}
+  #topbar>*{display:none!important}
+  #topbar #btn-game-menu{display:block!important;position:absolute;top:8px;right:10px;
+    pointer-events:auto;padding:8px 20px;font-size:1.05rem;z-index:66}
+  #game-menu{top:54px;right:10px;max-height:calc(100dvh - 60px)}
+  #chat-panel{top:54px}
+  /* 觀戰提醒疊在牌桌上方，不擠牌桌高度 */
+  #spectator-bar{position:absolute;top:10px;left:262px;z-index:63;
+    max-width:calc(100vw - 392px)}
+  /* 牌桌往上移、變大 */
+  #table{margin-right:0;padding:4px 8px;gap:1px}
+  .opp-bar{min-height:36px;padding-left:6px;padding-right:112px;gap:6px}
+  .opp-bar .avatar{width:34px;height:34px}
+  .opp-stack{flex-direction:row;align-items:center;gap:6px}
+  .opp-bar .backs{flex-wrap:nowrap}
+  .opp-bar .tile-back{width:9px;height:13px}
+  .opp-bar .melds{flex-wrap:nowrap;gap:4px}
+  /* 語音按鈕在牌桌左上角：狀態/逐人文字收起，只留按鈕，不擠自己門前牌 */
+  #voice-bar-game{position:absolute;top:8px;left:10px;z-index:64;
+    flex-wrap:nowrap;gap:5px;max-width:300px}
+  #voice-bar-game .voice-status,#voice-bar-game .voice-peers{display:none}
+  #voice-bar-game .voice-btn{padding:6px 9px;font-size:.78rem}
+  #voice-bar-game .voice-btn.voice-ptt{min-width:112px;min-height:38px;
+    padding:6px 10px;font-size:.88rem}
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar{padding-left:300px}
+  /* 左右家欄位放寬：頭像/名牌/牌背/吃碰牌完整排下 */
+  #mid-row{grid-template-columns:112px minmax(0,1fr) 112px}
+  .side-opp{padding-top:2px;gap:1px;justify-content:flex-start;overflow:visible}
+  #opp-right{padding-top:16px}
+  .side-opp .avatar{width:32px;height:32px}
+  .side-opp .nameplate{flex-direction:row;flex-wrap:wrap;justify-content:center;
+    font-size:.66rem;padding:1px 6px;max-width:110px;border-radius:14px;gap:1px 4px}
+  .nameplate .wind{width:17px;height:17px;font-size:.68rem}
+  .side-opp .backs{display:grid;grid-template-columns:repeat(9,8px);gap:1px;
+    max-width:none;max-height:none;overflow:visible}
+  .side-opp .tile-back{width:8px;height:11px}
+  .side-opp .melds{max-width:110px;gap:2px;justify-content:center}
+  /* 中央徽章往上：貼著對家棄牌池下方，自己棄牌池在徽章下方完整露出 */
+  #field{grid-template-rows:auto 1fr auto;align-items:center;padding:0 2px;row-gap:1px}
+  #center-badge{width:60px;height:60px;align-self:start;margin-top:1px}
+  #center-badge .pw{font-size:1.12rem}
+  #center-badge .remain{font-size:.62rem;padding:0 6px}
+  .pool-top{align-self:start}
+  .pool-bottom{align-self:end}
+  .pool-left,.pool-right{align-self:center;max-width:150px}
+  .pool-top,.pool-bottom{max-width:560px}
+  #status-line{min-height:28px;font-size:.92rem;max-width:620px;
+    width:fit-content;margin:0 auto;padding:2px 18px}
+  #last-discard{right:2px;bottom:2px}
+  /* 門前牌縮小分級（data-meld-tiles 由 app.js 依門前＋花牌張數設定）：
+     張數越多牌越小，4～5 組加花牌也完整顯示不被切 */
+  .opp-bar .tile.sz-meld{width:19px;height:27px}
+  .opp-bar[data-meld-tiles="10"] .tile.sz-meld,.opp-bar[data-meld-tiles="11"] .tile.sz-meld,
+  .opp-bar[data-meld-tiles="12"] .tile.sz-meld{width:17px;height:24px}
+  .opp-bar[data-meld-tiles="13"] .tile.sz-meld,.opp-bar[data-meld-tiles="14"] .tile.sz-meld,
+  .opp-bar[data-meld-tiles="15"] .tile.sz-meld{width:15px;height:21px}
+  .opp-bar[data-meld-tiles="16"] .tile.sz-meld,.opp-bar[data-meld-tiles="17"] .tile.sz-meld,
+  .opp-bar[data-meld-tiles="18"] .tile.sz-meld,.opp-bar[data-meld-tiles="19"] .tile.sz-meld,
+  .opp-bar[data-meld-tiles="20"] .tile.sz-meld,.opp-bar[data-meld-tiles="21"] .tile.sz-meld,
+  .opp-bar[data-meld-tiles="22"] .tile.sz-meld,.opp-bar[data-meld-tiles="23"] .tile.sz-meld{width:13px;height:18px}
+  .side-opp .tile.sz-meld{width:16px;height:22px}
+  .side-opp[data-meld-tiles="10"] .tile.sz-meld,.side-opp[data-meld-tiles="11"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="12"] .tile.sz-meld{width:14px;height:20px}
+  .side-opp[data-meld-tiles="13"] .tile.sz-meld,.side-opp[data-meld-tiles="14"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="15"] .tile.sz-meld{width:13px;height:18px}
+  .side-opp[data-meld-tiles="16"] .tile.sz-meld,.side-opp[data-meld-tiles="17"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="18"] .tile.sz-meld,.side-opp[data-meld-tiles="19"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="20"] .tile.sz-meld,.side-opp[data-meld-tiles="21"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="22"] .tile.sz-meld,.side-opp[data-meld-tiles="23"] .tile.sz-meld{width:12px;height:17px}
+  /* 別人暗槓蓋牌跟著門前牌大小縮（蓋掉 meldHTML 的 inline 尺寸） */
+  .opp-bar .meld .tile-back{width:15px!important;height:21px!important}
+  .side-opp .meld .tile-back{width:13px!important;height:18px!important}
+  /* 自己那排：牌桌下緣外側，名字＋聽牌提示＋吃碰牌，右邊預留操作按鈕寬 */
+  #own-bar{min-height:42px;align-items:center;flex-wrap:nowrap;overflow:visible;
+    gap:6px;padding-right:118px}
+  #own-bar .avatar{width:34px;height:34px}
+  #own-bar>div:nth-child(2){display:flex;align-items:center;gap:6px;min-width:0;flex:none}
+  #own-melds{flex:1 1 auto;flex-wrap:nowrap;overflow:hidden;min-width:0;
+    justify-content:flex-start;gap:5px}
+  #own-melds .tile.sz-meld{width:22px;height:31px}
+  #own-melds[data-meld-tiles="10"] .tile.sz-meld,#own-melds[data-meld-tiles="11"] .tile.sz-meld,
+  #own-melds[data-meld-tiles="12"] .tile.sz-meld{width:20px;height:28px}
+  #own-melds[data-meld-tiles="13"] .tile.sz-meld,#own-melds[data-meld-tiles="14"] .tile.sz-meld,
+  #own-melds[data-meld-tiles="15"] .tile.sz-meld{width:18px;height:25px}
+  #own-melds[data-meld-tiles="16"] .tile.sz-meld,#own-melds[data-meld-tiles="17"] .tile.sz-meld,
+  #own-melds[data-meld-tiles="18"] .tile.sz-meld,#own-melds[data-meld-tiles="19"] .tile.sz-meld,
+  #own-melds[data-meld-tiles="20"] .tile.sz-meld,#own-melds[data-meld-tiles="21"] .tile.sz-meld,
+  #own-melds[data-meld-tiles="22"] .tile.sz-meld,#own-melds[data-meld-tiles="23"] .tile.sz-meld{width:16px;height:22px}
+  /* 吃碰按鈕多顆／聽牌提示出現時，自己門前牌再縮一點，完整不被蓋 */
+  #game[data-action-count="4"] #own-melds .tile.sz-meld,
+  #game[data-action-count="5"] #own-melds .tile.sz-meld,
+  #game[data-action-count="6"] #own-melds .tile.sz-meld,
+  #game[data-action-count="7"] #own-melds .tile.sz-meld,
+  #game[data-action-count="8"] #own-melds .tile.sz-meld{width:13px;height:18px}
+  #own-bar:has(.tenpai-hint) #own-melds .tile.sz-meld{width:14px;height:20px}
+  /* 聽牌提示壓緊湊，留在自己名牌旁 */
+  #wait-hint{flex:none;flex-wrap:nowrap;overflow:visible}
+  #wait-hint.tenpai-hint{margin-top:0;gap:5px}
+  .tenpai-badge{font-size:.95rem;padding:2px 10px}
+  .tenpai-waits{gap:4px;flex-wrap:nowrap}
+  .tenpai-wait{font-size:.78rem;padding:2px 6px 2px 3px;gap:4px}
+  .tenpai-wait .tile.sz-wait{width:18px;height:25px}
+  /* 操作按鈕與自己名牌同排靠右：手牌上方預留跳高空間，
+     選中最右邊的牌跳高放大也整張完整、不被按鈕蓋住 */
+  #hand{padding-top:38px}
+  #action-bar{position:absolute;right:8px;z-index:30;
+    bottom:calc(44px + (100vw - 26px)/12.25);
+    width:auto;height:38px;min-height:38px;padding:0;margin:0;overflow:visible;
+    flex-direction:row;flex-wrap:nowrap;justify-content:flex-end;align-items:center;
+    gap:6px;top:auto;left:auto}
+  #action-bar.collapsed{display:flex;height:38px;min-height:38px;padding:0;margin:0}
+  #game.spectating #action-bar{position:absolute;top:auto}
+  #action-bar .act-btn{flex:0 1 auto;width:110px;min-width:52px;max-width:none;
+    height:38px;padding:0;font-size:1.25rem;border-radius:14px}
+  #action-bar .act-discard{flex:0 1 auto;max-width:none;font-size:1.25rem}
+  #action-bar .act-hu{width:110px;font-size:1.35rem}
+  #action-bar[data-count="1"] .act-btn{width:160px;height:38px;font-size:1.2rem}
+  #action-bar[data-count="3"] .act-btn{width:92px;font-size:1.18rem}
+  #action-bar[data-count="4"] .act-btn{width:84px;font-size:1.12rem}
+  #action-bar[data-count="5"] .act-btn{width:68px;font-size:1.08rem}
+  #action-bar[data-count="6"] .act-btn{width:62px;font-size:1.02rem}
+  #action-bar[data-count="7"] .act-btn{width:56px;font-size:.96rem}
+  #action-bar[data-count="8"] .act-btn{width:52px;font-size:.9rem}
+  #action-bar[data-count] .act-btn{flex-basis:auto;height:38px}
+  #action-bar .rail-hint{font-size:.95rem;max-width:none;white-space:nowrap}
+  #action-bar .small-btn{font-size:.8rem;padding:5px 10px}
+  /* 自己那排右邊預留按鈕寬度，門前牌不鑽進按鈕底下 */
+  #game[data-action-count="1"] #own-bar{padding-right:176px}
+  #game[data-action-count="2"] #own-bar{padding-right:238px}
+  #game[data-action-count="3"] #own-bar{padding-right:300px}
+  #game[data-action-count="4"] #own-bar{padding-right:362px}
+  #game[data-action-count="5"] #own-bar{padding-right:378px}
+  #game[data-action-count="6"] #own-bar{padding-right:414px}
+  #game[data-action-count="7"] #own-bar{padding-right:438px}
+  #game[data-action-count="8"] #own-bar{padding-right:468px}
+  #game.spectating #own-bar{padding-right:272px}
+  #chi-options{right:8px;bottom:calc(90px + (100vw - 26px)/12.25)}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #topbar #btn-game-menu{top:6px;padding:6px 16px;font-size:.98rem}
+  #game-menu{top:48px;max-height:calc(100dvh - 54px)}
+  .opp-bar{min-height:32px}
+  .opp-bar .avatar{width:30px;height:30px}
+  #mid-row{grid-template-columns:98px minmax(0,1fr) 98px}
+  .side-opp .avatar{width:28px;height:28px}
+  .side-opp .nameplate{max-width:96px;font-size:.62rem}
+  .side-opp .melds{max-width:96px}
+  .side-opp .tile.sz-meld{width:14px;height:20px}
+  .side-opp[data-meld-tiles="13"] .tile.sz-meld,.side-opp[data-meld-tiles="14"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="15"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="16"] .tile.sz-meld,.side-opp[data-meld-tiles="17"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="18"] .tile.sz-meld,.side-opp[data-meld-tiles="19"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="20"] .tile.sz-meld,.side-opp[data-meld-tiles="21"] .tile.sz-meld,
+  .side-opp[data-meld-tiles="22"] .tile.sz-meld,.side-opp[data-meld-tiles="23"] .tile.sz-meld{width:11px;height:15px}
+  #center-badge{width:52px;height:52px}
+  #center-badge .pw{font-size:1rem}
+  #status-line{min-height:26px;font-size:.88rem}
+  #own-bar{min-height:40px}
+  #hand{padding-top:36px}
+  #action-bar{height:36px;min-height:36px;bottom:calc(42px + (100vw - 26px)/12.25)}
+  #action-bar.collapsed{height:36px;min-height:36px}
+  #action-bar .act-btn{height:36px}
+  #action-bar[data-count] .act-btn{height:36px}
+  #chi-options{bottom:calc(86px + (100vw - 26px)/12.25)}
+  #voice-bar-game .voice-btn{padding:5px 7px;font-size:.72rem}
+  #voice-bar-game .voice-btn.voice-ptt{min-width:100px;font-size:.8rem}
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar{padding-left:252px}
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar .tile.sz-meld{width:10px;height:14px}
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar .tile-back{width:6px;height:9px}
+}
