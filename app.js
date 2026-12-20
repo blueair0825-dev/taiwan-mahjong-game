@@ -2002,6 +2002,90 @@
       el.addEventListener('click', function () { onTileTap(Number(el.getAttribute('data-idx'))); });
     });
   }
+  // 橫向動作按鈕不固定位置（20261219-45）：手牌少、右邊空格夠寬時，
+  // 按鈕移到手牌右邊空格（靠左排，取消緊貼打出這張，不蓋手牌/門前牌）；
+  // 手牌多空格不夠時回到牌桌下緣右邊。直向維持牌桌下方大按鈕排法。
+  function layoutActionBar(v) {
+    var bar = $('action-bar'), game = $('game');
+    if (!bar || !game || !v) return;
+    var handCount = v.myHand ? v.myHand.length : 0;
+    game.dataset.handCount = handCount;
+    var buttons = bar.querySelectorAll('button');
+    var btnCount = buttons.length;
+    if (window.innerWidth <= window.innerHeight || window.innerHeight > 520) {
+      game.dataset.actionPlacement = 'flow';
+      bar.style.removeProperty('--action-left');
+      bar.style.removeProperty('--act-w');
+      bar.style.removeProperty('--discard-w');
+      bar.style.removeProperty('--cancel-w');
+      return;
+    }
+    var scale = Math.min(1, window.innerWidth / 844);
+    var tileW = (window.innerWidth - 26) / 17.5;
+    var occupied = handCount + ((v.drawnTile !== null && v.myTurn && handCount > 0) ? 0.5 : 0);
+    var handRight = 2 + occupied * tileW + Math.max(0, handCount - 1);
+    // 選中最右邊的牌會跳高放大，右緣再往外一點，預留不被按鈕蓋
+    if (state.selectedTileIdx === handCount - 1 && handCount > 0) handRight += tileW * 0.18;
+    var hasDiscard = !!bar.querySelector('[data-act="discard"]');
+    var hasCancel = !!bar.querySelector('[data-act="cancel-select"]');
+    var perW, discardW, cancelW, desired;
+    if (btnCount === 0) {
+      perW = 0; discardW = 0; cancelW = 0;
+      desired = (bar.querySelector('.rail-hint') ? 132 : 0) * scale;
+    } else if (btnCount === 2 && hasDiscard && hasCancel) {
+      // 只能出牌：打出這張寬、取消緊貼在它右邊整組靠左
+      discardW = 250 * scale; cancelW = 132 * scale; perW = cancelW;
+      desired = discardW + cancelW + 12;
+    } else {
+      var base = [0, 220, 150, 132, 112, 100, 88, 78, 70][Math.min(btnCount, 8)];
+      perW = base * scale;
+      discardW = perW + (hasDiscard && btnCount >= 3 ? 40 * scale : 0);
+      cancelW = perW;
+      desired = perW * btnCount + 12 * (btnCount - 1) +
+        (hasDiscard && btnCount >= 3 ? 40 * scale : 0);
+      // 房主離線/踢觀戰者等小按鈕文字較長，寬度另計，免得擠到手牌
+      var smallCount = bar.querySelectorAll('button.small-btn').length;
+      if (smallCount) desired += smallCount * 150 * scale;
+      if (bar.querySelector('.rail-hint')) desired += 124 * scale;
+    }
+    var ownMelds = $('own-melds');
+    if (ownMelds) ownMelds.style.marginLeft = '';
+    var left = handRight + 18;
+    var available = window.innerWidth - 8 - left;
+    if (desired > 0 && available >= desired) {
+      game.dataset.actionPlacement = 'right';
+      bar.style.setProperty('--action-left', Math.round(left) + 'px');
+      bar.style.setProperty('--act-w', Math.round(perW) + 'px');
+      bar.style.setProperty('--discard-w', Math.round(discardW) + 'px');
+      bar.style.setProperty('--cancel-w', Math.round(cancelW) + 'px');
+    } else {
+      game.dataset.actionPlacement = desired > 0 ? 'bottom' : 'none';
+      bar.style.removeProperty('--action-left');
+      bar.style.removeProperty('--act-w');
+      bar.style.removeProperty('--discard-w');
+      bar.style.removeProperty('--cancel-w');
+    }
+    // 選中牌跳高放大若壓到自己門前牌，門前牌整排右移避開（放得下才移）
+    if (ownMelds && state.selectedTileIdx >= 0 && $('hand').children[state.selectedTileIdx]) {
+      var selRect = $('hand').children[state.selectedTileIdx].getBoundingClientRect();
+      var meldRect = ownMelds.getBoundingClientRect();
+      var overlapX = Math.min(selRect.right, meldRect.right) - Math.max(selRect.left, meldRect.left);
+      var overlapY = Math.min(selRect.bottom, meldRect.bottom) - Math.max(selRect.top, meldRect.top);
+      if (overlapX > 0 && overlapY > 0 && meldRect.width > 0) {
+        var shift = selRect.right + 8 - meldRect.left;
+        var limit = window.innerWidth - 8;
+        if (game.dataset.actionPlacement === 'bottom' && buttons.length)
+          limit = Math.min(limit, buttons[0].getBoundingClientRect().left - 8);
+        var meldTiles = ownMelds.querySelectorAll('.tile');
+        var contentRight = meldTiles.length ?
+          Math.max.apply(null, Array.prototype.map.call(meldTiles, function (el) {
+            return el.getBoundingClientRect().right;
+          })) : meldRect.right;
+        if (shift > 0 && contentRight + shift <= limit)
+          ownMelds.style.marginLeft = Math.round(shift) + 'px';
+      }
+    }
+  }
   function renderActions(v) {
     var bar = $('action-bar'), html = '';
     $('chi-options').classList.add('hidden');
@@ -2060,8 +2144,9 @@
     // 少顆就做得特別大，多顆自動排兩排（20261219-11）
     var btnCount = bar.querySelectorAll('button').length;
     bar.setAttribute('data-count', btnCount);
-    // 橫向按鈕與自己名牌同排：依按鈕數在自己那排右邊預留寬度，門前牌不被按鈕蓋
+    // 橫向按鈕位置依手牌空格決定（右邊空格/牌桌下緣），門前牌不被按鈕蓋
     $('game').dataset.actionCount = btnCount;
+    layoutActionBar(v);
     // 沒吃碰/沒按鈕時操作列整排收起不佔位，高度全給牌桌；
     // 有吃碰槓胡/打出這張等按鈕才出現（20261219-38）
     bar.classList.toggle('collapsed', btnCount === 0);
@@ -5619,6 +5704,14 @@
     window.addEventListener('blur', function () {
       if (state.voice.pttHeld) setPttHeld(false);
     });
+    // 旋轉/改視窗大小後，橫向按鈕位置依新的手牌空格重算
+    var actionLayoutTimer = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(actionLayoutTimer);
+      actionLayoutTimer = setTimeout(function () {
+        if (state.view) layoutActionBar(state.view);
+      }, 80);
+    });
     window.addEventListener('beforeunload', function () {
       if (state.voice.on) publishVoice({ kind: 'bye' });
       if (state.mode === 'host') { publishHallRoomClosed(); stopRoomCodeChannel(); }
@@ -5821,6 +5914,59 @@
       g.current = 0; g.phase = 'discard'; g.drawnTile = 26;
       state.view = g.viewFor(0); state.view.matchId = state.matchId;
       state.selectedTileIdx = 13;
+      render();
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'layout45claim' || demo === 'layout45discard' || demo === 'layout45many' ||
+        demo === 'layout45portrait' || demo === 'layout45portraitclaim') {
+      // -45 版面示意：三家各 3 組吃碰、棄牌 8/9/10 張（主人規定示意圖標準）
+      g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0; g.roundStartDealer = 1;
+      g.wall = new Array(77).fill(0); // 中央顯示剩 61 張
+      var mk45 = function (type, tiles, from) {
+        return { type: type, tiles: tiles, from: from, claimed: tiles[0] };
+      };
+      g.players[1].melds = [mk45('pong', [30,30,30], 0), mk45('pong', [13,13,13], 2), mk45('pong', [5,5,5], 3)];
+      g.players[1].flowers = [37];
+      g.players[1].hand = [0, 3, 6, 10, 15, 20, 24];
+      g.players[1].discards = [0, 10, 18, 5, 13, 22, 27, 8, 16, 26];
+      g.players[2].melds = [mk45('pong', [29,29,29], 3), mk45('chi', [3,4,5], 3), mk45('kong', [32,32,32,32], 1)];
+      g.players[2].flowers = [35, 40];
+      g.players[2].hand = [1, 4, 7, 11, 16, 21, 25];
+      g.players[2].discards = [1, 9, 19, 6, 14, 23, 28, 7, 17];
+      g.players[3].melds = [mk45('pong', [28,28,28], 2), mk45('chi', [6,7,8], 2), mk45('pong', [14,14,14], 0)];
+      g.players[3].flowers = [41];
+      g.players[3].hand = [2, 5, 8, 12, 17, 22, 26];
+      g.players[3].discards = [2, 11, 20, 4, 15, 24, 29, 3];
+      g.players[0].discards = [0, 9, 18, 5, 13, 21, 27, 8, 16];
+      if (demo === 'layout45portrait' || demo === 'layout45portraitclaim') {
+        g.players[0].melds = [mk45('pong', [27,27,27], 3), mk45('chi', [18,19,20], 3), mk45('pong', [31,31,31], 1)];
+        g.players[0].flowers = [34, 38];
+        g.players[0].hand = [0, 2, 4, 9, 12, 14, 16, 25];
+      } else if (demo === 'layout45many') {
+        g.players[0].melds = [];
+        g.players[0].flowers = [34, 38];
+        g.players[0].hand = [0,2,4,6,8,10,12,14,16,18,20,22,24,27,28,30,26];
+      } else {
+        g.players[0].melds = [mk45('pong', [27,27,27], 3), mk45('chi', [18,19,20], 3),
+          mk45('kong', [31,31,31,31], 1), mk45('pong', [9,9,9], 2)];
+        g.players[0].flowers = [34, 38, 39];
+        g.players[0].hand = [0, 2, 4, 6, 25];
+      }
+      if (demo === 'layout45claim' || demo === 'layout45portraitclaim') {
+        g.current = 1; g.phase = 'claim'; g.drawnTile = null;
+        g.lastDiscard = { tile: 26, from: 1, houtei: false };
+        g.claimOptions = { 0: { chi: [[24, 25], [23, 24]], pong: true, kong: true, hu: true } };
+        g.claimResponses = {};
+        g.event('discard', 1, 26, '阿伯 打了九條');
+      } else {
+        g.current = 0; g.phase = 'discard';
+        g.drawnTile = demo === 'layout45many' ? 26 : 25;
+        g.lastDiscard = null; g.claimOptions = {}; g.claimResponses = {};
+        state.selectedTileIdx = demo === 'layout45many' ? 16 :
+          (demo === 'layout45portrait' ? 2 : 4);
+      }
+      state.view = g.viewFor(0); state.view.matchId = state.matchId;
       render();
       window.__demoReady = true;
       return;
