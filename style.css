@@ -4127,8 +4127,13 @@ html,body{height:var(--app-h)}
 .voice-toggle{font-family:inherit;cursor:pointer}
 @media (orientation:landscape){
   #field .pool{gap:1px;max-height:none;overflow:visible}
+  /* 高度明確 calc 不用 height:auto+aspect-ratio：iPhone 直轉橫當下
+     flex/grid 未穩定時 aspect-ratio 會被壓成細橫線且不恢復（-60 修）。 */
   #field .pool[data-count][data-density] .tile.sz-pool{
-    width:var(--pool-tile-w,30px);height:auto;aspect-ratio:30/41;
+    width:var(--pool-tile-w,30px);
+    height:calc(var(--pool-tile-w,30px)*41/30);
+    min-height:calc(var(--pool-tile-w,30px)*41/30);
+    flex:none;aspect-ratio:auto;
     font-size:calc(var(--pool-tile-w,30px)*0.42)}
   #field .pool-left,#field .pool-right{
     max-width:var(--pool-max-w,252px)}
@@ -4160,4 +4165,157 @@ html,body{height:var(--app-h)}
     width:7px;height:10px}
   #topbar #kick-spectator-bar.has-kick{top:44px;left:10px}
   #spectator-bar{top:44px;left:10px}
+}
+
+/* ===== 本批（20261219-60）：橫向自己門前牌 A 方案 =====
+   主人真機截圖：長「打一張可聽」提示擠壓自己門前牌，三組換行疊
+   三排、自己區變高、牌桌壓扁、左右家門前牌下緣被切。A 方案定版：
+   自己區固定高 46px，門前牌永遠一排靠右不准換行（組數/花牌越多
+   牌越小），聽牌提示只在自己範圍內縮小不搶門前牌位置；操作按鈕
+   手牌右邊空位夠就移到手牌列右邊，不夠維持牌桌下緣右邊並預留寬
+   （layoutActionBar 計算），不蓋門前牌/選中牌/手牌。只套手機橫向，
+   直向與電腦橫向完全不變。不動語音/播報邏輯。 */
+@media (orientation:landscape) and (max-height:520px){
+  #own-bar{height:46px;min-height:46px;max-height:46px;flex:none;
+    display:flex;align-items:flex-start;flex-wrap:nowrap;gap:6px;
+    padding:0 8px 0 2px;box-sizing:border-box;overflow:visible}
+  #game[data-action-placement="bottom"] #own-bar{
+    padding-right:var(--action-reserve,8px)}
+  #own-avatar{flex:none}
+  #own-bar .avatar{width:42px;height:42px}
+  #own-bar .own-identity{display:flex;align-items:center;gap:6px;
+    flex:1 1 auto;min-width:0;height:42px;overflow:hidden}
+  #own-plate{flex:none;min-width:0}
+  #own-bar .nameplate{flex-wrap:nowrap;white-space:nowrap}
+  /* 聽牌提示：只在自己範圍，永遠一排完整顯示，擁擠時牌與字縮小 */
+  #wait-hint{flex:0 1 auto;min-width:0;flex-wrap:nowrap;white-space:nowrap;
+    overflow:hidden;gap:3px;font-size:.84rem}
+  #wait-hint .tile.sz-wait{width:16px;height:22px;flex:none}
+  #wait-hint.tenpai-hint{margin-top:0;gap:5px}
+  #wait-hint .tenpai-badge{font-size:.92rem;padding:2px 9px;flex:none}
+  #wait-hint .tenpai-waits{gap:4px;flex-wrap:nowrap}
+  #wait-hint .tenpai-wait{font-size:.74rem;line-height:1.05;padding:2px 6px 2px 3px;gap:3px;flex:none}
+  #wait-hint .tenpai-wait .tile.sz-wait{width:16px;height:22px}
+  /* 自己門前牌：一排靠右，永遠不換行不疊高 */
+  #own-melds{flex:none;margin-left:auto;display:flex;flex-wrap:nowrap;
+    justify-content:flex-end;align-items:flex-start;gap:5px;
+    overflow:visible;min-width:0}
+  #own-melds .meld{flex:none;flex-wrap:nowrap;padding:1px;gap:1px}
+  #own-melds .flowers{flex:none;flex-wrap:nowrap;padding:1px;gap:1px}
+  #game[data-action-placement] #own-melds[data-meld-groups] .tile.sz-meld{width:26px;height:36px}
+  #game[data-action-placement] #own-melds[data-meld-groups="3"] .tile.sz-meld{width:22px;height:31px}
+  #game[data-action-placement] #own-melds[data-meld-groups="4"] .tile.sz-meld{width:20px;height:28px}
+  #game[data-action-placement] #own-melds[data-meld-groups="5"] .tile.sz-meld{width:18px;height:25px}
+  /* 有花牌再縮一級：5 組＋花牌也一排完整露出 */
+  #game[data-action-placement] #own-melds[data-meld-groups="3"]:not([data-flowers="0"]) .tile.sz-meld{width:20px;height:28px}
+  #game[data-action-placement] #own-melds[data-meld-groups="4"]:not([data-flowers="0"]) .tile.sz-meld{width:18px;height:25px}
+  #game[data-action-placement] #own-melds[data-meld-groups="5"]:not([data-flowers="0"]) .tile.sz-meld{width:16px;height:22px}
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="4"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="5"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="6"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="7"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="8"] .tile.sz-meld{width:15px;height:21px}
+  /* 門前 5 組時提示縮小讓位，文字與張數仍完整 */
+  #own-bar:has(#own-melds[data-meld-groups="5"]) #wait-hint{font-size:.76rem}
+  #own-bar:has(#own-melds[data-meld-groups="5"]) #wait-hint .tile.sz-wait{width:14px;height:19px}
+  #own-bar:has(#own-melds[data-meld-groups="5"]:not([data-flowers="0"])) #wait-hint{font-size:.7rem}
+  #own-bar:has(#own-melds[data-meld-groups="5"]:not([data-flowers="0"])) #wait-hint .tile.sz-wait{width:12px;height:17px}
+  /* 操作按鈕：右邊空位（手牌短）大按鈕；牌桌下緣（手牌長）原位 */
+  #game[data-action-placement="right"] #action-bar{
+    left:var(--action-left,auto);right:auto;bottom:10px;
+    height:56px;min-height:56px;justify-content:flex-start;gap:6px}
+  #game[data-action-placement="right"] #action-bar[data-count] .act-btn{
+    width:var(--act-w,100px);height:56px;font-size:1.32rem;border-radius:16px}
+  #game[data-action-placement="right"] #action-bar[data-count] .act-discard{
+    width:var(--discard-w,150px);font-size:1.42rem}
+  #game[data-action-placement="right"] #action-bar[data-count] .act-cancel{
+    width:var(--cancel-w,110px)}
+  #game[data-action-placement="right"] #action-bar[data-count] .act-hu{
+    width:var(--act-w,100px);font-size:1.42rem}
+  #game[data-action-placement="right"] #action-bar[data-count] .act-btn{height:56px}
+  #game[data-action-placement="bottom"] #action-bar{
+    left:auto;right:8px;justify-content:flex-end;gap:6px}
+  #game[data-action-placement="bottom"] #action-bar[data-count] .act-btn{
+    width:var(--act-w,110px)}
+  #game[data-action-placement="bottom"] #action-bar[data-count] .act-discard{
+    width:var(--discard-w,150px)}
+  #game[data-action-placement="bottom"] #action-bar[data-count] .act-cancel{
+    width:var(--cancel-w,110px)}
+  #game[data-action-placement="bottom"] #action-bar[data-count] .act-hu{
+    width:var(--act-w,110px)}
+  /* 吃法選擇：置中浮在牌桌下緣上方，不蓋自己門前牌/手牌/選中牌 */
+  #chi-options{position:absolute;left:50%;right:auto;transform:translateX(-50%);
+    bottom:142px;
+    z-index:35;background:rgba(38,24,8,.72);border-radius:16px;padding:6px 8px}
+  #chi-options.hidden{display:none}
+  /* 自己區浮在跳高的選中牌上方：提示/門前牌完整可見 */
+  #own-bar{z-index:6}
+  #hand{z-index:1}
+  /* 6～8 顆兩排：右邊空位兩排四欄；手牌滿時浮牌桌下緣上方兩排 */
+  #game[data-action-placement="right2"] #action-bar{
+    left:var(--action-left,auto);right:auto;bottom:4px;height:auto;min-height:0;
+    display:grid;grid-template-columns:repeat(4,var(--act-w,60px));
+    gap:4px;justify-content:flex-start}
+  #game[data-action-placement="bottom2"] #action-bar{
+    left:auto;right:8px;bottom:142px;height:auto;min-height:0;
+    display:grid;grid-template-columns:repeat(4,var(--act-w,128px));
+    gap:6px;justify-content:flex-end}
+  #game[data-action-placement="right2"] #action-bar .act-btn{
+    width:var(--act-w,60px);height:36px;min-height:36px;font-size:1rem;border-radius:12px}
+  #game[data-action-placement="bottom2"] #action-bar .act-btn{
+    width:var(--act-w,60px);height:44px;min-height:44px;font-size:1.08rem;border-radius:14px}
+  /* 按鈕在牌桌下緣且多顆時門前牌再縮，預留區才塞得下不被蓋 */
+  #game[data-action-placement="bottom"][data-action-count="5"] #own-melds[data-meld-groups] .tile.sz-meld{width:18px;height:25px}
+  /* 按鈕在牌桌下緣時自己那排更擁擠：提示再縮一級完整顯示 */
+  #game[data-action-placement="bottom"] #wait-hint{font-size:.72rem}
+  #game[data-action-placement="bottom"] #wait-hint .tile.sz-wait{width:13px;height:18px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #own-bar .avatar{width:38px;height:38px}
+  #own-bar .own-identity{height:40px}
+  #game[data-action-placement] #own-melds[data-meld-groups] .tile.sz-meld{width:23px;height:32px}
+  #game[data-action-placement] #own-melds[data-meld-groups="3"] .tile.sz-meld{width:20px;height:28px}
+  #game[data-action-placement] #own-melds[data-meld-groups="4"] .tile.sz-meld{width:18px;height:25px}
+  #game[data-action-placement] #own-melds[data-meld-groups="5"] .tile.sz-meld{width:16px;height:22px}
+  #game[data-action-placement] #own-melds[data-meld-groups="3"]:not([data-flowers="0"]) .tile.sz-meld{width:18px;height:25px}
+  #game[data-action-placement] #own-melds[data-meld-groups="4"]:not([data-flowers="0"]) .tile.sz-meld{width:16px;height:22px}
+  #game[data-action-placement] #own-melds[data-meld-groups="5"]:not([data-flowers="0"]) .tile.sz-meld{width:15px;height:21px}
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="4"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="5"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="6"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="7"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="8"] .tile.sz-meld{width:14px;height:19px}
+  #wait-hint{font-size:.78rem}
+  #wait-hint .tile.sz-wait{width:14px;height:19px}
+  #game[data-action-placement="right"] #action-bar{bottom:8px;height:52px;min-height:52px}
+  #game[data-action-placement="right"] #action-bar[data-count] .act-btn{height:52px}
+  #game[data-action-placement="right"] #action-bar[data-count] .act-btn{height:52px}
+  #chi-options{bottom:136px}
+  #game[data-action-placement="bottom2"] #action-bar{bottom:136px}
+}
+/* 窄橫向（740）或安全區吃寬時：名牌與提示再縮，門前牌完整優先 */
+@media (orientation:landscape) and (max-height:520px) and (max-width:780px){
+  #own-bar{gap:4px}
+  #own-bar .avatar{width:36px;height:36px}
+  #own-bar .own-identity{gap:4px}
+  #own-bar .nameplate{font-size:.8rem;padding:3px 8px;gap:4px}
+  #wait-hint{font-size:.74rem}
+  #wait-hint .tile.sz-wait{width:13px;height:18px}
+  #own-bar:has(#own-melds[data-meld-groups="4"]) #wait-hint,
+  #own-bar:has(#own-melds[data-meld-groups="5"]) #wait-hint{font-size:.68rem}
+  #own-bar:has(#own-melds[data-meld-groups="4"]) #wait-hint .tile.sz-wait,
+  #own-bar:has(#own-melds[data-meld-groups="5"]) #wait-hint .tile.sz-wait{width:11px;height:15px}
+  #own-bar:has(#own-melds[data-meld-groups="5"]:not([data-flowers="0"])) .voice-seat-badge{display:none}
+  #game[data-action-placement] #own-melds[data-meld-groups="3"] .tile.sz-meld{width:20px;height:28px}
+  #game[data-action-placement] #own-melds[data-meld-groups="4"] .tile.sz-meld{width:18px;height:25px}
+  #game[data-action-placement] #own-melds[data-meld-groups="5"] .tile.sz-meld{width:16px;height:22px}
+  #game[data-action-placement] #own-melds[data-meld-groups="5"]:not([data-flowers="0"]) .tile.sz-meld{width:14px;height:19px}
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="4"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="5"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="6"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="7"] .tile.sz-meld,
+  #game[data-action-placement] #own-melds[data-meld-groups="5"][data-flowers="8"] .tile.sz-meld{width:13px;height:18px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #game[data-action-placement="right2"] #action-bar .act-discard{font-size:.78rem;letter-spacing:0;padding:0 2px}
 }

@@ -838,9 +838,13 @@
     return parts;
   }
 
-  /* 播報排隊（20261219-37）：依序唸完、不打斷、不黏在一起。
+  /* 播報排隊（20261219-37，-60 智慧合併）：依序唸完、不打斷正在唸的。
      估計一句要唸多久只供顯示/看門狗，不再擋 AI 下一步（20261219-57）；
-     佇列滿了先丟換人提示，打牌/吃碰槓胡播報不丟。 */
+     牌局依房主停頓走，每支手機自己處理自己的播報佇列。
+     智慧合併：換人提示還排隊未開始唸、同一個人就已打牌/吃碰，
+     不唸過期換人，直接在原位置唸喊牌一句（妹妹打北風）；
+     換人已開始/唸完，喊牌排下一句。喊牌永遠不丟，
+     只合併/丟過期換人提示，佇列上限也只丟換人。 */
   function announceEstimateMs(item) {
     if (!item) return 0;
     var parts = item.parts && item.parts.length ? item.parts
@@ -852,15 +856,39 @@
   }
   function announceQueuePush(queue, item, cap) {
     var q = (Array.isArray(queue) ? queue : []).slice();
-    // 換人提示過期就不要唸：新的換人提示取代排隊中的舊換人提示；
-    // 有人打牌/吃碰槓胡時，排隊中的「換誰打牌」已經過期，丟掉避免唸錯人。
-    if (item && (item.kind === 'turn' || item.kind === 'tile'))
+    if (!item) return q;
+    var samePerson = function (x) {
+      if (!x || x.kind !== 'turn') return false;
+      if (item.seat != null && x.seat != null) return item.seat === x.seat;
+      return !!(item.name && x.name && item.name === x.name);
+    };
+    if (item.kind === 'tile') {
+      // 智慧合併：同一個人的換人提示還排隊未唸，他就已打牌/吃碰，
+      // 喊牌取代換人提示排在原位置，只唸一句喊牌，不唸過期換人，
+      // 也不把喊牌往後推到下一家的換人提示後面。
+      var mergeIdx = q.findIndex(samePerson);
+      // 其他排隊中的換人提示都已過期（牌局已往下走），丟掉；
+      // 排隊中的喊牌一律保留、順序不變，永遠不跳過。
+      q = q.filter(function (x, i) {
+        return !x || x.kind !== 'turn' || i === mergeIdx;
+      });
+      if (mergeIdx >= 0) {
+        var at = q.findIndex(samePerson);
+        var merged = Object.assign({}, item, { mergedTurn: true });
+        q.splice(at, 1, merged);
+      } else q.push(item);
+    } else if (item.kind === 'turn') {
+      // 新的換人提示取代排隊中的舊換人提示；喊牌不丟、不被蓋掉，
+      // 換人提示排在既有喊牌後面依序唸。
       q = q.filter(function (x) { return !x || x.kind !== 'turn'; });
-    q.push(item);
+      q.push(item);
+    } else q.push(item);
     cap = cap || 12;
+    // 佇列上限只丟換人提示；全是喊牌時寧可超過上限也不跳過喊牌。
     while (q.length > cap) {
       var idx = q.findIndex(function (x) { return x && x.kind === 'turn'; });
-      q.splice(idx >= 0 ? idx : 0, 1);
+      if (idx < 0) break;
+      q.splice(idx, 1);
     }
     return q;
   }
