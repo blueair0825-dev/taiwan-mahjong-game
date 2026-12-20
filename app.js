@@ -74,6 +74,8 @@
     announceOn: localStorage.getItem('catmj-announce') !== '0', // 喊話打牌播報
     turnAnnounceOn: localStorage.getItem('catmj-announce-turn') !== '0', // 換誰打牌播報（各自記住）
     announceStyle: MJ.normalizeAnnounceStyle(localStorage.getItem('catmj-announce-style')), // 播報方式：name 名稱加動作 / tile 只喊牌名
+    announceSpeed: MJ.normalizeAnnounceSpeed(localStorage.getItem('catmj-announce-speed')), // 喊話速度五格：xslow 很慢 / slow 慢 / medium 中（預設）/ fast 快 / xfast 很快
+    handSortOrder: MJ.normalizeHandSortOrder(localStorage.getItem('catmj-hand-sort')), // 手牌排列：萬子/餅子/條子/字牌順序，選單第一個拖拉或箭頭調整、記住
     zoomOn: localStorage.getItem('catmj-discard-zoom') !== '0',
     moneySettings: null, roomMoney: null, // 金額設定：底/一台（預設50/20），每人初始1000元
     voice: {
@@ -574,6 +576,8 @@
       el.classList.toggle('off', !x[1]);
     });
     if (typeof refreshAnnounceStyle === 'function') refreshAnnounceStyle();
+    if (typeof refreshAnnounceSpeed === 'function') refreshAnnounceSpeed();
+    if (typeof refreshHandSort === 'function') refreshHandSort();
   }
   function toggleMusic() {
     state.musicOn = !state.musicOn;
@@ -742,7 +746,7 @@
     var finish = function () {
       if (ann.currentId !== id) return; // 已被取消/取代，舊事件不理
       clearTimeout(ann.watchdogTimer);
-      // 名稱加動作：唸完名字間隔 0.5 秒再唸動作（delayBeforeMs）
+      // 名稱加動作：唸完名字間隔 0.3 秒再唸動作（delayBeforeMs）
       if (item.parts && partIdx + 1 < item.parts.length) {
         var delay = item.parts[partIdx + 1].delayBeforeMs || 0;
         ann.speaking = true; ann.speakStartedAt = Date.now();
@@ -762,10 +766,10 @@
       ann.speaking = false;
       try { window.speechSynthesis.cancel(); } catch (e) {}
       resumeSpeech();
-      if (!isRetry && announceEnabled(item.kind)) {
+      if (!isRetry && (item.forcePreview || announceEnabled(item.kind))) {
         setTimeout(function () {
-          if (announceEnabled(item.kind) && !ann.speaking) speakNow(item, true, partIdx);
-          else if (announceEnabled(item.kind)) ann.queue = [item];
+          if ((item.forcePreview || announceEnabled(item.kind)) && !ann.speaking) speakNow(item, true, partIdx);
+          else if (item.forcePreview || announceEnabled(item.kind)) ann.queue.unshift(item); // 重播排最前，不可覆寫佇列把其他播報弄丟
         }, 150);
       } else {
         ann.currentItem = null;
@@ -789,9 +793,11 @@
   }
   // 播報依序排隊唸完：不打斷正在唸的、不取代排隊中的，唸完一句才唸下一句，
   // 不會黏在一起。佇列上限 12 句，滿了先丟換人提示，打牌/吃碰槓胡不丟。
-  function speak(text, kind, parts) {
-    if (!announceEnabled(kind) || !speechSupported()) return;
-    var item = { text: text, kind: kind, rate: kind === 'tile' ? 1.45 : 1.12, parts: parts || null };
+  function speak(text, kind, parts, forcePreview) {
+    if ((!forcePreview && !announceEnabled(kind)) || !speechSupported()) return;
+    var item = { text: text, kind: kind,
+      rate: MJ.announceRate(kind === 'tile' ? 1.5 : 1.25, state.announceSpeed),
+      parts: parts || null, forcePreview: !!forcePreview };
     if (!ann.unlocked) { ann.pending = MJ.announceQueuePush(ann.pending, item); return; }
     startSpeechKeepAlive();
     if (!ann.speaking && !ann.queue.length) { speakNow(item); return; }
@@ -807,11 +813,12 @@
       total += Math.max(0, est - elapsed);
       // 估計時間到了但系統真的還在唸（例如「換媽媽打牌」唸比較慢）：
       // 繼續等它唸完，AI 不可先打出下一張把播報擠掉；上限 8 秒防卡死。
-      if (total === 0 && elapsed < 8000 && speechSupported() &&
+      if (total === 0 && elapsed < 5000 && speechSupported() &&
           window.speechSynthesis.speaking) total += 300;
     }
     ann.queue.forEach(function (q) { total += MJ.announceEstimateMs(q); });
-    if (!ann.unlocked) ann.pending.forEach(function (q) { total += MJ.announceEstimateMs(q); });
+    // 未解鎖的 pending 不計入：還沒點按解鎖時播報不會播，
+    // 計入會讓 AI 一直等一堆永遠不播的播報、整局卡住不動。
     return total;
   }
   function stopSpeech() {
@@ -849,7 +856,7 @@
       } catch (e) {}
     }
     var p = ann.pending; ann.pending = [];
-    p.forEach(function (item) { speak(item.text, item.kind, item.parts); });
+    p.forEach(function (item) { speak(item.text, item.kind, item.parts, item.forcePreview); });
   }
   // 測試/除錯用：播報狀態與手動觸發一句（不含牌局資訊）
   window.__speechDebug = function () {
@@ -859,7 +866,7 @@
       queueTexts: ann.queue.map(function (q) { return q.text; }),
       remainingMs: announcerRemainingMs(),
       voice: ann.voice ? (ann.voice.lang + ' ' + ann.voice.name) : null,
-      resumeCount: ann.resumeCount, style: state.announceStyle,
+      resumeCount: ann.resumeCount, style: state.announceStyle, speed: state.announceSpeed,
       turnOn: state.turnAnnounceOn, shoutOn: state.announceOn,
       synthSpeaking: speechSupported() ? !!window.speechSynthesis.speaking : null,
       synthPaused: speechSupported() ? !!window.speechSynthesis.paused : null
@@ -890,10 +897,10 @@
       speak('換誰打牌播報開啟', 'turn');
     } else stopSpeechKind('turn');
   }
-  // 依播報方式播報一個動作：name 名稱加動作（名字…間隔0.5秒…動作）/ tile 只喊牌名
+  // 依播報方式播報一個動作：name 名稱加動作（名字…間隔0.3秒…動作）/ tile 只喊牌名
   function speakAction(name, action, tileId) {
     var tileName = tileId != null ? spokenTileName(tileId) : '';
-    var parts = MJ.announceParts(state.announceStyle, name, action, tileName);
+    var parts = MJ.announceParts(state.announceStyle, name, action, tileName, state.announceSpeed);
     speak(parts.map(function (p) { return p.text; }).join(' '), 'tile', parts);
   }
   function refreshAnnounceStyle() {
@@ -911,6 +918,140 @@
     refreshAnnounceStyle();
     ensureAudio(); unlockSpeech();
     if (state.announceOn) { stopSpeech(); speakAction('老媽', '打', 20); } // 試聽：老媽…打三條 / 三條
+  }
+  function refreshAnnounceSpeed() {
+    [['announce-speed-xslow', 'xslow'], ['announce-speed-slow', 'slow'], ['announce-speed-medium', 'medium'],
+     ['announce-speed-fast', 'fast'], ['announce-speed-xfast', 'xfast'],
+     ['announce-speed-xslow-hall', 'xslow'], ['announce-speed-slow-hall', 'slow'],
+     ['announce-speed-medium-hall', 'medium'], ['announce-speed-fast-hall', 'fast'],
+     ['announce-speed-xfast-hall', 'xfast']]
+      .forEach(function (x) {
+        var el = $(x[0]); if (!el) return;
+        var on = state.announceSpeed === x[1];
+        el.classList.toggle('selected', on);
+        el.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+  }
+  function setAnnounceSpeed(speed) {
+    state.announceSpeed = MJ.normalizeAnnounceSpeed(speed);
+    localStorage.setItem('catmj-announce-speed', state.announceSpeed);
+    refreshAnnounceSpeed();
+    ensureAudio(); unlockSpeech();
+    // 試聽兩句代表句（換人＋名稱加動作），點了就唸，不受兩個播報開關影響；
+    // 只喊牌名時第二句照該方式唸「三條」。
+    stopSpeech();
+    speak('換弟弟打牌', 'turn', null, true);
+    var parts = MJ.announceParts(state.announceStyle, '弟弟', '打', '三條', state.announceSpeed);
+    speak(parts.map(function (p) { return p.text; }).join(' '), 'tile', parts, true);
+  }
+  /* 手牌排列（選單第一個）：四張卡片可拖拉換順序，左右箭頭備用，
+     預設萬子->餅子->條子->字牌；每人自己選、記在自己手機，
+     只改自己手牌顯示順序（摸牌仍隔半張在最右），不影響牌局。 */
+  var HAND_SORT_NAMES = ['萬子', '餅子', '條子', '字牌'];
+  function renderedHandFor(v, order) {
+    var hand = MJ.sortTilesByHandOrder(v.myHand || [], order || state.handSortOrder);
+    var drawnIdx = -1;
+    if (v.drawnTile !== null && v.myTurn) {
+      drawnIdx = hand.lastIndexOf(v.drawnTile);
+      if (drawnIdx >= 0) { hand.splice(drawnIdx, 1); hand.push(v.drawnTile); drawnIdx = hand.length - 1; }
+    }
+    return { hand: hand, drawnIdx: drawnIdx };
+  }
+  function setHandSortOrder(order) {
+    var prevHand = state.renderedHand || [];
+    var selTile = state.selectedTileIdx >= 0 ? prevHand[state.selectedTileIdx] : null;
+    var selOccurrence = selTile == null ? -1 :
+      prevHand.slice(0, state.selectedTileIdx + 1).filter(function (t) { return t === selTile; }).length - 1;
+    state.handSortOrder = MJ.normalizeHandSortOrder(order);
+    localStorage.setItem('catmj-hand-sort', state.handSortOrder.join(','));
+    refreshHandSort();
+    if (state.view) {
+      if (selTile != null) {
+        var nh = renderedHandFor(state.view).hand, seen = -1;
+        state.selectedTileIdx = -1;
+        for (var i = 0; i < nh.length; i++) {
+          if (nh[i] === selTile && ++seen === selOccurrence) { state.selectedTileIdx = i; break; }
+        }
+      }
+      render(); // 手牌立刻照新順序重排（選中的牌跟著走）
+    }
+  }
+  function refreshHandSort() {
+    ['hand-sort-row', 'hand-sort-row-hall'].forEach(function (rowId) {
+      var row = $(rowId); if (!row) return;
+      row.innerHTML = state.handSortOrder.map(function (suit, i) {
+        return '<div class="hand-sort-card" data-suit="' + suit + '" data-index="' + i +
+          '" aria-label="' + HAND_SORT_NAMES[suit] + '，目前第' + (i + 1) + '，拖拉換順序">' +
+          '<span class="hand-sort-pos">' + (i + 1) + '</span>' +
+          '<span class="hand-sort-name">' + HAND_SORT_NAMES[suit] + '</span>' +
+          '<span class="hand-sort-arrows">' +
+          '<button type="button" class="hand-sort-arrow" data-dir="-1" data-index="' + i +
+          '" aria-label="' + HAND_SORT_NAMES[suit] + '往左移"' + (i === 0 ? ' disabled' : '') + '>◀</button>' +
+          '<button type="button" class="hand-sort-arrow" data-dir="1" data-index="' + i +
+          '" aria-label="' + HAND_SORT_NAMES[suit] + '往右移"' + (i === 3 ? ' disabled' : '') + '>▶</button>' +
+          '</span></div>';
+      }).join('');
+      var now = $(rowId === 'hand-sort-row' ? 'hand-sort-now' : 'hand-sort-now-hall');
+      if (now) now.textContent = '現在：' + state.handSortOrder.map(function (suit) {
+        return HAND_SORT_NAMES[suit];
+      }).join(' → ');
+      Array.prototype.forEach.call(row.querySelectorAll('.hand-sort-arrow'), function (btn) {
+        btn.addEventListener('click', function () {
+          ensureAudio(); sfx('click');
+          setHandSortOrder(MJ.swapHandSortGroup(state.handSortOrder,
+            Number(btn.getAttribute('data-index')), Number(btn.getAttribute('data-dir'))));
+        });
+      });
+      Array.prototype.forEach.call(row.querySelectorAll('.hand-sort-card'), function (card) {
+        bindHandSortDrag(card, row);
+      });
+    });
+  }
+  // 拖拉：按住卡片左右拖，旁邊卡片讓位，放開定案；箭頭是備用方式
+  function bindHandSortDrag(card, row) {
+    card.addEventListener('pointerdown', function (e) {
+      if (e.target.closest && e.target.closest('.hand-sort-arrow')) return;
+      if (e.button !== undefined && e.button !== 0) return;
+      var cards = Array.prototype.slice.call(row.querySelectorAll('.hand-sort-card'));
+      var index = Number(card.getAttribute('data-index'));
+      var step = cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : card.offsetWidth + 6;
+      var startX = e.clientX, target = index, dragging = false;
+      try { card.setPointerCapture(e.pointerId); } catch (err) {}
+      function onMove(ev) {
+        var dx = ev.clientX - startX;
+        if (!dragging && Math.abs(dx) < 4) return;
+        dragging = true;
+        card.classList.add('dragging');
+        row.classList.add('dragging');
+        var clamped = Math.max(-index * step, Math.min((3 - index) * step, dx));
+        card.style.transform = 'translateX(' + clamped + 'px)';
+        target = Math.max(0, Math.min(3, index + Math.round(clamped / step)));
+        cards.forEach(function (c, i) {
+          if (c === card) return;
+          var shift = 0;
+          if (index < target && i > index && i <= target) shift = -step;
+          else if (index > target && i >= target && i < index) shift = step;
+          c.style.transform = shift ? 'translateX(' + shift + 'px)' : '';
+        });
+        if (ev.cancelable) ev.preventDefault();
+      }
+      function cleanup() {
+        card.removeEventListener('pointermove', onMove);
+        card.removeEventListener('pointerup', onUp);
+        card.removeEventListener('pointercancel', onCancel);
+      }
+      function onUp() {
+        cleanup();
+        if (dragging && target !== index) {
+          ensureAudio(); sfx('click');
+          setHandSortOrder(MJ.moveHandSortGroup(state.handSortOrder, index, target));
+        } else refreshHandSort(); // 沒拖動/原位放開：清掉位移
+      }
+      function onCancel() { cleanup(); refreshHandSort(); }
+      card.addEventListener('pointermove', onMove);
+      card.addEventListener('pointerup', onUp);
+      card.addEventListener('pointercancel', onCancel);
+    });
   }
   function resetAnnouncer() {
     hideDiscardZoom();
@@ -1070,7 +1211,7 @@
     html += '<div class="info-sec-title">手牌（共 ' + p.handCount + ' 張）</div>';
     var handTiles = '';
     if (seat === state.mySeat) {
-      handTiles = (v.myHand || []).map(function (t) { return tileHTML(t, cls); }).join('');
+      handTiles = MJ.sortTilesByHandOrder(v.myHand || [], state.handSortOrder).map(function (t) { return tileHTML(t, cls); }).join('');
     } else {
       for (var bi = 0; bi < p.handCount; bi++)
         handTiles += '<div class="tile-back info-hand-back">' + pawSVG() + '</div>';
@@ -2163,12 +2304,8 @@
     if (state.infoSeat !== null) renderPlayerInfo();
   }
   function renderHand(v) {
-    var hand = v.myHand.slice();
-    var drawnIdx = -1;
-    if (v.drawnTile !== null && v.myTurn) {
-      drawnIdx = hand.lastIndexOf(v.drawnTile);
-      if (drawnIdx >= 0) { hand.splice(drawnIdx, 1); hand.push(v.drawnTile); drawnIdx = hand.length - 1; }
-    }
+    var rendered = renderedHandFor(v); // 照自己選的手牌排列，摸牌仍在最右隔半張
+    var hand = rendered.hand, drawnIdx = rendered.drawnIdx;
     state.renderedHand = hand;
     var handChanged = setHTMLIfChanged($('hand'), hand.map(function (t, i) {
       return tileHTML(t, 'sz-hand' + (i === drawnIdx ? ' drawn' : '') +
@@ -2519,8 +2656,9 @@
     '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 是媽媽、弟弟、妹妹（名字唸起來差別大，播報好分辨）。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
     '大廳語音預設打開、對局中自動延續邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以切換「按住說話」模式：平常麥克風關著，按住大按鈕才說話、放開就關；' +
-    '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。選單播報順序：「換誰打牌播報」開關、「喊話打牌播報」開關、「如何喊話」選「名稱加動作」（先唸名字、停一下再唸動作，如「老媽…打三條」）或「只喊牌名」（快速喊「三條」），兩個開關各自記住、每個人自己決定。' +
+    '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。選單播報順序：「換誰打牌播報」開關、「喊話打牌播報」開關、「如何喊話」選「名稱加動作」（先唸名字、停一下再唸動作，如「老媽…打三條」）或「只喊牌名」（快速喊「三條」），下面「喊話速度」可選很慢／慢／中／快／很快五格（中是預設，點了會試聽「換弟弟打牌」「弟弟…打三條」），兩個開關與速度各自記住、每個人自己決定。' +
     '自己聽牌時，手牌上方會大字顯示「聽牌！聽哪幾張、各剩幾張」，名牌旁也有提示，只有自己看得到，不會洩漏給連線其他人（觀戰者看你的畫面時看得到）。' +
+    '手牌排列在選單第一個：萬子、餅子、條子、字牌四張卡片可以拖拉換順序（左右箭頭也可以），預設萬子→餅子→條子→字牌，會記住你的選擇，只改自己手牌顯示。' +
     '出牌方式：點手牌選牌（選中的牌會跳高放大），再按黃色「打出這張」才打出去，選錯按「取消」重選，連點兩下不會打出，防誤觸。摸進來的牌跟手牌隔半張牌的距離，一眼分得出來。音樂、音效、換誰打牌播報、喊話打牌播報、出牌特寫、代打、規則、離開都在右上角「☰ 選單」裡，離開牌局固定在選單底部。' +
     '<b>觀戰／接管電腦</b>：加入房間時可選「👀 觀戰」，不佔座位，房間滿了或已經開始打也能進去看；已經開始的遊戲如果還有電腦位置，大廳房間會顯示「接管電腦上場」，點了就接管電腦的手牌和分數上場打，也可以先觀戰再接管。' +
     '觀戰者直接點牌桌上玩家頭像切換觀看對象（點棄牌池或名牌看打過的牌資訊），畫面跟該玩家一樣，含手牌、聽牌提示與瞇牌動畫；可以文字聊天和語音，但不能出牌操作。' +
@@ -3016,10 +3154,18 @@
     if (g.phase === 'discard') delay = Math.max(delay, discardZoomRemaining() + 80);
     // 播報開啟時等唸完才做下一個動作，不然沒唸完就換下一個人、播報黏在一起；
     // 播報關閉 announcerRemainingMs 回 0，維持原速度不拖慢。
-    delay = Math.max(delay, announcerRemainingMs() + 80);
+    // 但等待有上限：打牌最多等 2.4 秒、吃碰回應最多等 1.4 秒，
+    // 超過就先動（播報佇列仍依序唸、過期換人提示會被丟掉，不會唸錯），
+    // 避免兩句播報疊加讓 AI 每回合等快 5 秒。
+    var waitKey = g.phase + '|' + g.current + '|' + g.discardCount;
+    if (state.aiWaitKey !== waitKey) { state.aiWaitKey = waitKey; state.aiWaitSince = Date.now(); }
+    var waitCap = g.phase === 'discard' ? 2400 : 1400;
+    var waited = Date.now() - (state.aiWaitSince || Date.now());
+    delay = Math.max(delay, Math.min(announcerRemainingMs() + 80, Math.max(0, waitCap - waited)));
     state.aiTimer = setTimeout(function () {
       if (state.game !== g) return;
-      if (announcerRemainingMs() > 120) { pumpAI(); return; } // 播報還沒唸完，再等
+      if (announcerRemainingMs() > 120 &&
+          Date.now() - (state.aiWaitSince || 0) < waitCap) { pumpAI(); return; } // 播報還沒唸完，再等（有上限）
       if (g.phase === 'discard' && MJ.isAutoSeat(g, g.current) && discardZoomRemaining() > 120) {
         pumpAI(); return; // 特寫還在（例如排隊的下一張），再等它結束
       }
@@ -5771,6 +5917,13 @@
     ['announce-style-name', 'announce-style-name-hall'].forEach(function (id) { $(id).addEventListener('click', function () { setAnnounceStyle('name'); }); });
     ['announce-style-tile', 'announce-style-tile-hall'].forEach(function (id) { $(id).addEventListener('click', function () { setAnnounceStyle('tile'); }); });
     refreshAnnounceStyle();
+    ['xslow', 'slow', 'medium', 'fast', 'xfast'].forEach(function (speed) {
+      ['announce-speed-' + speed, 'announce-speed-' + speed + '-hall'].forEach(function (id) {
+        $(id).addEventListener('click', function () { setAnnounceSpeed(speed); });
+      });
+    });
+    refreshAnnounceSpeed();
+    refreshHandSort();
     ['toggle-zoom', 'toggle-zoom-home', 'toggle-zoom-hall'].forEach(function (id) { $(id).addEventListener('click', toggleZoom); });
     function openChat() {
       state.chatOpen = true; state.unread = 0;
@@ -6125,7 +6278,8 @@
     if (demo === 'layout45claim' || demo === 'layout45discard' || demo === 'layout45many' ||
         demo === 'layout45portrait' || demo === 'layout45portraitclaim' ||
         demo === 'voicestatus' || demo === 'voicestatusportrait' || demo === 'voicestatusoff' ||
-        demo === 'ainames' || demo === 'ainamesportrait') {
+        demo === 'ainames' || demo === 'ainamesportrait' ||
+        demo === 'handsort' || demo === 'handsortportrait') {
       // -45 版面示意：三家各 3 組吃碰、棄牌 8/9/10 張（主人規定示意圖標準）
       if (demo === 'ainames' || demo === 'ainamesportrait') {
         g.players[2].name = '妹妹'; g.players[2].isAI = true; g.players[2].avatar = 'sister';
@@ -6148,7 +6302,12 @@
       g.players[3].hand = [2, 5, 8, 12, 17, 22, 26];
       g.players[3].discards = [2, 11, 20, 4, 15, 24, 29, 3];
       g.players[0].discards = [0, 9, 18, 5, 13, 21, 27, 8, 16];
-      if (demo === 'layout45portrait' || demo === 'layout45portraitclaim' || demo === 'voicestatusportrait' || demo === 'ainamesportrait') {
+      if (demo === 'handsort' || demo === 'handsortportrait') {
+        // 手牌排列示意：自己四類都有、沒門前，改順序一眼看得出來；摸牌九萬在最右
+        g.players[2].name = '妹妹'; g.players[2].isAI = true; g.players[2].avatar = 'sister';
+        g.players[0].melds = []; g.players[0].flowers = [];
+        g.players[0].hand = [0, 2, 4, 9, 11, 13, 15, 18, 20, 22, 24, 26, 27, 29, 31, 33, 8];
+      } else if (demo === 'layout45portrait' || demo === 'layout45portraitclaim' || demo === 'voicestatusportrait' || demo === 'ainamesportrait') {
         g.players[0].melds = [mk45('pong', [27,27,27], 3), mk45('chi', [18,19,20], 3), mk45('pong', [31,31,31], 1)];
         g.players[0].flowers = [34, 38];
         g.players[0].hand = [0, 2, 4, 9, 12, 14, 16, 25];
@@ -6170,10 +6329,12 @@
         g.event('discard', 1, 26, '媽媽 打了九條');
       } else {
         g.current = 0; g.phase = 'discard';
-        g.drawnTile = demo === 'layout45many' ? 26 : 25;
+        g.drawnTile = demo === 'layout45many' ? 26 :
+          (demo === 'handsort' || demo === 'handsortportrait' ? 8 : 25);
         g.lastDiscard = null; g.claimOptions = {}; g.claimResponses = {};
         state.selectedTileIdx = demo === 'layout45many' ? 16 :
-          (demo === 'layout45portrait' ? 2 : 4);
+          (demo === 'handsort' || demo === 'handsortportrait' ? -1 :
+          (demo === 'layout45portrait' ? 2 : 4));
       }
       if (demo.indexOf('voicestatus') === 0) {
         // 語音狀態牌示意（截圖用，不真的開麥克風）：四真人，

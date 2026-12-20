@@ -65,6 +65,48 @@
     return c;
   }
   function sortTiles(tiles) { return tiles.slice().sort(function (a, b) { return a - b; }); }
+  /* 手牌排列（每人自己選、記在自己手機）：四類順序可拖拉/箭頭調整，
+     預設 萬子(0) -> 餅子(1) -> 條子(2) -> 字牌(3)；同類內照數字小到大，
+     字牌照東南西北中發白。只影響自己畫面手牌顯示，不影響牌局與其他人。 */
+  var HAND_SORT_DEFAULT = [0, 1, 2, 3];
+  function normalizeHandSortOrder(value) {
+    var raw = [];
+    if (Array.isArray(value)) raw = value;
+    else if (typeof value === 'string') raw = value.split(/[^0-3]+/);
+    var out = [];
+    raw.forEach(function (x) {
+      var n = Number(x);
+      if (n >= 0 && n <= 3 && Math.floor(n) === n && out.indexOf(n) < 0) out.push(n);
+    });
+    HAND_SORT_DEFAULT.forEach(function (n) { if (out.indexOf(n) < 0) out.push(n); });
+    return out;
+  }
+  function sortTilesByHandOrder(tiles, order) {
+    var ord = normalizeHandSortOrder(order);
+    var rank = {};
+    ord.forEach(function (suit, i) { rank[suit] = i; });
+    return (tiles || []).slice().sort(function (a, b) {
+      return (rank[suitOf(a)] - rank[suitOf(b)]) || (a - b);
+    });
+  }
+  // 拖拉放下：把 from 位置的類別移到 to 位置（其餘依序補位）
+  function moveHandSortGroup(order, from, to) {
+    var ord = normalizeHandSortOrder(order);
+    from = Math.max(0, Math.min(3, Math.floor(Number(from) || 0)));
+    to = Math.max(0, Math.min(3, Math.floor(Number(to) || 0)));
+    var item = ord.splice(from, 1)[0];
+    ord.splice(to, 0, item);
+    return ord;
+  }
+  // 左右箭頭備用：跟旁邊那類交換位置（到邊不動）
+  function swapHandSortGroup(order, index, dir) {
+    var ord = normalizeHandSortOrder(order);
+    index = Math.floor(Number(index));
+    var j = index + (dir < 0 ? -1 : 1);
+    if (!(index >= 0 && index <= 3) || j < 0 || j > 3) return ord;
+    var tmp = ord[index]; ord[index] = ord[j]; ord[j] = tmp;
+    return ord;
+  }
 
   /* ---------- win detection / decomposition ---------- */
   // Enumerate decompositions of counts into `setsNeeded` sets + 1 pair.
@@ -713,30 +755,48 @@
      重播一次；被 cancel/interrupted 的錯誤不重試，避免無限循環。 */
   function speechWatchdogMs(text, rate) {
     var len = String(text || '').length;
-    var ms = Math.round(1200 + len * 420 / (rate || 1.15));
-    return Math.max(2500, Math.min(7000, ms));
+    var ms = Math.round(1800 + len * 500 / (rate || 1.15));
+    return Math.max(3500, Math.min(8000, ms));
   }
   function speechShouldRetry(error, isRetry) {
     if (isRetry) return false;
     return error !== 'canceled' && error !== 'cancelled' && error !== 'interrupted';
   }
   /* 播報方式（每人自己選、記在自己手機）：
-     name=名稱加動作（先唸名字、間隔 0.5 秒、再唸動作，語速加快）
+     name=名稱加動作（先唸名字、間隔 0.3 秒、再唸動作，語速加快）
      tile=只喊牌名（打牌只快速喊牌名；吃碰槓胡喊動作＋牌名） */
   function normalizeAnnounceStyle(style) {
     return style === 'tile' ? 'tile' : 'name';
   }
-  function announceParts(style, name, action, tileName) {
+  /* 喊話速度五格（每人自己選、記在自己手機）：xslow 很慢 / slow 慢 /
+     medium 中（預設，原速度）/ fast 快 / xfast 很快，中間上下各兩格。
+     倍率同時套用到換誰打牌、名稱加動作與只喊牌名；名稱與動作間隔也跟著伸縮。 */
+  function normalizeAnnounceSpeed(speed) {
+    return speed === 'xslow' || speed === 'slow' || speed === 'fast' || speed === 'xfast'
+      ? speed : 'medium';
+  }
+  function announceSpeedMultiplier(speed) {
+    speed = normalizeAnnounceSpeed(speed);
+    return speed === 'xslow' ? 0.72 : speed === 'slow' ? 0.85
+      : speed === 'fast' ? 1.18 : speed === 'xfast' ? 1.39 : 1;
+  }
+  function announceRate(baseRate, speed) {
+    return Math.round((baseRate || 1.15) * announceSpeedMultiplier(speed) * 100) / 100;
+  }
+  function announceParts(style, name, action, tileName, speed) {
     var act = String(action || '');
     var tile = String(tileName || '');
     var actionText = act + tile;
     if (normalizeAnnounceStyle(style) === 'tile') {
-      if (act === '打') return [{ text: tile, rate: 1.55, delayBeforeMs: 0 }];
-      return [{ text: actionText, rate: 1.45, delayBeforeMs: 0 }];
+      if (act === '打') return [{ text: tile, rate: announceRate(1.55, speed), delayBeforeMs: 0 }];
+      return [{ text: actionText, rate: announceRate(1.45, speed), delayBeforeMs: 0 }];
     }
+    var sp = normalizeAnnounceSpeed(speed);
+    var gap = sp === 'xslow' ? 550 : sp === 'slow' ? 425
+      : sp === 'fast' ? 225 : sp === 'xfast' ? 150 : 300;
     var parts = [];
-    if (name) parts.push({ text: String(name), rate: 1.4, delayBeforeMs: 0 });
-    parts.push({ text: actionText, rate: 1.4, delayBeforeMs: name ? 500 : 0 });
+    if (name) parts.push({ text: String(name), rate: announceRate(1.5, speed), delayBeforeMs: 0 });
+    parts.push({ text: actionText, rate: announceRate(1.5, speed), delayBeforeMs: name ? gap : 0 });
     return parts;
   }
 
@@ -749,11 +809,15 @@
       : [{ text: item.text || '', rate: item.rate || 1.15, delayBeforeMs: 0 }];
     return Math.round(parts.reduce(function (sum, part) {
       var len = String(part.text || '').length;
-      return sum + (part.delayBeforeMs || 0) + 450 + len * 360 / (part.rate || 1.15); // 保守估計，寧可 AI 多等一下
+      return sum + (part.delayBeforeMs || 0) + 150 + len * 260 / (part.rate || 1.15); // 貼近實際語速估計，舊估計每段多加 450ms 讓 AI 每回合多等近 2 秒
     }, 0));
   }
   function announceQueuePush(queue, item, cap) {
     var q = (Array.isArray(queue) ? queue : []).slice();
+    // 換人提示過期就不要唸：新的換人提示取代排隊中的舊換人提示；
+    // 有人打牌/吃碰槓胡時，排隊中的「換誰打牌」已經過期，丟掉避免唸錯人。
+    if (item && (item.kind === 'turn' || item.kind === 'tile'))
+      q = q.filter(function (x) { return !x || x.kind !== 'turn'; });
     q.push(item);
     cap = cap || 12;
     while (q.length > cap) {
@@ -1547,7 +1611,9 @@
 
   return {
     WINDS: WINDS, meldDisplayTiles: meldDisplayTiles, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
-    countsOf: countsOf, sortTiles: sortTiles, isWinningHand: isWinningHand,
+    countsOf: countsOf, sortTiles: sortTiles, normalizeHandSortOrder: normalizeHandSortOrder,
+    sortTilesByHandOrder: sortTilesByHandOrder, moveHandSortGroup: moveHandSortGroup,
+    swapHandSortGroup: swapHandSortGroup, isWinningHand: isWinningHand,
     waitingTiles: waitingTiles, peekDrawInfo: peekDrawInfo, shanten: shanten, ukeire: ukeire,
     scoreHand: scoreHand, dealerTaiCount: dealerTaiCount, dealerTaiName: dealerTaiName, Game: Game, stepAI: stepAI, isAutoSeat: isAutoSeat,
     rollDealerDice: rollDealerDice,
@@ -1580,6 +1646,8 @@
     speechWatchdogMs: speechWatchdogMs,
     speechShouldRetry: speechShouldRetry,
     normalizeAnnounceStyle: normalizeAnnounceStyle,
+    normalizeAnnounceSpeed: normalizeAnnounceSpeed,
+    announceSpeedMultiplier: announceSpeedMultiplier, announceRate: announceRate,
     announceParts: announceParts, announceEstimateMs: announceEstimateMs,
     announceQueuePush: announceQueuePush,
     normalizeLeaderboard: normalizeLeaderboard, leaderboardApply: leaderboardApply,

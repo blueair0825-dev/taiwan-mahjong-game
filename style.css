@@ -1995,6 +1995,16 @@ html,body{overflow-x:clip}
   border:4px solid #b97f16;box-shadow:0 4px 12px rgba(0,0,0,.35)}
 .announce-style-btn.selected::after{content:' ✓';color:#b71c1c}
 .announce-style-btn:active{transform:scale(.98)}
+.announce-speed-box{display:flex;flex-wrap:wrap;gap:6px;padding:8px;
+  border:2.5px dashed #2e7d6b;border-radius:14px;background:rgba(255,255,255,.55)}
+.announce-speed-box .announce-style-title{width:100%}
+.announce-speed-btn{flex:1 1 0;min-width:0;min-height:56px;font-size:1.12rem;font-weight:900;
+  border-radius:14px;border:2.5px solid #2e7d6b;background:#fff;color:#17483d;
+  cursor:pointer;padding:8px 2px;line-height:1.2;white-space:nowrap}
+.announce-speed-btn.selected{background:linear-gradient(180deg,#b9f0dd,#35b58f);
+  border:4px solid #17614f;box-shadow:0 4px 12px rgba(0,0,0,.35);color:#07372b}
+.announce-speed-btn.selected::after{content:' ✓';color:#b71c1c}
+.announce-speed-btn:active{transform:scale(.98)}
 @media (orientation:landscape) and (max-height:520px){
   .announce-style-btn{min-height:46px;font-size:1.08rem}
   .announce-style-btn span{font-size:.9rem}
@@ -2007,6 +2017,8 @@ html,body{overflow-x:clip}
   .announce-style-title{width:100%;font-size:.95rem}
   .announce-style-btn{flex:1;min-height:44px;font-size:1rem;padding:6px 8px}
   .announce-style-btn span{font-size:.85rem}
+  .announce-speed-box{padding:6px;gap:6px}
+  .announce-speed-btn{min-height:44px;font-size:.98rem;padding:6px 1px}
 }
 
 /* ===== 聊天滿屏（20261219-34）：聊天鈕在選單左邊，聊天框幾乎滿屏大字 ===== */
@@ -2229,6 +2241,7 @@ html,body{overflow-x:clip}
   .game-menu-scroll{gap:6px}
   .game-menu-item{min-height:46px;font-size:1.08rem;padding:8px 12px}
   .announce-style-btn{min-height:48px;font-size:1.08rem}
+  .announce-speed-btn{min-height:48px;font-size:1.05rem}
 }
 @media (orientation:landscape) and (max-height:520px){
   #game-menu{max-height:calc(100dvh - 42px)}
@@ -3320,4 +3333,44 @@ html,body{overflow-x:clip}
 }
 @media (orientation:landscape) and (max-height:520px) and (max-width:800px){
   #hall-mahjong .hall-room{flex:1 1 158px}
+}
+
+/* ===== 本批（20261219-53）：版號白色大一點好辨認 ===== */
+.version-tag{font-size:1rem;font-weight:900;color:#fff;opacity:1;
+  background:rgba(0,0,0,.45);padding:2px 10px;border-radius:999px;
+  text-shadow:0 1px 2px #000;pointer-events:none;z-index:5}
+
+/* ===== 本批（20261219-53 續）：喊話速度五格，直向對局選單加寬好按 ===== */
+@media (orientation:portrait){
+  #game-menu{width:min(300px,86vw)}
+}
+
+/* ===== 本批（20261219-53 續）：手牌排列選單第一個，拖拉＋左右箭頭 ===== */
+.hand-sort-box{padding:10px;border:2.5px dashed #b97f16;border-radius:14px;
+  background:rgba(255,255,255,.55)}
+.hand-sort-row{display:flex;gap:6px;margin-top:8px}
+.hand-sort-card{position:relative;flex:1 1 0;min-width:0;background:#fff;
+  border:2.5px solid #d4a017;border-radius:14px;padding:12px 2px 8px;text-align:center;
+  cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;
+  transition:transform .16s ease;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.hand-sort-card.dragging{cursor:grabbing;z-index:3;transition:none;
+  border-color:#b71c1c;box-shadow:0 8px 18px rgba(0,0,0,.4);background:#fff8e1}
+.hand-sort-row.dragging .hand-sort-card:not(.dragging){opacity:.85}
+.hand-sort-pos{position:absolute;top:-9px;left:-5px;width:24px;height:24px;line-height:24px;
+  border-radius:50%;background:#d32f2f;color:#fff;font-weight:900;font-size:.95rem;
+  box-shadow:0 2px 5px rgba(0,0,0,.35)}
+.hand-sort-name{display:block;font-size:1.22rem;font-weight:900;color:#4a2c14;line-height:1.2}
+.hand-sort-arrows{display:flex;justify-content:center;gap:5px;margin-top:7px}
+.hand-sort-arrow{flex:1 1 0;min-width:0;max-width:40px;height:44px;font-size:1.05rem;font-weight:900;border-radius:10px;
+  border:2.5px solid #8a5a12;background:#fff8e1;color:#4a2c14;cursor:pointer;padding:0;
+  touch-action:manipulation}
+.hand-sort-arrow:disabled{opacity:.25;cursor:default}
+.hand-sort-arrow:active:not(:disabled){transform:scale(.94);background:#ffe9a8}
+.hand-sort-now{margin-top:9px;text-align:center;font-size:.94rem;white-space:nowrap;font-weight:900;color:#1b6b3a}
+@media (orientation:landscape) and (max-height:520px){
+  .hand-sort-box{padding:7px}
+  .hand-sort-card{padding:9px 1px 6px}
+  .hand-sort-name{font-size:1.05rem}
+  .hand-sort-arrow{width:34px;height:34px;font-size:.95rem}
+  .hand-sort-now{font-size:.92rem;margin-top:6px}
 }
