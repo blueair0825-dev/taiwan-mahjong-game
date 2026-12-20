@@ -2968,3 +2968,233 @@ html,body{overflow-x:clip}
   .voice-seat-badge{font-size:.74rem;padding:1px 8px}
   .side-opp .voice-seat-badge{font-size:.72rem}
 }
+
+/* ===== 本批（20261219-49）：矮螢幕切邊修正 =====
+   全面測試發現：360×568 語音總覽左邊被切、點頭像面板牌背超出右邊、
+   大廳橫向要捲才看得到其他遊戲/聊天/測試用、房間清單「開新房間」
+   在畫面外。修法：語音列窄螢幕縮字塞一排；面板牌背改流動寬度、
+   門前牌兩欄；大廳橫向/電腦改左右兩欄（左：大廳的人＋語音，
+   右：選遊戲/房間清單），房間清單封頂可捲、開新房間永遠看得到；
+   直向卡片封頂、清單縮小可捲，矮直向再壓縮間距。 */
+
+/* --- 語音總覽：直向窄螢幕縮小塞一排，不往左超出 --- */
+@media (orientation:portrait) and (max-width:700px){
+  #voice-bar-game{justify-content:flex-start;max-width:100%;box-sizing:border-box}
+  #voice-bar-game .voice-overview{flex:0 1 auto;min-width:0}
+  #voice-bar-game .voice-btn{flex:none}
+}
+@media (orientation:portrait) and (max-width:430px){
+  #voice-bar-game{gap:4px}
+  #voice-bar-game .voice-overview{font-size:.74rem;padding:3px 7px;margin-right:0}
+  #voice-bar-game .voice-btn{font-size:.72rem;padding:5px 6px}
+}
+@media (orientation:portrait) and (max-width:370px){
+  #voice-bar-game .voice-overview{font-size:.7rem;padding:3px 6px}
+  #voice-bar-game .voice-btn{font-size:.68rem;padding:5px 5px}
+}
+
+/* --- 點頭像/棄牌池面板：直向牌背流動寬度、門前牌兩欄，不超出 --- */
+@media (orientation:portrait) and (max-width:700px){
+  #player-info[data-info-mode="player"] .info-hand-backs{
+    grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;width:100%}
+  #player-info[data-info-mode="player"] .tile-back.info-hand-back,
+  #player-info[data-info-mode="player"] .info-hand-backs .tile{
+    width:100%;height:auto;aspect-ratio:38/53}
+  #player-info[data-info-mode="player"] .info-melds{
+    display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+  #player-info[data-info-mode="player"] .info-meld{min-width:0}
+  #player-info[data-info-mode="player"] .info-meld .meld{flex-wrap:nowrap}
+  #player-info[data-info-mode="player"] .tile.sz-info{
+    width:min(42px,calc((100% - 18px)/4));height:auto;aspect-ratio:42/58}
+  #player-info[data-info-mode="player"] .tile-back.info-back{
+    width:min(42px,calc((100% - 18px)/4));height:auto;aspect-ratio:42/58}
+  .pool-discards{flex-wrap:nowrap;width:100%}
+  .tile.sz-info-pool{width:min(31px,calc((100% - 27px)/10));height:auto;aspect-ratio:31/43}
+  #player-info-body[data-density="many"] .pool-discards,
+  #player-info-body[data-density="xmany"] .pool-discards{flex-wrap:wrap}
+  #player-info-body[data-density="many"] .tile.sz-info-pool{width:32px}
+  #player-info-body[data-density="xmany"] .tile.sz-info-pool{width:27px}
+}
+@media (orientation:portrait) and (max-height:700px){
+  /* 矮直向面板壓縮：手牌牌背＋吃碰＋花牌一屏看完 */
+  #player-info{padding:6px 10px 4px}
+  #player-info-title{font-size:1.08rem}
+  #btn-close-player-info{font-size:.95rem;padding:6px 16px}
+  #btn-player-info-all{font-size:.9rem;padding:6px 10px}
+  #player-info-hint{font-size:.76rem;margin:0}
+  #player-info-body{padding:2px 2px 4px}
+  #player-info[data-info-mode="player"] .info-player{padding:2px 2px 4px}
+  #player-info[data-info-mode="player"] .info-player-head{padding:2px 10px;gap:8px}
+  #player-info[data-info-mode="player"] .info-player-head .avatar{width:32px;height:32px}
+  #player-info[data-info-mode="player"] .info-name{font-size:1.1rem}
+  #player-info[data-info-mode="player"] .info-meta{font-size:.92rem}
+  #player-info[data-info-mode="player"] .info-sec-title{font-size:1.02rem;margin:7px 0 3px}
+  #player-info[data-info-mode="player"] .info-meld-label{font-size:.9rem}
+  #player-info[data-info-mode="player"] .tile.sz-info{width:min(36px,calc((100% - 18px)/4))}
+  #player-info[data-info-mode="player"] .tile-back.info-back{width:min(36px,calc((100% - 18px)/4))}
+}
+
+/* --- 大廳：卡片封頂、房間清單可捲，開新房間永遠看得到 --- */
+.hall-card{max-height:calc(100dvh - 16px)}
+#hall-mahjong{min-height:0}
+.hall-rooms{overflow-y:auto;min-height:56px;-webkit-overflow-scrolling:touch}
+@media (orientation:portrait) and (max-width:700px){
+  #hall{padding:6px 0}
+  #hall-mahjong{flex:1 1 auto}
+  .hall-rooms{flex:1 1 auto}
+}
+
+/* 大廳橫向/電腦兩欄：左邊大廳的人＋語音，右邊選遊戲/房間清單一屏 */
+@media (orientation:landscape) and (max-height:520px),
+       (min-width:900px) and (min-height:521px){
+  #hall{padding:4px}
+  .hall-card{display:grid;width:min(860px,97vw);
+    grid-template-columns:292px minmax(0,1fr);
+    grid-template-rows:auto auto auto auto minmax(0,1fr);
+    column-gap:14px;row-gap:5px;padding:8px 14px;align-items:start;
+    max-height:calc(100dvh - 8px)}
+  .hall-head{grid-column:1/-1;grid-row:1}
+  .hall-me{grid-column:1;grid-row:2;font-size:.92rem}
+  .hall-card>.hall-section-title{grid-column:1;grid-row:3}
+  .hall-people{grid-column:1;grid-row:4;gap:5px 10px}
+  .hall-person{flex-direction:row;width:auto;gap:5px;align-items:center;text-align:left}
+  .hall-person .avatar{width:34px;height:34px}
+  .hall-person .hall-person-name{font-size:.92rem}
+  .hall-person .hall-person-st{font-size:.72rem}
+  #voice-bar-hall{grid-column:1;grid-row:5;align-self:start;padding:7px 10px}
+  #voice-bar-hall .voice-status{font-size:.92rem}
+  #voice-bar-hall .voice-btn{padding:8px 13px;font-size:.95rem}
+  .hall-panel{grid-column:2;grid-row:2/6;min-height:0;gap:6px}
+  .hall-game-card{padding:7px 12px}
+  .hall-game-tile{width:42px;height:56px;border-bottom-width:5px}
+  .hall-game-tile-top,.hall-game-tile-bottom{font-size:1.2rem}
+  .hall-game-name{font-size:1.2rem}
+  .hall-game-meta{font-size:.92rem}
+  .hall-game-enter{padding:9px 20px;font-size:1.05rem}
+  /* 麻將清單：房間左右並排、房名輸入與開新房間同一排 */
+  #hall-mahjong{display:grid;grid-template-columns:minmax(0,1fr) 178px;
+    column-gap:10px;row-gap:6px;align-content:start}
+  #hall-mahjong.hidden{display:none}
+  #hall-mahjong .btn-hall-single{grid-column:1/-1;padding:10px;font-size:1.12rem}
+  #hall-mahjong .hall-actions-note{grid-column:1/-1;font-size:.84rem}
+  #hall-mahjong .hall-section-title{grid-column:1/-1}
+  #hall-mahjong .hall-rooms{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;
+    max-height:132px;gap:7px}
+  #hall-mahjong .hall-room{flex:1 1 205px;padding:6px 10px;gap:8px}
+  #hall-mahjong .hall-room-name{font-size:1.02rem}
+  #hall-mahjong .hall-room-meta{font-size:.86rem}
+  #hall-mahjong .hall-room-btns{flex-direction:row;flex-wrap:wrap;gap:5px}
+  #hall-mahjong .hall-room .btn{padding:8px 11px;font-size:.95rem;width:auto}
+  #hall-mahjong .hall-small-row{grid-column:1/-1}
+  #hall-mahjong .hall-room-name-label{grid-column:1/-1;font-size:.92rem}
+  #hall-room-name{grid-column:1;padding:8px 12px;font-size:1.02rem;min-width:0}
+  #hall-mahjong .btn-create-room{grid-column:2;padding:10px;font-size:1.12rem}
+  #hall-mahjong .hall-note{grid-column:1/-1;font-size:.86rem;line-height:1.3}
+}
+
+/* 矮直向大廳壓縮：選遊戲與房間清單都一屏、開新房間看得到 */
+@media (orientation:portrait) and (max-height:700px){
+  #hall{padding:4px 0}
+  .hall-card{gap:5px;padding:8px 12px;max-height:calc(100dvh - 8px)}
+  .hall-head h2{font-size:1.12rem}
+  #btn-hall-profile{padding:5px 9px;font-size:.82rem}
+  #btn-hall-menu{padding:5px 11px;font-size:.9rem}
+  #btn-hall-back{padding:5px 12px;font-size:.92rem}
+  .hall-me{font-size:.88rem}
+  .hall-section-title{font-size:.98rem;padding-top:3px}
+  .hall-people{gap:5px 10px}
+  .hall-person{flex-direction:row;width:auto;gap:5px;align-items:center;text-align:left}
+  .hall-person .avatar{width:32px;height:32px}
+  .hall-person .hall-person-name{font-size:.92rem}
+  .hall-person .hall-person-st{font-size:.72rem}
+  #voice-bar-hall{padding:6px 9px;gap:5px}
+  #voice-bar-hall .voice-status{font-size:.9rem}
+  #voice-bar-hall .voice-btn{padding:7px 11px;font-size:.92rem}
+  .hall-panel{gap:6px}
+  .hall-game-card{padding:7px 11px;gap:10px}
+  .hall-game-tile{width:42px;height:56px;border-bottom-width:5px}
+  .hall-game-tile-top,.hall-game-tile-bottom{font-size:1.2rem}
+  .hall-game-name{font-size:1.18rem}
+  .hall-game-meta{font-size:.9rem}
+  .hall-game-enter{padding:9px 18px;font-size:1.05rem}
+  .btn-hall-single,.btn-create-room{padding:9px;font-size:1.08rem}
+  .hall-actions-note{display:none}
+  .hall-room{padding:6px 10px}
+  .hall-room-name{font-size:1.02rem}
+  .hall-room-meta{font-size:.86rem}
+  .hall-room .btn{padding:8px 12px;font-size:.95rem}
+  .hall-room-name-label{font-size:.9rem}
+  #hall-room-name{padding:7px 11px;font-size:1rem}
+  #hall-mahjong .hall-note{display:none}
+}
+
+/* -49 續：房間清單矮橫向/矮直向再壓縮，開新房間不被擠出畫面 */
+@media (orientation:landscape) and (max-height:520px){
+  #hall-mahjong .hall-actions-note{display:none}
+  #hall-mahjong .hall-note{display:none}
+  #hall-mahjong .btn-hall-single{padding:8px}
+  #hall-mahjong .hall-rooms{max-height:96px}
+  #hall-mahjong .hall-room{flex:1 1 158px}
+  #hall-room-name{padding:7px 12px}
+  #hall-mahjong .btn-create-room{padding:8px}
+}
+@media (orientation:landscape) and (max-height:520px) and (max-width:800px){
+  .hall-card{grid-template-columns:252px minmax(0,1fr);column-gap:11px}
+  #hall-mahjong{grid-template-columns:minmax(0,1fr) 152px}
+  .hall-person .avatar{width:30px;height:30px}
+  #voice-bar-hall .voice-btn{padding:7px 10px;font-size:.9rem}
+}
+@media (orientation:portrait) and (max-width:700px){
+  #hall{padding:4px 0}
+}
+@media (orientation:portrait) and (max-height:700px){
+  .hall-card{gap:4px}
+  .hall-people{gap:4px 9px}
+  .hall-person .avatar{width:28px;height:28px}
+  #voice-bar-hall{padding:5px 8px}
+  #voice-bar-hall .voice-status{font-size:.86rem}
+  #voice-bar-hall .voice-btn{padding:6px 10px;font-size:.88rem}
+  .hall-panel{gap:5px}
+  .btn-hall-single,.btn-create-room{padding:7px}
+  .hall-rooms{min-height:48px}
+  .hall-small-btn{padding:3px 12px}
+  #hall-room-name{padding:6px 11px}
+}
+
+@media (orientation:landscape) and (max-height:380px){
+  .hall-card{padding:6px 12px;row-gap:4px}
+  .hall-head h2{font-size:1.08rem}
+  #hall-mahjong .btn-hall-single{padding:6px}
+  #hall-mahjong .hall-rooms{max-height:84px}
+  #hall-mahjong .btn-create-room{padding:6px}
+  #hall-room-name{padding:6px 11px}
+}
+@media (orientation:portrait) and (max-height:700px){
+  .hall-card{max-height:calc(100dvh - 16px)}
+}
+
+@media (orientation:landscape) and (max-height:520px) and (max-width:800px){
+  .hall-me{font-size:.86rem}
+  .hall-card>.hall-section-title{font-size:.95rem;padding-top:3px}
+  .hall-people{gap:4px 8px}
+  .hall-person{gap:4px}
+  .hall-person .avatar{width:26px;height:26px}
+  .hall-person .hall-person-name{font-size:.86rem}
+  .hall-person .hall-person-st{font-size:.68rem}
+  #voice-bar-hall{padding:6px 8px;gap:5px}
+  #voice-bar-hall .voice-status{font-size:.86rem}
+  #voice-bar-hall .voice-btn{padding:6px 9px;font-size:.86rem}
+}
+
+@media (orientation:landscape) and (max-height:520px) and (max-width:800px){
+  #hall-mahjong .hall-room-name{font-size:.95rem}
+  #hall-mahjong .hall-room-meta{font-size:.8rem;line-height:1.25}
+  #hall-mahjong .hall-room .btn{padding:7px 9px;font-size:.9rem}
+  #hall-mahjong .hall-rooms{max-height:92px}
+}
+@media (orientation:portrait) and (max-height:700px){
+  #player-info-title{font-size:.98rem;white-space:nowrap}
+  #btn-player-info-all{font-size:.84rem;padding:5px 9px;white-space:nowrap}
+  #btn-close-player-info{font-size:.9rem;padding:5px 13px;white-space:nowrap}
+  #player-info-head{gap:6px}
+}
