@@ -90,11 +90,12 @@
     turnAnnounceOn: localStorage.getItem('catmj-announce-turn') !== '0', // 換誰打牌播報（各自記住）
     announceStyle: MJ.normalizeAnnounceStyle(localStorage.getItem('catmj-announce-style')), // 播報方式：name 名稱加動作 / tile 只喊牌名
     announceSpeed: MJ.normalizeAnnounceSpeed(localStorage.getItem('catmj-announce-speed')), // 喊話速度五格：xslow 很慢 / slow 慢 / medium 中（預設）/ fast 快 / xfast 很快
-    discardPauseMs: MJ.normalizeDiscardPauseMs(localStorage.getItem('catmj-discard-pause')), // 每家打完停頓：不停/1秒（預設）/2秒/3秒，與播報同時等
-    // 播報同步等待（20261219-54 續3）：語速調慢也要等講完才下一個動作；
-    // 連線由房主等所有玩家＋觀戰者回報，以最慢播報為準才開放動作。
+    discardPauseMs: MJ.normalizeDiscardPauseMs(localStorage.getItem('catmj-discard-pause')), // 每家打完停頓：不停/1秒（預設）/2秒/3秒，依房主設定全桌（單人依自己）
+    hostDiscardPauseMs: null, // 客人/觀戰者看到的房主停頓秒數（只能看、不能改）
+    // 每家打完停頓 gate（20261219-57）：不再等播報講完，停頓依房主
+    // 設定全桌（單人依自己）；房主選不停就照原速。
     annGate: null, annGateSeq: 0, annGateTimer: null, annGateBroadcastAt: 0,
-    clientAnnGate: null, annStatusTimer: null, annStatusSig: '', annStatusAt: 0,
+    clientAnnGate: null, clientAnnGateTimer: null, annStatusTimer: null, annStatusSig: '', annStatusAt: 0,
     pendingNextHand: false, pendingRematch: false,
     handSortOrder: MJ.normalizeHandSortOrder(localStorage.getItem('catmj-hand-sort')), // 手牌排列：萬子/餅子/條子/字牌順序，選單第一個拖拉或箭頭調整、記住
     zoomOn: localStorage.getItem('catmj-discard-zoom') !== '0',
@@ -114,7 +115,8 @@
       scope: 'hall', // 語音範圍：hall 共同大廳 / room 麻將房間（進房自動切換，只跟同房講）
       // 大廳語音預設打開：第一次進大廳請允許麥克風，成功後記住自動開；
       // 自己按「離開語音」就記住不要自動開（開關由使用者決定，不強制）。
-      auto: localStorage.getItem('catmj-voice-auto') !== '0', enabling: false
+      auto: localStorage.getItem('catmj-voice-auto') !== '0', enabling: false,
+      barExpanded: false // 橫向對局語音列平常縮起，點狀態小牌才展開（20261219-58）
     }
   };
   // 每家名牌上的固定顯示槽：喊牌（優先）與聊天泡泡，誰打牌/說話就顯示在誰的名牌上
@@ -834,8 +836,8 @@
     return !!(ann.unlocked && speechSupported() &&
       (ann.speaking || ann.currentItem || ann.queue.length || ann.diceScheduled));
   }
-  // 播報還要多久唸完（估計）：只用來排下一次檢查與顯示，
-  // 是否放行以 announcerBusy() 真正講完為準，不再用固定秒數上限先動作。
+  // 播報還要多久唸完（估計）：只供除錯顯示，不再拿來擋下一個動作；
+  // 是否放行只看房主設定的打完停頓秒數（20261219-57）。
   function announcerRemainingMs() {
     if (!announcerBusy()) return 0;
     var total = 0;
@@ -872,265 +874,139 @@
     notifyAnnouncerChanged();
   }
 
-  /* ---------- 播報同步等待（20261219-54 續3） ----------
-     每個會產生播報的牌局變化建立一個 gate：房主自己＋所有連線玩家＋
-     觀戰者都要回報「講完了」，以最慢的一台為準，房主才開放下一個
-     動作（真人、電腦、代打、下一局都一樣）。語速調慢不再被固定
-     2.4/1.4 秒上限截斷。每家打完另有停頓參數（不停/1/2/3 秒，
-     預設 1 秒）：從牌打出開始計時、和播報同時等，連線等所有人
-     裡最久的停頓，講完且停頓到才放行。斷線者移出等待；20 秒是防卡死保護，
-     正常播報遠短於此。舊版客人沒宣告 annSync 時不列入等待，避免
-     沒更新的手機讓整局每一步等滿保護時間。 */
-  var ANN_GATE_TIMEOUT_MS = 20000;
-  function annGateClientName(clientId) {
-    for (var i = 0; i < state.lobbySeats.length; i++) {
-      var seat = state.lobbySeats[i];
-      if (seat && seat.clientId === clientId) return seat.name;
-    }
-    var spec = state.spectators.filter(function (x) { return x.clientId === clientId; })[0];
-    return spec ? spec.name : '家人';
-  }
-  function annGateExpectedClients() {
-    if (state.mode !== 'host') return [];
-    var ids = [];
-    state.lobbySeats.forEach(function (seat, identity) {
-      if (seat && identity !== 0 && seat.connected && !seat.converted && seat.annSync)
-        ids.push(seat.clientId);
-    });
-    state.spectators.forEach(function (x) {
-      if (x.connected && x.annSync) ids.push(x.clientId);
-    });
-    return ids;
-  }
-  function annGateClientPauseMs(clientId) {
-    for (var i = 0; i < state.lobbySeats.length; i++) {
-      var seat = state.lobbySeats[i];
-      if (seat && seat.clientId === clientId)
-        return MJ.normalizeDiscardPauseMs(seat.annPauseMs);
-    }
-    var spec = state.spectators.filter(function (x) { return x.clientId === clientId; })[0];
-    return spec ? MJ.normalizeDiscardPauseMs(spec.annPauseMs) : 0;
+  /* ---------- 每家打完停頓 gate（20261219-57） ----------
+     不再等播報講完：語速調多慢、誰的手機還在唸，都不擋下一個動作。
+     停頓依房主設定全桌（不停/1/2/3 秒，預設 1 秒），單人依自己：
+     每家打完一張牌，全桌先停房主設定的秒數才換下一個動作（吃碰
+     回應、下一家出牌、電腦與代打都一樣）；客人與觀戰者自己的設定
+     不影響這桌（他們單人或自己開房時才用）。房主選不停就完全不擋，
+     照原來速度一直往下打。播報照常依序唸，只是唸歸唸、打歸打。 */
+  function gateActorSeats() {
+    var g = state.game;
+    if (!g || state.dicePending) return [];
+    if (g.phase === 'discard') return [g.current];
+    if (g.phase === 'claim' || g.phase === 'robkong')
+      return Object.keys(g.claimOptions).map(Number)
+        .filter(function (seat) { return !g.claimResponses[seat]; });
+    return [];
   }
   function createAnnGate(opts) {
     if (state.mode === 'guest') return null;
     clearTimeout(state.annGateTimer); state.annGateTimer = null;
-    var expected = {};
-    annGateExpectedClients().forEach(function (id) { expected[id] = true; });
-    var pauseAfterDiscard = !!(opts && opts.pauseAfterDiscard);
-    var pauseMs = pauseAfterDiscard ? state.discardPauseMs : 0;
-    if (pauseAfterDiscard) Object.keys(expected).forEach(function (id) {
-      pauseMs = Math.max(pauseMs, annGateClientPauseMs(id));
-    });
     var now = Date.now();
+    var pauseMs = opts && opts.pauseAfterDiscard ? state.discardPauseMs : 0;
     state.annGate = {
       id: 'g' + (++state.annGateSeq) + '-' + now.toString(36),
-      createdAt: now, startedAt: now, open: false, expected: expected, reports: {},
-      pauseAfterDiscard: pauseAfterDiscard, pauseMs: pauseMs,
+      createdAt: now, startedAt: now, pauseMs: pauseMs,
+      pauseAfterDiscard: !!(opts && opts.pauseAfterDiscard),
       pauseUntil: now + pauseMs,
-      timedOut: false, lastBroadcastSig: ''
+      lastAnyWaiting: null, lastBroadcastAt: 0
     };
     scheduleAnnGateCheck();
     return state.annGate;
   }
-  function annGatePauseRemainingMs() {
+  function gatePauseRemainingMs() {
     var gate = state.annGate;
-    if (!gate || gate.open || !gate.pauseAfterDiscard) return 0;
+    if (!gate) return 0;
     return Math.max(0, (gate.pauseUntil || 0) - Date.now());
   }
-  function extendAnnGatePause(pauseMs) {
-    var gate = state.annGate;
-    pauseMs = MJ.normalizeDiscardPauseMs(pauseMs);
-    if (!gate || !gate.pauseAfterDiscard || pauseMs <= gate.pauseMs) return false;
-    gate.pauseMs = pauseMs;
-    gate.pauseUntil = gate.createdAt + pauseMs;
-    if (gate.open && annGatePauseRemainingMs() > 0) {
-      gate.open = false; gate.startedAt = Date.now(); gate.timedOut = false;
-      broadcastAnnGate(true);
-      if (state.view) render();
-    }
-    scheduleAnnGateCheck();
-    return true;
+  function actorPauseRemainingMs(seat) {
+    if (gateActorSeats().indexOf(seat) < 0) return 0;
+    return gatePauseRemainingMs();
+  }
+  function annGatePauseRemainingMs() { return gatePauseRemainingMs(); }
+  function annGateAnyWaiting() {
+    if (state.mode === 'guest')
+      return !!(state.clientAnnGate && state.clientAnnGate.anyWaiting);
+    return gatePauseRemainingMs() > 0 && gateActorSeats().length > 0;
   }
   function annGateWaiting() {
-    var gate = state.annGate;
-    if (!gate || gate.open) return [];
-    var waiting = [];
-    if (announcerBusy()) waiting.push(state.nickname || '房主');
-    Object.keys(gate.expected).forEach(function (clientId) {
-      var report = gate.reports[clientId];
-      if (!report || report.busy) waiting.push(annGateClientName(clientId));
-    });
-    return waiting;
+    var g = state.game;
+    if (!g || gatePauseRemainingMs() <= 0) return [];
+    return gateActorSeats().map(function (seat) { return g.players[seat].name; });
   }
-  function annGateRemainingMs() {
+  function annGateRemainingMs() { return gatePauseRemainingMs(); }
+  function annGateInfoForSeat(seat) {
     var gate = state.annGate;
-    if (!gate || gate.open) return announcerRemainingMs();
-    var remain = Math.max(announcerRemainingMs(), annGatePauseRemainingMs()), unknown = false;
-    Object.keys(gate.expected).forEach(function (clientId) {
-      var report = gate.reports[clientId];
-      if (!report) unknown = true;
-      else if (report.busy)
-        remain = Math.max(remain, Math.max(0, (report.remainingMs || 0) -
-          (Date.now() - report.at)));
-    });
-    return unknown ? Math.max(remain, 700) : remain;
+    if (!gate) return { id: null, open: true, waiting: [], remainingMs: 0,
+      pauseMs: state.discardPauseMs, pauseRemainingMs: 0, anyWaiting: false };
+    var remain = gatePauseRemainingMs();
+    return { id: gate.id, open: actorPauseRemainingMs(seat) <= 0,
+      waiting: annGateWaiting(), remainingMs: Math.round(remain),
+      pauseMs: state.discardPauseMs, pauseRemainingMs: Math.round(remain),
+      anyWaiting: annGateAnyWaiting(), actorSeats: gateActorSeats() };
   }
-  function annGateInfo() {
-    var gate = state.annGate;
-    if (!gate) return { id: null, open: true, waiting: [], remainingMs: 0 };
-    return { id: gate.id, open: !!gate.open, waiting: annGateWaiting(),
-      remainingMs: Math.round(annGateRemainingMs()),
-      pauseMs: gate.pauseMs || 0,
-      pauseRemainingMs: Math.round(annGatePauseRemainingMs()) };
-  }
+  function annGateInfo() { return annGateInfoForSeat(state.mySeat); }
   function broadcastAnnGate(force) {
-    if (state.mode !== 'host' || !state.annGate) return;
-    var info = annGateInfo();
-    var sig = info.id + '|' + info.open + '|' + info.waiting.join(',') + '|' +
-      info.pauseMs + '|' + (info.pauseRemainingMs > 0);
+    if (state.mode !== 'host') return;
     var now = Date.now();
-    if (!force && sig === state.annGate.lastBroadcastSig &&
-        now - state.annGateBroadcastAt < 700) return;
-    state.annGate.lastBroadcastSig = sig;
-    state.annGateBroadcastAt = now;
+    if (state.annGate) {
+      if (!force && now - state.annGate.lastBroadcastAt < 300) return;
+      state.annGate.lastBroadcastAt = now;
+    }
     state.lobbySeats.forEach(function (seat, identity) {
       if (seat && identity !== 0 && !seat.converted)
-        mqttPublish(topicGuest(seat.clientId), { type: 'ann-gate', gate: info }, 0);
+        mqttPublish(topicGuest(seat.clientId),
+          { type: 'ann-gate', gate: annGateInfoForSeat(gameSeatOfIdentity(identity)) }, 0);
     });
     state.spectators.forEach(function (x) {
-      mqttPublish(topicGuest(x.clientId), { type: 'ann-gate', gate: info }, 0);
+      mqttPublish(topicGuest(x.clientId),
+        { type: 'ann-gate', gate: annGateInfoForSeat(gameSeatOfIdentity(x.watchIdentity)) }, 0);
     });
   }
   function scheduleAnnGateCheck() {
     clearTimeout(state.annGateTimer); state.annGateTimer = null;
     var gate = state.annGate;
-    if (!gate || gate.open) return;
-    var delay = Math.min(700, Math.max(120, annGateRemainingMs() + 80));
+    if (!gate || gatePauseRemainingMs() <= 0) return;
     state.annGateTimer = setTimeout(function () {
       if (state.annGate === gate) evaluateAnnGate();
-    }, delay);
+    }, gatePauseRemainingMs() + 60);
   }
   function evaluateAnnGate() {
     var gate = state.annGate;
     if (!gate) return true;
-    var wasOpen = gate.open;
-    if (!gate.open) {
-      var timedOut = Date.now() - gate.startedAt >= ANN_GATE_TIMEOUT_MS;
-      var allIdle = !announcerBusy() && annGatePauseRemainingMs() <= 0 &&
-        Object.keys(gate.expected).every(function (clientId) {
-          var report = gate.reports[clientId];
-          return report && !report.busy;
-        });
-      if (timedOut || allIdle) {
-        gate.open = true;
-        gate.timedOut = timedOut && !allIdle;
-        clearTimeout(state.annGateTimer); state.annGateTimer = null;
-      }
-    } else if (announcerBusy() ||
-        Object.keys(gate.reports).some(function (clientId) {
-          return gate.expected[clientId] && gate.reports[clientId].busy;
-        })) {
-      // 已開放後有人試聽/開啟播報：重新等這句講完才下一個動作
-      gate.open = false; gate.startedAt = Date.now(); gate.timedOut = false;
-    }
-    if (gate.open !== wasOpen) {
+    var anyWaiting = annGateAnyWaiting();
+    if (gate.lastAnyWaiting !== anyWaiting) {
+      gate.lastAnyWaiting = anyWaiting;
       broadcastAnnGate(true);
       if (state.view) render();
-      if (gate.open) {
-        pumpAI();
-        setTimeout(function () {
-          if (!annGateOpenForAction()) return;
-          if (state.pendingFirstHand && state.dicePending) {
-            state.pendingFirstHand = false; startFirstHand();
-          } else if (state.pendingRematch) {
-            state.pendingRematch = false; hostRematch();
-          } else if (state.pendingNextHand) {
-            state.pendingNextHand = false; hostNextHand();
-          }
-        }, 0);
-      }
-    } else {
-      broadcastAnnGate(false);
-      scheduleAnnGateCheck();
+      pumpAI();
     }
-    return gate.open;
+    scheduleAnnGateCheck();
+    return !anyWaiting;
   }
   function addAnnGateClient(clientId, supported) {
-    var gate = state.annGate;
-    if (!gate || gate.open || !clientId || !supported) return;
-    if (!gate.expected[clientId]) {
-      gate.expected[clientId] = true;
-      delete gate.reports[clientId];
-      extendAnnGatePause(annGateClientPauseMs(clientId));
-      broadcastAnnGate(true);
-      scheduleAnnGateCheck();
-    }
+    if (state.annGate) { broadcastAnnGate(true); evaluateAnnGate(); }
   }
   function removeAnnGateClient(clientId) {
-    var gate = state.annGate;
-    if (!gate || !clientId) return;
-    if (gate.expected[clientId] || gate.reports[clientId]) {
-      delete gate.expected[clientId];
-      delete gate.reports[clientId];
-      if (gate.pauseAfterDiscard && !gate.open) {
-        var pauseMs = state.discardPauseMs;
-        Object.keys(gate.expected).forEach(function (id) {
-          pauseMs = Math.max(pauseMs, annGateClientPauseMs(id));
-        });
-        gate.pauseMs = pauseMs;
-        gate.pauseUntil = gate.createdAt + pauseMs;
-      }
-      evaluateAnnGate();
-    }
+    if (state.annGate) { broadcastAnnGate(true); evaluateAnnGate(); }
   }
   function recordAnnStatus(clientId, msg) {
-    var gate = state.annGate;
-    if (!gate || !msg || msg.gateId !== gate.id || !clientId) return;
-    var known = state.lobbySeats.some(function (seat) {
-      return seat && seat.clientId === clientId;
-    }) || state.spectators.some(function (x) { return x.clientId === clientId; });
-    if (!known) return;
-    gate.expected[clientId] = true;
+    if (!msg || !clientId) return;
+    // 客人停頓設定只記著（他單人/開房時用），不影響這桌；這桌看房主。
     var pauseMs = MJ.normalizeDiscardPauseMs(msg.discardPauseMs);
+    var known = false;
     state.lobbySeats.forEach(function (seat) {
-      if (seat && seat.clientId === clientId) seat.annPauseMs = pauseMs;
+      if (seat && seat.clientId === clientId) { known = true; seat.annPauseMs = pauseMs; }
     });
     state.spectators.forEach(function (x) {
-      if (x.clientId === clientId) x.annPauseMs = pauseMs;
+      if (x.clientId === clientId) { known = true; x.annPauseMs = pauseMs; }
     });
-    gate.reports[clientId] = {
-      busy: !!msg.busy,
-      remainingMs: Math.max(0, Math.min(30000, Number(msg.remainingMs) || 0)),
-      speed: MJ.normalizeAnnounceSpeed(msg.speed), discardPauseMs: pauseMs,
-      at: Date.now()
-    };
-    extendAnnGatePause(pauseMs);
-    state.guestLastSeen[clientId] = Date.now();
-    if (msg.busy && gate.open) {
-      gate.open = false; gate.startedAt = Date.now(); gate.timedOut = false;
-      broadcastAnnGate(true);
-      if (state.view) render();
-    }
-    evaluateAnnGate();
+    if (known) state.guestLastSeen[clientId] = Date.now();
+    // msg.busy 只剩相容舊版回報用：播報還在唸不擋動作。
   }
-  function annGateOpenForAction() {
-    if (announcerBusy()) return false;
-    if (state.mode === 'guest')
-      return !state.clientAnnGate || !!state.clientAnnGate.open;
-    if (state.annGate) return !!state.annGate.open;
-    return true;
+  function annGateOpenForAction(seat) {
+    // 本機播報還在唸不擋動作，只看房主設定的打完停頓。
+    if (state.mode === 'guest') {
+      var info = state.clientAnnGate;
+      if (!info || info.open) return true;
+      var left = Number(info.pauseRemainingMs) || 0;
+      return Date.now() - (info.receivedAt || 0) >= left;
+    }
+    return actorPauseRemainingMs(seat == null ? state.mySeat : seat) <= 0;
   }
   function annGateWaitingText() {
-    var waiting = [];
-    if (state.mode === 'guest' && state.clientAnnGate)
-      waiting = state.clientAnnGate.waiting || [];
-    else waiting = annGateWaiting();
-    if (announcerBusy() && waiting.indexOf(state.nickname || '你') < 0)
-      waiting = waiting.concat([state.nickname || '你']);
-    if (waiting.length) return '等播報講完（' + waiting.join('、') + '）';
-    var pauseLeft = state.mode === 'guest' && state.clientAnnGate
-      ? state.clientAnnGate.pauseRemainingMs : annGatePauseRemainingMs();
-    return pauseLeft > 0 ? '每家打完停一下' : '等播報講完';
+    return '每家打完停一下';
   }
   function sendAnnStatus(force, qos) {
     if (state.mode !== 'guest' || !state.token) return;
@@ -1153,10 +1029,22 @@
     if (!info) return;
     var changed = !state.clientAnnGate || state.clientAnnGate.id !== info.id ||
       state.clientAnnGate.open !== info.open;
+    info.receivedAt = Date.now();
     state.clientAnnGate = info;
+    if (info.pauseMs != null) {
+      state.hostDiscardPauseMs = MJ.normalizeDiscardPauseMs(info.pauseMs);
+      refreshDiscardPause();
+    }
     if (changed) state.annStatusSig = '';
     sendAnnStatus(true);
     if (changed && state.view) render();
+    // 停頓到時自己重畫把按鈕放行（房主廣播晚到也不卡住畫面）
+    clearTimeout(state.clientAnnGateTimer);
+    if (!info.open && (Number(info.pauseRemainingMs) || 0) > 0) {
+      state.clientAnnGateTimer = setTimeout(function () {
+        if (state.view) render();
+      }, Number(info.pauseRemainingMs) + 60);
+    }
   }
   function notifyAnnouncerChanged() {
     var busy = announcerBusy();
@@ -1173,13 +1061,8 @@
         clearInterval(state.annStatusTimer); state.annStatusTimer = null;
         sendAnnStatus(true);
       }
-    } else if (state.annGate) {
-      setTimeout(function () { evaluateAnnGate(); }, 0);
     }
-    if (state.view && state.lastAnnBusyRendered !== busy) {
-      state.lastAnnBusyRendered = busy;
-      setTimeout(function () { if (state.view) render(); }, 0);
-    }
+    // 播報忙不忙不再影響按鈕，不用為了播報重畫或重算 gate。
   }
   function unlockSpeech() {
     pickZhVoice();
@@ -1209,6 +1092,8 @@
       queueTexts: ann.queue.map(function (q) { return q.text; }),
       remainingMs: announcerRemainingMs(), busy: announcerBusy(),
       discardPauseMs: state.discardPauseMs,
+      hostDiscardPauseMs: state.hostDiscardPauseMs,
+      canChangeDiscardPause: state.mode !== 'guest',
       gate: state.mode === 'guest' ? state.clientAnnGate : annGateInfo(),
       gateOpenForAction: annGateOpenForAction(),
       voice: ann.voice ? (ann.voice.lang + ' ' + ann.voice.name) : null,
@@ -1290,26 +1175,55 @@
     var parts = MJ.announceParts(state.announceStyle, '弟弟', '打', '三條', state.announceSpeed);
     speak(parts.map(function (p) { return p.text; }).join(' '), 'tile', parts, true);
   }
+  function discardPauseLabel(ms) {
+    return ms == null ? '房主設定' : ms === 0 ? '不停' : (ms / 1000) + ' 秒';
+  }
   function refreshDiscardPause() {
+    var isGuest = state.mode === 'guest';
+    var displayMs = isGuest ? state.hostDiscardPauseMs : state.discardPauseMs;
     [0, 1000, 2000, 3000].forEach(function (ms) {
       ['discard-pause-' + ms, 'discard-pause-' + ms + '-hall'].forEach(function (id) {
         var el = $(id); if (!el) return;
-        var on = state.discardPauseMs === ms;
+        var on = displayMs === ms;
         el.classList.toggle('selected', on);
         el.setAttribute('aria-pressed', on ? 'true' : 'false');
+        el.disabled = isGuest;
+        el.setAttribute('aria-disabled', isGuest ? 'true' : 'false');
+        el.title = isGuest ? '停頓只有房主能改，現在房主設定' + discardPauseLabel(displayMs) : '';
       });
+    });
+    ['discard-pause-title', 'discard-pause-title-hall'].forEach(function (id) {
+      var el = $(id); if (!el) return;
+      el.textContent = isGuest
+        ? '每家打完停頓：房主設定 ' + discardPauseLabel(displayMs) + '（只有房主能改）'
+        : '每家打完停頓（依房主設定）';
     });
   }
   function setDiscardPause(ms) {
+    if (state.mode === 'guest') {
+      refreshDiscardPause();
+      toast('停頓只有房主能改，現在房主設定 ' + discardPauseLabel(state.hostDiscardPauseMs));
+      return;
+    }
     state.discardPauseMs = MJ.normalizeDiscardPauseMs(ms);
     localStorage.setItem('catmj-discard-pause', String(state.discardPauseMs));
     refreshDiscardPause();
     ensureAudio(); sfx('click');
-    if (state.mode === 'guest') sendAnnStatus(true);
-    else if (extendAnnGatePause(state.discardPauseMs)) evaluateAnnGate();
+    if (state.annGate && state.annGate.pauseAfterDiscard) {
+      state.annGate.pauseMs = state.discardPauseMs;
+      state.annGate.pauseUntil = state.annGate.createdAt + state.discardPauseMs;
+    }
+    if (state.mode === 'host') {
+      broadcastLobby();
+      broadcastAnnGate(true);
+    }
+    if (state.annGate) {
+      if (state.view) render();
+      evaluateAnnGate(); pumpAI();
+    }
     toast(state.discardPauseMs === 0
-      ? '每家打完不停頓，播報講完就動作'
-      : '每家打完停 ' + (state.discardPauseMs / 1000) + ' 秒，播報講完才動作');
+      ? '每家打完不停頓，照原來速度打'
+      : '每家打完停 ' + (state.discardPauseMs / 1000) + ' 秒再下一個動作');
   }
   /* 手牌排列（選單第一個）：四張卡片可拖拉換順序，左右箭頭備用，
      預設萬子->餅子->條子->字牌；每人自己選、記在自己手機，
@@ -2076,25 +1990,25 @@
   // 語音總覽文字：幾人連通/重連/連不上（AI 不算；自己未開就直說）
   function voiceOverviewText() {
     var v = state.voice;
-    if (!v.on) return '🎙 語音未開啟';
-    var ok = 0, warn = 0, bad = 0;
+    // 縮起狀態小牌只顯示短狀態文字（20261219-58）：未開啟／開啟／
+    // 靜音／按住說話／只聽不說／重連／聲音被擋一眼看懂，不只剩圖示。
+    if (!v.on) return v.enabling ? '🎙 語音開啟中' : '🎙 語音未開啟';
+    if (v.audioBlocked) return '🎙 聲音被擋';
+    if (v.listenOnly) return '🔊 只聽不說';
+    if (v.muted) return '🎙 已靜音';
+    if (v.mode === 'ptt') return v.pttHeld ? '🎙 說話中' : '🎙 按住說話';
+    var warn = 0, bad = 0;
     if (state.view) {
       state.view.players.forEach(function (p, seat) {
         var badge = voiceBadgeForSeat(seat);
         if (!badge) return;
-        if (badge.cat === 'ok') ok++;
-        else if (badge.cat === 'warn') warn++;
+        if (badge.cat === 'warn') warn++;
         else if (badge.cat === 'bad') bad++;
       });
     }
-    var parts = [];
-    if (ok) parts.push(ok + '連通');
-    if (warn) parts.push(warn + '重連');
-    if (bad) parts.push(bad + '連不上');
-    var text = parts.length ? '🎙 ' + parts.join('・') : '🎙 語音已開啟';
-    if (v.listenOnly) text += '・只聽不說';
-    if (v.note) text += '。' + v.note;
-    return text;
+    if (bad) return '🎙 有人連不上';
+    if (warn) return '🎙 重新連線中';
+    return '🎙 語音開啟';
   }
   // 觀戰者小頭像標示：出現在被看玩家頭像旁邊，所有人看得到（名單經 view 同步）
   function spectatorBadgesHTML(seat) {
@@ -2537,6 +2451,90 @@
     });
     updateVoiceUI();
   }
+  /* 橫向棄牌動態大小（20261219-58）：每家依自己目前棄牌張數重算，
+     目的永遠盡量最大。左右家一排最多 8 張（9～16 第二排維持基本
+     尺寸、17～24 第三排才縮）；對家/自己門前寬，一排擺更長。
+     只寫 CSS 變數，實際套用規則嚴格限制在 landscape 媒體條件內，
+     直向完全不吃這組變數、維持原大小與排法。 */
+  function layoutDiscardPools(counts) {
+    var field = $('field'), badge = $('center-badge');
+    if (!field) return;
+    var ids = ['pool-left', 'pool-right', 'pool-top', 'pool-bottom'];
+    var landscape = window.matchMedia &&
+      window.matchMedia('(orientation: landscape)').matches;
+    if (!landscape) {
+      ids.forEach(function (id) {
+        var el = $(id);
+        if (el) { el.style.removeProperty('--pool-tile-w'); el.style.removeProperty('--pool-max-w'); }
+      });
+      return;
+    }
+    if (!counts) {
+      counts = {};
+      ids.forEach(function (id) {
+        var el = $(id);
+        counts[id] = el ? Number(el.dataset.count || 0) : 0;
+      });
+    }
+    var fr = field.getBoundingClientRect();
+    var br = badge ? badge.getBoundingClientRect() : { width: 60, height: 60 };
+    if (fr.width < 200 || fr.height < 70) return;
+    var sideAvail = Math.max(120, (fr.width - br.width) / 2 - 11);
+    var wideAvail = Math.max(220, fr.width - 52);
+    var scale = Math.min(1.13, sideAvail / 248,
+      Math.max(0.6, (window.innerHeight - 210) / 180));
+    var sideWidth = function (n) {
+      if (n <= 0) return 30 * scale;
+      var cap = n <= 3 ? 47 : n === 4 ? 44 : n === 5 ? 41 : n === 6 ? 37 :
+        n === 7 ? 33.5 : n <= 16 ? 30 : 21;
+      var perRow = Math.min(n, 8);
+      return Math.min(cap * scale, (sideAvail - (perRow - 1)) / perRow);
+    };
+    var wideWidth = function (n) {
+      if (n <= 0) return 41 * scale;
+      var cap = n <= 8 ? 41 : n <= 16 ? 31.9 : 30;
+      return Math.min(cap * scale, (wideAvail - (n - 1)) / n);
+    };
+    var widths = {
+      'pool-left': sideWidth(counts['pool-left'] || 0),
+      'pool-right': sideWidth(counts['pool-right'] || 0),
+      'pool-top': wideWidth(counts['pool-top'] || 0),
+      'pool-bottom': wideWidth(counts['pool-bottom'] || 0)
+    };
+    var rowsOf = function (id) {
+      var n = counts[id] || 0;
+      if (n <= 0) return 0;
+      return (id === 'pool-left' || id === 'pool-right') ? Math.ceil(n / 8) : 1;
+    };
+    var heightOf = function (id) {
+      var rows = rowsOf(id);
+      return rows ? widths[id] * 41 / 30 * rows + (rows - 1) : 0;
+    };
+    var poolH = heightOf('pool-top') + heightOf('pool-bottom');
+    var sideH = Math.max(heightOf('pool-left'), heightOf('pool-right'));
+    var totalH = poolH + Math.max(sideH, br.height);
+    var availH = Math.min(fr.height - 2,
+      window.innerHeight * (window.innerHeight <= 520 ? 0.45 : 0.4));
+    var extraH = window.innerHeight > 520 ? 34 : 4; // 下池 padding/列間距
+    if (totalH + extraH > availH && totalH > 0) {
+      // 中央徽章不會跟著縮：徽章比左右池高時，只縮上下池的預算
+      var factor = sideH >= br.height
+        ? (availH - extraH) / totalH
+        : (availH - extraH - br.height) / Math.max(1, poolH);
+      factor = Math.max(0.5, Math.min(1, factor));
+      ids.forEach(function (id) { widths[id] *= factor; });
+    }
+    ids.forEach(function (id) {
+      var el = $(id), n = counts[id] || 0, w = widths[id];
+      if (!el) return;
+      el.style.setProperty('--pool-tile-w', w.toFixed(2) + 'px');
+      var maxW = (id === 'pool-left' || id === 'pool-right')
+        ? Math.min(sideAvail + 4, 8 * w + 11)
+        : Math.min(wideAvail + 4, Math.max(w + 4, n * w + Math.max(0, n - 1) + 4));
+      el.style.setProperty('--pool-max-w', maxW.toFixed(2) + 'px');
+      el.dataset.rows = rowsOf(id);
+    });
+  }
   function render() {
     var v = state.view;
     if (!v) return;
@@ -2598,6 +2596,12 @@
     // CSS 據此把上下家大牌面先縮小，避免中央重疊（20261219-56 續）
     $('field').dataset.sideSecondRow =
       (v.players[left].discards.length >= 9 || v.players[right].discards.length >= 9) ? '1' : '0';
+    layoutDiscardPools({
+      'pool-bottom': v.players[state.mySeat].discards.length,
+      'pool-right': v.players[right].discards.length,
+      'pool-top': v.players[top].discards.length,
+      'pool-left': v.players[left].discards.length
+    });
     var ld = $('last-discard');
     if (v.lastDiscard && (v.phase === 'claim')) {
       ld.classList.remove('hidden');
@@ -2649,12 +2653,12 @@
         : esc(evText);
       status = evHtml + '・' + status;
     }
-    if (!annGateOpenForAction() &&
+    if ((!annGateOpenForAction() || annGateAnyWaiting()) &&
         (v.phase === 'discard' || v.phase === 'claim' || v.phase === 'robkong'))
       status += '・' + esc(annGateWaitingText());
     $('status-line').innerHTML = status;
     // 橫向輪到自己未選牌時不顯示「輪到你了，點牌…」提示列，牌桌往下延伸（直向保留大字提示）。
-    // 等播報時保留狀態列，讓老人家知道為什麼按鈕還不能按。
+    // 停頓中保留狀態列，讓老人家知道為什麼按鈕還不能按。
     $('status-line').classList.toggle('own-discard-prompt',
       !!(v.myTurn && !state.spectator && state.selectedTileIdx < 0 &&
         annGateOpenForAction()));
@@ -2683,6 +2687,25 @@
     if (!huShowing && (v.phase === 'over' || v.phase === 'matchOver') && v.settlement) showSettlement(v);
     else $('settle-overlay').classList.add('hidden');
     updateVoiceUI();
+    // 版面定版後再量一次棄牌池（狀態列/操作列/語音列高度定下來後
+    // 中央可用高寬才準），避免大牌面跟上下家棄牌重疊。
+    layoutDiscardPools({
+      'pool-bottom': v.players[state.mySeat].discards.length,
+      'pool-right': v.players[right].discards.length,
+      'pool-top': v.players[top].discards.length,
+      'pool-left': v.players[left].discards.length
+    });
+    if (window.requestAnimationFrame && !state.poolLayoutQueued) {
+      state.poolLayoutQueued = true;
+      window.requestAnimationFrame(function () {
+        state.poolLayoutQueued = false;
+        if (state.view) layoutDiscardPools();
+      });
+    }
+    clearTimeout(state.poolLayoutTimer);
+    state.poolLayoutTimer = setTimeout(function () {
+      if (state.view) layoutDiscardPools();
+    }, 400);
     observeView(v);
     // 門前牌面板：內容即時更新；出現吃碰槓胡選項或結算時自動關閉，不擋操作
     var hasClaim = !!v.claimOptions;
@@ -2989,12 +3012,12 @@
     } else if (v.phase === 'matchOver') {
       html += '<div class="settle-actions">' +
                '<button class="btn btn-pink" id="btn-rematch">' +
-              (annGateOpenForAction() ? '再來一場' : '等播報講完再來一場') + '</button>' +
+              '再來一場' + '</button>' +
               '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
     } else {
       html += '<div class="settle-actions">' +
                '<button class="btn btn-pink" id="btn-next-hand">' +
-              (annGateOpenForAction() ? '再來一局' : '等播報講完再來一局') + '</button>' +
+              '再來一局' + '</button>' +
               '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
     }
     card.innerHTML = html;
@@ -3029,7 +3052,7 @@
     '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 是媽媽、弟弟、妹妹（名字唸起來差別大，播報好分辨）。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
     '大廳語音預設打開、對局中自動延續邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以切換「按住說話」模式：平常麥克風關著，按住大按鈕才說話、放開就關；' +
-    '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。選單播報順序：「換誰打牌播報」開關、「喊話打牌播報」開關、「如何喊話」選「名稱加動作」（先唸名字、停一下再唸動作，如「老媽…打三條」）或「只喊牌名」（快速喊「三條」），下面「喊話速度」可選很慢／慢／中／快／很快五格（中是預設，點了會試聽「換弟弟打牌」「弟弟…打三條」），再下面「每家打完停頓」可選不停／1秒／2秒／3秒（預設1秒，從牌打出開始計時、和播報同時等，不是講完再加）。語速調慢也要等播報真正講完才下一個動作，電腦和代打不會各自先做；連線由房主等所有玩家和觀戰者，以最慢播報和最久停頓為準。兩個開關、速度與停頓各自記住、每個人自己決定。' +
+    '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。選單播報順序：「換誰打牌播報」開關、「喊話打牌播報」開關、「如何喊話」選「名稱加動作」（先唸名字、停一下再唸動作，如「老媽…打三條」）或「只喊牌名」（快速喊「三條」），下面「喊話速度」可選很慢／慢／中／快／很快五格（中是預設，點了會試聽「換弟弟打牌」「弟弟…打三條」），再下面「每家打完停頓」可選不停／1秒／2秒／3秒（預設1秒）。停頓依房主設定全桌（單人依自己）：每家打完先停房主設定的秒數才下一個動作，不用等播報講完；房主選不停就照原來速度一直往下打，客人與觀戰者只能看房主設定的秒數、不能改（自己單人或自己開房時才能改）。兩個開關與速度各自記住、每個人自己決定；停頓由房主決定並記在房主手機。' +
     '自己聽牌時，手牌上方會大字顯示「聽牌！聽哪幾張、各剩幾張」，名牌旁也有提示，只有自己看得到，不會洩漏給連線其他人（觀戰者看你的畫面時看得到）。' +
     '手牌排列在選單第一個：萬子、餅子、條子、字牌四張卡片可以拖拉換順序（左右箭頭也可以），預設萬子→餅子→條子→字牌，會記住你的選擇，只改自己手牌顯示。' +
     '出牌方式：點手牌選牌（選中的牌會跳高放大），再按黃色「打出這張」才打出去，選錯按「取消」重選，連點兩下不會打出，防誤觸。摸進來的牌跟手牌隔半張牌的距離，一眼分得出來。音樂、音效、換誰打牌播報、喊話打牌播報、出牌特寫、代打、規則、離開都在右上角「☰ 選單」裡，離開牌局固定在選單底部。' +
@@ -3284,7 +3307,7 @@
         return dieHTML(1 + Math.floor(Math.random() * 6), true);
       }).join('');
     }, 90);
-    // 擲骰播報在 0.95 秒後才唸，先標記忙碌，房主同步等待不會提早發牌
+    // 擲骰播報在 0.95 秒後才唸；只標記播報忙碌，不再擋發牌
     ann.diceScheduled = !!(state.turnAnnounceOn && speechSupported() && ann.unlocked);
     clearTimeout(ann.diceTimer);
     ann.diceTimer = setTimeout(function () {
@@ -3305,12 +3328,7 @@
   }
   function startFirstHand() {
     if (!state.dicePending || !state.game) { hideDiceOverlay(); return; }
-    if (!annGateOpenForAction()) {
-      state.pendingFirstHand = true;
-      toast(annGateWaitingText() + '，講完就開始');
-      evaluateAnnGate();
-      return;
-    }
+    // 發牌不被停頓擋；打完第一張後才開始停頓。
     state.pendingFirstHand = false;
     state.dicePending = false;
     hideDiceOverlay();
@@ -3322,7 +3340,7 @@
     return {
       type: 'dice', dice: state.game.diceResult, money: state.game.money,
       matchId: state.matchId, yourSeat: gameSeatOfIdentity(identity),
-      annGate: annGateInfo(),
+      annGate: annGateInfoForSeat(gameSeatOfIdentity(identity)),
       seating: state.game.players.map(function (p, seat) {
         return { name: p.name, isAI: p.isAI, avatar: p.avatar, identity: state.identityOfGameSeat[seat] };
       })
@@ -3395,7 +3413,7 @@
   }
   function applyAction(seat, action, ackIdentity, ackId) {
     var g = state.game;
-    if (!g || !annGateOpenForAction()) return false; // 房主同步等最慢播報講完
+    if (!g || !annGateOpenForAction(seat)) return false; // 只等房主設定的打完停頓，不等播報
     var snap = waitingSnapshot(g), ok = false;
     if (action.kind === 'discard') ok = g.discard(seat, action.tile);
     else if (action.kind === 'selfhu') ok = g.declareSelfHu(seat);
@@ -3458,7 +3476,7 @@
   function sendAction(action) {
     if (state.spectator) return; // 觀戰者不能出牌操作（房主端也會擋）
     if (!annGateOpenForAction()) {
-      toast(annGateWaitingText() + '，講完才能動作');
+      toast(annGateWaitingText() + '，停頓完才能動作');
       if (state.view) render();
       return;
     }
@@ -3478,9 +3496,7 @@
     opts = opts || {};
     var g = state.game;
     if (opts.newAnnGate && !opts.waitingOnly)
-      createAnnGate({ pauseAfterDiscard: opts.pauseAfterDiscard != null
-        ? !!opts.pauseAfterDiscard
-        : !!(g.lastEvent && g.lastEvent.type === 'discard') });
+      createAnnGate({ pauseAfterDiscard: !!opts.pauseAfterDiscard });
     if (!opts.waitingOnly && g.lastEvent) {
       var t = g.lastEvent.type;
       if (t === 'discard') sfx('discard');
@@ -3501,7 +3517,7 @@
             { type: 'ack', id: opts.ackId, ok: true }, 0);
       } else broadcastViews(opts.ackIdentity, opts.ackId);
     }
-    if (opts.newAnnGate && !opts.waitingOnly) evaluateAnnGate();
+    evaluateAnnGate();
     // 房主/單人自己代打中：結算停留 4 秒自動下一局，不會卡在結算畫面
     clearTimeout(state.autoplayNextTimer);
     if (state.myAutoplay && !state.huTest && state.mode !== 'guest' && g.phase === 'over') {
@@ -3555,25 +3571,31 @@
     }
     // 出牌特寫節奏：AI 要打牌前等特寫接近結束（約 2 秒一張）；
     // 吃碰槓回應維持原速度，人類操作按鈕也不受特寫影響。
-    var delay = 450; // AI 吃碰槓回應（打牌仍等出牌特寫節奏）
-    if (g.phase === 'discard') delay = Math.max(delay, discardZoomRemaining() + 80);
-    // 播報同步等待：語速調慢也等真正講完；連線等房主收集所有人
-    // 回報、最慢那台講完才放行。電腦與代打不各自先做。
-    if (!annGateOpenForAction())
-      delay = Math.max(delay, Math.min(1000, Math.max(250, annGateRemainingMs() + 80)));
+    // 每家打完停頓：依房主設定全桌，播報唸多慢都不擋；
+    // 房主選不停時這裡不加延遲，電腦照原來速度打。
+    var aiSeats = g.phase === 'discard' ? [g.current]
+      : Object.keys(g.claimOptions).map(Number).filter(function (seat) {
+          return MJ.isAutoSeat(g, seat) && !g.claimResponses[seat];
+        });
+    var remains = aiSeats.map(function (seat) { return actorPauseRemainingMs(seat); });
+    var ready = aiSeats.some(function (seat, i) { return remains[i] <= 0; });
+    var elapsed = state.annGate ? Date.now() - state.annGate.createdAt : 0;
+    var delay = Math.max(50, 450 - elapsed); // AI 吃碰槓回應原速度
+    if (g.phase === 'discard' && discardZoomRemaining() > 0)
+      delay = Math.max(delay, discardZoomRemaining() + 80); // 出牌特寫節奏
+    if (!ready) delay = Math.max(delay, Math.min.apply(null, remains) + 60);
     state.aiTimer = setTimeout(function () {
       if (state.game !== g) return;
-      if (!annGateOpenForAction()) { evaluateAnnGate(); pumpAI(); return; }
       if (g.phase === 'discard' && MJ.isAutoSeat(g, g.current) && discardZoomRemaining() > 120) {
         pumpAI(); return; // 特寫還在（例如排隊的下一張），再等它結束
       }
       var snap = waitingSnapshot(g), prevDiscardCount = g.discardCount;
-      if (MJ.stepAI(g)) {
+      if (MJ.stepAI(g, function (seat) { return actorPauseRemainingMs(seat) <= 0; })) {
         var waitingOnly = isWaitingOnly(g, snap);
         afterStateChange({ waitingOnly: waitingOnly, newAnnGate: !waitingOnly,
           pauseAfterDiscard: g.discardCount > prevDiscardCount });
         pumpAI();
-      }
+      } else pumpAI(); // 還沒輪到停頓完的座位，排下一個到期時間
     }, delay);
   }
   function convertSeatToAI(seat) {
@@ -3597,12 +3619,7 @@
   function hostNextHand() {
     var g = state.game;
     if (!g) return;
-    if (!annGateOpenForAction()) {
-      state.pendingNextHand = true;
-      toast(annGateWaitingText() + '，講完就下一局');
-      evaluateAnnGate();
-      return;
-    }
+    // 下一局不被停頓擋；新局打完第一張後才開始停頓。
     state.pendingNextHand = false;
     $('settle-overlay').classList.add('hidden');
     var r = g.nextHand();
@@ -3617,12 +3634,6 @@
   function hostRematch() {
     var old = state.game;
     if (!old) return;
-    if (!annGateOpenForAction()) {
-      state.pendingRematch = true;
-      toast(annGateWaitingText() + '，講完就再來一場');
-      evaluateAnnGate();
-      return;
-    }
     state.pendingRematch = false;
     // 身分不變（房主/自己仍是身分0），座位重新打亂、重新擲骰抓莊家
     var playersByIdentity = [], connectedByIdentity = [];
@@ -3642,6 +3653,7 @@
     stopVoice(true); state.voice.scope = 'hall';
     resetAnnouncer();
     state.mode = 'single'; state.spectator = false; state.spectatorTest = false; state.spectators = [];
+    state.hostDiscardPauseMs = null; refreshDiscardPause();
     state.identityOfGameSeat = [0, 1, 2, 3];
     state.gameSeatOfIdentity = [0, 1, 2, 3];
     var name = currentName('主人');
@@ -4311,7 +4323,7 @@
     state.roomName = MJ.normalizeRoomName(opts.roomName, name);
     state.mode = 'host'; state.mySeat = 0; state.inMatch = false; state.game = null; state.view = null;
     state.spectator = false; state.spectatorTest = false; state.spectators = []; state.watchIdentity = 0;
-    state.annGate = null; state.clientAnnGate = null; state.pendingFirstHand = false;
+    state.annGate = null; state.clientAnnGate = null; state.hostDiscardPauseMs = null; refreshDiscardPause(); state.pendingFirstHand = false;
     state.pendingNextHand = false; state.pendingRematch = false;
     state.processedActions = {};
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
@@ -4432,7 +4444,7 @@
   }
   function lobbyPayload() {
     return {
-      type: 'lobby', roomCode: state.roomCode, roomName: state.roomName, money: state.roomMoney, voiceQuality: state.roomVoiceQuality,
+      type: 'lobby', roomCode: state.roomCode, roomName: state.roomName, money: state.roomMoney, voiceQuality: state.roomVoiceQuality, discardPauseMs: state.discardPauseMs,
       seats: state.lobbySeats.map(function (s, i) {
         return s ? { name: s.name, avatar: s.avatar, connected: s.connected, isHost: i === 0, clientId: s.clientId }
                  : { name: AI_NAMES[i - 1] || 'AI', avatar: AI_AVATARS[i - 1], ai: true };
@@ -4465,7 +4477,7 @@
     view.seating = state.identityOfGameSeat.slice(); // 客人重連時還原座位身分對照
     view.voiceQuality = state.roomVoiceQuality;
     view.spectators = spectatorPayloadList();
-    view.annGate = annGateInfo();
+    view.annGate = annGateInfoForSeat(gameSeatOfIdentity(identity));
     if (spectator) { view.spectator = true; view.watchIdentity = identity; }
     return view;
   }
@@ -4532,7 +4544,8 @@
         addAnnGateClient(msg.clientId, existingSpec.annSync);
         mqttPublish(topicGuest(msg.clientId), {
           type: 'welcome', spectator: true, watchIdentity: existingSpec.watchIdentity,
-          roomCode: state.roomCode, roomName: state.roomName, annGate: annGateInfo(),
+          roomCode: state.roomCode, roomName: state.roomName,
+          annGate: annGateInfoForSeat(gameSeatOfIdentity(existingSpec.watchIdentity)),
           chatHistory: state.chatHistory.slice(-40)
         });
         if (state.game && state.dicePending) {
@@ -4587,7 +4600,8 @@
       state.guestLastSeen[msg.clientId] = Date.now();
       addAnnGateClient(msg.clientId, state.lobbySeats[seat].annSync);
       mqttPublish(topicGuest(msg.clientId), {
-        type: 'welcome', seat: seat, roomCode: state.roomCode, annGate: annGateInfo(),
+        type: 'welcome', seat: seat, roomCode: state.roomCode,
+          annGate: annGateInfoForSeat(gameSeatOfIdentity(seat)),
         chatHistory: state.chatHistory.slice(-40)
       });
       broadcastLobby();
@@ -4621,7 +4635,7 @@
           annSync: !!moved.annSync, annPauseMs: moved.annPauseMs });
         mqttPublish(topicGuest(msg.clientId), { type: 'welcome', spectator: true,
           watchIdentity: 0, roomCode: state.roomCode, roomName: state.roomName,
-          annGate: annGateInfo() });
+          annGate: annGateInfoForSeat(gameSeatOfIdentity(0)) });
         toast(moved.name + ' 改成觀戰了');
         broadcastLobby();
       } else if (!msg.spectator && specR) {
@@ -4658,7 +4672,8 @@
         }
         addAnnGateClient(msg.clientId, specR.annSync);
         mqttPublish(topicGuest(msg.clientId), { type: 'welcome', seat: freeSeat,
-          roomCode: state.roomCode, roomName: state.roomName, annGate: annGateInfo() });
+          roomCode: state.roomCode, roomName: state.roomName,
+          annGate: annGateInfoForSeat(gameSeatOfIdentity(freeSeat)) });
         toast(specR.name + (state.game ? ' 接管電腦位置上場了' : ' 上場玩了'));
         broadcastLobby();
         if (state.game) {
@@ -4684,7 +4699,8 @@
         discardPauseMs: msg.annDiscardPauseMs
       });
       mqttPublish(topicGuest(msg.clientId),
-        { type: 'pong', seq: state.viewSeq, annGate: annGateInfo() }, 0);
+        { type: 'pong', seq: state.viewSeq,
+          annGate: annGateInfoForSeat(gameSeatOfIdentity(seatOfClient(msg.clientId))) }, 0);
     } else if (msg.type === 'resync') {
       var s7 = seatOfClient(msg.clientId);
       if (s7 > 0 && state.game && !state.dicePending) sendViewTo(s7);
@@ -4714,7 +4730,8 @@
       if (!okAct) {
         // 動作沒成立（例如畫面已過期）：回 ack 並補送正確畫面，還原樂觀更新
         mqttPublish(topicGuest(msg.clientId),
-          { type: 'ack', id: msg.id, ok: false, annGate: annGateInfo() }, 0);
+          { type: 'ack', id: msg.id, ok: false,
+            annGate: annGateInfoForSeat(gameSeatOfIdentity(s3)) }, 0);
         if (!state.dicePending) sendViewTo(s3);
       }
     } else if (msg.type === 'autoplay') {
@@ -4882,7 +4899,7 @@
     state.roomName = roomName || '';
     resetAnnouncer();
     state.mode = 'guest'; state.token = token; state.roomCode = roomCode;
-    state.annGate = null; state.clientAnnGate = null; state.annStatusSig = '';
+    state.annGate = null; state.clientAnnGate = null; state.hostDiscardPauseMs = null; refreshDiscardPause(); state.annStatusSig = '';
     state.pendingOwnDiscardAnnounce = null;
     state.spectator = !!spectator; state.spectatorTest = false; state.watchIdentity = 0; state.spectators = [];
     state.lastViewSeq = -1; clearPendingAction(); hideConnecting();
@@ -4992,6 +5009,10 @@
       if (msg.roomName) { state.roomName = msg.roomName; if (!state.inMatch) $('lobby-title').textContent = msg.roomName; }
       if (msg.money) applyRoomMoney(msg.money);
       if (msg.voiceQuality) applyRoomVoiceQuality(msg.voiceQuality);
+      if (msg.discardPauseMs != null) {
+        state.hostDiscardPauseMs = MJ.normalizeDiscardPauseMs(msg.discardPauseMs);
+        refreshDiscardPause();
+      }
       state.lobbySeats = msg.seats.map(function (s) {
         return s.ai ? null : { clientId: s.clientId, name: s.name, avatar: s.avatar, connected: s.connected };
       });
@@ -5120,6 +5141,7 @@
     clearPendingAction(); hideConnecting(); state.lastViewSeq = -1;
     clearTimeout(state.autoplayNextTimer); state.myAutoplay = false; cancelPeek(); state.peek.key = null; cancelHuAnimation();
     state.mode = null; state.game = null; state.view = null; state.mySeat = 0;
+    state.hostDiscardPauseMs = null; refreshDiscardPause();
     state.token = null; state.roomCode = null; state.roomName = '';
     state.spectator = false; state.spectators = []; state.watchIdentity = 0;
     renderSpectatorBar();
@@ -5226,7 +5248,7 @@
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
     var sig = [state.mode, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, v.listenOnly, counts.connected, counts.connecting, v.note,
-      v.audioBlocked, peerSig].join('|');
+      v.audioBlocked, v.barExpanded, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig;
       var html = '';
@@ -5288,13 +5310,26 @@
         html += buttonsHtml;
         // 對局中改顯示總覽（幾人連通/重連/連不上）＋按鈕；
         // 每個人細節看名牌旁狀態牌，不再擠一排逐人小牌。
-        var gameHtml = '<span class="voice-overview" role="status">' +
-          esc(voiceOverviewText()) + '</span>' + buttonsHtml;
+        var gameHtml = '<button type="button" class="voice-overview voice-toggle" ' +
+          'data-voice-act="toggle" aria-expanded="' + (v.barExpanded ? 'true' : 'false') +
+          '" aria-label="語音狀態，點一下展開或收起語音按鈕">' +
+          esc(voiceOverviewText()) + '</button>' +
+          '<span class="voice-actions">' + buttonsHtml + '</span>';
         bars.forEach(function (bar) {
           bar.innerHTML = bar.id === 'voice-bar-game' ? gameHtml : html;
+          if (bar.id === 'voice-bar-game') {
+            bar.classList.toggle('voice-expanded', !!v.barExpanded);
+            bar.classList.toggle('voice-collapsed', !v.barExpanded);
+          }
         });
       } else {
-        bars.forEach(function (bar) { bar.innerHTML = ''; });
+        bars.forEach(function (bar) {
+          bar.innerHTML = '';
+          if (bar.id === 'voice-bar-game') {
+            bar.classList.remove('voice-expanded');
+            bar.classList.add('voice-collapsed');
+          }
+        });
       }
     }
     refreshAvatarVoiceClasses();
@@ -6571,6 +6606,15 @@
         if (!btn) return;
         ensureAudio();
         var act = btn.getAttribute('data-voice-act');
+        if (act === 'toggle') {
+          // 收合只在手機橫向生效；直向/電腦維持按鈕全顯示，不改版面。
+          if (window.matchMedia &&
+              window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches) {
+            state.voice.barExpanded = !state.voice.barExpanded;
+            state.voice.uiSig = ''; updateVoiceUI();
+          }
+          return;
+        }
         if (act === 'enable') enableVoice(false);
         else if (act === 'listen') setSpectatorListenOnly(true);
         else if (act === 'speak') setSpectatorListenOnly(false);
@@ -6582,6 +6626,12 @@
           state.voice.auto = false; // 自己離開語音：記住下次進大廳不要自動開
           try { localStorage.setItem('catmj-voice-auto', '0'); } catch (e) {}
           stopVoice(true); toast('離開語音了');
+        }
+        // 操作後自動收起不擋牌局；切換模式先保持展開，
+        // 讓玩家能接著按住說話或切回來，再點狀態小牌收起。
+        if (id === 'voice-bar-game' && act !== 'mode' && act !== 'ptt') {
+          state.voice.barExpanded = false;
+          state.voice.uiSig = ''; updateVoiceUI();
         }
         // ptt 按鈕用 pointer 事件（按住/放開），click 不處理
       });
@@ -6611,7 +6661,7 @@
     function scheduleActionLayout() {
       clearTimeout(actionLayoutTimer);
       actionLayoutTimer = setTimeout(function () {
-        if (state.view) layoutActionBar(state.view);
+        if (state.view) { layoutActionBar(state.view); layoutDiscardPools(); }
       }, 80);
     }
     window.addEventListener('resize', scheduleActionLayout);
@@ -6837,7 +6887,8 @@
         demo === 'ainames' || demo === 'ainamesportrait' ||
         demo === 'handsort' || demo === 'handsortportrait' ||
         demo === 'spectakehuman' || demo === 'spectakeai' || demo === 'ownmelds5' || demo === 'convertai' ||
-        demo === 'layout54pools20' || demo === 'layout56pools15' || demo === 'layout56pools5') {
+        demo === 'layout54pools20' || demo === 'layout56pools15' || demo === 'layout56pools5' ||
+        demo.indexOf('layout58') === 0) {
       // -45 版面示意：三家各 3 組吃碰、棄牌 8/9/10 張（主人規定示意圖標準）
       if (demo === 'ainames' || demo === 'ainamesportrait') {
         g.players[2].name = '妹妹'; g.players[2].isAI = true; g.players[2].avatar = 'sister';
@@ -6860,13 +6911,25 @@
       g.players[3].hand = [2, 5, 8, 12, 17, 22, 26];
       g.players[3].discards = [2, 11, 20, 4, 15, 24, 29, 3];
       g.players[0].discards = [0, 9, 18, 5, 13, 21, 27, 8, 16];
-      if (demo === 'layout54pools20' || demo === 'layout56pools15' || demo === 'layout56pools5') {
+      if (demo === 'layout54pools20' || demo === 'layout56pools15' || demo === 'layout56pools5' ||
+        demo.indexOf('layout58') === 0) {
         // 橫向棄牌示意：三家各 3 組吃碰、四家各 20／15 張棄牌，
         // 左右家一排 8～9 張再換下一排、完整顯示不被截（20261219-56）
         var poolN = demo === 'layout56pools15' ? 15 : (demo === 'layout56pools5' ? 5 : 20);
         g.players.forEach(function (p, seat) {
           p.discards = [];
           for (var di = 0; di < poolN; di++) p.discards.push((seat * 7 + di * 3) % 34);
+        });
+      }
+      if (demo.indexOf('layout58') === 0) {
+        // -58 橫向棄牌動態大小/語音縮起示意：三家各3組吃碰，
+        // 四家同張數 3/5/8/9/16/24 或混合左3上5右8下9。
+        var counts58 = { 0: 9, 1: 8, 2: 5, 3: 3 };
+        var m58 = demo.match(/^layout58pools(3|5|8|9|16|24)$/);
+        if (m58) counts58 = { 0: +m58[1], 1: +m58[1], 2: +m58[1], 3: +m58[1] };
+        g.players.forEach(function (p, seat) {
+          p.discards = [];
+          for (var di = 0; di < counts58[seat]; di++) p.discards.push((seat * 7 + di * 3) % 34);
         });
       }
       if (demo === 'handsort' || demo === 'handsortportrait') {
@@ -6931,6 +6994,20 @@
             'demo-voice-3': fakePeer(3, 'failed', { gaveUp: true })
           };
         }
+      }
+      if (demo.indexOf('layout58') === 0) {
+        state.mode = 'host'; state.inMatch = true; state.spectator = false;
+        state.lobbySeats = g.players.map(function (p, i) {
+          return { clientId: i === 0 ? state.clientId : 'demo-58-' + i,
+            name: p.name, avatar: p.avatar, connected: true };
+        });
+        state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
+        state.voice.scope = 'room';
+        state.voice.barExpanded = demo === 'layout58voiceexpanded';
+        state.voice.on = demo === 'layout58voiceon' || demo === 'layout58voicemuted';
+        state.voice.muted = demo === 'layout58voicemuted';
+        state.voice.mode = 'free'; state.voice.listenOnly = false;
+        state.voice.audioBlocked = false; state.voice.peers = {};
       }
       if (demo === 'convertai') {
         // 房主轉電腦示意：阿純/阿明離線，房主按改由 AI 代打後

@@ -805,9 +805,9 @@
     return speed === 'xslow' || speed === 'slow' || speed === 'fast' || speed === 'xfast'
       ? speed : 'medium';
   }
-  /* 每家打完停頓（每人自己選、記在自己手機）：不停/1/2/3 秒，預設 1 秒。
-     停頓從牌打出的那一刻開始計時，和播報同時等，不是在講完後再疊加；
-     連線由房主等所有人裡最久的停頓。 */
+  /* 每家打完停頓（記在自己手機）：不停/1/2/3 秒，預設 1 秒。
+     停頓依房主設定全桌（單人依自己），不用等播報講完；
+     房主選不停就照原來速度一直往下打。 */
   function normalizeDiscardPauseMs(value) {
     if (value == null || value === '') return 1000;
     var n = Number(value);
@@ -839,8 +839,8 @@
   }
 
   /* 播報排隊（20261219-37）：依序唸完、不打斷、不黏在一起。
-     估計一句要唸多久，AI 下一步等播報唸完才動；佇列滿了先丟換人提示，
-     打牌/吃碰槓胡播報不丟。 */
+     估計一句要唸多久只供顯示/看門狗，不再擋 AI 下一步（20261219-57）；
+     佇列滿了先丟換人提示，打牌/吃碰槓胡播報不丟。 */
   function announceEstimateMs(item) {
     if (!item) return 0;
     var parts = item.parts && item.parts.length ? item.parts
@@ -1434,19 +1434,22 @@
     return true;
   };
   // Perform one AI action if the game is waiting on an AI seat. Returns true if acted.
-  function stepAI(game) {
+  // eligibleSeat(seat) 可選：打完停頓還沒完的座位先跳過。
+  function stepAI(game, eligibleSeat) {
     if (game.phase === 'claim' || game.phase === 'robkong') {
       var seats = Object.keys(game.claimOptions).map(Number);
       for (var i = 0; i < seats.length; i++) {
         var s = seats[i];
-        if (isAutoSeat(game, s) && !game.claimResponses[s]) {
+        if (isAutoSeat(game, s) && !game.claimResponses[s] &&
+            (!eligibleSeat || eligibleSeat(s))) {
           game.respondClaim(s, aiClaimResponse(game, s));
           return true;
         }
       }
       return false;
     }
-    if (game.phase === 'discard' && isAutoSeat(game, game.current)) {
+    if (game.phase === 'discard' && isAutoSeat(game, game.current) &&
+        (!eligibleSeat || eligibleSeat(game.current))) {
       var seat = game.current, o = game.selfOptions(seat);
       if (game.testMode && seat !== game.testSeat) {
         // 胡牌測試：AI 正常打牌，但不自摸/槓搶先結束測試

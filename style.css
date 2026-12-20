@@ -2004,6 +2004,8 @@ html,body{overflow-x:clip}
 .announce-speed-btn.selected{background:linear-gradient(180deg,#b9f0dd,#35b58f);
   border:4px solid #17614f;box-shadow:0 4px 12px rgba(0,0,0,.35);color:#07372b}
 .announce-speed-btn.selected::after{content:' ✓';color:#b71c1c}
+.discard-pause-btn:disabled{opacity:1;cursor:not-allowed;filter:saturate(.72)}
+.discard-pause-btn:disabled.selected{box-shadow:inset 0 0 0 3px #fff3}
 .announce-speed-btn:active{transform:scale(.98)}
 @media (orientation:landscape) and (max-height:520px){
   .announce-style-btn{min-height:46px;font-size:1.08rem}
@@ -4108,4 +4110,54 @@ html,body{height:var(--app-h)}
   .pool-top[data-count="9"] .tile.sz-pool,.pool-top[data-count="10"] .tile.sz-pool,
   .pool-bottom[data-count="9"] .tile.sz-pool,.pool-bottom[data-count="10"] .tile.sz-pool{
     width:23px;height:32px;aspect-ratio:auto}
+}
+
+/* ===== 本批（20261219-58）：橫向棄牌動態大小＋語音列縮起 =====
+   主人確認示意圖後實作。棄牌每家依自己張數由 app.js 重算
+   --pool-tile-w/--pool-max-w：左右家一排最多 8 張，張數少時
+   盡量放大（844×390 約 3 張 47×64、5 張 41×56、8 張 30×41），
+   9～16 張第二排維持基本尺寸，17～24 張第三排才縮（24 張約
+   21×29 完整不截）；對家/自己門前寬不限制 8 張，一排擺更長
+   （9/16 張約 31.9×43.6、24 張約 21×29 一排）。
+   語音列橫向平常縮成一顆狀態小牌貼齊牌桌左上角內側（距金邊
+   約 6px，不再加 safe-area 二次偏移），點開才往右展開按鈕。
+   本段所有版面規則嚴格限制在 landscape 媒體條件內；直向棄牌、
+   直向語音列、手牌與門前牌完全維持原行為。 */
+.voice-actions{display:contents}
+.voice-toggle{font-family:inherit;cursor:pointer}
+@media (orientation:landscape){
+  #field .pool{gap:1px;max-height:none;overflow:visible}
+  #field .pool[data-count][data-density] .tile.sz-pool{
+    width:var(--pool-tile-w,30px);height:auto;aspect-ratio:30/41;
+    font-size:calc(var(--pool-tile-w,30px)*0.42)}
+  #field .pool-left,#field .pool-right{
+    max-width:var(--pool-max-w,252px)}
+  #field .pool-top,#field .pool-bottom{
+    max-width:var(--pool-max-w,100%)}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #voice-bar-game{top:12px;left:12px;right:auto}
+  #voice-bar-game.voice-collapsed .voice-actions{display:none}
+  #voice-bar-game.voice-expanded .voice-actions{
+    display:flex;align-items:center;gap:4px;flex:none;white-space:nowrap}
+  #voice-bar-game .voice-toggle{flex:none;white-space:nowrap}
+  #game:has(#voice-bar-game.voice-collapsed) .opp-bar,
+  #game:has(#voice-bar-game.voice-expanded) .opp-bar{padding-left:118px}
+  #game:has(#voice-bar-game.voice-collapsed) .opp-bar .tile.sz-meld{
+    width:19px;height:27px}
+  #game:has(#voice-bar-game.voice-collapsed) .opp-bar .tile-back{
+    width:9px;height:13px}
+  #topbar #kick-spectator-bar.has-kick{top:50px;left:12px}
+  #spectator-bar{top:50px;left:12px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #voice-bar-game{top:10px;left:10px}
+  #game:has(#voice-bar-game.voice-collapsed) .opp-bar,
+  #game:has(#voice-bar-game.voice-expanded) .opp-bar{padding-left:104px}
+  #game:has(#voice-bar-game.voice-collapsed) .opp-bar .tile.sz-meld{
+    width:15px;height:21px}
+  #game:has(#voice-bar-game.voice-collapsed) .opp-bar .tile-back{
+    width:7px;height:10px}
+  #topbar #kick-spectator-bar.has-kick{top:44px;left:10px}
+  #spectator-bar{top:44px;left:10px}
 }
