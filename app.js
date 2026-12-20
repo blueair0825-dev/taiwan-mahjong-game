@@ -2594,6 +2594,10 @@
         return tileHTML(t, 'sz-pool' + (isLast ? ' last' : ''));
       }).join(''));
     });
+    // 左右家任一家棄牌進第二排（9 張起）就標記牌桌中央，
+    // CSS 據此把上下家大牌面先縮小，避免中央重疊（20261219-56 續）
+    $('field').dataset.sideSecondRow =
+      (v.players[left].discards.length >= 9 || v.players[right].discards.length >= 9) ? '1' : '0';
     var ld = $('last-discard');
     if (v.lastDiscard && (v.phase === 'claim')) {
       ld.classList.remove('hidden');
@@ -6833,7 +6837,7 @@
         demo === 'ainames' || demo === 'ainamesportrait' ||
         demo === 'handsort' || demo === 'handsortportrait' ||
         demo === 'spectakehuman' || demo === 'spectakeai' || demo === 'ownmelds5' || demo === 'convertai' ||
-        demo === 'layout54pools20') {
+        demo === 'layout54pools20' || demo === 'layout56pools15' || demo === 'layout56pools5') {
       // -45 版面示意：三家各 3 組吃碰、棄牌 8/9/10 張（主人規定示意圖標準）
       if (demo === 'ainames' || demo === 'ainamesportrait') {
         g.players[2].name = '妹妹'; g.players[2].isAI = true; g.players[2].avatar = 'sister';
@@ -6856,11 +6860,13 @@
       g.players[3].hand = [2, 5, 8, 12, 17, 22, 26];
       g.players[3].discards = [2, 11, 20, 4, 15, 24, 29, 3];
       g.players[0].discards = [0, 9, 18, 5, 13, 21, 27, 8, 16];
-      if (demo === 'layout54pools20') {
-        // 橫向棄牌放大縮小示意：三家各 3 組吃碰、四家各 20 張棄牌自動縮小完整顯示
+      if (demo === 'layout54pools20' || demo === 'layout56pools15' || demo === 'layout56pools5') {
+        // 橫向棄牌示意：三家各 3 組吃碰、四家各 20／15 張棄牌，
+        // 左右家一排 8～9 張再換下一排、完整顯示不被截（20261219-56）
+        var poolN = demo === 'layout56pools15' ? 15 : (demo === 'layout56pools5' ? 5 : 20);
         g.players.forEach(function (p, seat) {
           p.discards = [];
-          for (var di = 0; di < 20; di++) p.discards.push((seat * 7 + di * 3) % 34);
+          for (var di = 0; di < poolN; di++) p.discards.push((seat * 7 + di * 3) % 34);
         });
       }
       if (demo === 'handsort' || demo === 'handsortportrait') {

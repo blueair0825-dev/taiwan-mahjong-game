@@ -3992,3 +3992,120 @@ html,body{height:var(--app-h)}
   #game:has(#voice-bar-game .voice-listen) .opp-bar{padding-left:356px}
   #game:has(#voice-bar-game .voice-unblock) .opp-bar{padding-left:356px}
 }
+
+/* ===== 本批（20261219-56）：橫向左右棄牌一排 8～9 張再換下一排 =====
+   舊上限 168px 把左右棄牌區卡住：30px 牌一排只排 5 張、25px 只排
+   6 張，右邊明明還有約 3 張牌的空間。放寬上限到牌桌中央實際可用
+   寬度：10 張內一排 8 張、11～15 張一排 9 張（15 張＝9＋6）、
+   16 張以上一排 9 張（20 張＝9＋9＋2）。矮橫向與瀏海安全區下
+   中央變窄時牌面跟著略縮（--pool-avail 扣左右邊距/安全區、左右家
+   欄位與中央徽章），仍維持一排 8～9 張，不衝進左右家欄位。
+   左右池 overflow 改 visible、不限高，排與排之間整張完整露出，
+   不被池子邊界截掉。上下家棄牌維持原本一排排完，直向不變。 */
+@media (orientation:landscape) and (max-height:520px){
+  #field{--pool-avail:calc((100vw - var(--app-pad-l) - var(--app-pad-r) - 332px)/2)}
+  .tile.sz-pool{width:min(30px,calc((var(--pool-avail) - 10.5px)/8.7),calc((100vh - 250px)*0.1829));
+    height:auto;aspect-ratio:30/41}
+  .pool[data-density="many"] .tile.sz-pool{
+    width:min(25px,calc((var(--pool-avail) - 12px)/9));height:auto;aspect-ratio:25/34}
+  .pool[data-density="xmany"] .tile.sz-pool{
+    width:min(21px,calc((var(--pool-avail) - 12px)/9));height:auto;aspect-ratio:21/29}
+  .pool-left{margin-right:4px}
+  .pool-right{margin-left:4px}
+  .pool-left,.pool-right{max-width:min(252px,calc(var(--pool-avail) - 16px),100%);max-height:none;overflow:visible;gap:1px}
+  .pool-left[data-density="many"],.pool-right[data-density="many"]{
+    max-width:min(252px,100%)}
+  .pool-left[data-density="xmany"],.pool-right[data-density="xmany"]{
+    max-width:min(201px,100%)}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .tile.sz-pool{width:min(26px,calc((var(--pool-avail) - 10.5px)/8.7),calc((100vh - 250px)*0.1805));
+    aspect-ratio:26/36}
+  .pool[data-density="many"] .tile.sz-pool{
+    width:min(22px,calc((var(--pool-avail) - 12px)/9));height:auto;aspect-ratio:22/30}
+  .pool[data-density="xmany"] .tile.sz-pool{
+    width:min(18px,calc((var(--pool-avail) - 12px)/9));height:auto;aspect-ratio:18/25}
+  .pool-left,.pool-right{max-width:min(219px,calc(var(--pool-avail) - 16px),100%)}
+  .pool-left[data-density="many"],.pool-right[data-density="many"]{
+    max-width:min(206px,calc(var(--pool-avail) - 4px),100%)}
+  .pool-left[data-density="xmany"],.pool-right[data-density="xmany"]{
+    max-width:min(174px,100%)}
+}
+/* 電腦橫向（高度 >520）：左右棄牌同樣一排 8～9 張 */
+@media (orientation:landscape) and (min-height:521px){
+  .pool-left,.pool-right{max-width:min(195px,100%);max-height:none;overflow:visible}
+  .pool-left[data-density="many"],.pool-right[data-density="many"]{
+    max-width:min(165px,100%)}
+  .pool-left[data-density="xmany"],.pool-right[data-density="xmany"]{
+    max-width:min(147px,100%)}
+}
+
+/* ===== 本批（20261219-56 續）：橫向棄牌只有第一排時放大、進第二排縮小 =====
+   主人看 5 張 vs 15 張對照後指出：只有第一排時牌面可以再放大一點。
+   左右家一排最多 8 張：8 張內（只有第一排，density=normal 且非 9/10 張）
+   用大牌面（844×390 為 30×41，示意圖定版尺寸），第 9 張進第二排起
+   回到 -56 的縮小尺寸（844×390 約 25.6×35），11～15 張 25×34、
+   16 張以上 21×29 不變。上下家一排排完：10 張內（density=normal）
+   同樣放大，11 張起依密度縮小。矮橫向／安全區下大牌面跟著可用寬度
+   縮，但仍明顯大於第二排尺寸；一排 8 張完整排下、不衝進左右家欄位。
+   直向不變。 */
+@media (orientation:landscape) and (max-height:520px){
+  .pool-left[data-density="normal"]:not([data-count="9"]):not([data-count="10"]) .tile.sz-pool,
+  .pool-right[data-density="normal"]:not([data-count="9"]):not([data-count="10"]) .tile.sz-pool,
+  .pool-top[data-density="normal"] .tile.sz-pool,
+  .pool-bottom[data-density="normal"] .tile.sz-pool{
+    width:min(30px,calc((var(--pool-avail) - 7px)/8));height:auto;aspect-ratio:30/41}
+  .pool-left[data-density="normal"]:not([data-count="9"]):not([data-count="10"]),
+  .pool-right[data-density="normal"]:not([data-count="9"]):not([data-count="10"]){
+    max-width:min(252px,calc(var(--pool-avail) + 4px),100%)}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .pool-left[data-density="normal"]:not([data-count="9"]):not([data-count="10"]) .tile.sz-pool,
+  .pool-right[data-density="normal"]:not([data-count="9"]):not([data-count="10"]) .tile.sz-pool,
+  .pool-top[data-density="normal"] .tile.sz-pool,
+  .pool-bottom[data-density="normal"] .tile.sz-pool{
+    width:min(26px,calc((var(--pool-avail) - 7px)/8));aspect-ratio:26/36}
+}
+/* 電腦橫向（高度 >520）：只有第一排時 23×32 放大到 27×37，
+   左右家 9 張起進第二排回到 23×32，上下家 11 張起依密度縮小。 */
+@media (orientation:landscape) and (min-height:521px){
+  .pool-left[data-density="normal"]:not([data-count="9"]):not([data-count="10"]) .tile.sz-pool,
+  .pool-right[data-density="normal"]:not([data-count="9"]):not([data-count="10"]) .tile.sz-pool,
+  .pool-top[data-density="normal"] .tile.sz-pool,
+  .pool-bottom[data-density="normal"] .tile.sz-pool{
+    width:min(27px,calc((100vw - 620px)/8));height:auto;aspect-ratio:27/37}
+  .pool-left[data-density="normal"]:not([data-count="9"]):not([data-count="10"]),
+  .pool-right[data-density="normal"]:not([data-count="9"]):not([data-count="10"]){
+    max-width:min(230px,100%)}
+}
+/* -56 續修正：左右家已進第二排時（app.js 在 #field 標記
+   data-side-second-row=1），上下家大牌面先縮回第二排尺寸，
+   避免上下大牌（41 高）＋左右兩排（約 71 高）擠爆牌桌中央互相重疊
+   （8/9/10 張混合正是進第二排的過渡時刻，真局四家張數差最多 1 張）。
+   左右家 9～10 張池寬上限改為剛好 8 張牌寬，寬矮橫向（844×360）
+   也不會 10 張擠成一排，維持一排 8 張再換下一排。 */
+@media (orientation:landscape) and (max-height:520px){
+  .pool-left[data-count="9"],.pool-left[data-count="10"],
+  .pool-right[data-count="9"],.pool-right[data-count="10"]{
+    max-width:calc(min(30px,calc((var(--pool-avail) - 10.5px)/8.7),calc((100vh - 250px)*0.1829))*8 + 7px)}
+  #field[data-side-second-row="1"] .pool-top[data-density="normal"] .tile.sz-pool,
+  #field[data-side-second-row="1"] .pool-bottom[data-density="normal"] .tile.sz-pool{
+    width:min(30px,calc((var(--pool-avail) - 10.5px)/8.7),calc((100vh - 250px)*0.1829));
+    height:auto;aspect-ratio:30/41}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .pool-left[data-count="9"],.pool-left[data-count="10"],
+  .pool-right[data-count="9"],.pool-right[data-count="10"]{
+    max-width:calc(min(26px,calc((var(--pool-avail) - 10.5px)/8.7),calc((100vh - 250px)*0.1805))*8 + 7px)}
+  #field[data-side-second-row="1"] .pool-top[data-density="normal"] .tile.sz-pool,
+  #field[data-side-second-row="1"] .pool-bottom[data-density="normal"] .tile.sz-pool{
+    width:min(26px,calc((var(--pool-avail) - 10.5px)/8.7),calc((100vh - 250px)*0.1805));
+    aspect-ratio:26/36}
+}
+/* 電腦橫向上下家 9～10 張維持 23×32（中央徽章大，避免大牌面壓到徽章），
+   8 張內才放大到 27×37。 */
+@media (orientation:landscape) and (min-height:521px){
+  .pool-top[data-count="9"] .tile.sz-pool,.pool-top[data-count="10"] .tile.sz-pool,
+  .pool-bottom[data-count="9"] .tile.sz-pool,.pool-bottom[data-count="10"] .tile.sz-pool{
+    width:23px;height:32px;aspect-ratio:auto}
+}
