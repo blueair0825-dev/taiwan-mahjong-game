@@ -2022,15 +2022,28 @@
     } else ld.classList.add('hidden');
     // status
     var status = '';
+    var statusIncludesEvent = false; // 狀態本身已寫誰打了什麼牌，就不要再疊 lastEvent
     if (v.phase === 'over' && v.settlement) status = v.settlement.type === 'draw' ? '流局了，莊家連莊' :
       esc(v.players[v.settlement.winner].name) + (v.settlement.selfDraw ? ' 自摸！' : ' 胡牌！');
     else if (v.phase === 'matchOver') status = '比賽結束，看看誰是歡樂麻將王';
     else if (state.myAutoplay && (v.phase === 'discard' || v.phase === 'claim' || v.phase === 'robkong'))
       status = '電腦代打中，按「取消代打」接手';
-    else if (v.claimOptions) status = state.spectator
-      ? '有人打出 <span class="hl">' + MJ.tileName(v.claimTile) + '</span>，等' +
-        esc(v.players[state.mySeat].name) + '決定要不要…'
-      : '有人打出 <span class="hl">' + MJ.tileName(v.claimTile) + '</span>，你要嗎？';
+    else if (v.claimOptions) {
+      // 狀態列只寫一次：誰打了什麼牌，你要嗎？（不要再疊「有人打出…」重複）
+      var claimFrom = v.phase === 'robkong'
+        ? (v.lastEvent && v.lastEvent.seat != null ? v.lastEvent.seat : null)
+        : (v.lastDiscard ? v.lastDiscard.from : null);
+      var claimWho = claimFrom != null && v.players[claimFrom]
+        ? esc(v.players[claimFrom].name) : '有人';
+      var claimVerb = v.phase === 'robkong' ? ' 加槓 ' : ' 打了';
+      var claimTileHtml = v.claimTile != null
+        ? '<span class="hl">' + MJ.tileName(v.claimTile) + '</span>' : '一張牌';
+      status = state.spectator
+        ? claimWho + claimVerb + claimTileHtml + '，等' +
+          esc(v.players[state.mySeat].name) + '決定要不要…'
+        : claimWho + claimVerb + claimTileHtml + '，你要嗎？';
+      statusIncludesEvent = true;
+    }
     else if (state.pendingAction && state.mode === 'guest' && !state.spectator)
       status = '已經送出去了，等大家決定要不要…';
     else if (v.myTurn) status = state.spectator
@@ -2041,7 +2054,8 @@
         : '輪到你了，點牌按 <span class="status-discard-box">打出這張</span>');
     else if (v.phase === 'claim' || v.phase === 'robkong') status = '等大家決定要不要…';
     else status = '輪到 ' + esc(v.players[v.current].name) + ' 出牌';
-    if (v.lastEvent && v.lastEvent.text && v.phase !== 'over' && !(v.myTurn && !state.spectator)) {
+    if (v.lastEvent && v.lastEvent.text && v.phase !== 'over' && !statusIncludesEvent &&
+        !(v.myTurn && !state.spectator)) {
       // 牌名金字再放大，老人家一眼看清「XXX 打了什麼牌」
       var evText = v.lastEvent.text, evTile = v.lastEvent.tile;
       var evName = (evTile != null) ? MJ.tileName(evTile) : '';
