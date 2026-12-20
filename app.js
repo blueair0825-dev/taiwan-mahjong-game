@@ -533,21 +533,21 @@
       // （112–288Hz，手機聽得清楚），音量大幅提高並經壓縮器防破音；
       // 瞇牌期間背景音樂先壓低，心跳不被音樂蓋住。
       var beats = [
-        { at: 0.00, gap: 0.15, vol: 0.72, freq: 56 },
-        { at: 0.48, gap: 0.14, vol: 0.84, freq: 58 },
-        { at: 0.90, gap: 0.13, vol: 0.96, freq: 60 },
-        { at: 1.26, gap: 0.12, vol: 1.08, freq: 63 },
-        { at: 1.56, gap: 0.11, vol: 1.20, freq: 66 },
-        { at: 1.82, gap: 0.10, vol: 1.32, freq: 68 },
-        { at: 2.04, gap: 0.10, vol: 1.44, freq: 70 },
-        { at: 2.22, gap: 0.09, vol: 1.56, freq: 72 }
+        { at: 0.00, gap: 0.15, vol: 0.90, freq: 56 },
+        { at: 0.48, gap: 0.14, vol: 1.05, freq: 58 },
+        { at: 0.90, gap: 0.13, vol: 1.20, freq: 60 },
+        { at: 1.26, gap: 0.12, vol: 1.35, freq: 63 },
+        { at: 1.56, gap: 0.11, vol: 1.50, freq: 66 },
+        { at: 1.82, gap: 0.10, vol: 1.65, freq: 68 },
+        { at: 2.04, gap: 0.10, vol: 1.80, freq: 70 },
+        { at: 2.22, gap: 0.09, vol: 1.95, freq: 72 }
       ];
       if (!heartbeatBus) {
         var comp = AC.createDynamicsCompressor();
-        comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 8;
-        comp.attack.value = 0.003; comp.release.value = 0.18;
+        comp.threshold.value = -13; comp.knee.value = 15; comp.ratio.value = 5;
+        comp.attack.value = 0.003; comp.release.value = 0.22;
         comp.connect(masterGain);
-        heartbeatBus = AC.createGain(); heartbeatBus.gain.value = 1.0;
+        heartbeatBus = AC.createGain(); heartbeatBus.gain.value = 1.45;
         heartbeatBus.connect(comp);
       }
       if (musicGain) {
@@ -563,7 +563,7 @@
         [[0, 1, 1], [b.gap, 0.72, 1.18]].forEach(function (hit) {
           var at = t + b.at + hit[0];
           // 基音＋泛音：[倍頻, 相對音量]，泛音讓手機喇叭也聽得清楚
-          [[1, 1], [2, 0.62], [3, 0.34], [4, 0.16]].forEach(function (part) {
+          [[1, 1], [2, 0.80], [3, 0.50], [4, 0.24]].forEach(function (part) {
             var o = AC.createOscillator(), g = AC.createGain();
             o.type = 'sine';
             o.frequency.setValueAtTime(b.freq * hit[2] * part[0], at);
