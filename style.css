@@ -14,11 +14,11 @@ body{
     radial-gradient(circle at 88% 14%, #d9f2e6 0 110px, transparent 111px),
     radial-gradient(circle at 80% 92%, #ffe9d6 0 120px, transparent 121px),
     linear-gradient(180deg,#fff6e9,#ffeef2 60%,#eaf7f0);
-  height:100vh;height:100dvh;overflow:hidden;
+  height:100vh;height:var(--app-h,100dvh);overflow:hidden;
 }
 button{font-family:inherit;cursor:pointer;border:none}
 input,select{font-family:inherit}
-#app{height:100vh;height:100dvh;display:flex;flex-direction:column;max-width:1180px;margin:0 auto;padding:6px 8px calc(6px + env(safe-area-inset-bottom));}
+#app{height:100vh;height:var(--app-h,100dvh);display:flex;flex-direction:column;max-width:1180px;margin:0 auto;padding:6px 8px calc(6px + env(safe-area-inset-bottom));}
 .hidden{display:none!important}
 
 /* ---------- generic cute buttons ---------- */
@@ -584,18 +584,18 @@ h1.title .t2{color:#ff7043}
 .nameplate{max-width:100%}
 .nameplate>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* 手牌：寬度同時受視窗寬與高限制，牌桌永遠留得下 */
-#hand{--tw:min(46px,calc((100vw - 48px)/9),max(24px,calc((100vh - 470px)*.36)),max(24px,calc((100dvh - 470px)*.36)));
+#hand{--tw:min(46px,calc((100vw - 48px)/9),max(24px,calc((100vh - 470px)*.36)),max(24px,calc((var(--app-h,100dvh) - 470px)*.36)));
   grid-template-columns:repeat(9,var(--tw));justify-content:center}
 .tile.sz-hand{font-size:clamp(14px,calc(var(--tw)*.52),26px)}
 @media (min-width:700px){
-  #hand{--tw:min(54px,calc((100vw - 80px)/17),max(26px,calc((100vh - 330px)*.72)),max(26px,calc((100dvh - 330px)*.72)));
+  #hand{--tw:min(54px,calc((100vw - 80px)/17),max(26px,calc((100vh - 330px)*.72)),max(26px,calc((var(--app-h,100dvh) - 330px)*.72)));
     grid-template-columns:repeat(17,var(--tw))}
 }
 @media (min-width:900px){#table{max-height:none}}
 @media (orientation:landscape) and (max-height:520px){
   /* 覆寫桌面 width:100%，手牌不鑽進右側聊天欄底下 */
   #hand{width:auto;max-width:none;margin-left:0;
-    --tw:min(54px,calc((100vw - 196px)/17),max(26px,calc((100vh - 292px)*.72)),max(26px,calc((100dvh - 292px)*.72)));
+    --tw:min(54px,calc((100vw - 196px)/17),max(26px,calc((100vh - 292px)*.72)),max(26px,calc((var(--app-h,100dvh) - 292px)*.72)));
     grid-template-columns:repeat(17,var(--tw));justify-content:start}
   /* 小橫向主畫面：卡片不被裁切，一屏放得下 */
   #home{justify-content:center;overflow-y:auto}
@@ -695,7 +695,7 @@ h1.title .t2{color:#ff7043}
   to{box-shadow:0 6px 16px rgba(0,0,0,.45),0 0 18px rgba(239,83,80,1)}}
 /* 聊天浮窗：右上滑出，高度避開手牌操作區 */
 #chat-panel{left:auto;right:10px;top:92px;bottom:auto;width:min(360px,92vw);
-  max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px);
+  max-height:calc(100vh - 250px);max-height:calc(var(--app-h,100dvh) - 250px);
   border-radius:20px;border:3px solid #d4a017;
   transform:translateX(calc(100% + 24px));visibility:hidden;
   transition:transform .25s,visibility 0s .25s}
@@ -712,11 +712,11 @@ h1.title .t2{color:#ff7043}
 @media (orientation:landscape) and (max-height:520px){
   /* 手牌全寬：17 張全露，不再預留右側聊天欄 */
   #hand{margin-right:0;justify-content:center;
-    --tw:min(54px,calc((100vw - 96px)/17),max(26px,calc((100vh - 310px)*.66)),max(26px,calc((100dvh - 310px)*.66)))}
+    --tw:min(54px,calc((100vw - 96px)/17),max(26px,calc((100vh - 310px)*.66)),max(26px,calc((var(--app-h,100dvh) - 310px)*.66)))}
   /* 浮動鈕放在右側操作欄下方、手牌上方，不擋手牌與操作鈕 */
   #btn-float-chat{top:auto;bottom:82px;right:10px;width:104px;padding:8px 0}
   #chat-panel{top:44px;right:128px;width:min(340px,54vw);
-    max-height:calc(100vh - 128px);max-height:calc(100dvh - 128px)}
+    max-height:calc(100vh - 128px);max-height:calc(var(--app-h,100dvh) - 128px)}
   .bubble-top{top:4px;left:59%}
   .bubble-right{right:70px;top:11%}
   .bubble-left{left:70px;top:11%}
@@ -724,7 +724,7 @@ h1.title .t2{color:#ff7043}
 }
 @media (orientation:portrait) and (max-width:600px){
   #btn-float-chat{top:46px;right:8px;padding:7px 15px;font-size:.88rem}
-  #chat-panel{top:88px;right:8px;max-height:calc(100vh - 300px);max-height:calc(100dvh - 300px)}
+  #chat-panel{top:88px;right:8px;max-height:calc(100vh - 300px);max-height:calc(var(--app-h,100dvh) - 300px)}
   .bubble-top{top:4px;left:58%}
   .bubble-right{right:62px;top:11%}
   .bubble-left{left:62px;top:11%}
@@ -757,7 +757,7 @@ h1.title .t2{color:#ff7043}
 [data-info-seat]:active{filter:brightness(1.18)}
 #field{cursor:pointer}
 #player-info{position:fixed;z-index:65;left:50%;transform:translateX(-50%);
-  top:44px;width:min(720px,97vw);max-height:calc(100vh - 190px);max-height:calc(100dvh - 190px);
+  top:44px;width:min(720px,97vw);max-height:calc(100vh - 190px);max-height:calc(var(--app-h,100dvh) - 190px);
   display:flex;flex-direction:column;
   background:linear-gradient(180deg,#fff8e6,#ffe9c4);color:#3d2408;
   border:4px solid #d4a017;border-radius:22px;
@@ -805,7 +805,7 @@ h1.title .t2{color:#ff7043}
 @media (orientation:landscape) and (max-height:520px){
   /* 右側留操作欄，底部留手牌；面板大但不擋操作 */
   #player-info{left:calc(50% - 62px);top:40px;width:min(660px,calc(100vw - 140px));
-    max-height:calc(100vh - 118px);max-height:calc(100dvh - 118px);padding:9px 14px 6px}
+    max-height:calc(100vh - 118px);max-height:calc(var(--app-h,100dvh) - 118px);padding:9px 14px 6px}
   #player-info-title{font-size:1.3rem}
   #btn-close-player-info{font-size:1.05rem;padding:10px 22px}
   .tile.sz-info{width:38px;height:53px;font-size:20px}
@@ -817,16 +817,16 @@ h1.title .t2{color:#ff7043}
   #player-info-hint{display:none}
 }
 @media (orientation:portrait) and (max-width:600px){
-  #player-info{top:42px;max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px)}
+  #player-info{top:42px;max-height:calc(100vh - 250px);max-height:calc(var(--app-h,100dvh) - 250px)}
   #player-info-title{font-size:1.25rem}
   #btn-player-info-all{font-size:.95rem;padding:10px 12px}
   #btn-close-player-info{font-size:1.05rem;padding:11px 20px}
   .tile.sz-info{width:38px;height:53px;font-size:20px}
   .tile-back.info-back{width:38px;height:53px}
 }
-#player-info{max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px)}
+#player-info{max-height:calc(100vh - 150px);max-height:calc(var(--app-h,100dvh) - 150px)}
 @media (orientation:landscape) and (max-height:520px){
-  #player-info{max-height:calc(100vh - 118px);max-height:calc(100dvh - 118px)}
+  #player-info{max-height:calc(100vh - 118px);max-height:calc(var(--app-h,100dvh) - 118px)}
   #player-info-hint{display:block;font-size:.82rem;margin:2px 0 0}
   .info-player{padding:4px 2px 10px}
   .info-player-head{padding:4px 12px}
@@ -835,7 +835,7 @@ h1.title .t2{color:#ff7043}
   .info-meld{gap:2px}
 }
 @media (orientation:portrait) and (max-width:600px){
-  #player-info{max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px)}
+  #player-info{max-height:calc(100vh - 250px);max-height:calc(var(--app-h,100dvh) - 250px)}
 }
 
 /* ===== 操作按鈕不被浮動聊天鈕擋住（20261219-4） =====
@@ -2008,7 +2008,7 @@ html,body{overflow-x:clip}
 @media (orientation:landscape) and (max-height:520px){
   .announce-style-btn{min-height:46px;font-size:1.08rem}
   .announce-style-btn span{font-size:.9rem}
-  #game-menu{max-height:calc(100dvh - 44px);overflow-y:auto}
+  #game-menu{max-height:calc(var(--app-h,100dvh) - 44px);overflow-y:auto}
 }
 @media (orientation:landscape) and (max-height:520px){
   #game-menu{width:min(348px,60vw);gap:5px;padding:8px}
@@ -2232,7 +2232,7 @@ html,body{overflow-x:clip}
 
 /* ===== 本批（20261219-39）：播報開關順序／選單底部固定／大廳拆鈕 ===== */
 /* 選單矮手機：整體封頂在畫面內，中間可捲，離開牌局固定底部 */
-#game-menu{max-height:calc(100dvh - 48px)}
+#game-menu{max-height:calc(var(--app-h,100dvh) - 48px)}
 .game-menu-scroll{display:flex;flex-direction:column;gap:7px;overflow-y:auto;
   min-height:0;-webkit-overflow-scrolling:touch;padding-right:2px}
 #game-menu .game-menu-exit{flex:none}
@@ -2244,7 +2244,7 @@ html,body{overflow-x:clip}
   .announce-speed-btn{min-height:48px;font-size:1.05rem}
 }
 @media (orientation:landscape) and (max-height:520px){
-  #game-menu{max-height:calc(100dvh - 42px)}
+  #game-menu{max-height:calc(var(--app-h,100dvh) - 42px)}
   .game-menu-scroll{gap:5px}
 }
 /* 大廳：單人／房號兩顆大按鈕，打字聊天縮小（家人少用） */
@@ -2266,7 +2266,7 @@ html,body{overflow-x:clip}
 #hall-menu{position:absolute;top:58px;right:12px;z-index:72;width:min(300px,86vw);
   display:flex;flex-direction:column;gap:7px;padding:12px;border-radius:18px;
   background:linear-gradient(180deg,#fff8e6,#ffe9b8);border:3px solid #b97f16;
-  box-shadow:0 14px 34px rgba(0,0,0,.55);max-height:calc(100dvh - 80px)}
+  box-shadow:0 14px 34px rgba(0,0,0,.55);max-height:calc(var(--app-h,100dvh) - 80px)}
 #hall-menu.hidden{display:none}
 /* 單人遊玩：跟開新房間同寬同高同圓角同字級，只換藍色；只留文字、無圖案影子 */
 .btn-hall-single{width:100%;padding:16px;font-size:1.25rem;text-shadow:none}
@@ -2276,7 +2276,7 @@ html,body{overflow-x:clip}
 .hall-test-small{align-self:center;padding:4px 14px;font-size:.82rem;opacity:.85;text-shadow:none}
 @media (orientation:landscape) and (max-height:520px){
   #btn-hall-menu{font-size:.95rem;padding:6px 14px}
-  #hall-menu{top:46px;width:min(348px,60vw);gap:5px;padding:8px;max-height:calc(100dvh - 56px)}
+  #hall-menu{top:46px;width:min(348px,60vw);gap:5px;padding:8px;max-height:calc(var(--app-h,100dvh) - 56px)}
   .btn-hall-single{padding:12px;font-size:1.1rem}
   .hall-small-btn{padding:4px 12px;font-size:.82rem}
   .hall-test-small{padding:3px 12px;font-size:.78rem}
@@ -2506,11 +2506,12 @@ html,body{overflow-x:clip}
   #topbar>*{display:none!important}
   #topbar #btn-game-menu{display:block!important;position:absolute;top:8px;right:10px;
     pointer-events:auto;padding:8px 20px;font-size:1.05rem;z-index:66}
-  #game-menu{top:54px;right:10px;max-height:calc(100dvh - 60px)}
+  #game-menu{top:54px;right:10px;max-height:calc(var(--app-h,100dvh) - 60px)}
   #chat-panel{top:54px}
   /* 觀戰提醒疊在牌桌上方，不擠牌桌高度 */
-  #spectator-bar{position:absolute;top:10px;left:262px;z-index:63;
-    max-width:calc(100vw - 392px)}
+  /* 20261219-54：左移避開左上角三顆語音鈕（約 300px 寬），提示字不被壓住 */
+  #spectator-bar{position:absolute;top:10px;left:318px;z-index:63;
+    max-width:calc(100vw - 448px)}
   /* 牌桌往上移、變大 */
   #table{margin-right:0;padding:4px 8px;gap:1px}
   .opp-bar{min-height:36px;padding-left:6px;padding-right:112px;gap:6px}
@@ -2642,7 +2643,7 @@ html,body{overflow-x:clip}
 }
 @media (orientation:landscape) and (max-height:380px){
   #topbar #btn-game-menu{top:6px;padding:6px 16px;font-size:.98rem}
-  #game-menu{top:48px;max-height:calc(100dvh - 54px)}
+  #game-menu{top:48px;max-height:calc(var(--app-h,100dvh) - 54px)}
   .opp-bar{min-height:32px}
   .opp-bar .avatar{width:30px;height:30px}
   #mid-row{grid-template-columns:98px minmax(0,1fr) 98px}
@@ -2821,8 +2822,8 @@ html,body{overflow-x:clip}
    11 張以上 many、16 張以上 xmany 自動縮小，仍可捲動看完。 */
 #player-info{left:50%;top:6px;transform:translateX(-50%);
   width:min(1120px,calc(100vw - 12px));
-  height:calc(100vh - 12px);height:calc(100dvh - 12px);
-  max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px);
+  height:calc(100vh - 12px);height:calc(var(--app-h,100dvh) - 12px);
+  max-height:calc(100vh - 12px);max-height:calc(var(--app-h,100dvh) - 12px);
   padding:12px 16px 10px}
 #btn-player-info-all.hidden{display:none}
 #player-info-body{flex:1}
@@ -2842,8 +2843,8 @@ html,body{overflow-x:clip}
 #player-info[data-info-mode="player"] .info-sec-title{font-size:1.35rem;margin:18px 0 10px}
 @media (orientation:landscape) and (max-height:520px){
   #player-info{left:50%;top:6px;width:calc(100vw - 12px);
-    height:calc(100vh - 12px);height:calc(100dvh - 12px);
-    max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px);padding:8px 14px 6px}
+    height:calc(100vh - 12px);height:calc(var(--app-h,100dvh) - 12px);
+    max-height:calc(100vh - 12px);max-height:calc(var(--app-h,100dvh) - 12px);padding:8px 14px 6px}
   #player-info-hint{display:block}
   .pool-grid{grid-template-columns:1fr 1fr;gap:4px 18px}
   .pool-player{padding:2px 2px 6px}
@@ -2864,8 +2865,8 @@ html,body{overflow-x:clip}
 }
 @media (orientation:portrait) and (max-width:700px){
   #player-info{top:6px;width:calc(100vw - 12px);
-    height:calc(100vh - 12px);height:calc(100dvh - 12px);
-    max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px);padding:10px 12px 8px}
+    height:calc(100vh - 12px);height:calc(var(--app-h,100dvh) - 12px);
+    max-height:calc(100vh - 12px);max-height:calc(var(--app-h,100dvh) - 12px);padding:10px 12px 8px}
   .tile.sz-info-pool{width:38px;height:53px;font-size:20px}
   #player-info-body[data-density="many"] .tile.sz-info-pool{width:32px;height:45px;font-size:17px}
   #player-info-body[data-density="xmany"] .tile.sz-info-pool{width:27px;height:38px;font-size:14px}
@@ -3048,7 +3049,7 @@ html,body{overflow-x:clip}
 }
 
 /* --- 大廳：卡片封頂、房間清單可捲，開新房間永遠看得到 --- */
-.hall-card{max-height:calc(100dvh - 16px)}
+.hall-card{max-height:calc(var(--app-h,100dvh) - 16px)}
 #hall-mahjong{min-height:0}
 .hall-rooms{overflow-y:auto;min-height:56px;-webkit-overflow-scrolling:touch}
 @media (orientation:portrait) and (max-width:700px){
@@ -3065,7 +3066,7 @@ html,body{overflow-x:clip}
     grid-template-columns:292px minmax(0,1fr);
     grid-template-rows:auto auto auto auto minmax(0,1fr);
     column-gap:14px;row-gap:5px;padding:8px 14px;align-items:start;
-    max-height:calc(100dvh - 8px)}
+    max-height:calc(var(--app-h,100dvh) - 8px)}
   .hall-head{grid-column:1/-1;grid-row:1}
   .hall-me{grid-column:1;grid-row:2;font-size:.92rem}
   .hall-card>.hall-section-title{grid-column:1;grid-row:3}
@@ -3108,7 +3109,7 @@ html,body{overflow-x:clip}
 /* 矮直向大廳壓縮：選遊戲與房間清單都一屏、開新房間看得到 */
 @media (orientation:portrait) and (max-height:700px){
   #hall{padding:4px 0}
-  .hall-card{gap:5px;padding:8px 12px;max-height:calc(100dvh - 8px)}
+  .hall-card{gap:5px;padding:8px 12px;max-height:calc(var(--app-h,100dvh) - 8px)}
   .hall-head h2{font-size:1.12rem}
   #btn-hall-profile{padding:5px 9px;font-size:.82rem}
   #btn-hall-menu{padding:5px 11px;font-size:.9rem}
@@ -3183,7 +3184,7 @@ html,body{overflow-x:clip}
   #hall-room-name{padding:6px 11px}
 }
 @media (orientation:portrait) and (max-height:700px){
-  .hall-card{max-height:calc(100dvh - 16px)}
+  .hall-card{max-height:calc(var(--app-h,100dvh) - 16px)}
 }
 
 @media (orientation:landscape) and (max-height:520px) and (max-width:800px){
@@ -3373,4 +3374,515 @@ html,body{overflow-x:clip}
   .hand-sort-name{font-size:1.05rem}
   .hand-sort-arrow{width:34px;height:34px;font-size:.95rem}
   .hand-sort-now{font-size:.92rem;margin-top:6px}
+}
+
+/* ===== 本批（20261219-54 續）：大廳語音下移／房間一次看完／直向門前右疊 =====
+   大廳麻將清單：語音區塊移到開新房間下面，單人與房間往上；房間不用捲軸，
+   直向兩欄、橫向一列（多間自動縮小格線），標題顯示幾間。
+   直向對局：自己門前牌固定最右邊每組一列往下疊（5 組＋花牌縮小），
+   頭像名字往下貼手牌；踢掉觀戰者移到畫面最上面，不佔操作列；
+   未選牌不再顯示「點一張手牌」佔位，牌桌往下延伸。
+   Chrome 高度用 visualViewport 校正 --app-h；版號強制白字。 */
+:root{--app-h:100dvh}
+html,body{height:var(--app-h)}
+#app{height:var(--app-h)}
+#entry{position:relative}
+.version-tag{color:#fff!important;opacity:1!important;background:rgba(0,0,0,.58);
+  font-size:1rem;font-weight:900;text-shadow:0 1px 2px #000}
+
+/* --- 踢掉觀戰者：畫面最上面 --- */
+#kick-spectator-bar{display:none;align-items:center;gap:6px;min-width:0;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#kick-spectator-bar::-webkit-scrollbar{display:none}
+#kick-spectator-bar.has-kick{display:flex;flex:0 1 auto}
+.kick-spec-btn{flex:none;border-radius:999px;padding:7px 14px;font-weight:900;
+  font-size:.92rem;color:#fff;background:linear-gradient(180deg,#e53935,#b71c1c);
+  border:2.5px solid #ffcdd2;box-shadow:0 3px 9px rgba(0,0,0,.35);white-space:nowrap;cursor:pointer}
+.kick-spec-btn:active{transform:scale(.96)}
+@media (orientation:portrait) and (max-width:700px){
+  #topbar:has(#kick-spectator-bar.has-kick) #round-info{display:none}
+  #topbar:has(#kick-spectator-bar.has-kick) .gtitle{font-size:.92rem}
+  #kick-spectator-bar{max-width:42vw}
+  .kick-spec-btn{padding:6px 11px;font-size:.86rem}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #topbar #kick-spectator-bar.has-kick{display:flex!important;position:absolute;
+    top:8px;left:322px;max-width:calc(100vw - 462px);z-index:66;pointer-events:auto}
+  .kick-spec-btn{padding:6px 12px;font-size:.86rem}
+}
+@media (orientation:landscape) and (max-height:520px) and (max-width:800px){
+  #topbar #kick-spectator-bar.has-kick{left:272px;max-width:calc(100vw - 412px)}
+}
+
+/* --- 大廳麻將清單：語音在開新房間下面、房間格線一次看完 --- */
+#hall-mahjong .hall-actions-note{display:none}
+#hall-mahjong .hall-note{display:none}
+#hall-mahjong .hall-rooms{overflow:visible;min-height:0;flex:none}
+.hall-room{flex-direction:column;align-items:stretch;justify-content:space-between}
+.hall-room-main{flex:none}
+.hall-room .btn{width:100%}
+.hall-room-btns{flex-direction:row;width:100%}
+.hall-room-btns .btn{flex:1 1 0;min-width:0}
+#hall-mahjong #voice-bar-hall{width:100%}
+@media (orientation:portrait) and (max-width:700px){
+  .hall-card[data-view="mahjong"]{gap:6px;padding:10px 12px}
+  .hall-card[data-view="mahjong"] .hall-people{gap:4px 12px}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:36px;height:36px}
+  #hall-mahjong{gap:7px}
+  #hall-mahjong .btn-hall-single{padding:11px;font-size:1.18rem}
+  #hall-mahjong .hall-rooms{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #hall-mahjong .hall-rooms[data-count="0"],#hall-mahjong .hall-rooms[data-count="1"]{grid-template-columns:1fr}
+  #hall-mahjong .hall-room{padding:9px 11px;gap:7px;min-height:118px}
+  #hall-mahjong .hall-room-name{font-size:1.12rem;line-height:1.2}
+  #hall-mahjong .hall-room-meta{font-size:.92rem;line-height:1.35;margin-top:3px}
+  #hall-mahjong .hall-room .btn{padding:10px 8px;font-size:1.02rem}
+  #hall-mahjong .hall-small-row{gap:8px}
+  #hall-mahjong .hall-room-name-label{font-size:.95rem}
+  #hall-mahjong{display:grid;grid-template-columns:minmax(0,1fr) 132px;column-gap:9px;align-content:start}
+  #hall-mahjong>*{grid-column:1/-1}
+  #hall-mahjong #hall-room-name{grid-column:1;padding:10px 12px;min-width:0}
+  #hall-mahjong .btn-create-room{grid-column:2;padding:11px 6px;font-size:1.12rem}
+  #hall-mahjong #voice-bar-hall{padding:8px 10px}
+  /* 5 間以上：格子與字縮小，仍一次看完不用捲 */
+  #hall-mahjong .hall-rooms[data-count="5"] .hall-room,
+  #hall-mahjong .hall-rooms[data-count="6"] .hall-room{min-height:88px;padding:7px 9px}
+  #hall-mahjong .hall-rooms[data-count="5"] .hall-room .btn,
+  #hall-mahjong .hall-rooms[data-count="6"] .hall-room .btn{padding:7px 6px;font-size:.95rem}
+  #hall-mahjong .hall-rooms[data-count="7"] .hall-room,
+  #hall-mahjong .hall-rooms[data-count="8"] .hall-room{min-height:72px;padding:6px 8px}
+  #hall-mahjong .hall-rooms[data-count="7"] .hall-room-name,
+  #hall-mahjong .hall-rooms[data-count="8"] .hall-room-name{font-size:.98rem}
+  #hall-mahjong .hall-rooms[data-count="7"] .hall-room-meta,
+  #hall-mahjong .hall-rooms[data-count="8"] .hall-room-meta{font-size:.82rem}
+  #hall-mahjong .hall-rooms[data-count="7"] .hall-room .btn,
+  #hall-mahjong .hall-rooms[data-count="8"] .hall-room .btn{padding:6px 5px;font-size:.9rem}
+}
+@media (orientation:portrait) and (max-height:700px){
+  .hall-card[data-view="mahjong"]{gap:4px;padding:7px 10px}
+  .hall-card[data-view="mahjong"] .hall-head h2{font-size:1.08rem}
+  .hall-card[data-view="mahjong"] .hall-me{font-size:.86rem}
+  .hall-card[data-view="mahjong"] .hall-section-title{font-size:.94rem;padding-top:3px}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:27px;height:27px}
+  .hall-card[data-view="mahjong"] .hall-person .hall-person-name{font-size:.88rem}
+  #hall-mahjong{gap:5px}
+  #hall-mahjong .btn-hall-single{padding:7px;font-size:1.08rem}
+  #hall-mahjong .hall-rooms{gap:6px}
+  #hall-mahjong .hall-room{min-height:82px;padding:6px 8px;gap:5px}
+  #hall-mahjong .hall-room-name{font-size:1rem}
+  #hall-mahjong .hall-room-meta{font-size:.84rem;line-height:1.25}
+  #hall-mahjong .hall-room .btn{padding:7px 6px;font-size:.95rem}
+  #hall-mahjong .hall-room-name-label{font-size:.88rem}
+  #hall-mahjong #hall-room-name{padding:7px 10px}
+  #hall-mahjong .btn-create-room{padding:8px 5px;font-size:1.05rem}
+  #hall-mahjong #voice-bar-hall{padding:5px 8px;gap:5px}
+  #hall-mahjong #voice-bar-hall .voice-status{font-size:.86rem}
+  #hall-mahjong #voice-bar-hall .voice-btn{padding:6px 10px;font-size:.88rem}
+}
+/* 橫向/電腦麻將清單：整卡全寬，房間一列排開，語音在最下面一排 */
+@media (orientation:landscape) and (max-height:520px),
+       (min-width:900px) and (min-height:521px){
+  .hall-card[data-view="mahjong"]{display:grid;width:min(980px,98vw);
+    grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);
+    column-gap:14px;row-gap:5px;padding:8px 14px;align-items:center}
+  .hall-card[data-view="mahjong"] .hall-head{grid-column:1/-1;grid-row:1}
+  .hall-card[data-view="mahjong"] .hall-me{grid-column:1;grid-row:2;white-space:nowrap}
+  .hall-card[data-view="mahjong"]>.hall-section-title{display:none}
+  .hall-card[data-view="mahjong"] .hall-people{grid-column:2;grid-row:2;flex-wrap:nowrap;overflow:hidden}
+  .hall-card[data-view="mahjong"] #hall-mahjong{grid-column:1/-1;grid-row:3;min-height:0}
+  #hall-mahjong{display:grid;grid-template-columns:minmax(0,1fr) 178px;
+    column-gap:10px;row-gap:6px;align-content:start}
+  #hall-mahjong>*{grid-column:1/-1}
+  #hall-mahjong .btn-hall-single{padding:9px;font-size:1.15rem}
+  #hall-mahjong .hall-section-title{padding-top:3px}
+  #hall-mahjong .hall-rooms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-height:none}
+  #hall-mahjong .hall-rooms[data-count="0"],#hall-mahjong .hall-rooms[data-count="1"]{grid-template-columns:minmax(0,420px)}
+  #hall-mahjong .hall-rooms[data-count="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #hall-mahjong .hall-rooms[data-count="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #hall-mahjong .hall-room{flex:none;padding:8px 11px;gap:7px;min-height:104px}
+  #hall-mahjong .hall-room-name{font-size:1.08rem;line-height:1.2}
+  #hall-mahjong .hall-room-meta{font-size:.9rem;line-height:1.35;margin-top:3px}
+  #hall-mahjong .hall-room .btn{padding:9px 8px;font-size:1rem}
+  #hall-mahjong .hall-small-row{grid-column:1/-1}
+  #hall-mahjong .hall-room-name-label{display:none}
+  #hall-mahjong #hall-room-name{grid-column:1;padding:9px 12px;min-width:0}
+  #hall-mahjong .btn-create-room{grid-column:2;padding:10px;font-size:1.12rem}
+  #hall-mahjong #voice-bar-hall{display:flex;align-items:center;gap:10px;padding:7px 12px}
+  #hall-mahjong #voice-bar-hall .voice-status{flex:1;min-width:0}
+  #hall-mahjong #voice-bar-hall .voice-btn{padding:8px 14px;font-size:.98rem}
+  #hall-mahjong .hall-rooms[data-count="5"],#hall-mahjong .hall-rooms[data-count="6"],
+  #hall-mahjong .hall-rooms[data-count="7"],#hall-mahjong .hall-rooms[data-count="8"]{
+    grid-template-columns:repeat(4,minmax(0,1fr))}
+  #hall-mahjong .hall-rooms[data-count="5"] .hall-room,#hall-mahjong .hall-rooms[data-count="6"] .hall-room,
+  #hall-mahjong .hall-rooms[data-count="7"] .hall-room,#hall-mahjong .hall-rooms[data-count="8"] .hall-room{
+    min-height:72px;padding:6px 9px}
+  #hall-mahjong .hall-rooms[data-count="5"] .hall-room .btn,#hall-mahjong .hall-rooms[data-count="6"] .hall-room .btn,
+  #hall-mahjong .hall-rooms[data-count="7"] .hall-room .btn,#hall-mahjong .hall-rooms[data-count="8"] .hall-room .btn{
+    padding:6px;font-size:.92rem}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .hall-card[data-view="mahjong"]{row-gap:3px;padding:6px 12px}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:26px;height:26px}
+  #hall-mahjong{row-gap:4px}
+  #hall-mahjong .btn-hall-single{padding:6px}
+  #hall-mahjong .hall-room{min-height:82px;padding:6px 9px}
+  #hall-mahjong .hall-room .btn{padding:7px 6px}
+  #hall-mahjong #hall-room-name{padding:7px 11px}
+  #hall-mahjong .btn-create-room{padding:7px}
+  #hall-mahjong #voice-bar-hall{padding:5px 10px}
+  #hall-mahjong #voice-bar-hall .voice-btn{padding:6px 11px;font-size:.9rem}
+}
+
+/* --- 直向自己區：門前牌最右往下疊、頭像名字往下貼手牌 --- */
+@media (orientation:portrait) and (max-width:700px){
+  #own-bar{display:grid;grid-template-columns:48px minmax(0,1fr) auto;
+    grid-template-rows:auto auto;column-gap:7px;row-gap:4px;align-items:end;
+    min-height:0;padding-bottom:2px}
+  #voice-bar-game{grid-column:1/3;grid-row:1;order:0;flex:none;width:auto;
+    justify-content:flex-start;align-self:center}
+  #own-avatar{grid-column:1;grid-row:2;align-self:end}
+  #own-bar .own-identity{grid-column:2;grid-row:2;align-self:end;min-width:0}
+  #own-melds{grid-column:3;grid-row:1/3;order:0;flex:none;width:auto;max-width:none;
+    display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;
+    flex-wrap:nowrap;gap:3px;padding-right:2px;align-self:end}
+  #own-melds:empty{display:none}
+  #own-melds .meld{flex:none;flex-wrap:nowrap;padding:1px}
+  #own-melds .flowers{flex:none;flex-wrap:nowrap}
+  #own-melds .tile.sz-meld{width:23px;height:32px}
+  #own-melds[data-meld-groups="4"] .tile.sz-meld{width:20px;height:28px}
+  #own-melds[data-meld-groups="5"] .tile.sz-meld{width:18px;height:25px}
+  #wait-hint{max-width:100%}
+  /* 選中牌跳高不蓋頭像/名字/門前牌：手牌上方留跳高空間 */
+  #hand{padding-top:16px}
+}
+@media (orientation:portrait) and (max-width:430px){
+  #own-bar{grid-template-columns:44px minmax(0,1fr) auto;column-gap:5px}
+  #own-bar .avatar{width:44px;height:44px}
+  #voice-bar-game .voice-overview{font-size:.72rem;padding:3px 7px}
+  #voice-bar-game .voice-btn{font-size:.7rem;padding:5px 6px}
+}
+@media (orientation:portrait) and (max-width:370px){
+  #own-bar{grid-template-columns:40px minmax(0,1fr) auto}
+  #own-bar .avatar{width:40px;height:40px}
+  #own-melds .tile.sz-meld{width:20px;height:28px}
+  #own-melds[data-meld-groups="4"] .tile.sz-meld{width:18px;height:25px}
+  #own-melds[data-meld-groups="5"] .tile.sz-meld{width:16px;height:22px}
+}
+
+@media (orientation:landscape) and (max-height:520px){
+  #status-line.own-discard-prompt{display:none!important}
+}
+
+/* -54 續修正：大廳格線明確列序（語音一定在開房下面）、房間按鈕不變圓、
+   橫向大廳壓縮一屏、選中牌跳高預留空間不蓋頭像名字 */
+#hall-mahjong .btn-hall-single{grid-row:1}
+#hall-mahjong #hall-rooms-title{grid-row:2}
+#hall-mahjong #hall-rooms{grid-row:3}
+#hall-mahjong .hall-small-row{grid-row:4}
+#hall-mahjong .hall-room-name-label{grid-row:5}
+#hall-mahjong #hall-room-name{grid-row:6}
+#hall-mahjong .btn-create-room{grid-row:6}
+#hall-mahjong #voice-bar-hall{grid-row:7}
+#hall-mahjong .hall-room .btn{min-height:0;white-space:nowrap;border-radius:999px}
+#hall-mahjong .hall-room-btns .btn{padding-left:4px;padding-right:4px}
+@media (orientation:portrait) and (max-width:700px){
+  .hall-card[data-view="mahjong"] .hall-people{flex-wrap:nowrap;overflow:hidden;gap:4px 9px}
+  .hall-card[data-view="mahjong"] .hall-person{gap:5px;min-width:0}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:32px;height:32px}
+  .hall-card[data-view="mahjong"] .hall-person-name{font-size:.95rem;white-space:nowrap}
+  .hall-card[data-view="mahjong"] .hall-person-status{font-size:.8rem;white-space:nowrap}
+  #hall-mahjong .hall-room{min-height:126px}
+  #hall-mahjong .hall-room .btn{padding:11px 6px}
+  #hall-mahjong #voice-bar-hall{gap:6px}
+  #hall-mahjong #voice-bar-hall .voice-status{font-size:.98rem;line-height:1.25}
+  #hall-mahjong #voice-bar-hall .voice-btn{padding:9px 14px;font-size:.98rem}
+  #hand{padding-top:30px}
+}
+@media (orientation:portrait) and (max-height:700px){
+  .hall-card[data-view="mahjong"]>.hall-section-title{display:none}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:24px;height:24px}
+  .hall-card[data-view="mahjong"] .hall-person-name{font-size:.86rem}
+  .hall-card[data-view="mahjong"] .hall-person-status{display:none}
+  #hall-mahjong .hall-room{min-height:88px}
+  #hall-mahjong .hall-room-name-label{display:none}
+  #hall-mahjong #hall-room-name{grid-row:5}
+  #hall-mahjong .btn-create-room{grid-row:5}
+  #hall-mahjong #voice-bar-hall{grid-row:6}
+}
+@media (orientation:landscape) and (max-height:520px),
+       (min-width:900px) and (min-height:521px){
+  .hall-card[data-view="mahjong"]{grid-template-rows:auto auto auto;align-content:start}
+  .hall-card[data-view="mahjong"] .hall-head h2{font-size:1.12rem}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:28px;height:28px}
+  .hall-card[data-view="mahjong"] .hall-person-name{font-size:.92rem}
+  .hall-card[data-view="mahjong"] .hall-person-status{font-size:.8rem}
+  #hall-mahjong{row-gap:5px}
+  #hall-mahjong .btn-hall-single{padding:7px;font-size:1.1rem}
+  #hall-mahjong #hall-rooms-title{grid-column:1;grid-row:2;align-self:center}
+  #hall-mahjong .hall-small-row{grid-column:2;grid-row:2;justify-content:flex-end}
+  #hall-mahjong .hall-room{min-height:96px;padding:7px 10px;gap:6px}
+  #hall-mahjong .hall-room-name{font-size:1.02rem}
+  #hall-mahjong .hall-room-meta{font-size:.86rem;line-height:1.3}
+  #hall-mahjong .hall-room .btn{padding:8px 6px;font-size:.96rem}
+  #hall-mahjong #hall-room-name{grid-row:4;padding:8px 12px}
+  #hall-mahjong .btn-create-room{grid-row:4;padding:8px}
+  #hall-mahjong #voice-bar-hall{grid-row:5;padding:6px 12px}
+  #hall-mahjong #voice-bar-hall .voice-status{font-size:.95rem}
+  #hall-mahjong #voice-bar-hall .voice-btn{padding:7px 13px;font-size:.94rem}
+  #topbar #kick-spectator-bar.has-kick{left:306px;max-width:calc(100vw - 446px)}
+  .kick-spec-btn{padding:6px 10px;font-size:.82rem}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:23px;height:23px}
+  #hall-mahjong .hall-room{min-height:84px}
+  #hall-mahjong #voice-bar-hall .voice-btn{padding:6px 11px}
+}
+
+/* -54 續修正2：主人取消直向門前直式，維持原本橫排（頭像往下、踢觀戰在上保留）；
+   大廳矮螢幕再壓縮，橫向大廳列高固定不重疊 */
+@media (orientation:portrait) and (max-width:700px){
+  #own-bar{grid-template-columns:48px minmax(0,1fr);grid-template-rows:auto auto auto}
+  #voice-bar-game{grid-column:1/3;grid-row:1}
+  #own-avatar{grid-column:1;grid-row:2}
+  #own-bar .own-identity{grid-column:2;grid-row:2}
+  #own-melds{grid-column:1/3;grid-row:3;width:100%;max-width:100%;
+    display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;
+    justify-content:flex-end;gap:3px 5px;padding-right:2px}
+  #own-melds .tile.sz-meld{width:23px;height:32px}
+  #own-melds[data-meld-groups="4"] .tile.sz-meld{width:21px;height:29px}
+  #own-melds[data-meld-groups="5"] .tile.sz-meld{width:19px;height:26px}
+}
+@media (orientation:portrait) and (max-width:430px){
+  #own-bar{grid-template-columns:44px minmax(0,1fr)}
+}
+@media (orientation:portrait) and (max-width:370px){
+  #own-bar{grid-template-columns:40px minmax(0,1fr)}
+  #own-melds .tile.sz-meld{width:20px;height:28px}
+  #own-melds[data-meld-groups="4"] .tile.sz-meld{width:19px;height:26px}
+  #own-melds[data-meld-groups="5"] .tile.sz-meld{width:17px;height:24px}
+}
+@media (orientation:portrait) and (max-height:700px){
+  .hall-card[data-view="mahjong"]{gap:3px;padding:6px 10px}
+  .hall-card[data-view="mahjong"] .hall-person{gap:4px}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:23px;height:23px}
+  .hall-card[data-view="mahjong"] .hall-person-name{font-size:.84rem}
+  .hall-card[data-view="mahjong"] .hall-person-st{display:none}
+  #hall-mahjong{gap:4px}
+  #hall-mahjong .btn-hall-single{padding:6px;font-size:1.05rem}
+  #hall-mahjong .hall-room{min-height:80px;padding:5px 8px;gap:4px}
+  #hall-mahjong .hall-room-name{font-size:.96rem}
+  #hall-mahjong .hall-room-meta{font-size:.8rem;line-height:1.22}
+  #hall-mahjong .hall-room .btn{padding:7px 5px;font-size:.92rem}
+  #hall-mahjong #hall-room-name{padding:6px 10px}
+  #hall-mahjong .btn-create-room{padding:7px 5px;font-size:1rem}
+  #hall-mahjong #voice-bar-hall{padding:5px 8px;gap:4px}
+  #hall-mahjong #voice-bar-hall .voice-status{font-size:.88rem;line-height:1.2}
+  #hall-mahjong #voice-bar-hall .voice-btn{padding:7px 11px;font-size:.9rem}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .hall-card[data-view="mahjong"]{grid-template-rows:40px 32px auto;row-gap:3px;padding:6px 12px}
+  .hall-card[data-view="mahjong"] .hall-head{align-self:center}
+  .hall-card[data-view="mahjong"] .hall-me{align-self:center;overflow:hidden;text-overflow:ellipsis}
+  .hall-card[data-view="mahjong"] .hall-people{align-self:center;min-height:32px}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:26px;height:26px}
+  #hall-mahjong{row-gap:4px}
+  #hall-mahjong .btn-hall-single{padding:6px;font-size:1.08rem}
+  #hall-mahjong .hall-room{min-height:88px;padding:6px 10px}
+  #hall-mahjong .hall-room-meta{font-size:.82rem}
+  #hall-mahjong .hall-room .btn{padding:7px 6px}
+  #hall-mahjong #hall-room-name{padding:7px 12px}
+  #hall-mahjong .btn-create-room{padding:7px}
+  #hall-mahjong #voice-bar-hall{padding:5px 12px}
+  #hall-mahjong #voice-bar-hall .voice-btn{padding:6px 12px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .hall-card[data-view="mahjong"]{grid-template-rows:36px 28px auto}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:22px;height:22px}
+  #hall-mahjong .hall-room{min-height:80px}
+  #hall-mahjong .hall-room-name{font-size:.96rem}
+  #hall-mahjong .hall-room-meta{font-size:.78rem;line-height:1.22}
+}
+@media (orientation:portrait) and (max-width:700px){
+  #own-melds{grid-row:2}
+  #own-avatar{grid-row:3}
+  #own-bar .own-identity{grid-row:3}
+  #own-melds[data-meld-groups="5"] .tile.sz-meld{width:17px;height:24px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .hall-card[data-view="mahjong"]{padding-top:5px;padding-bottom:5px}
+  #hall-mahjong .hall-room{min-height:84px}
+  #hall-mahjong #voice-bar-hall{padding-top:4px;padding-bottom:4px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .hall-card[data-view="mahjong"]{grid-template-rows:34px 26px auto;row-gap:2px}
+  #hall-mahjong{row-gap:3px}
+  #hall-mahjong .btn-hall-single{padding:5px}
+  #hall-mahjong .hall-room{min-height:76px;padding:5px 9px}
+  #hall-mahjong #hall-room-name{padding:6px 11px}
+  #hall-mahjong .btn-create-room{padding:6px}
+  #hall-mahjong #voice-bar-hall .voice-btn{padding:5px 11px}
+}
+@media (orientation:portrait) and (max-width:700px){
+  .hall-card[data-view="mahjong"] .hall-people{flex-wrap:wrap;overflow:visible}
+  .hall-card[data-view="mahjong"] .hall-person{flex:none}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{flex:none;width:34px;height:34px}
+}
+@media (orientation:portrait) and (max-height:700px){
+  .hall-card[data-view="mahjong"] .hall-people{flex-wrap:nowrap;overflow:hidden}
+  .hall-card[data-view="mahjong"] .hall-person .avatar{width:23px;height:23px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #topbar #kick-spectator-bar.has-kick{left:292px}
+}
+
+/* ===== 本批（20261219-54 續2）：橫向棄牌放大／打出與吃碰固定同一列 =====
+   棄牌維持原本四家位置與換行方式，只放大：10 張內 30×41、
+   11～15 張 25×34、16 張以上 21×29，牌越多自動縮小完整顯示。
+   打出這張／取消不再因手牌變少跑到手牌那一行，永遠跟吃碰槓胡
+   在牌桌下緣右邊同一列（layoutActionBar 不再設定 right 位置）。 */
+@media (orientation:landscape) and (max-height:520px){
+  .tile.sz-pool{width:30px;height:41px;font-size:16px;border-radius:5px}
+  .pool[data-density="many"] .tile.sz-pool{width:25px;height:34px;font-size:14px}
+  .pool[data-density="xmany"] .tile.sz-pool{width:21px;height:29px;font-size:12px}
+  .pool-left,.pool-right{max-width:168px}
+  .pool-left[data-density="many"],.pool-right[data-density="many"],
+  .pool-left[data-density="xmany"],.pool-right[data-density="xmany"]{max-width:168px}
+  .pool-top,.pool-bottom{max-width:620px}
+  /* 保險：就算舊狀態殘留 right 標記，按鈕仍回牌桌下緣同一列 */
+  #game[data-action-placement="right"] #action-bar{left:auto;right:8px;
+    bottom:calc(44px + (100vw - var(--app-pad-l) - var(--app-pad-r) - 20px)/12.25);
+    height:38px;min-height:38px;justify-content:flex-end;gap:6px}
+  #game[data-action-placement="right"] #action-bar .act-btn{width:110px;height:38px;font-size:1.25rem}
+  #game[data-action-placement="right"] #action-bar[data-count="5"] .act-btn{width:68px}
+  #game[data-action-placement="right"] #action-bar .act-discard{width:110px;font-size:1.25rem}
+  #game[data-action-placement="right"] #action-bar .act-cancel{width:110px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .tile.sz-pool{width:26px;height:36px;font-size:14px}
+  .pool[data-density="many"] .tile.sz-pool{width:22px;height:30px;font-size:12px}
+  .pool[data-density="xmany"] .tile.sz-pool{width:18px;height:25px;font-size:10px}
+  .pool-left,.pool-right{max-width:150px}
+  .pool-left[data-density="many"],.pool-right[data-density="many"],
+  .pool-left[data-density="xmany"],.pool-right[data-density="xmany"]{max-width:150px}
+  #game[data-action-placement="right"] #action-bar{
+    bottom:calc(42px + (100vw - var(--app-pad-l) - var(--app-pad-r) - 20px)/12.25);
+    height:36px;min-height:36px}
+  #game[data-action-placement="right"] #action-bar .act-btn{height:36px}
+}
+
+/* ===== 本批（20261219-54 續3）：播報同步等待／門前牌不被按鈕蓋／矮直向棄牌完整 ===== */
+#action-bar .act-btn:disabled,#chi-options .chi-opt:disabled{
+  opacity:.58;filter:grayscale(.35) brightness(.82);cursor:wait;
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 2px 5px rgba(0,0,0,.35)}
+#game[data-ann-gate="waiting"] #status-line{outline:2px solid rgba(255,213,79,.75)}
+@media (orientation:landscape) and (max-height:520px){
+  /* 自己門前牌靠右排在按鈕左邊的保留區內；吃碰多顆時縮小並可換兩行，
+     整組完整露出，不鑽進按鈕底下，也不被選中牌壓住第一組。 */
+  #own-melds{justify-content:flex-end;flex-wrap:wrap;align-content:center;
+    row-gap:2px;overflow:visible}
+  #game[data-action-placement="bottom"][data-action-count="1"] #own-melds .tile.sz-meld{
+    width:20px;height:28px}
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds .tile.sz-meld{
+    width:18px;height:25px}
+  #game[data-action-placement="bottom"][data-action-count="4"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="5"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="6"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="7"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="8"] #own-melds .tile.sz-meld{
+    width:13px;height:18px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #game[data-action-placement="bottom"][data-action-count="1"] #own-melds .tile.sz-meld{
+    width:18px;height:25px}
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds .tile.sz-meld{
+    width:16px;height:22px}
+  #game[data-action-placement="bottom"][data-action-count="4"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="5"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="6"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="7"] #own-melds .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="8"] #own-melds .tile.sz-meld{
+    width:12px;height:17px}
+}
+@media (orientation:portrait) and (max-width:700px){
+  /* 橫向 10 張維持放大；直向 10 張先用 many 尺寸，避免左右池爆高被切 */
+  .pool[data-count="10"] .tile.sz-pool{width:15px;height:21px;font-size:9.5px}
+  .pool-left[data-count="10"],.pool-right[data-count="10"]{max-width:82px}
+}
+@media (orientation:portrait) and (max-width:700px) and (max-height:700px){
+  /* 矮直向（360×568）：壓縮頂列/頭像/按鈕/手牌間距，高度還給牌桌，
+     四家棄牌與狀態列完整分開，不互相蓋住。 */
+  #game{gap:2px}
+  #topbar{min-height:34px}
+  #table{padding:2px 5px;gap:0}
+  .opp-bar{min-height:38px}
+  .opp-bar .avatar{width:36px;height:36px}
+  .side-opp .avatar{width:30px;height:30px}
+  .side-opp .melds{max-width:82px}
+  .side-opp .tile.sz-meld{width:13px;height:18px}
+  #center-badge{width:48px;height:48px}
+  #status-line{min-height:28px;padding:2px 8px;font-size:.96rem}
+  #own-bar{row-gap:1px}
+  #own-bar .avatar{width:34px;height:34px}
+  #own-melds .tile.sz-meld{width:19px;height:26px}
+  #action-bar{min-height:0;padding:1px 3px;gap:6px}
+  #action-bar .act-btn{min-height:52px;padding:7px 8px;font-size:1.18rem}
+  #hand{padding-top:24px;row-gap:24px}
+  .pool .tile.sz-pool{width:16px;height:22px}
+  .pool[data-count="10"] .tile.sz-pool,
+  .pool[data-density="many"] .tile.sz-pool{width:14px;height:19px;font-size:9px}
+  .pool[data-density="xmany"] .tile.sz-pool{width:12.5px;height:17.5px;font-size:8px}
+  .pool-left,.pool-right{max-width:82px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="13"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="14"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="15"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="13"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="14"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="15"] .tile.sz-meld{
+    width:16px;height:22px}
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="16"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="17"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="18"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="19"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="20"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="21"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="22"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="23"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="16"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="17"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="18"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="19"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="20"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="21"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="22"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="23"] .tile.sz-meld{
+    width:14px;height:20px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="13"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="14"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="15"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="13"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="14"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="15"] .tile.sz-meld{
+    width:14px;height:20px}
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="16"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="17"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="18"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="19"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="20"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="21"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="22"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="2"] #own-melds[data-meld-tiles="23"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="16"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="17"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="18"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="19"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="20"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="21"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="22"] .tile.sz-meld,
+  #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="23"] .tile.sz-meld{
+    width:13px;height:18px}
 }

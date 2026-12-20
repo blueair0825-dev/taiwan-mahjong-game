@@ -531,6 +531,15 @@
     var seat = (gameSeatOfIdentity || [])[watchIdentity];
     return Number.isInteger(seat) && seat >= 0 && seat <= 3 ? seat : watchIdentity;
   }
+  // 觀戰「接管電腦上場」只在看的那一家是電腦時顯示（20261219-54）：
+  // 看真人玩家時不顯示，就算其他位置還有電腦也不顯示。
+  // opts: {spectator, spectatorTest, mode, players, watchedSeat}
+  function spectatorTakeoverVisible(opts) {
+    opts = opts || {};
+    if (!opts.spectator || opts.spectatorTest || opts.mode !== 'guest') return false;
+    var watched = (opts.players || [])[opts.watchedSeat];
+    return !!(watched && watched.isAI);
+  }
 
   /* ---------- 房主踢人（只限大廳、開局前） ----------
      房主在大廳座位列表每個客人旁邊有紅色 X，確認後把人移出房間；
@@ -774,6 +783,14 @@
   function normalizeAnnounceSpeed(speed) {
     return speed === 'xslow' || speed === 'slow' || speed === 'fast' || speed === 'xfast'
       ? speed : 'medium';
+  }
+  /* 每家打完停頓（每人自己選、記在自己手機）：不停/1/2/3 秒，預設 1 秒。
+     停頓從牌打出的那一刻開始計時，和播報同時等，不是在講完後再疊加；
+     連線由房主等所有人裡最久的停頓。 */
+  function normalizeDiscardPauseMs(value) {
+    if (value == null || value === '') return 1000;
+    var n = Number(value);
+    return n === 0 || n === 1000 || n === 2000 || n === 3000 ? n : 1000;
   }
   function announceSpeedMultiplier(speed) {
     speed = normalizeAnnounceSpeed(speed);
@@ -1630,6 +1647,7 @@
     MAX_SPECTATORS: MAX_SPECTATORS,
     canKickSpectator: canKickSpectator,
     spectatorWatchSeat: spectatorWatchSeat,
+    spectatorTakeoverVisible: spectatorTakeoverVisible,
     VOICE_MAX_RESTARTS: VOICE_MAX_RESTARTS,
     voiceRestartDelayMs: voiceRestartDelayMs,
     voiceNeedsOffer: voiceNeedsOffer,
@@ -1647,6 +1665,7 @@
     speechShouldRetry: speechShouldRetry,
     normalizeAnnounceStyle: normalizeAnnounceStyle,
     normalizeAnnounceSpeed: normalizeAnnounceSpeed,
+    normalizeDiscardPauseMs: normalizeDiscardPauseMs,
     announceSpeedMultiplier: announceSpeedMultiplier, announceRate: announceRate,
     announceParts: announceParts, announceEstimateMs: announceEstimateMs,
     announceQueuePush: announceQueuePush,
