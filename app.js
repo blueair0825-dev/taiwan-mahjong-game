@@ -2020,12 +2020,14 @@
       bar.style.removeProperty('--cancel-w');
       return;
     }
-    var scale = Math.min(1, window.innerWidth / 844);
-    var tileW = (window.innerWidth - 26) / 17.5;
-    var occupied = handCount + ((v.drawnTile !== null && v.myTurn && handCount > 0) ? 0.5 : 0);
-    var handRight = 2 + occupied * tileW + Math.max(0, handCount - 1);
-    // 選中最右邊的牌會跳高放大，右緣再往外一點，預留不被按鈕蓋
-    if (state.selectedTileIdx === handCount - 1 && handCount > 0) handRight += tileW * 0.18;
+    // 安全區（瀏海邊距）下手牌實際位置以 DOM 量測為準，不用 100vw 推算，
+    // 直向玩到一半轉橫向（或反向）按鈕位置都依當下手牌右緣重算（20261219-46）
+    var gameRect = game.getBoundingClientRect();
+    var scale = Math.min(1, gameRect.width / 828);
+    var handTiles = $('hand').children;
+    var handRight = gameRect.left;
+    for (var ti = 0; ti < handTiles.length; ti++)
+      handRight = Math.max(handRight, handTiles[ti].getBoundingClientRect().right);
     var hasDiscard = !!bar.querySelector('[data-act="discard"]');
     var hasCancel = !!bar.querySelector('[data-act="cancel-select"]');
     var perW, discardW, cancelW, desired;
@@ -2050,8 +2052,8 @@
     }
     var ownMelds = $('own-melds');
     if (ownMelds) ownMelds.style.marginLeft = '';
-    var left = handRight + 18;
-    var available = window.innerWidth - 8 - left;
+    var left = handRight - gameRect.left + 18;
+    var available = gameRect.right - 8 - (handRight + 18);
     if (desired > 0 && available >= desired) {
       game.dataset.actionPlacement = 'right';
       bar.style.setProperty('--action-left', Math.round(left) + 'px');
@@ -2073,7 +2075,7 @@
       var overlapY = Math.min(selRect.bottom, meldRect.bottom) - Math.max(selRect.top, meldRect.top);
       if (overlapX > 0 && overlapY > 0 && meldRect.width > 0) {
         var shift = selRect.right + 8 - meldRect.left;
-        var limit = window.innerWidth - 8;
+        var limit = game.getBoundingClientRect().right - 8;
         if (game.dataset.actionPlacement === 'bottom' && buttons.length)
           limit = Math.min(limit, buttons[0].getBoundingClientRect().left - 8);
         var meldTiles = ownMelds.querySelectorAll('.tile');
@@ -5706,12 +5708,14 @@
     });
     // 旋轉/改視窗大小後，橫向按鈕位置依新的手牌空格重算
     var actionLayoutTimer = null;
-    window.addEventListener('resize', function () {
+    function scheduleActionLayout() {
       clearTimeout(actionLayoutTimer);
       actionLayoutTimer = setTimeout(function () {
         if (state.view) layoutActionBar(state.view);
       }, 80);
-    });
+    }
+    window.addEventListener('resize', scheduleActionLayout);
+    window.addEventListener('orientationchange', scheduleActionLayout);
     window.addEventListener('beforeunload', function () {
       if (state.voice.on) publishVoice({ kind: 'bye' });
       if (state.mode === 'host') { publishHallRoomClosed(); stopRoomCodeChannel(); }

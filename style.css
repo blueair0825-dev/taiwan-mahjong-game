@@ -2760,3 +2760,43 @@ html,body{overflow-x:clip}
   #own-melds[data-meld-tiles="21"] .tile.sz-meld,#own-melds[data-meld-tiles="22"] .tile.sz-meld,
   #own-melds[data-meld-tiles="23"] .tile.sz-meld{width:20px;height:28px}
 }
+
+/* ===== 本批（20261219-46）：手牌寬扣瀏海安全區／直橫互換不切牌 =====
+   原因：橫向手牌寬用 100vw 算、又用負 margin 抵銷邊距，沒扣左右
+   安全區（瀏海邊距），iPhone 橫向左右各約 47px 時摸牌被擠出畫面切掉；
+   沙箱瀏覽器沒安全區所以之前量測剛好塞下。修正：手牌改跟容器走
+   （width:100%、拿掉負 margin），牌寬公式扣掉 #app 左右實際邊距
+   （max(8px, 安全區)）；選中摸牌放大改以右緣為基準，不往右超出。
+   直向同理：牌寬扣左右邊距與間隔，選中摸牌不超出螢幕右邊。 */
+:root{
+  --safe-l:env(safe-area-inset-left,0px);
+  --safe-r:env(safe-area-inset-right,0px);
+  --app-pad-l:max(8px,var(--safe-l));
+  --app-pad-r:max(8px,var(--safe-r));
+  --app-pad-l-sm:max(4px,var(--safe-l));
+  --app-pad-r-sm:max(4px,var(--safe-r));
+}
+#hand .tile.drawn.selected{transform-origin:right center}
+#hand .tile:first-child.selected{transform-origin:left center}
+@media (orientation:landscape) and (max-height:520px){
+  #app{padding-left:var(--app-pad-l);padding-right:var(--app-pad-r)}
+  #hand{width:100%;margin-left:0;margin-right:0;
+    --tw:calc((100vw - var(--app-pad-l) - var(--app-pad-r) - 20px)/17.5);
+    grid-template-columns:repeat(17,var(--tw));justify-content:flex-start;
+    padding-left:2px;padding-right:2px}
+  #game.spectating #hand{--tw:calc((100vw - var(--app-pad-l) - var(--app-pad-r) - 20px)/17.5)}
+  /* 按鈕帶高度跟著實際牌高走（牌高＝牌寬/0.70），安全區下也不蓋選中牌 */
+  #action-bar{bottom:calc(44px + (100vw - var(--app-pad-l) - var(--app-pad-r) - 20px)/12.25)}
+  #chi-options{bottom:calc(84px + (100vw - var(--app-pad-l) - var(--app-pad-r) - 20px)/12.25)}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #action-bar{bottom:calc(42px + (100vw - var(--app-pad-l) - var(--app-pad-r) - 20px)/12.25)}
+  #chi-options{bottom:calc(80px + (100vw - var(--app-pad-l) - var(--app-pad-r) - 20px)/12.25)}
+}
+@media (orientation:portrait) and (max-width:700px){
+  #app{padding-left:var(--app-pad-l-sm);padding-right:var(--app-pad-r-sm)}
+  #hand{width:100%;margin-left:0;margin-right:0;
+    --tw:calc((100vw - var(--app-pad-l-sm) - var(--app-pad-r-sm) - 14px)/9);
+    grid-template-columns:repeat(9,var(--tw));justify-content:center;
+    padding-left:3px;padding-right:3px}
+}
