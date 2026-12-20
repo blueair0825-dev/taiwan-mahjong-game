@@ -2121,3 +2121,125 @@ html,body{overflow-x:clip}
   #match-length{height:31px;min-height:31px;line-height:1.2}
   #home .money-input-row input{height:23px;min-height:23px}
 }
+
+/* ===== 共同大廳（20261219-37）：姓名頁＋大廳＋麻將房間列表 ===== */
+#entry{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;overflow-y:auto;padding:10px 0}
+#entry .title-wrap{text-align:center}
+#entry-cat svg{width:88px;height:88px}
+.entry-card{width:min(460px,95vw)}
+.entry-card .btn-enter-hall{font-size:1.35rem;padding:18px}
+.entry-note{text-align:center;font-weight:900;color:#8a5a1e;margin:0;font-size:1rem}
+#hall{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow-y:auto;padding:8px 0}
+.hall-card{background:linear-gradient(180deg,#fff8e6,#ffe9c4);border:3px solid #d4a017;color:#4a2c14;
+  box-shadow:0 14px 34px rgba(0,0,0,.55),inset 0 0 0 3px #fff8;border-radius:28px;
+  padding:16px 18px;width:min(560px,96vw);display:flex;flex-direction:column;gap:10px}
+.hall-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hall-head h2{margin:0;color:#8a4b08;font-size:1.55rem}
+.hall-me{font-weight:900;font-size:1.05rem;color:#6d3b12}
+.hall-section-title{font-weight:900;font-size:1.15rem;color:#8a4b08;border-top:2px dashed #e3c07a;padding-top:8px}
+.hall-people{display:flex;flex-wrap:wrap;gap:10px}
+.hall-person{display:flex;flex-direction:column;align-items:center;gap:2px;width:76px;text-align:center;font-weight:900}
+.hall-person .avatar{width:56px;height:56px}
+.hall-person .hall-person-name{font-size:1rem;line-height:1.15;word-break:break-all}
+.hall-person .hall-person-st{font-size:.78rem;color:#8a5a1e}
+.hall-person.speaking .avatar{outline:4px solid #43a047;outline-offset:2px;border-radius:50%}
+.hall-person.speaking .hall-person-st{color:#1b5e20}
+#voice-bar-hall{background:#fffdf4;border:2px solid #e3c07a;border-radius:18px;padding:10px 12px}
+#voice-bar-hall .voice-status{font-size:1rem;font-weight:900;color:#6d3b12}
+#voice-bar-hall .voice-btn{font-size:1.05rem;padding:12px 18px}
+.hall-actions{display:flex;gap:10px}
+.hall-actions .btn{flex:1;padding:14px;font-size:1.1rem}
+.hall-rooms{display:flex;flex-direction:column;gap:9px}
+.hall-room{display:flex;align-items:center;gap:12px;background:#fffdf4;border:2px solid #e3c07a;border-radius:20px;padding:10px 14px}
+.hall-room-main{flex:1;min-width:0}
+.hall-room-name{font-weight:900;font-size:1.2rem;word-break:break-all}
+.hall-room-meta{font-weight:900;font-size:.95rem;color:#8a5a1e}
+.hall-room-meta.playing{color:#b71c1c}
+.hall-room-meta.waiting{color:#1b5e20}
+.hall-room .btn{flex:none;padding:13px 18px;font-size:1.05rem}
+.hall-room-name-label{font-weight:900;color:#6d3b12}
+#hall-room-name{width:100%;padding:12px 14px;border-radius:16px;border:2px solid #d9b26a;font-size:1.1rem;background:#fffdf4;color:#4a2c14}
+.btn-create-room{width:100%;padding:16px;font-size:1.25rem}
+.hall-note{text-align:center;font-weight:900;color:#8a5a1e;margin:0;line-height:1.5}
+@media (orientation:landscape) and (max-height:520px){
+  #entry{flex-direction:row;gap:18px;padding:6px 10px}
+  #entry-cat svg{width:72px;height:72px}
+  .entry-card{width:min(430px,54vw);padding:14px;gap:9px}
+  .entry-card .btn-enter-hall{padding:12px;font-size:1.2rem}
+  #hall{padding:4px}
+  .hall-card{width:min(860px,97vw);padding:10px 14px;gap:7px;
+    display:grid;grid-template-columns:1fr 1fr;column-gap:16px;align-items:start}
+  .hall-head{grid-column:1/3}
+  .hall-head h2{font-size:1.3rem}
+  .hall-me{grid-column:1/3}
+  .hall-people{gap:7px}
+  .hall-person{width:64px}
+  .hall-person .avatar{width:44px;height:44px}
+  #voice-bar-hall{padding:7px 10px}
+  #voice-bar-hall .voice-btn{padding:9px 14px;font-size:1rem}
+  .hall-actions .btn{padding:10px;font-size:1rem}
+  .hall-room{padding:7px 11px}
+  .hall-room-name{font-size:1.05rem}
+  .hall-room .btn{padding:10px 14px}
+  .btn-create-room{padding:12px;font-size:1.1rem}
+  .hall-note{grid-column:1/3}
+}
+
+/* 橫向手牌明顯放大（20261219-37）：手牌吃滿整個螢幕寬（抵銷 app 邊距），
+   牌距 1px、摸牌只右移 4px；844 寬約 48.2px、740 寬約 42.1px，
+   比直向 390 寬的約 41.6px 明顯大一截。觀戰手牌同樣大小，不再封頂 44px。 */
+@media (orientation:landscape) and (max-height:520px){
+  #hand{width:calc(100% + 16px);margin-left:-8px;margin-right:-8px;
+    --tw:calc((100vw - 24px)/17);grid-template-columns:repeat(17,var(--tw));
+    gap:1px;padding:14px 2px 2px}
+  #hand .tile.sz-hand{aspect-ratio:.70}
+  #hand .tile.drawn{transform:translateX(4px)}
+  #hand .tile.drawn.selected{transform:translateX(4px) translateY(-16px) scale(1.32)}
+  #game.spectating #hand{--tw:calc((100vw - 24px)/17)}
+}
+#btn-entry-avatar{background:#fffdf4;border:3px solid #d4a017;border-radius:20px;color:#6d3b12;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:8px 4px;font-weight:900}
+#btn-entry-avatar:active{transform:scale(.97)}
+@media (orientation:landscape) and (max-height:520px){
+  .hall-card{display:flex;width:min(680px,97vw)}
+  .hall-head,.hall-me,.hall-note{grid-column:auto}
+}
+
+/* ===== 直向版面修正（20261219-38） =====
+   紅底聽牌橫幅移除（只留圖示聽牌列）；沒按鈕時操作列收起不佔位，
+   高度全給牌桌（#table flex:1 自動吃滿）；直向自己門前牌自己一列
+   靠右完整排列，不被聽牌列擠出螢幕右邊。 */
+#action-bar.collapsed{display:none;min-height:0;padding:0;margin:0}
+@media (orientation:portrait) and (max-width:700px){
+  #own-bar{flex-wrap:wrap;row-gap:3px}
+  #own-melds{order:4;flex:1 1 100%;justify-content:flex-end;flex-wrap:wrap;
+    min-width:0;max-width:100%;box-sizing:border-box;padding-right:4px}
+  #own-melds:empty{display:none}
+  #wait-hint{max-width:100%}
+}
+
+/* ===== 本批（20261219-39）：播報開關順序／選單底部固定／大廳拆鈕 ===== */
+/* 選單矮手機：整體封頂在畫面內，中間可捲，離開牌局固定底部 */
+#game-menu{max-height:calc(100dvh - 48px)}
+.game-menu-scroll{display:flex;flex-direction:column;gap:7px;overflow-y:auto;
+  min-height:0;-webkit-overflow-scrolling:touch;padding-right:2px}
+#game-menu .game-menu-exit{flex:none}
+@media (orientation:portrait) and (max-height:700px){
+  #game-menu{gap:6px;padding:10px}
+  .game-menu-scroll{gap:6px}
+  .game-menu-item{min-height:46px;font-size:1.08rem;padding:8px 12px}
+  .announce-style-btn{min-height:48px;font-size:1.08rem}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #game-menu{max-height:calc(100dvh - 42px)}
+  .game-menu-scroll{gap:5px}
+}
+/* 大廳：單人／房號兩顆大按鈕，打字聊天縮小（家人少用） */
+.hall-actions-note{text-align:center;font-weight:900;color:#8a5a1e;margin:0;font-size:.92rem;line-height:1.4}
+.hall-chat-small{align-self:flex-end;padding:5px 14px;font-size:.88rem;opacity:.92}
+@media (orientation:landscape) and (max-height:520px){
+  .hall-actions-note{font-size:.85rem}
+  .hall-chat-small{padding:4px 12px;font-size:.82rem}
+}
+.hall-room-btns{display:flex;flex-direction:column;gap:7px;flex:none}
+.hall-room-btns .btn{width:100%}

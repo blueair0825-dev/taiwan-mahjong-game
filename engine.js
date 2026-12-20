@@ -713,6 +713,29 @@
     parts.push({ text: actionText, rate: 1.4, delayBeforeMs: name ? 500 : 0 });
     return parts;
   }
+
+  /* 播報排隊（20261219-37）：依序唸完、不打斷、不黏在一起。
+     估計一句要唸多久，AI 下一步等播報唸完才動；佇列滿了先丟換人提示，
+     打牌/吃碰槓胡播報不丟。 */
+  function announceEstimateMs(item) {
+    if (!item) return 0;
+    var parts = item.parts && item.parts.length ? item.parts
+      : [{ text: item.text || '', rate: item.rate || 1.15, delayBeforeMs: 0 }];
+    return Math.round(parts.reduce(function (sum, part) {
+      var len = String(part.text || '').length;
+      return sum + (part.delayBeforeMs || 0) + 450 + len * 360 / (part.rate || 1.15); // 保守估計，寧可 AI 多等一下
+    }, 0));
+  }
+  function announceQueuePush(queue, item, cap) {
+    var q = (Array.isArray(queue) ? queue : []).slice();
+    q.push(item);
+    cap = cap || 12;
+    while (q.length > cap) {
+      var idx = q.findIndex(function (x) { return x && x.kind === 'turn'; });
+      q.splice(idx >= 0 ? idx : 0, 1);
+    }
+    return q;
+  }
   function Game(opts) {
     opts = opts || {};
     var money = normalizeMoneySettings(opts.money || { base: opts.base, perTai: opts.perTai });
@@ -1449,6 +1472,53 @@
     return normalizeLeaderboard(next);
   }
 
+  /* 共同大廳（20261219-37）：房間列表純邏輯。
+     房名預設開房人名稱（可改）；房間廣告過期就從列表消失；
+     等待中且有空位可上場，遊戲中/滿座改觀戰。 */
+  var HALL_ROOM_FRESH_MS = 15000;
+  function defaultRoomName(hostName) {
+    var n = String(hostName || '').trim().slice(0, 10);
+    return (n || '家人') + '的房間';
+  }
+  function normalizeRoomName(name, hostName) {
+    var n = String(name || '').trim().slice(0, 16);
+    return n || defaultRoomName(hostName);
+  }
+  function normalizeHallRoom(room, now) {
+    if (!room || !room.roomId || !room.hostClientId) return null;
+    var ts = Number(room.ts) || 0;
+    if (now != null && now - ts > HALL_ROOM_FRESH_MS) return null;
+    var humans = Math.max(0, Math.min(4, Number(room.humans) || 0));
+    var spectators = Math.max(0, Number(room.spectators) || 0);
+    var playing = room.status === 'playing';
+    return {
+      roomId: String(room.roomId), roomCode: String(room.roomCode || ''),
+      name: normalizeRoomName(room.name, room.hostName),
+      hostName: String(room.hostName || '').trim().slice(0, 10),
+      hostClientId: String(room.hostClientId),
+      humans: humans, spectators: spectators,
+      status: playing ? 'playing' : 'waiting', ts: ts
+    };
+  }
+  function hallRoomJoinAction(room, myClientId) {
+    var r = normalizeHallRoom(room, null);
+    if (!r) return 'none';
+    if (r.hostClientId === myClientId) return 'mine';
+    if (r.humans >= 4) return 'spectate';
+    if (r.status === 'playing') return 'takeover'; // 遊戲中還有電腦位置：可接管上場，也可觀戰
+    return 'join';
+  }
+  function sortHallRooms(rooms, now) {
+    return (Array.isArray(rooms) ? rooms : [])
+      .map(function (r) { return normalizeHallRoom(r, now); })
+      .filter(Boolean)
+      .sort(function (a, b) {
+        return (a.status === b.status ? 0 : a.status === 'waiting' ? -1 : 1) ||
+          b.ts - a.ts || a.name.localeCompare(b.name);
+      });
+  }
+
+
   return {
     WINDS: WINDS, meldDisplayTiles: meldDisplayTiles, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
     countsOf: countsOf, sortTiles: sortTiles, isWinningHand: isWinningHand,
@@ -1484,8 +1554,12 @@
     speechWatchdogMs: speechWatchdogMs,
     speechShouldRetry: speechShouldRetry,
     normalizeAnnounceStyle: normalizeAnnounceStyle,
-    announceParts: announceParts,
+    announceParts: announceParts, announceEstimateMs: announceEstimateMs,
+    announceQueuePush: announceQueuePush,
     normalizeLeaderboard: normalizeLeaderboard, leaderboardApply: leaderboardApply,
+    HALL_ROOM_FRESH_MS: HALL_ROOM_FRESH_MS, defaultRoomName: defaultRoomName,
+    normalizeRoomName: normalizeRoomName, normalizeHallRoom: normalizeHallRoom,
+    hallRoomJoinAction: hallRoomJoinAction, sortHallRooms: sortHallRooms,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,
     normalizeAvatarId: normalizeAvatarId, defaultAvatarForName: defaultAvatarForName
   };
