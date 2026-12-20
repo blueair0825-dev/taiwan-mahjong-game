@@ -3886,3 +3886,109 @@ html,body{height:var(--app-h)}
   #game[data-action-placement="bottom"][data-action-count="3"] #own-melds[data-meld-tiles="23"] .tile.sz-meld{
     width:13px;height:18px}
 }
+
+/* ===== 本批（20261219-55）：橫向語音固定最左上一行 =====
+   覆寫 -48 的兩排排法：總覽與所有語音按鈕永遠同一行、貼齊牌桌
+   左上角，不再讓「切換按住說話／離開語音」掉到第二行佔位置。
+   按鈕較多（語音開啟、觀戰只聽、按住說話、聲音被擋）時自動縮字
+   與間距；對家那排依語音列寬度右移，不被語音列蓋住。
+   踢觀戰與觀戰提醒移到語音列正下方左邊，不跟語音按鈕重疊。 */
+@media (orientation:landscape) and (max-height:520px){
+  #voice-bar-game{top:8px;left:max(10px,env(safe-area-inset-left));right:auto;
+    justify-content:flex-start;flex-wrap:nowrap;gap:4px;width:max-content;
+    max-width:calc(100vw - 132px)}
+  #voice-bar-game>*{flex:none;white-space:nowrap}
+  #voice-bar-game .voice-overview{font-size:.8rem;padding:3px 9px}
+  #voice-bar-game .voice-btn{font-size:.76rem;padding:6px 8px;white-space:nowrap}
+  #voice-bar-game .voice-btn.voice-ptt{min-width:104px;min-height:36px;
+    padding:6px 9px;font-size:.84rem}
+  #voice-bar-game .voice-btn.voice-unblock{font-size:.8rem;padding:6px 9px}
+  /* 語音未開啟（總覽＋開啟語音＋切換模式）：對家右移避開 */
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar{padding-left:292px}
+  /* 語音開啟（靜音／按住說話＋切換模式＋離開語音）：列較寬再縮一點 */
+  #game:has(#voice-bar-game .voice-mute) #voice-bar-game .voice-overview,
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-overview{font-size:.74rem;padding:3px 7px}
+  #game:has(#voice-bar-game .voice-mute) #voice-bar-game .voice-btn,
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-btn{font-size:.72rem;padding:5px 7px}
+  #game:has(#voice-bar-game .voice-mute) .opp-bar,
+  #game:has(#voice-bar-game .voice-ptt) .opp-bar{padding-left:384px}
+  /* 觀戰語音開啟多一顆只聽不說／聲音被擋多一顆開啟聲音：再縮字 */
+  #game:has(#voice-bar-game .voice-listen) #voice-bar-game,
+  #game:has(#voice-bar-game .voice-unblock) #voice-bar-game{gap:3px}
+  #game:has(#voice-bar-game .voice-listen) #voice-bar-game .voice-overview,
+  #game:has(#voice-bar-game .voice-unblock) #voice-bar-game .voice-overview{font-size:.7rem;padding:3px 6px}
+  #game:has(#voice-bar-game .voice-listen) #voice-bar-game .voice-btn,
+  #game:has(#voice-bar-game .voice-unblock) #voice-bar-game .voice-btn{font-size:.68rem;padding:5px 6px}
+  #game:has(#voice-bar-game .voice-listen) #voice-bar-game .voice-btn.voice-ptt,
+  #game:has(#voice-bar-game .voice-unblock) #voice-bar-game .voice-btn.voice-ptt{
+    min-width:92px;font-size:.76rem;padding:5px 7px}
+  #game:has(#voice-bar-game .voice-listen) .opp-bar,
+  #game:has(#voice-bar-game .voice-unblock) .opp-bar{padding-left:430px}
+  /* 踢觀戰／觀戰提醒：語音列正下方靠左，不壓語音按鈕與對家名牌 */
+  #topbar #kick-spectator-bar.has-kick{top:48px;left:max(10px,env(safe-area-inset-left));
+    max-width:min(240px,42vw)}
+  #spectator-bar{top:48px;left:max(10px,env(safe-area-inset-left));
+    max-width:min(260px,44vw);text-align:left}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #voice-bar-game{top:6px;left:max(8px,env(safe-area-inset-left));gap:3px;
+    max-width:calc(100vw - 118px)}
+  #voice-bar-game .voice-overview{font-size:.72rem;padding:2px 7px}
+  #voice-bar-game .voice-btn{font-size:.68rem;padding:5px 6px}
+  #voice-bar-game .voice-btn.voice-ptt{min-width:92px;min-height:32px;
+    padding:5px 7px;font-size:.76rem}
+  #voice-bar-game .voice-btn.voice-unblock{font-size:.72rem;padding:5px 7px}
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar{padding-left:254px}
+  #game:has(#voice-bar-game .voice-mute) #voice-bar-game .voice-overview,
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-overview{font-size:.66rem;padding:2px 6px}
+  #game:has(#voice-bar-game .voice-mute) #voice-bar-game .voice-btn,
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-btn{font-size:.64rem;padding:4px 6px}
+  #game:has(#voice-bar-game .voice-mute) .opp-bar,
+  #game:has(#voice-bar-game .voice-ptt) .opp-bar{padding-left:336px}
+  #game:has(#voice-bar-game .voice-listen) #voice-bar-game .voice-overview,
+  #game:has(#voice-bar-game .voice-unblock) #voice-bar-game .voice-overview{font-size:.62rem;padding:2px 5px}
+  #game:has(#voice-bar-game .voice-listen) #voice-bar-game .voice-btn,
+  #game:has(#voice-bar-game .voice-unblock) #voice-bar-game .voice-btn{font-size:.6rem;padding:4px 5px}
+  #game:has(#voice-bar-game .voice-listen) #voice-bar-game .voice-btn.voice-ptt,
+  #game:has(#voice-bar-game .voice-unblock) #voice-bar-game .voice-btn.voice-ptt{
+    min-width:82px;font-size:.68rem;padding:4px 6px}
+  #game:has(#voice-bar-game .voice-listen) .opp-bar,
+  #game:has(#voice-bar-game .voice-unblock) .opp-bar{padding-left:378px}
+  #topbar #kick-spectator-bar.has-kick{top:42px;left:max(8px,env(safe-area-inset-left))}
+  #spectator-bar{top:42px;left:max(8px,env(safe-area-inset-left))}
+}
+/* -55 修正：對家那排靠左排（不置中換三行），語音開啟時門前牌略縮，
+   矮橫向也不把對家名牌擠到第二行、門前牌不鑽進選單底下。 */
+@media (orientation:landscape) and (max-height:520px){
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar{justify-content:flex-start;gap:5px}
+  #game:has(#voice-bar-game .voice-mute) #voice-bar-game .voice-overview,
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-overview{font-size:.7rem;padding:3px 6px}
+  #game:has(#voice-bar-game .voice-mute) #voice-bar-game .voice-btn,
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-btn{font-size:.68rem;padding:5px 6px}
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-btn.voice-ptt{
+    min-width:92px;font-size:.76rem;padding:5px 7px}
+  #game:has(#voice-bar-game .voice-mute) .opp-bar{padding-left:392px}
+  #game:has(#voice-bar-game .voice-ptt) .opp-bar{padding-left:424px}
+  #game:has(#voice-bar-game .voice-listen) .opp-bar{padding-left:414px}
+  #game:has(#voice-bar-game .voice-unblock) .opp-bar{padding-left:396px}
+  #game:has(#voice-bar-game .voice-mute) .opp-bar .tile.sz-meld,
+  #game:has(#voice-bar-game .voice-ptt) .opp-bar .tile.sz-meld,
+  #game:has(#voice-bar-game .voice-listen) .opp-bar .tile.sz-meld,
+  #game:has(#voice-bar-game .voice-unblock) .opp-bar .tile.sz-meld{width:15px;height:21px}
+  #game:has(#voice-bar-game .voice-mute) .opp-bar .tile-back,
+  #game:has(#voice-bar-game .voice-ptt) .opp-bar .tile-back,
+  #game:has(#voice-bar-game .voice-listen) .opp-bar .tile-back,
+  #game:has(#voice-bar-game .voice-unblock) .opp-bar .tile-back{width:7px;height:10px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  #game:has(#voice-bar-game .voice-mute) #voice-bar-game .voice-overview,
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-overview{font-size:.62rem;padding:2px 5px}
+  #game:has(#voice-bar-game .voice-mute) #voice-bar-game .voice-btn,
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-btn{font-size:.6rem;padding:4px 5px}
+  #game:has(#voice-bar-game .voice-ptt) #voice-bar-game .voice-btn.voice-ptt{
+    min-width:82px;font-size:.68rem;padding:4px 6px}
+  #game:has(#voice-bar-game .voice-mute) .opp-bar{padding-left:340px}
+  #game:has(#voice-bar-game .voice-ptt) .opp-bar{padding-left:358px}
+  #game:has(#voice-bar-game .voice-listen) .opp-bar{padding-left:356px}
+  #game:has(#voice-bar-game .voice-unblock) .opp-bar{padding-left:356px}
+}

@@ -3574,10 +3574,16 @@
   }
   function convertSeatToAI(seat) {
     var g = state.game;
-    if (!g || seat === state.mySeat) return;
-    g.players[seat].isAI = true;
-    toast(g.players[seat].name + ' 改由 AI 代打');
+    if (!g || seat === state.mySeat || !g.players[seat]) return;
+    var oldName = g.players[seat].name;
     var identity = state.identityOfGameSeat[seat];
+    // 轉電腦後名字頭像換回電腦名（媽媽／弟弟／妹妹等），播報不再唸離線者名字
+    var ai = MJ.convertedAIIdentity(g.players, seat, identity);
+    g.players[seat].isAI = true;
+    g.players[seat].autoplay = false;
+    g.players[seat].name = ai.name;
+    g.players[seat].avatar = ai.avatar;
+    toast(oldName + ' 改由電腦「' + ai.name + '」代打');
     if (state.lobbySeats[identity]) {
       state.lobbySeats[identity].converted = true;
       removeAnnGateClient(state.lobbySeats[identity].clientId);
@@ -4566,7 +4572,12 @@
           state.lobbySeats[seat].avatar || MJ.defaultAvatarForName(joinName));
         if (state.game) {
           var gp = state.game.players[gameSeatOfIdentity(seat)];
-          gp.connected = true; gp.name = joinName; gp.avatar = state.lobbySeats[seat].avatar;
+          gp.connected = true;
+          // 已被房主轉成電腦的座位維持電腦名（媽媽／弟弟／妹妹），
+          // 原玩家重連也不把名字改回真人，避免播報唸錯。
+          if (!state.lobbySeats[seat].converted) {
+            gp.name = joinName; gp.avatar = state.lobbySeats[seat].avatar;
+          }
         }
       }
       state.guestLastSeen[msg.clientId] = Date.now();
@@ -6821,7 +6832,7 @@
         demo === 'voicestatus' || demo === 'voicestatusportrait' || demo === 'voicestatusoff' ||
         demo === 'ainames' || demo === 'ainamesportrait' ||
         demo === 'handsort' || demo === 'handsortportrait' ||
-        demo === 'spectakehuman' || demo === 'spectakeai' || demo === 'ownmelds5' ||
+        demo === 'spectakehuman' || demo === 'spectakeai' || demo === 'ownmelds5' || demo === 'convertai' ||
         demo === 'layout54pools20') {
       // -45 版面示意：三家各 3 組吃碰、棄牌 8/9/10 張（主人規定示意圖標準）
       if (demo === 'ainames' || demo === 'ainamesportrait') {
@@ -6914,6 +6925,31 @@
             'demo-voice-3': fakePeer(3, 'failed', { gaveUp: true })
           };
         }
+      }
+      if (demo === 'convertai') {
+        // 房主轉電腦示意：阿純/阿明離線，房主按改由 AI 代打後
+        // 名字頭像換回電腦名（媽媽/妹妹），三家3組吃碰、棄牌8/9/10。
+        state.mode = 'host'; state.inMatch = true; state.spectator = false;
+        g.players[0].name = '主人'; g.players[0].isAI = false;
+        g.players[1].name = '阿純'; g.players[1].isAI = false; g.players[1].avatar = 'beauty';
+        g.players[1].connected = false;
+        g.players[2].name = '老婆'; g.players[2].isAI = false; g.players[2].avatar = 'beauty';
+        g.players[2].connected = true;
+        g.players[3].name = '阿明'; g.players[3].isAI = false; g.players[3].avatar = 'glasses';
+        g.players[3].connected = false;
+        state.lobbySeats = g.players.map(function (p, i) {
+          return { clientId: i === 0 ? state.clientId : 'demo-convert-' + i,
+            name: p.name, avatar: p.avatar, connected: p.connected !== false };
+        });
+        state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
+        state.voice.scope = 'room'; state.voice.on = false;
+        g.current = 2; g.phase = 'discard'; g.drawnTile = null;
+        g.lastDiscard = null; g.claimOptions = {}; g.claimResponses = {};
+        state.selectedTileIdx = -1;
+        state.view = g.viewFor(0); state.view.matchId = state.matchId;
+        render(); state.voice.uiSig = ''; updateVoiceUI();
+        window.__demoReady = true;
+        return;
       }
       if (demo === 'ownmelds5') {
         g.players[0].melds = [mk45('pong', [27,27,27], 3), mk45('chi', [18,19,20], 3),

@@ -534,6 +534,27 @@
   // 觀戰「接管電腦上場」只在看的那一家是電腦時顯示（20261219-54）：
   // 看真人玩家時不顯示，就算其他位置還有電腦也不顯示。
   // opts: {spectator, spectatorTest, mode, players, watchedSeat}
+  // 房主把離線真人改由電腦代打（20261219-55）：名字與頭像換回電腦名
+  // （媽媽／弟弟／妹妹，唸起來差別大），不再沿用離線者的名字播報。
+  // 優先用該身分原本的電腦名（身分1媽媽、2弟弟、3妹妹）；已被其他家
+  // 用掉就依序換沒被用到的，最後備用爸爸，避免兩家同名播報分不清。
+  var AI_IDENTITIES = [
+    { name: '媽媽', avatar: 'aunt' }, { name: '弟弟', avatar: 'brother' },
+    { name: '妹妹', avatar: 'sister' }, { name: '爸爸', avatar: 'uncle' }
+  ];
+  function convertedAIIdentity(players, seat, identity) {
+    var used = {};
+    (players || []).forEach(function (pl, i) {
+      if (i !== seat && pl && pl.name) used[pl.name] = true;
+    });
+    var preferred = Number.isInteger(identity) && identity >= 1 && identity <= 3
+      ? identity - 1 : 0;
+    for (var k = 0; k < AI_IDENTITIES.length; k++) {
+      var cand = AI_IDENTITIES[(preferred + k) % AI_IDENTITIES.length];
+      if (!used[cand.name]) return { name: cand.name, avatar: cand.avatar };
+    }
+    return { name: AI_IDENTITIES[preferred].name, avatar: AI_IDENTITIES[preferred].avatar };
+  }
   function spectatorTakeoverVisible(opts) {
     opts = opts || {};
     if (!opts.spectator || opts.spectatorTest || opts.mode !== 'guest') return false;
@@ -1648,6 +1669,7 @@
     canKickSpectator: canKickSpectator,
     spectatorWatchSeat: spectatorWatchSeat,
     spectatorTakeoverVisible: spectatorTakeoverVisible,
+    convertedAIIdentity: convertedAIIdentity,
     VOICE_MAX_RESTARTS: VOICE_MAX_RESTARTS,
     voiceRestartDelayMs: voiceRestartDelayMs,
     voiceNeedsOffer: voiceNeedsOffer,
