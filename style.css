@@ -2800,3 +2800,127 @@ html,body{overflow-x:clip}
     grid-template-columns:repeat(9,var(--tw));justify-content:center;
     padding-left:3px;padding-right:3px}
 }
+
+/* ===== 本批（20261219-47）：點棄牌池／點頭像滿屏面板 =====
+   點任一家棄牌池或中央牌桌：四家打過的牌由左至右依順序編號，
+   橫向兩欄、直向上下排；點頭像/名牌/門前牌：該家牌背＋吃碰槓＋花牌。
+   面板幾乎滿屏（蓋住自己手牌沒關係），牌與字放大；棄牌後期
+   11 張以上 many、16 張以上 xmany 自動縮小，仍可捲動看完。 */
+#player-info{left:50%;top:6px;transform:translateX(-50%);
+  width:min(1120px,calc(100vw - 12px));
+  height:calc(100vh - 12px);height:calc(100dvh - 12px);
+  max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px);
+  padding:12px 16px 10px}
+#btn-player-info-all.hidden{display:none}
+#player-info-body{flex:1}
+.pool-grid{display:grid;grid-template-columns:1fr;gap:6px}
+.pool-player{border-bottom:3px dashed rgba(180,130,40,.45);padding:6px 2px 10px}
+.pool-player:last-child{border-bottom:none}
+.pool-discards{gap:8px;margin-top:8px}
+.tile.sz-info-pool{width:44px;height:61px;font-size:23px;border-radius:8px}
+#player-info-body[data-density="many"] .tile.sz-info-pool{width:36px;height:50px;font-size:19px}
+#player-info-body[data-density="xmany"] .tile.sz-info-pool{width:30px;height:42px;font-size:16px}
+#player-info[data-info-mode="player"] .tile.sz-info{width:48px;height:67px;font-size:25px}
+#player-info[data-info-mode="player"] .tile-back.info-back{width:48px;height:67px}
+#player-info[data-info-mode="player"] .info-hand-backs{grid-template-columns:repeat(9,max-content);gap:6px}
+#player-info[data-info-mode="player"] .tile-back.info-hand-back,
+#player-info[data-info-mode="player"] .info-hand-backs .tile{width:44px;height:61px;border-radius:8px}
+#player-info[data-info-mode="player"] .info-melds{gap:18px}
+#player-info[data-info-mode="player"] .info-sec-title{font-size:1.35rem;margin:18px 0 10px}
+@media (orientation:landscape) and (max-height:520px){
+  #player-info{left:50%;top:6px;width:calc(100vw - 12px);
+    height:calc(100vh - 12px);height:calc(100dvh - 12px);
+    max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px);padding:8px 14px 6px}
+  #player-info-hint{display:block}
+  .pool-grid{grid-template-columns:1fr 1fr;gap:4px 18px}
+  .pool-player{padding:2px 2px 6px}
+  .pool-player .info-player-head{padding:2px 10px}
+  .pool-player .info-player-head .avatar{width:36px;height:36px}
+  .pool-discards{gap:5px;margin-top:5px}
+  .tile.sz-info-pool{width:34px;height:47px;font-size:18px}
+  #player-info-body[data-density="many"] .tile.sz-info-pool{width:29px;height:40px;font-size:15px}
+  #player-info-body[data-density="xmany"] .tile.sz-info-pool{width:24px;height:34px;font-size:13px}
+  .info-discard-no{font-size:.82rem}
+  .info-discard-tag{font-size:.72rem;padding:0 6px}
+  #player-info[data-info-mode="player"] .tile.sz-info{width:42px;height:58px;font-size:22px}
+  #player-info[data-info-mode="player"] .tile-back.info-back{width:42px;height:58px}
+  #player-info[data-info-mode="player"] .tile-back.info-hand-back,
+  #player-info[data-info-mode="player"] .info-hand-backs .tile{width:38px;height:53px}
+  #player-info[data-info-mode="player"] .info-sec-title{font-size:1.18rem;margin:10px 0 6px}
+  #player-info[data-info-mode="player"] .info-player{padding:2px 2px 6px}
+}
+@media (orientation:portrait) and (max-width:700px){
+  #player-info{top:6px;width:calc(100vw - 12px);
+    height:calc(100vh - 12px);height:calc(100dvh - 12px);
+    max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px);padding:10px 12px 8px}
+  .tile.sz-info-pool{width:38px;height:53px;font-size:20px}
+  #player-info-body[data-density="many"] .tile.sz-info-pool{width:32px;height:45px;font-size:17px}
+  #player-info-body[data-density="xmany"] .tile.sz-info-pool{width:27px;height:38px;font-size:14px}
+  #player-info[data-info-mode="player"] .tile.sz-info{width:42px;height:58px;font-size:22px}
+  #player-info[data-info-mode="player"] .tile-back.info-back{width:42px;height:58px}
+  #player-info[data-info-mode="player"] .info-hand-backs{grid-template-columns:repeat(8,max-content)}
+  #player-info[data-info-mode="player"] .tile-back.info-hand-back,
+  #player-info[data-info-mode="player"] .info-hand-backs .tile{width:38px;height:53px}
+}
+/* -47 橫向滿屏面板一屏看完（7–10張棄牌/3組吃碰）：壓縮標題列與間距 */
+@media (orientation:landscape) and (max-height:520px){
+  #player-info{padding:6px 12px 4px}
+  #player-info-title{font-size:1.18rem}
+  #btn-close-player-info{font-size:1rem;padding:7px 20px}
+  #btn-player-info-all{font-size:.98rem;padding:7px 14px}
+  #player-info-body{padding:2px 2px 4px}
+  #player-info-hint{font-size:.78rem;margin:1px 0 0}
+  .pool-player .info-name{font-size:1.12rem}
+  .pool-player .info-meta{font-size:.95rem}
+  .pool-player .info-player-head{gap:8px}
+  .pool-player .info-player-head .avatar{width:30px;height:30px}
+  .tile.sz-info-pool{width:31px;height:43px;font-size:16px}
+  .pool-discards{gap:4px}
+  #player-info[data-info-mode="player"] .info-player-head{padding:2px 10px;gap:8px}
+  #player-info[data-info-mode="player"] .info-player-head .avatar{width:36px;height:36px}
+  #player-info[data-info-mode="player"] .info-name{font-size:1.2rem}
+  #player-info[data-info-mode="player"] .info-meta{font-size:1rem}
+  #player-info[data-info-mode="player"] .info-hand-count{font-size:1.08rem;padding:2px 12px}
+  #player-info[data-info-mode="player"] .info-sec-title{font-size:1.05rem;margin:6px 0 3px}
+  #player-info[data-info-mode="player"] .tile-back.info-hand-back,
+  #player-info[data-info-mode="player"] .info-hand-backs .tile{width:34px;height:47px}
+  #player-info[data-info-mode="player"] .tile.sz-info{width:36px;height:50px;font-size:19px}
+  #player-info[data-info-mode="player"] .tile-back.info-back{width:36px;height:50px}
+  #player-info[data-info-mode="player"] .info-meld-label{font-size:.95rem}
+  #player-info[data-info-mode="player"] .info-melds{gap:12px}
+  #player-info[data-info-mode="player"] .info-flowers{gap:5px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  /* 頭像面板橫向兩欄：左手牌牌背、右吃碰＋花牌，一屏看完 */
+  #player-info[data-info-mode="player"] .info-player{display:grid;
+    grid-template-columns:minmax(300px,380px) 1fr;column-gap:20px;align-items:start}
+  #player-info[data-info-mode="player"] .info-player>*:nth-child(1){grid-column:1/-1}
+  #player-info[data-info-mode="player"] .info-player>*:nth-child(2){grid-column:1;grid-row:2}
+  #player-info[data-info-mode="player"] .info-player>*:nth-child(3){grid-column:1;grid-row:3}
+  #player-info[data-info-mode="player"] .info-player>*:nth-child(4){grid-column:2;grid-row:2}
+  #player-info[data-info-mode="player"] .info-player>*:nth-child(5){grid-column:2;grid-row:3}
+  #player-info[data-info-mode="player"] .info-player>*:nth-child(6){grid-column:2;grid-row:4}
+  #player-info[data-info-mode="player"] .info-player>*:nth-child(7){grid-column:2;grid-row:5}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #player-info[data-info-mode="player"] .info-player{grid-template-columns:minmax(280px,330px) 1fr;column-gap:16px}
+  #player-info[data-info-mode="player"] .tile.sz-info{width:33px;height:46px;font-size:17px}
+  #player-info[data-info-mode="player"] .tile-back.info-back{width:33px;height:46px}
+  #player-info[data-info-mode="player"] .info-melds{gap:10px;flex-wrap:nowrap}
+}
+@media (orientation:portrait) and (max-width:700px){
+  #player-info{padding:8px 10px 6px}
+  #player-info-title{font-size:1.18rem}
+  #btn-close-player-info{font-size:1rem;padding:8px 18px}
+  #btn-player-info-all{font-size:.95rem;padding:8px 12px}
+  .pool-player{padding:4px 2px 8px}
+  .pool-player .info-player-head{padding:3px 10px;gap:8px;flex-wrap:nowrap}
+  .pool-player .info-player-head .avatar{width:36px;height:36px;flex:none}
+  .pool-player .info-name{font-size:1.15rem;white-space:nowrap}
+  .pool-player .info-meta{font-size:.95rem;white-space:nowrap}
+  .pool-discards{gap:3px;margin-top:6px;flex-wrap:nowrap}
+  .tile.sz-info-pool{width:31px;height:43px;font-size:16px}
+  #player-info-body[data-density="many"] .pool-discards{flex-wrap:wrap}
+  #player-info-body[data-density="xmany"] .pool-discards{flex-wrap:wrap}
+}
+.info-discard-tag{white-space:nowrap}

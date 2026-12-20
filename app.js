@@ -67,7 +67,7 @@
     recordSavedFor: null,
     huTest: false, // 胡牌測試局：大三元聽牌兩輪內自摸，不計戰績、不影響正式對局
     spectatorTest: false, // 觀戰測試局：本機 4 個 AI 對局，自己觀戰切換四家，不用連線、不計戰績
-    infoSeat: null, infoPrevClaim: false, // 門前牌面板：座位或 'all'
+    infoSeat: null, infoMode: null, infoPrevClaim: false, // 資訊面板：座位/'all'＋'pool'(四家棄牌)/'player'(牌背吃碰)
     discardHistory: [[], [], [], []], histKey: null, histPrevPools: null,
     musicOn: localStorage.getItem('catmj-music') !== '0',
     sfxOn: localStorage.getItem('catmj-sfx') !== '0',
@@ -1043,7 +1043,7 @@
     return '<div class="info-meld"><span class="info-meld-label">' +
       (MELD_LABEL[m.type] || m.type) + from + '</span><div class="meld">' + tiles + '</div></div>';
   }
-  function playerInfoSectionHTML(seat, compact) {
+  function playerInfoSectionHTML(seat, compact, mode) {
     var v = state.view, p = v.players[seat];
     var cls = compact ? 'sz-info-sm' : 'sz-info';
     var html = '<div class="info-player' + (compact ? ' compact' : '') + '">';
@@ -1074,6 +1074,7 @@
     if (p.flowers.length)
       html += '<div class="info-flowers">' + p.flowers.map(function (t) { return tileHTML(t, cls); }).join('') + '</div>';
     else html += '<p class="info-empty">還沒有補到花牌。</p>';
+    if (mode === 'player') { html += '</div>'; return html; }
     var hist = state.discardHistory[seat] || [];
     html += '<div class="info-sec-title">打過的牌（依順序，共 ' + hist.length + ' 張）</div>';
     if (hist.length) {
@@ -1090,32 +1091,70 @@
     html += '</div>';
     return html;
   }
+  function poolInfoSectionHTML(seat) {
+    var v = state.view, p = v.players[seat];
+    var hist = state.discardHistory[seat] || [];
+    var html = '<div class="info-player pool-player">';
+    html += '<button class="info-player-head" data-info-open="' + seat + '" title="點看' + esc(p.name) + '的牌背與吃碰牌">' +
+      avatarHTML(seat, 48, p.name, p.avatar) +
+      '<span class="info-name">' + esc(p.name) + (seat === state.mySeat ? '（你）' : '') + '</span>' +
+      '<span class="info-meta">' + MJ.WINDS[p.seatWind] + '風' +
+      (p.isDealer ? '・莊家' + (p.dealerStreak ? '連' + p.dealerStreak : '') : '') +
+      '・打過 ' + hist.length + ' 張</span></button>';
+    if (hist.length) {
+      html += '<div class="info-discards pool-discards">' + hist.map(function (d, i) {
+        var isLatest = i === hist.length - 1;
+        return '<span class="info-discard' + (d.claimed ? ' claimed' : '') + (isLatest ? ' latest' : '') + '">' +
+          tileHTML(d.tile, 'sz-info-pool' + (isLatest ? ' last' : '')) +
+          '<span class="info-discard-no">' + (i + 1) + '</span>' +
+          (d.claimed ? '<span class="info-discard-tag">已拿走</span>' : '') +
+          (isLatest && !d.claimed ? '<span class="info-discard-tag latest-tag">最新</span>' : '') +
+          '</span>';
+      }).join('') + '</div>';
+    } else html += '<p class="info-empty">還沒有打過牌。</p>';
+    html += '</div>';
+    return html;
+  }
   function renderPlayerInfo() {
     if (state.infoSeat === null || !state.view) return;
     var body = $('player-info-body');
     var scroll = body.scrollTop;
-    if (state.infoSeat === 'all') {
-      $('player-info-title').textContent = '四家門前牌總覽';
-      body.innerHTML = [0, 1, 2, 3].map(function (seat) {
-        return playerInfoSectionHTML(seat, true);
-      }).join('');
+    var panel = $('player-info');
+    panel.dataset.infoMode = state.infoMode || 'player';
+    $('btn-player-info-all').textContent = '四家棄牌';
+    $('btn-player-info-all').classList.toggle('hidden', state.infoMode === 'pool');
+    $('player-info-hint').textContent = state.infoMode === 'pool'
+      ? '四家打過的牌由左至右依順序；點名字看那一家的牌背與吃碰牌，點外面或按 Esc 關閉。'
+      : '點「四家棄牌」看四家打過的牌；點外面或按 Esc 關閉。';
+    if (state.infoMode === 'pool' || state.infoSeat === 'all') {
+      $('player-info-title').textContent = '四家打過的牌';
+      var order = [0, 1, 2, 3].map(function (o) { return (state.mySeat + o) % 4; });
+      var maxHist = Math.max.apply(null, order.map(function (seat) {
+        return (state.discardHistory[seat] || []).length;
+      }).concat([0]));
+      body.dataset.density = maxHist >= 16 ? 'xmany' : (maxHist >= 11 ? 'many' : 'normal');
+      body.innerHTML = '<div class="pool-grid">' + order.map(function (seat) {
+        return poolInfoSectionHTML(seat);
+      }).join('') + '</div>';
     } else {
       var p = state.view.players[state.infoSeat];
-      $('player-info-title').textContent = p.name + ' 的門前牌';
-      body.innerHTML = playerInfoSectionHTML(state.infoSeat, false);
+      $('player-info-title').textContent = p.name + ' 的手牌與吃碰牌';
+      body.dataset.density = 'normal';
+      body.innerHTML = playerInfoSectionHTML(state.infoSeat, false, 'player');
     }
     body.scrollTop = scroll;
   }
-  function openPlayerInfo(seat) {
+  function openPlayerInfo(seat, mode) {
     if (!state.view) return;
     ensureAudio(); sfx('click');
     state.infoSeat = seat;
+    state.infoMode = mode || (seat === 'all' ? 'pool' : 'player');
     $('player-info').classList.remove('hidden');
     $('player-info-body').scrollTop = 0;
     renderPlayerInfo();
   }
   function closePlayerInfo() {
-    state.infoSeat = null;
+    state.infoSeat = null; state.infoMode = null;
     $('player-info').classList.add('hidden');
   }
 
@@ -1872,7 +1911,7 @@
     }
     observeSettlement(v);
     showScreen('game');
-    var roundLabel = v.roundLabel || (MJ.WINDS[v.prevailingWind] + '風一');
+    var roundLabel = v.roundLabel || (MJ.WINDS[v.prevailingWind] + '風東');
     $('round-info').textContent = roundLabel +
       (v.dealerStreak ? '・連莊 ' + v.dealerStreak : '');
     $('pw-char').textContent = roundLabel;
@@ -1889,7 +1928,7 @@
     var tp = v.players[top];
     $('opp-top').dataset.meldTiles = meldTiles(tp);
     $('opp-top').setAttribute('data-info-seat', top);
-    $('opp-top').title = '點看' + tp.name + '的門前牌';
+    $('opp-top').title = '點看' + tp.name + '的牌背與吃碰牌';
     setHTMLIfChanged($('opp-top'), avatarHTML(top, 64, tp.name, tp.avatar) + plateHTML(tp, top, v) +
       '<div class="opp-stack">' + backsHTML(tp.handCount) +
       '<div class="melds">' + tp.melds.map(function (m) { return meldHTML(m, top); }).join('') + flowersHTML(tp.flowers) + '</div></div>');
@@ -1897,7 +1936,7 @@
       var p = v.players[pair[1]];
       $(pair[0]).dataset.meldTiles = meldTiles(p);
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
-      $(pair[0]).title = '點看' + p.name + '的門前牌';
+      $(pair[0]).title = '點看' + p.name + '的牌背與吃碰牌';
       setHTMLIfChanged($(pair[0]), avatarHTML(pair[1], 68, p.name, p.avatar) + plateHTML(p, pair[1], v) +
         backsHTML(p.handCount, true) +
         '<div class="melds">' + p.melds.map(function (m) { return meldHTML(m, pair[1]); }).join('') + flowersHTML(p.flowers) + '</div>');
@@ -1907,7 +1946,8 @@
     poolMap.forEach(function (pair) {
       var p = v.players[pair[1]];
       $(pair[0]).setAttribute('data-info-seat', pair[1]);
-      $(pair[0]).title = '點看' + p.name + '的門前牌';
+      $(pair[0]).title = '點看四家打過的牌';
+      $(pair[0]).setAttribute('data-info-pool', pair[1]);
       // 棄牌越多牌自動縮小換行，完整顯示不被切掉（密度分級見 style.css）
       var n = p.discards.length;
       $(pair[0]).dataset.count = n;
@@ -1958,7 +1998,7 @@
     var me = v.players[state.mySeat];
     ['own-avatar', 'own-plate', 'own-melds'].forEach(function (id) {
       $(id).setAttribute('data-info-seat', state.mySeat);
-      $(id).title = '點看自己的門前牌';
+      $(id).title = '點看自己的手牌與吃碰牌';
     });
     setHTMLIfChanged($('own-avatar'), avatarHTML(state.mySeat, 56, me.name, me.avatar));
     setHTMLIfChanged($('own-plate'), plateHTML(me, state.mySeat, v));
@@ -2329,7 +2369,7 @@
     var money = state.roomMoney || state.moneySettings || defaultMoney();
     return     '<b>共同大廳</b>：進入網址先輸入姓名選頭像（會記住），大家進同一個大廳，語音預設打開（第一次請允許麥克風，之後記住自動開；自己按離開語音就不會自動開），先聊天再選要玩的遊戲；點進台灣麻將才看到單人遊玩、目前已開的房間清單與開新房間，房間可開多間，房名預設開房人名稱、可以改。進房間語音自動開啟、只跟同房間的人講話。<br>' +
     '<b>開局</b>：比賽開始先把四家座位打亂，再由房主（單人時是你）擲三顆骰子，' +
-    '從擲骰的人算起依點數數，數到的人當莊家；之後座位固定，莊家連莊時名牌會顯示「連1、連2…」；牌桌中央大字顯示目前是東風幾（例如東風一、東風二、南風三），連莊不跳號。' +
+    '從擲骰的人算起依點數數，數到的人當莊家；之後座位固定，莊家連莊時名牌會顯示「連1、連2…」；牌桌中央大字顯示目前局數（例如東風東、東風南、南風西），連莊不跳號。' +
     '<b>怎麼玩</b>：台灣 16 張麻將，每人 16 張、莊家 17 張，湊滿 5 組面子＋1 對將眼就胡牌。' +
     '上家打出的牌可以「吃」，任何人打出的牌可以「碰／槓／胡」，優先順序是胡＞碰槓＞吃；' +
     '兩個人同時胡時，離放槍者最近的人胡。摸到花牌會自動補花，槓牌後會補摸一張。加槓的牌可以被搶槓胡。' +
@@ -5644,20 +5684,23 @@
           return;
         }
       }
+      // 點棄牌池（任一家）或中央牌桌 -> 四家棄牌滿屏；點頭像/名牌/門前牌 -> 該家牌背+吃碰
+      if (t.closest('[data-info-pool]') || t.closest('#pool-bottom') || t.closest('#pool-top') ||
+          t.closest('#pool-left') || t.closest('#pool-right')) { openPlayerInfo('all', 'pool'); return; }
       var seatEl = t.closest('[data-info-seat]');
-      if (seatEl) { openPlayerInfo(Number(seatEl.getAttribute('data-info-seat'))); return; }
-      if (t.closest('#field') || t.closest('#center-badge')) openPlayerInfo('all');
+      if (seatEl) { openPlayerInfo(Number(seatEl.getAttribute('data-info-seat')), 'player'); return; }
+      if (t.closest('#field') || t.closest('#center-badge')) openPlayerInfo('all', 'pool');
     });
     $('player-info').addEventListener('click', function (e) {
       var head = e.target.closest ? e.target.closest('[data-info-open]') : null;
-      if (head && state.infoSeat === 'all') openPlayerInfo(Number(head.getAttribute('data-info-open')));
+      if (head) openPlayerInfo(Number(head.getAttribute('data-info-open')), 'player');
     });
     $('btn-close-player-info').addEventListener('click', closePlayerInfo);
-    $('btn-player-info-all').addEventListener('click', function () { openPlayerInfo('all'); });
+    $('btn-player-info-all').addEventListener('click', function () { openPlayerInfo('all', 'pool'); });
     document.addEventListener('pointerdown', function (e) {
       if (state.infoSeat === null) return;
       var t = e.target;
-      if (t.closest && (t.closest('#player-info') || t.closest('[data-info-seat]') ||
+      if (t.closest && (t.closest('#player-info') || t.closest('[data-info-seat]') || t.closest('[data-info-pool]') ||
           t.closest('#field') || t.closest('#center-badge'))) return;
       closePlayerInfo();
     });
@@ -5886,7 +5929,7 @@
     var g = state.game;
     g.startHand();
     if (demo === 'roundlabel') {
-      // 東風幾示意：南風三、莊家連1，中央大字與上方標籤都顯示
+      // 局數示意：南風西、莊家連1，中央大字與上方標籤都顯示
       g.prevailingWind = 1; g.roundStartDealer = 0; g.dealer = 2; g.dealerStreak = 1;
       g.current = 2; g.phase = 'discard'; g.drawnTile = null;
       g.event('start', 2, null, g.roundLabel() + '・老婆 做莊');
@@ -6164,8 +6207,8 @@
     state.view = g.viewFor(0); state.view.matchId = state.matchId;
     render();
     if (demo === 'settle') finishHuAnimation();
-    if (demo === 'info') openPlayerInfo(2);
-    if (demo === 'infoall') openPlayerInfo('all');
+    if (demo === 'info') openPlayerInfo(2, 'player');
+    if (demo === 'infoall') openPlayerInfo('all', 'pool');
     if (demo === 'discard') {
       // 「打出這張」寬大按鈕示意：輪到自己且已選一張手牌
       state.selectedTileIdx = state.renderedHand.length - 1;

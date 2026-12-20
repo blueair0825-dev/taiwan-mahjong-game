@@ -773,12 +773,12 @@
     this.testDrawCount = 0;
   }
   Game.prototype.seatWind = function (seat) { return (seat - this.dealer + 4) % 4; };
-  // 目前是「東風幾」：圈別＋莊家在本圈輪到第幾家（連莊不跳號，另顯示連莊數）
+  // 中央徽章字眼：圈別＋莊家風位（東風東、東風南、南風西…；連莊不跳號，另顯示連莊數）
   Game.prototype.roundHandNumber = function () {
     return ((this.dealer - this.roundStartDealer) % 4 + 4) % 4 + 1;
   };
   Game.prototype.roundLabel = function () {
-    return WINDS[this.prevailingWind] + '風' + '一二三四'[this.roundHandNumber() - 1];
+    return WINDS[this.prevailingWind] + '風' + WINDS[this.roundHandNumber() - 1];
   };
   // 胡牌測試局是安排好的流程，不受留 16 張影響（保留 0 張，行為與之前相同）
   Game.prototype.wallReserve = function () { return this.testMode ? 0 : WALL_RESERVE; };
