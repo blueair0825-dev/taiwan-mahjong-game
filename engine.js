@@ -854,6 +854,27 @@
       return sum + (part.delayBeforeMs || 0) + 150 + len * 260 / (part.rate || 1.15); // 貼近實際語速估計，舊估計每段多加 450ms 讓 AI 每回合多等近 2 秒
     }, 0));
   }
+  /* 塞車短句（61）：排隊等超過 0.4 秒、或後面還有喊牌在等，
+     「弟弟…打五萬」改唸「弟弟五萬」一口氣唸完；人和牌都照唸、語速不變。
+     吃碰槓胡保留動作字。只喊牌名與單句播報本來就短，不變。 */
+  var ANNOUNCE_JAM_WAIT_MS = 400;
+  function announceForPlay(item, queue, now) {
+    if (!item || item.kind !== 'tile' || !item.parts || item.parts.length !== 2) return item;
+    var jammed = (queue || []).some(function (x) { return x && x.kind === 'tile'; }) ||
+      (item.queuedAt != null && now - item.queuedAt > ANNOUNCE_JAM_WAIT_MS);
+    if (!jammed) return item;
+    var say = String(item.parts[1].text || '');
+    if (item.action === '打') say = say.replace(/^打/, '');
+    var text = String(item.parts[0].text || '') + say;
+    return Object.assign({}, item, { text: text, shortened: true,
+      parts: [{ text: text, rate: item.parts[1].rate, delayBeforeMs: 0 }] });
+  }
+  // 還沒唸完的喊牌句數（正在唸的也算）；2 句以上＝落後超過一句
+  function announceBehind(current, queue) {
+    return [current].concat(queue || []).filter(function (x) {
+      return x && x.kind === 'tile';
+    }).length;
+  }
   function announceQueuePush(queue, item, cap) {
     var q = (Array.isArray(queue) ? queue : []).slice();
     if (!item) return q;
@@ -1722,6 +1743,7 @@
     announceSpeedMultiplier: announceSpeedMultiplier, announceRate: announceRate,
     announceParts: announceParts, announceEstimateMs: announceEstimateMs,
     announceQueuePush: announceQueuePush,
+    announceForPlay: announceForPlay, announceBehind: announceBehind,
     normalizeLeaderboard: normalizeLeaderboard, leaderboardApply: leaderboardApply,
     HALL_ROOM_FRESH_MS: HALL_ROOM_FRESH_MS, defaultRoomName: defaultRoomName,
     normalizeRoomName: normalizeRoomName, normalizeHallRoom: normalizeHallRoom,

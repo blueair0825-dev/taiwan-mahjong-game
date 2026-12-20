@@ -7,12 +7,12 @@
 <title>歡樂台灣麻將</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261219-60">
+<link rel="stylesheet" href="style.css?v=20261221-61">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新：開啟時比對 version.txt，有新版自動重載到新版（保留邀請參數、防迴圈、對局中不打斷） */
 (function(){
-  var CURRENT='20261219-60';
+  var CURRENT='20261221-61';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -63,7 +63,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261219-60</p>
+    <p class="version-tag">版本 20261221-61</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -109,6 +109,7 @@
             <button class="announce-speed-btn discard-pause-btn" id="discard-pause-3000-hall" aria-pressed="false">3秒</button>
           </div>
           <button class="game-menu-item" id="toggle-zoom-hall">出牌特寫：開</button>
+          <button class="game-menu-item" id="btn-voice-check-hall">🎙 語音檢測</button>
           <button class="game-menu-item" id="btn-rules-hall">規則</button>
         </div>
       </div>
@@ -137,7 +138,7 @@
         <div class="hall-small-row">
           <button class="small-btn hall-small-btn" id="btn-hall-chat">打字聊天</button>
         </div>
-        <button class="small-btn hall-test-small" id="btn-hall-test-menu">測試用</button>
+        <button class="btn btn-hutest hall-test-btn" id="btn-hall-test-menu">🧪 測試用</button>
       </div>
       <!-- 大廳第二層：點進台灣麻將才看到單人／房間清單／開新房間 -->
       <div class="hall-panel hidden" id="hall-mahjong">
@@ -234,7 +235,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261219-60</p>
+  <p class="version-tag">版本 20261221-61</p>
   </section>
 
   <!-- LOBBY -->
@@ -316,6 +317,7 @@
           <div class="hand-sort-row" id="hand-sort-row"></div>
           <div class="hand-sort-now" id="hand-sort-now"></div>
         </div>
+        <button class="game-menu-item hidden" id="btn-menu-layout-test">🧪 改測試版面設定</button>
         <button class="game-menu-item game-menu-chat" id="btn-menu-chat">💬 聊天<span class="badge hidden" id="menu-chat-item-badge">0</span></button>
         <button class="game-menu-item autoplay-btn" id="btn-autoplay">開啟代打</button>
         <button class="game-menu-item" id="toggle-music">音樂：開</button>
@@ -343,7 +345,9 @@
           <button class="announce-speed-btn discard-pause-btn" id="discard-pause-3000" aria-pressed="false">3秒</button>
         </div>
         <button class="game-menu-item" id="toggle-zoom">出牌特寫：開</button>
+        <button class="game-menu-item" id="btn-voice-check">🎙 語音檢測</button>
         <button class="game-menu-item" id="btn-rules">規則</button>
+        <div id="kick-spectator-menu" aria-label="踢掉觀戰者"></div>
       </div>
       <button class="game-menu-item game-menu-exit" id="btn-exit">離開牌局</button>
     </div>
@@ -467,7 +471,49 @@
     <p class="test-help">選一個測試項目，測試局不計入戰績。</p>
     <button class="btn btn-hutest test-menu-btn" id="btn-test-hu">測試胡牌<small>大三元聽牌，兩輪內自摸</small></button>
     <button class="btn btn-blue test-menu-btn" id="btn-test-spectator">👀 測試觀戰者模式<small>不用連線，看 4 個 AI 打牌，可切換看四家</small></button>
+    <button class="btn btn-mint test-menu-btn" id="btn-test-layout">🀄 測試版面<small>自己選海底張數、門前牌、觀戰者人數</small></button>
     <button class="btn btn-cream" id="btn-close-test">關閉</button>
+  </div>
+</div>
+
+<!-- 測試版面：擺好固定牌況檢查畫面，不能出牌、不計戰績 -->
+<div class="overlay hidden" id="layout-test-overlay" role="dialog" aria-modal="true" aria-label="測試版面設定">
+  <div class="overlay-card test-card layout-test-card">
+    <h2>測試版面</h2>
+    <div class="lt-group" role="group" aria-label="每家海底（打出去的牌）">
+      <div class="lt-title">每家海底（打出去的牌）</div>
+      <div class="lt-row"><button type="button" class="lt-btn" data-lt="pool" data-v="4" aria-pressed="false">4 張</button><button type="button" class="lt-btn" data-lt="pool" data-v="8" aria-pressed="false">8 張</button><button type="button" class="lt-btn" data-lt="pool" data-v="16" aria-pressed="false">16 張</button><button type="button" class="lt-btn" data-lt="pool" data-v="mix" title="三家分別 4、8、16 張" aria-pressed="false">4・8・16</button></div>
+    </div>
+    <div class="lt-group" role="group" aria-label="每家門前牌">
+      <div class="lt-title">每家門前牌</div>
+      <div class="lt-row"><button type="button" class="lt-btn" data-lt="melds" data-v="0" aria-pressed="false">沒有</button><button type="button" class="lt-btn" data-lt="melds" data-v="3" aria-pressed="false">3 組</button><button type="button" class="lt-btn" data-lt="melds" data-v="5" aria-pressed="false">碰滿 5 組</button></div>
+    </div>
+    <div class="lt-group" role="group" aria-label="觀戰者人數">
+      <div class="lt-title">觀戰者人數</div>
+      <div class="lt-row"><button type="button" class="lt-btn" data-lt="specs" data-v="0" aria-pressed="false">沒有</button><button type="button" class="lt-btn" data-lt="specs" data-v="1" aria-pressed="false">1 位</button><button type="button" class="lt-btn" data-lt="specs" data-v="2" aria-pressed="false">2 位</button><button type="button" class="lt-btn" data-lt="specs" data-v="3" aria-pressed="false">3 位</button><button type="button" class="lt-btn" data-lt="specs" data-v="4" aria-pressed="false">4 位</button></div>
+    </div>
+    <div class="lt-group" role="group" aria-label="我自己是">
+      <div class="lt-title">我自己是</div>
+      <div class="lt-row"><button type="button" class="lt-btn" data-lt="role" data-v="player" aria-pressed="false">玩家</button><button type="button" class="lt-btn" data-lt="role" data-v="spectator" aria-pressed="false">👀 觀戰者</button></div>
+    </div>
+    <p class="lt-note" id="lt-note"></p>
+    <div class="lt-actions">
+      <button class="btn btn-pink" id="btn-layout-test-start">開始看版面</button>
+      <button class="btn btn-cream" id="btn-layout-test-close">關閉</button>
+    </div>
+  </div>
+</div>
+
+<!-- VOICE CHECK：語音檢測結果，給家人截圖 -->
+<div class="overlay hidden" id="voice-check-overlay" role="dialog" aria-modal="true" aria-label="語音檢測">
+  <div class="overlay-card voice-check-card">
+    <h2>語音檢測</h2>
+    <p class="voice-check-summary" id="voice-check-summary" role="status"></p>
+    <div id="voice-check-list"></div>
+    <div class="voice-check-actions">
+      <button class="btn btn-blue" id="btn-voice-check-again">再測一次</button>
+      <button class="btn btn-cream" id="btn-voice-check-close">關閉</button>
+    </div>
   </div>
 </div>
 
@@ -494,8 +540,9 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261219-60"></script>
-<script src="tiles-data.js?v=20261219-60"></script>
-<script src="app.js?v=20261219-60"></script>
+<script src="engine.js?v=20261221-61"></script>
+<script src="tiles-data.js?v=20261221-61"></script>
+<script src="voice-config.js?v=20261221-61"></script>
+<script src="app.js?v=20261221-61"></script>
 </body>
 </html>

@@ -4319,3 +4319,122 @@ html,body{height:var(--app-h)}
 @media (orientation:landscape) and (max-height:520px){
   #game[data-action-placement="right2"] #action-bar .act-discard{font-size:.78rem;letter-spacing:0;padding:0 2px}
 }
+
+/* ===== 遮擋修正：左右家門前牌不伸進狀態列、橫向觀戰提示移到牌桌下緣 =====
+   data-fit 與 --side-tile-w 由 app.js layoutSideMelds 在放不下時才設定。 */
+.side-opp[data-fit] .melds{width:100%;max-width:100%;max-height:none;
+  flex-direction:row;flex-wrap:wrap;justify-content:center;gap:2px}
+.side-opp[data-fit] .meld,.side-opp[data-fit] .flowers{padding:1px;gap:0;max-width:100%}
+.side-opp[data-fit] .flowers{flex-wrap:wrap;justify-content:center}
+.side-opp[data-fit] .melds .tile.sz-meld,.side-opp[data-fit] .melds .tile-back{
+  flex:none;width:var(--side-tile-w)!important;
+  height:calc(var(--side-tile-w)*1.38)!important;border-radius:3px}
+.side-opp[data-fit] .tile.claimed{outline-width:2px;transform:none}
+.side-opp[data-fit="compact"],.side-opp[data-fit="mini"]{padding-top:0!important;gap:1px}
+.side-opp[data-fit="compact"] .avatar{width:34px;height:34px}
+.side-opp[data-fit="mini"] .avatar{width:26px;height:26px}
+.side-opp[data-fit="mini"] .backs{display:none}
+.side-opp[data-fit="mini"] .nameplate{padding:0 3px;gap:0 3px;font-size:.62rem;line-height:1.15;
+  flex-direction:row;flex-wrap:wrap;justify-content:center;border-radius:9px}
+#kick-spectator-menu{display:none}
+#own-melds[data-fit]{gap:3px}
+#own-melds[data-fit] .tile.sz-meld{width:var(--own-tile-w)!important;
+  height:calc(var(--own-tile-w)*1.38)!important}
+@media (orientation:landscape) and (max-height:520px){
+  #opp-right[data-fit="compact"],#opp-right[data-fit="mini"]{padding-top:16px!important}
+  /* 踢掉觀戰者：橫向收進選單，不壓左家頭像與棄牌 */
+  #topbar #kick-spectator-bar.has-kick{display:none!important}
+  #kick-spectator-menu:not(:empty){display:flex;flex-direction:column;gap:5px}
+  #kick-spectator-menu .kick-spec-btn{width:100%;min-height:40px;font-size:.98rem;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #spectator-bar{box-sizing:border-box;z-index:8}
+  /* 沒有「接管」按鈕時不再替右側預留空白，門前牌可用滿整排 */
+  #game.spectating[data-action-placement="none"] #own-bar{padding-right:8px}
+  #game.spectating #status-line{margin-left:118px!important;margin-right:auto!important;max-width:46vw}
+  #spectator-bar .spec-extra,#action-bar .rail-hint.spec-idle{display:none}
+}
+
+/* ===== 語音檢測（20261221-61） ===== */
+.voice-check-card h2,.voice-check-summary{margin:0;text-align:center}
+.voice-check-summary{font-size:1.12rem;font-weight:900;line-height:1.45}
+#voice-check-list{display:flex;flex-direction:column;gap:8px}
+.voice-check-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;padding:10px 12px;
+  border-radius:14px;border:2px solid #d9b26a;background:#fff3d6;color:#4a2c14;font-size:1.1rem;line-height:1.4}
+.voice-check-row span{font-weight:700}
+.voice-check-ok{background:#e8f6ec;border-color:#2e9e6b}
+.voice-check-bad{background:#fdeaea;border-color:#c62828}
+.voice-check-actions{display:flex;gap:10px}
+.voice-check-actions .btn{flex:1;padding:13px;font-size:1.12rem}
+@media (orientation:landscape) and (max-height:520px){
+  .voice-check-card{gap:8px;padding:12px}
+  #voice-check-list{display:grid;grid-template-columns:1fr 1fr}
+  .voice-check-row{font-size:.95rem;padding:6px 10px}
+  .voice-check-actions .btn{padding:8px}
+}
+
+/* ===== 測試版面設定 ===== */
+.hall-test-btn{align-self:center;padding:10px 28px;font-size:1.05rem}
+.layout-test-card{display:flex;flex-direction:column;gap:9px}
+.layout-test-card h2{margin:0}
+.lt-title{font-weight:900;font-size:1rem;color:#6d3b12;margin-bottom:4px}
+.lt-row{display:flex;gap:6px}
+.lt-btn{flex:1 1 0;min-width:0;min-height:44px;padding:4px 2px;border-radius:12px;
+  border:2.5px solid #d9b26a;background:#fff8e6;color:#5b3a08;font-weight:900;font-size:1rem;cursor:pointer}
+.lt-btn[data-v="mix"],.lt-btn[data-v="5"]{flex-grow:1.7}
+.lt-btn.selected{background:linear-gradient(180deg,#43a883,#1f7a5a);border-color:#0f5c41;color:#fff}
+.lt-btn:disabled{opacity:.35;cursor:default}
+.lt-note{margin:0;font-size:.92rem;font-weight:700;color:#8a5a1e;text-align:center}
+.lt-actions{display:flex;gap:8px}
+.lt-actions .btn{flex:1 1 0;width:auto;padding:12px 8px;font-size:1.12rem}
+@media (orientation:landscape) and (max-height:520px){
+  .hall-test-btn{padding:5px 22px;font-size:.92rem}
+  .layout-test-card{width:min(700px,96vw);gap:5px;padding:10px 16px}
+  .layout-test-card h2{font-size:1.1rem}
+  .lt-group{display:flex;align-items:center;gap:8px}
+  .lt-title{flex:0 0 190px;margin:0;font-size:.92rem}
+  .lt-row{flex:1 1 auto}
+  .lt-btn{min-height:38px;font-size:.92rem}
+  .lt-note{font-size:.82rem}
+  .lt-actions .btn{padding:7px 8px;font-size:1rem}
+}
+/* 觀戰者小頭像：整張臉縮進小圓圈（原本沿用大頭像尺寸，只露出一角）；
+   自己這家的收在頭像範圍內，不壓到旁邊的聽牌提示 */
+#game .spec-watcher svg.avatar{width:100%;height:100%;flex:none;border:0;box-shadow:none}
+#own-avatar .spec-watchers{right:0;bottom:-6px}
+#own-avatar .spec-watcher + .spec-watcher{margin-left:-14px}
+
+/* ===== 直向拿掉頂列（61） =====
+   遊戲名稱、局數（牌桌中央就有）、聊天鈕（選單第一項就是）都不再佔一整列，
+   「☰ 選單」疊在牌桌右上角，牌桌往上延伸，棄牌用多出來的高度放大。 */
+@media (orientation:portrait){
+  #topbar{order:-1;position:relative;height:0;min-height:0;margin-bottom:-3px;
+    pointer-events:none;z-index:65;overflow:visible}
+  #topbar>*{display:none!important}
+  #topbar #btn-game-menu{display:block!important;position:absolute;top:10px;right:10px;
+    pointer-events:auto;padding:7px 12px;font-size:1rem}
+  #spectator-bar{order:-2}
+  #game-menu{top:58px;right:10px;max-height:calc(var(--app-h,100dvh) - 70px)}
+  #game.spectating #game-menu{top:92px;max-height:calc(var(--app-h,100dvh) - 104px)}
+  #kick-spectator-menu:not(:empty){display:flex;flex-direction:column;gap:5px}
+  #kick-spectator-menu .kick-spec-btn{width:100%;min-height:44px;font-size:1rem;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #field .pool{gap:1px;max-height:none;overflow:visible}
+  #field .pool-bottom{padding-bottom:0}
+  #field .pool[data-count][data-density] .tile.sz-pool{
+    width:var(--pool-tile-w,15px);height:calc(var(--pool-tile-w,15px)*41/30);
+    min-height:calc(var(--pool-tile-w,15px)*41/30);flex:none;aspect-ratio:auto;
+    font-size:calc(var(--pool-tile-w,15px)*0.42)}
+  #field .pool[data-count]{max-width:var(--pool-max-w,100%)}
+}
+/* 直向：對家的牌固定在頭像、名牌的下一行，名牌左移，都不跟右上角選單鈕重疊 */
+@media (orientation:portrait){
+  .opp-bar .opp-stack{order:2;flex:0 0 100%}
+  .opp-bar .nameplate{margin-right:44px}
+}
+@media (orientation:portrait){
+  #field .pool-left{margin-right:var(--pool-badge-gap,3px)}
+  #field .pool-right{margin-left:var(--pool-badge-gap,3px)}
+}
+@media (orientation:portrait) and (max-width:380px){
+  #topbar #btn-game-menu{top:6px;right:8px;padding:4px 10px;font-size:.95rem}
+}
