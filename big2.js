@@ -149,6 +149,75 @@
     };
   }
   function refreshView() { B2.view = viewFor(B2.mySeat); }
+
+  /* 單人續玩（-70）：每一步自動存 localStorage，回大廳可繼續上一局。
+     版本不符/壞掉就丟掉。結算已計分，續玩只顯示結算不重複計分。 */
+  var SOLO_SAVE_KEY = 'catmj-big2-solo-save-v70';
+  function soloSaveClear() { try { localStorage.removeItem(SOLO_SAVE_KEY); } catch (e) {} }
+  function soloSaveWrite() {
+    if (B2.mode !== 'single' || !B2.game) return;
+    if (/[?&]demo=/.test(location.search)) return;
+    if (B2.phase !== 'playing' && B2.phase !== 'settled') return;
+    try {
+      localStorage.setItem(SOLO_SAVE_KEY, JSON.stringify({
+        v: 'v70-1', savedAt: Date.now(),
+        summary: '第' + B2.round + '局・' + (B2.phase === 'settled' ? '已結算' :
+          '你剩 ' + B2.game.hands[B2.mySeat].length + ' 張'),
+        seats: B2.seats, game: B2.game, phase: B2.phase, round: B2.round,
+        settle: B2.settle, amounts: B2.amounts, pendingAmounts: B2.pendingAmounts,
+        mySeat: B2.mySeat, sortMode: B2.sortMode,
+        lbSeats: B2.lbSeats || null, lbRoundId: B2.lbRoundId || null,
+        warnedOne: B2.warnedOne || {}
+      }));
+    } catch (e) {}
+  }
+  function soloSaveLoad() {
+    try {
+      var raw = localStorage.getItem(SOLO_SAVE_KEY);
+      if (!raw) return null;
+      var data = JSON.parse(raw);
+      if (!data || data.v !== 'v70-1' || !data.game ||
+          !Array.isArray(data.game.hands) || data.game.hands.length !== 4 ||
+          !Array.isArray(data.seats) || data.seats.length !== 4 ||
+          ['playing', 'settled'].indexOf(data.phase) < 0) {
+        soloSaveClear(); return null;
+      }
+      return data;
+    } catch (e) { soloSaveClear(); return null; }
+  }
+  function refreshResumeUI() {
+    var btn = $('btn-hall-big2-resume'), note = $('hall-big2-resume-note');
+    if (!btn || !note) return;
+    var data = soloSaveLoad();
+    btn.classList.toggle('hidden', !data);
+    note.classList.toggle('hidden', !data);
+    if (data) {
+      btn.textContent = '▶ 繼續上一局（' + data.summary + '）';
+      note.textContent = '按下面「單人遊玩」會開始新的一場，上一局就不見了喔。';
+    }
+  }
+  function resumeSingle() {
+    var data = soloSaveLoad();
+    if (!data) { toast('上一局的紀錄不見了，開始新的一場吧'); refreshResumeUI(); return; }
+    BR.ensureAudio(true); BR.sfx('click');
+    B2.mode = 'single'; B2.token = null; B2.roomName = '單人遊玩';
+    B2.mySeat = data.mySeat || 0;
+    B2.seats = data.seats; B2.game = data.game; B2.phase = data.phase;
+    B2.round = data.round || 1; B2.settle = data.settle || null;
+    B2.amounts = B.sanitizeAmounts(data.amounts);
+    B2.pendingAmounts = B.sanitizeAmounts(data.pendingAmounts || data.amounts);
+    B2.draftAmounts = B2.pendingAmounts.slice();
+    B2.sortMode = data.sortMode || 'size';
+    B2.lbSeats = data.lbSeats; B2.lbRoundId = data.lbRoundId;
+    B2.warnedOne = data.warnedOne || {};
+    B2.selected = {}; B2.hintIdx = -1; B2.lastTurnSeat = -1; B2.chat = []; B2.chatUnread = 0;
+    enterScreen();
+    refreshView(); render();
+    if (B2.phase === 'settled') showSettle();
+    else scheduleAI();
+    BR.publishHallPresence();
+    toast('繼續上一局：' + data.summary);
+  }
   function broadcast() {
     if (B2.mode !== 'host') return;
     B2.seats.forEach(function (s, i) {
@@ -211,6 +280,7 @@
     refreshView(); render(); broadcast();
     toast('第 ' + B2.round + ' 局開始，' + B2.seats[B2.game.turn].name + ' 有梅花3，先出！');
     B2.warnedOne = {}; BR.sfx('b2-deal');
+    soloSaveWrite();
     scheduleAI();
   }
   function finishRound() {
@@ -229,12 +299,13 @@
     });
     B2.phase = 'settled';
     refreshView(); render(); broadcast();
+    soloSaveWrite();
     BR.sfx(g.winner === B2.mySeat ? 'b2-win' : 'b2-lose');
     showSettle();
     lbScoreBig2(st);
   }
   /* 雲端排行榜（20261221-67）：一局計分，房主/單人寫入。
-     贏家 +15，大頭 -15/中頭 -10/小頭 -5（同分平分）；真人 >=2 進真人榜，
+     大頭 -15/中頭 -10/小頭 -5（同分平分），贏家拿三家扣分總和（通常 +30）；真人 >=2 進真人榜，
      只有 1 個真人進單人榜（大老二不分難度），榜上只列真人。 */
   function lbScoreBig2(st) {
     if (!BR.lbSubmit || !B2.lbSeats || !B2.lbRoundId) return;
@@ -257,6 +328,7 @@
   }
   function afterAction() {
     refreshView(); render(); broadcast();
+    soloSaveWrite();
     if (B2.game.finished) { finishRound(); return; }
     if (B2.game.turn === B2.mySeat && B2.lastTurnSeat !== B2.mySeat) BR.sfx('turn-mine');
     B2.lastTurnSeat = B2.game.turn;
@@ -320,6 +392,7 @@
     render();
   }
   function startSingle() {
+    soloSaveClear(); // 開始新的一場，舊存檔清掉
     BR.ensureAudio(true); BR.sfx('click');
     var m = me();
     B2.mode = 'single'; B2.token = null; B2.roomName = '單人遊玩'; B2.mySeat = 0;
@@ -908,6 +981,7 @@
 
   /* ---------- 大廳房間清單 ---------- */
   function renderRooms(rooms, el) {
+    refreshResumeUI();
     var own = ownRoomAd();
     var list = rooms.slice();
     if (own && !list.some(function (r) { return r.roomId === own.roomId; })) list.unshift(own);
@@ -1018,6 +1092,8 @@
     // 避免進大老二後完全沒聲；語音通話中 ensureAudio 內部只 resume 不重建。
     $('big2').addEventListener('pointerdown', function () { BR.ensureAudio(true); }, true);
     $('btn-hall-big2-single').addEventListener('click', startSingle);
+    $('btn-hall-big2-resume').addEventListener('click', resumeSingle);
+    refreshResumeUI();
     $('btn-hall-big2-create').addEventListener('click', function () {
       var input = $('hall-big2-room-name');
       var name = BR.MJ.normalizeRoomName(input.value, BR.currentName('家人'));

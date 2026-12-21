@@ -1814,6 +1814,7 @@ html,body{overflow-x:clip}
   .single-setup-card .single-start-btn{font-size:1.15rem;padding:10px}
 }
 .single-start-btn{font-size:1.3rem;padding:16px;margin-top:6px}
+.single-resume-btn{font-size:1.25rem;padding:15px;margin:4px 0 2px;width:100%}
 
 
 /* ===== 狀態列加高放大（20261219-29，照示意圖） =====
@@ -4611,3 +4612,53 @@ html,body{height:var(--app-h)}
 .hall-bottom-row{justify-content:space-between;align-items:center;
   padding-bottom:env(safe-area-inset-bottom)}
 .hall-bottom-row .hall-test-btn{align-self:auto;padding:7px 20px;font-size:.95rem}
+
+/* ===== -70：結算後看四家的牌＋海底；大廳底部按鈕防切 ===== */
+#reveal-overlay{z-index:85;background:rgba(4,32,20,.72)}
+.reveal-card{width:min(560px,100%);max-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  background:radial-gradient(circle at 50% 0%,#17603a,#0a3a22 80%);color:#fff8e7;
+  border:3px solid #d4a017;border-radius:18px;padding:10px 12px 12px;
+  box-shadow:0 10px 28px rgba(0,0,0,.55)}
+.reveal-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.reveal-head h2{flex:1;font-size:1.5rem;color:#ffd54f;text-shadow:0 2px 0 #7a4a12;margin:0}
+.reveal-close{background:linear-gradient(180deg,#ef5350,#c62828);color:#fff;border:none;border-radius:14px;
+  padding:10px 20px;font-size:1.1rem;font-weight:900;box-shadow:0 3px 0 rgba(0,0,0,.35);cursor:pointer}
+.reveal-player{background:rgba(0,0,0,.28);border:2px solid rgba(212,160,23,.65);
+  border-radius:14px;padding:7px 9px;margin-bottom:7px}
+.reveal-player.me{border-color:#ffd54f;background:rgba(255,213,79,.14)}
+.reveal-row{display:flex;align-items:center;gap:8px;margin-bottom:5px;flex-wrap:wrap}
+.reveal-name{font-size:1.2rem;font-weight:900}
+.reveal-tag{font-size:.92rem;font-weight:900;border-radius:999px;padding:2px 11px}
+.reveal-tag.tag-win{background:#c62828;color:#fff}
+.reveal-tag.tag-wait{background:#ffd54f;color:#5a3600}
+.reveal-tag.tag-none{background:rgba(255,255,255,.18);color:#ffe9b0}
+.reveal-tag.tag-lose{background:#455a64;color:#fff}
+.reveal-tiles{display:flex;flex-wrap:wrap;gap:2px;align-items:flex-end}
+.tile.sz-reveal{width:28px;height:38px;border-radius:4px}
+.tile.reveal-win-tile{outline:3px solid #ef5350;outline-offset:-1px}
+.reveal-player .meld{display:flex;gap:1px;background:rgba(0,0,0,.35);border-radius:5px;padding:2px;margin-left:5px}
+.reveal-player .meld .tile{width:24px;height:33px}
+.reveal-flowers{display:flex;gap:1px;margin-left:5px}
+.tile.reveal-flower{width:24px;height:33px;outline:2px solid #f48fb1;outline-offset:-1px}
+.reveal-wall{background:rgba(0,0,0,.35);border:2px dashed #d4a017;border-radius:14px;padding:8px 9px}
+.reveal-wall h3{font-size:1.15rem;color:#ffd54f;margin:0 0 6px}
+.tile.sz-reveal-wall{width:24px;height:33px;border-radius:4px}
+.tile.reveal-next{outline:3px solid #4fc3f7;outline-offset:-1px}
+.reveal-next-col{display:flex;flex-direction:column;align-items:center;gap:1px}
+.reveal-next-lbl{font-size:.75rem;color:#4fc3f7;font-weight:900}
+.btn-reveal-hands{background:linear-gradient(180deg,#4fc3f7,#1976d2)!important;color:#fff!important}
+@media (orientation:landscape) and (max-height:520px){
+  .reveal-card{width:min(1060px,100%);padding:6px 12px 8px}
+  .reveal-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .reveal-player{margin-bottom:0;padding:6px 9px}
+  .reveal-head{margin-bottom:5px}
+  .reveal-head h2{font-size:1.3rem}
+  .reveal-name{font-size:1.05rem}
+  .tile.sz-reveal{width:22px;height:30px}
+  .reveal-player .meld .tile,.tile.reveal-flower{width:19px;height:26px}
+  .reveal-wall{margin-top:7px;padding:5px 9px}
+  .reveal-wall h3{font-size:1rem;margin-bottom:4px}
+  .tile.sz-reveal-wall{width:20px;height:28px}
+}
+/* 大廳底部列再多留距離，PWA 全螢幕底部橫條不再切到按鈕下緣 */
+.hall-bottom-row{padding-bottom:calc(18px + env(safe-area-inset-bottom));margin-bottom:6px}

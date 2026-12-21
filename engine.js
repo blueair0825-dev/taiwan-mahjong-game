@@ -307,6 +307,20 @@
     });
     return best;
   }
+  // 只聽一張時分清楚聽法：單釣（等將眼）/中洞（等順子中間）/邊張（等一二三的三、七八九的七）
+  function singleWaitName(d, winTile) {
+    if (winTile === d.pair) return '單釣';
+    var seqs = d.sets.filter(function (s) {
+      return s.type === 'sequence' && winTile >= s.tile && winTile <= s.tile + 2;
+    });
+    for (var i = 0; i < seqs.length; i++)
+      if (winTile - seqs[i].tile === 1) return '中洞';
+    for (var j = 0; j < seqs.length; j++) {
+      var rank = seqs[j].tile % 9 + 1, pos = winTile - seqs[j].tile;
+      if ((pos === 2 && rank === 1) || (pos === 0 && rank === 7)) return '邊張';
+    }
+    return '單釣';
+  }
   function scoreDecomp(d, opts) {
     var melds = opts.melds || [];
     var items = [];
@@ -344,7 +358,10 @@
 
     if (opts.isDealer || opts.dealerTai)
       add(dealerTaiName(opts.dealerStreak), dealerTaiCount(opts.dealerStreak));
-    if (menqing && opts.selfDraw) add('門清自摸', 3);
+    // 天胡/地胡/人胡 8 台，取代門清自摸/自摸/門清不重複算
+    var specialWin = opts.tianHu ? '天胡' : opts.diHu ? '地胡' : opts.renHu ? '人胡' : null;
+    if (specialWin) add(specialWin, 8);
+    else if (menqing && opts.selfDraw) add('門清自摸', 3);
     else {
       if (opts.selfDraw) add('自摸', 1);
       if (menqing) add('門清', 1);
@@ -359,33 +376,55 @@
     if (numSuits.length === 0) add('字一色', 8);
     else if (numSuits.length === 1 && !hasHonor) add('清一色', 8);
     else if (numSuits.length === 1 && hasHonor) add('混一色', 4);
-    // dragons
-    var dragonTriplets = sets.filter(function (s) { return s.type === 'triplet' && s.tile >= 31; }).length;
+    // dragons：白話名稱逐項列（紅中/發財/白皮各 1 台），大/小三元維持合併一行
+    var dragonTiles = sets.filter(function (s) { return s.type === 'triplet' && s.tile >= 31; })
+      .map(function (s) { return s.tile; }).sort(function (a, b) { return a - b; });
+    var dragonTriplets = dragonTiles.length;
     var dragonPair = d.pair >= 31;
     if (dragonTriplets === 3) add('大三元', 8);
     else if (dragonTriplets === 2 && dragonPair) add('小三元', 4);
-    else if (dragonTriplets > 0) add('三元刻', dragonTriplets);
+    else dragonTiles.forEach(function (t) {
+      add(['紅中', '發財', '白皮'][t - 31], 1);
+    });
     // winds
     var windTriplets = sets.filter(function (s) { return s.type === 'triplet' && s.tile >= 27 && s.tile < 31; })
       .map(function (s) { return s.tile - 27; });
-    // 風刻用台灣常見叫法：碰到這一圈的風或自己座位的風叫「東風」1 台，
+    // 風牌台用台灣常見叫法：碰到這一圈的風或自己座位的風叫「東風」1 台，
     // 兩個都符合時合併一行叫「東風東」2 台（南西北同理）。
-    var hasPrevailingWind = windTriplets.indexOf(opts.prevailingWind) >= 0;
-    var hasSeatWind = windTriplets.indexOf(opts.seatWind) >= 0;
-    if (hasPrevailingWind && hasSeatWind && opts.prevailingWind === opts.seatWind) {
-      add(WINDS[opts.prevailingWind] + '風' + WINDS[opts.seatWind], 2);
-    } else {
-      if (hasPrevailingWind) add(WINDS[opts.prevailingWind] + '風', 1);
-      if (hasSeatWind) add(WINDS[opts.seatWind] + '風', 1);
+    var windPair = d.pair >= 27 && d.pair < 31 && windTriplets.indexOf(d.pair - 27) < 0;
+    if (windTriplets.length === 4) add('大四喜', 8);
+    else if (windTriplets.length === 3 && windPair) add('小四喜', 4);
+    else {
+      var hasPrevailingWind = windTriplets.indexOf(opts.prevailingWind) >= 0;
+      var hasSeatWind = windTriplets.indexOf(opts.seatWind) >= 0;
+      if (hasPrevailingWind && hasSeatWind && opts.prevailingWind === opts.seatWind) {
+        add(WINDS[opts.prevailingWind] + '風' + WINDS[opts.seatWind], 2);
+      } else {
+        if (hasPrevailingWind) add(WINDS[opts.prevailingWind] + '風', 1);
+        if (hasSeatWind) add(WINDS[opts.seatWind] + '風', 1);
+      }
     }
-    // flowers
+    // flowers：對到自己座位的花逐張列（一花/二花/三花/四花各 1 台）
     var flowers = opts.flowers || [];
-    var correctFlowers = flowers.filter(function (f) { return (f - 34) % 4 === opts.seatWind; }).length;
-    if (correctFlowers) add('正花', correctFlowers);
+    flowers.filter(function (f) { return (f - 34) % 4 === opts.seatWind; })
+      .sort(function (a, b) { return a - b; })
+      .forEach(function (f) { add(['一花', '二花', '三花', '四花'][(f - 34) % 4], 1); });
     var seasons = flowers.filter(function (f) { return f < 38; }).length;
     var plants = flowers.filter(function (f) { return f >= 38; }).length;
     if (seasons === 4 || plants === 4) add('花槓', 2);
-    if (singleWait) add('獨聽', 1);
+    // 暗刻：手裡的刻子＋暗槓才算；碰/明槓/加槓不算。
+    // 胡別人打的牌湊成的刻子算明刻（胡牌前手裡已有兩張、等第三張），要扣掉；
+    // 若胡牌張是湊將眼（手裡原本一張），同牌的刻子本來就是暗刻不扣。
+    var ankongCount = melds.filter(function (m) { return m.type === 'ankong'; }).length;
+    var concealedTriplets = d.sets.filter(function (x) { return x.type === 'triplet'; }).length + ankongCount;
+    if (!opts.selfDraw && d.pair !== opts.winTile &&
+        d.sets.some(function (x) { return x.type === 'triplet' && x.tile === opts.winTile; }) &&
+        before.filter(function (t) { return t === opts.winTile; }).length >= 2)
+      concealedTriplets--;
+    if (concealedTriplets >= 5) add('五暗刻', 8);
+    else if (concealedTriplets === 4) add('四暗刻', 5);
+    else if (concealedTriplets === 3) add('三暗刻', 2);
+    if (singleWait) add(singleWaitName(d, opts.winTile), 1);
     if (opts.haitei) add('海底撈月', 1);
     if (opts.houtei) add('河底撈魚', 1);
     if (opts.kongDraw) add('槓上開花', 1);
@@ -959,6 +998,7 @@
     this.claimOptions = {}; this.claimResponses = {};
     this.pendingRobKong = null; this.settlement = null; this.lastEvent = null;
     this.discardCount = 0;
+    this.drawCounts = [0, 0, 0, 0]; this.handStarted = false;
     // 胡牌測試局（主選單「胡牌測試」）：安排好的大三元聽牌，兩輪內必自摸，
     // 用來測試瞇牌/心跳/胡牌動畫與結算；不計戰績（前端擋下），正式對局不用。
     this.testMode = !!opts.testMode;
@@ -987,6 +1027,7 @@
     this.handNumber++;
     this.wall = buildWall(this.rng);
     this.settlement = null; this.lastDiscard = null; this.discardCount = 0;
+    this.drawCounts = [0, 0, 0, 0]; this.handStarted = true;
     var self = this;
     this.players.forEach(function (p) { p.hand = []; p.melds = []; p.flowers = []; p.discards = []; });
     for (var r = 0; r < 4; r++)
@@ -1020,13 +1061,14 @@
      打掉九條就單聽東風。牌牆安排好：自己第一輪摸五條（瞇牌沒自摸，
      打掉五條續聽），第二輪摸東風必自摸。AI 手牌沒有東風/中發白/花牌，
      測試局也不吃碰槓胡攔截（computeClaims/stepAI 有擋），保證流程不被打斷。
-     結算：大三元 8＋莊家 1＋自摸 1＋獨聽 1＝11 台。 */
+     結算：大三元 8＋莊家 1＋自摸 1＋單釣 1＝11 台。 */
   Game.prototype.startHuTestHand = function (seat) {
     seat = ((seat || 0) % 4 + 4) % 4;
     this.testMode = true; this.testSeat = seat; this.testDrawCount = 0;
     this.dealer = seat; this.prevailingWind = 0; this.dealerStreak = 0;
     this.roundStartDealer = seat; this.handNumber = 1;
     this.settlement = null; this.lastDiscard = null; this.discardCount = 0;
+    this.drawCounts = [0, 0, 0, 0]; this.handStarted = false;
     this.drawnTile = null; this.kongDraw = false; this.lastDrawHaitei = false;
     this.claimOptions = {}; this.claimResponses = {}; this.pendingRobKong = null;
     this.players.forEach(function (p) { p.hand = []; p.melds = []; p.flowers = []; p.discards = []; });
@@ -1120,6 +1162,7 @@
         continue;
       }
       p.hand.push(t);
+      this.drawCounts[seat]++;
       this.drawnTile = t;
       this.kongDraw = !!isKongReplacement;
       // 海底撈月：摸到最後一張可摸的牌（摸完只剩保留的 16 張）
@@ -1139,6 +1182,10 @@
     var p = this.players[seat], opts = { hu: false, ankong: [], addkong: [] };
     if (this.phase !== 'discard' || this.current !== seat) return opts;
     if (this.drawnTile !== null && isWinningHand(p.hand, p.melds.length)) opts.hu = true;
+    // 天胡：莊家起手 17 張就胡（還沒打任何牌、沒摸牌）
+    if (this.handStarted && seat === this.dealer && this.discardCount === 0 &&
+        this.drawCounts[seat] === 0 && p.melds.length === 0 &&
+        isWinningHand(p.hand, 0)) opts.hu = true;
     var c = countsOf(p.hand);
     // 沒有可摸的牌就不能槓（槓後要補摸，不可摸進保留的 16 張）
     if (this.drawableRemaining() > 0) {
@@ -1152,7 +1199,9 @@
   Game.prototype.declareSelfHu = function (seat) {
     var o = this.selfOptions(seat);
     if (!o.hu) return false;
-    this.finishWin(seat, this.drawnTile, true, null, {});
+    var p = this.players[seat];
+    this.finishWin(seat, this.drawnTile !== null ? this.drawnTile : p.hand[p.hand.length - 1],
+      true, null, {});
     return true;
   };
   Game.prototype.declareAnkong = function (seat, tile) {
@@ -1353,6 +1402,24 @@
     this.current = next; this.phase = 'discard';
     this.event('draw', next, null, '輪到 ' + this.players[next].name);
   };
+  /* 結算公開四家牌（-70）：只在 finishWin/finishDraw 產生並放進 settlement，
+     隨 view 傳給客人/觀戰；局中 settlement 為 null，不會提前洩漏手牌。
+     wall 照摸牌順序（下一張在最前面；牌牆用 pop 摸牌，所以反轉）。 */
+  Game.prototype.buildReveal = function (winnerWaits) {
+    var players = this.players.map(function (p) {
+      var waits = [];
+      if (p.hand.length % 3 === 1) waits = waitingTiles(p.hand, p.melds.length);
+      return {
+        hand: sortTiles(p.hand),
+        melds: JSON.parse(JSON.stringify(p.melds)),
+        flowers: p.flowers.slice(),
+        waits: waits
+      };
+    });
+    if (winnerWaits && winnerWaits.seat != null)
+      players[winnerWaits.seat].waits = winnerWaits.waits.slice();
+    return { players: players, wall: this.wall.slice().reverse() };
+  };
   Game.prototype.finishWin = function (winner, winTile, selfDraw, discarder, flags) {
     var p = this.players[winner];
     // 莊家台 2×連數+1（含莊家台，連一 3 台、連二 5 台）：莊家胡牌、
@@ -1363,7 +1430,17 @@
       (!selfDraw && discarder === this.dealer);
     var dealerExtraTai = (selfDraw && winner !== this.dealer) ? dealerTaiTotal : 0;
     var dealerExtraAmount = dealerExtraTai * this.money.perTai;
+    // 天胡：莊家起手就胡；地胡：閒家第一摸自摸；人胡：第一圈還沒摸牌就胡別人打的。
+    // 都要全桌還沒吃碰槓（第一圈沒被打斷）才算。
+    var noMeldsYet = this.players.every(function (q) { return q.melds.length === 0; });
+    var tianHu = this.handStarted && selfDraw && winner === this.dealer &&
+      this.discardCount === 0 && this.drawCounts[winner] === 0 && this.drawnTile === null && noMeldsYet;
+    var diHu = this.handStarted && selfDraw && winner !== this.dealer &&
+      this.drawCounts[winner] === 1 && this.discardCount <= 3 && noMeldsYet && !this.kongDraw;
+    var renHu = this.handStarted && !selfDraw && winner !== this.dealer &&
+      this.drawCounts[winner] === 0 && this.discardCount <= 3 && noMeldsYet && !flags.robKong;
     var scored = scoreHand({
+      tianHu: tianHu, diHu: diHu, renHu: renHu,
       handTiles: p.hand, melds: p.melds, flowers: p.flowers,
       seatWind: this.seatWind(winner), prevailingWind: this.prevailingWind,
       isDealer: winner === this.dealer, dealerTai: dealerTaiInItems,
@@ -1389,7 +1466,7 @@
     var beforeWin = p.hand.slice();
     var wi = beforeWin.indexOf(winTile);
     if (wi >= 0) beforeWin.splice(wi, 1);
-    var waits = waitingTiles(beforeWin, p.melds.length);
+    var waits = tianHu ? [winTile] : waitingTiles(beforeWin, p.melds.length);
     this.settlement = {
       type: 'win', winner: winner, winTile: winTile, waits: waits, selfDraw: selfDraw,
       discarder: discarder, items: scored.items, totalTai: scored.total,
@@ -1398,13 +1475,14 @@
       dealerExtraAmount: dealerExtraAmount,
       money: { base: this.money.base, perTai: this.money.perTai, startScore: this.money.startScore },
       hand: sortTiles(p.hand), melds: JSON.parse(JSON.stringify(p.melds)),
-      flowers: p.flowers.slice()
+      flowers: p.flowers.slice(),
+      reveal: this.buildReveal({ seat: winner, waits: waits })
     };
     this.phase = 'over';
     this.event('hu', winner, winTile, p.name + (selfDraw ? ' 自摸！' : ' 胡了！'));
   };
   Game.prototype.finishDraw = function () {
-    this.settlement = { type: 'draw', payments: [0, 0, 0, 0] };
+    this.settlement = { type: 'draw', payments: [0, 0, 0, 0], reveal: this.buildReveal(null) };
     this.phase = 'over';
     this.event('drawgame', null, null, '流局');
   };
@@ -1433,7 +1511,7 @@
      - easy 簡單：舊版邏輯，只看向聽與進張，不防守（給家人練手）。
      - normal 普通：進攻同上再加台數價值、聽牌品質與基本防守。
      - hard 厲害：完整攻守——危險牌判斷（現物/筋/壁/字牌）、後期棄和、
-       混一色/碰碰胡/三元風刻價值、吃碰槓取捨、搶槓風險。
+       混一色/碰碰胡/紅中/發財/白皮與風牌價值、吃碰槓取捨、搶槓風險。
      所有判斷只用自己的手牌＋公開資訊（棄牌、門前牌、花牌、剩餘牌牆），
      絕不偷看別人的暗手牌。 */
   function aiLevelFor(game, seat) {
@@ -1465,7 +1543,7 @@
     });
     return best;
   }
-  // 手牌（打掉一張後）＋門前牌的台數潛力：三元/風刻、混一色、碰碰胡。
+  // 手牌（打掉一張後）＋門前牌的台數潛力：三元/風牌、混一色、碰碰胡。
   function aiValuePotential(game, seat, handTiles, melds) {
     var c = countsOf(handTiles), score = 0;
     var seatWindTile = 27 + game.seatWind(seat), prevWindTile = 27 + game.prevailingWind;
@@ -1515,7 +1593,7 @@
       // 門前少但打很久了，也可能門清聽牌
       threat += progress * progress * (m === 0 ? 0.30 : m === 1 ? 0.22 : 0.10);
       if (i === game.dealer) threat *= 1.25 + Math.min(game.dealerStreak, 3) * 0.18;
-      // 門前台數高（混一色/三元/風刻）放槍更痛。
+      // 門前台數高（混一色/三元/風牌）放槍更痛。
       // 暗槓牌面是隱藏資訊：只算組數（上面的 threat），不讀牌算台數/花色。
       var tai = 0, suits = {}, exposed = 0;
       p.melds.forEach(function (md) {
@@ -2093,10 +2171,11 @@
     }
     return { points: points, ranks: ranked.ranks };
   }
-  // 大老二一局：贏家 +15，輸家照剩牌分數高低大頭 -15/中頭 -10/小頭 -5，同分平分。
+  // 大老二一局：輸家照剩牌分數高低大頭 -15/中頭 -10/小頭 -5，同分平分；
+  // 贏家拿三家扣分總和（通常 +30），整局積分零和。
   function lbBig2Points(winner, losers) {
     var points = [0, 0, 0, 0], ranks = [0, 0, 0, 0];
-    points[winner] = 15; ranks[winner] = 1;
+    ranks[winner] = 1;
     var sorted = (losers || []).slice().sort(function (a, b) {
       return (Number(b.score) || 0) - (Number(a.score) || 0) || a.seat - b.seat;
     });
@@ -2113,6 +2192,7 @@
       }
       i = j + 1;
     }
+    points[winner] = -points.reduce(function (a, b) { return a + b; }, 0);
     return { points: points, ranks: ranks };
   }
   function lbBoardKey(game, type, difficulty) {

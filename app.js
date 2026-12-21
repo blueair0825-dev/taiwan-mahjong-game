@@ -297,10 +297,110 @@
   }
   function openSingleSetup() {
     updateMatchSettingsUI();
+    refreshSingleResumeUI();
     $('single-setup-overlay').classList.remove('hidden');
   }
   function closeSingleSetup() {
     $('single-setup-overlay').classList.add('hidden');
+  }
+
+  /* 單人續玩（-70）：每一步自動存 localStorage，關掉頁面回來可繼續上一局。
+     存完整引擎狀態＋座位對照＋排行榜去重狀態；版本不符/壞掉就丟掉不還原。 */
+  var SOLO_SAVE_KEY = 'catmj-solo-save-v70';
+  function soloSaveClear() { try { localStorage.removeItem(SOLO_SAVE_KEY); } catch (e) {} }
+  function soloSaveWrite() {
+    if (state.mode !== 'single' || state.huTest || state.spectatorTest ||
+        state.layoutTest || state.spectator || !state.inMatch || !state.game) return;
+    if (/[?&]demo=/.test(location.search)) return;
+    var g = state.game;
+    if (g.phase === 'matchOver') { soloSaveClear(); return; }
+    if (g.phase === 'idle') return; // 還在擲骰、沒發牌不存
+    try {
+      localStorage.setItem(SOLO_SAVE_KEY, JSON.stringify({
+        v: 'v70-1', savedAt: Date.now(),
+        summary: g.roundLabel() + '・第' + g.handNumber + '局・' +
+          MJ.aiLevelLabel(g.aiLevel) + '電腦',
+        game: JSON.parse(JSON.stringify(g)),
+        mySeat: state.mySeat,
+        identityOfGameSeat: state.identityOfGameSeat,
+        gameSeatOfIdentity: state.gameSeatOfIdentity,
+        matchId: state.matchId, matchHuCounts: state.matchHuCounts,
+        lastSettlementKey: state.lastSettlementKey,
+        lbSeatPlayers: state.lbSeatPlayers || null,
+        lbHandSeq: state.lbHandSeq || 0,
+        lbHandScored: state.lbHandScored || {},
+        roomRounds: state.roomRounds, roomAiLevel: state.roomAiLevel,
+        roomMoney: state.roomMoney, myAutoplay: !!state.myAutoplay
+      }));
+    } catch (e) {}
+  }
+  function soloSaveLoad() {
+    try {
+      var raw = localStorage.getItem(SOLO_SAVE_KEY);
+      if (!raw) return null;
+      var data = JSON.parse(raw);
+      var g = data && data.game;
+      if (!data || data.v !== 'v70-1' || !g || !Array.isArray(g.players) ||
+          g.players.length !== 4 || !Array.isArray(g.wall) ||
+          ['discard', 'claim', 'robkong', 'over'].indexOf(g.phase) < 0 ||
+          g.players.some(function (p) { return !p || !Array.isArray(p.hand) || !Array.isArray(p.melds); })) {
+        soloSaveClear(); return null;
+      }
+      return data;
+    } catch (e) { soloSaveClear(); return null; }
+  }
+  function refreshSingleResumeUI() {
+    var btn = $('btn-single-resume'), note = $('single-resume-note');
+    if (!btn || !note) return;
+    var data = soloSaveLoad();
+    btn.classList.toggle('hidden', !data);
+    note.classList.toggle('hidden', !data);
+    if (data) {
+      btn.textContent = '▶ 繼續上一局（' + data.summary + '）';
+      note.textContent = '按下面「開始打牌」會開始新的一場，上一局就不見了喔。';
+    }
+  }
+  function resumeSingle() {
+    var data = soloSaveLoad();
+    if (!data) { toast('上一局的紀錄不見了，開始新的一場吧'); refreshSingleResumeUI(); return; }
+    ensureAudio(); sfx('click');
+    stopVoice(true); state.voice.scope = 'hall';
+    resetAnnouncer(); cancelPeek(); state.peek.key = null; cancelHuAnimation();
+    clearTimeout(state.aiTimer); clearTimeout(state.autoplayNextTimer);
+    state.mode = 'single'; state.spectator = false; state.spectatorTest = false;
+    state.huTest = false; state.layoutTest = false; state.spectators = [];
+    state.hostDiscardPauseMs = null; refreshDiscardPause();
+    state.identityOfGameSeat = data.identityOfGameSeat || [0, 1, 2, 3];
+    state.gameSeatOfIdentity = data.gameSeatOfIdentity || [0, 1, 2, 3];
+    state.mySeat = data.mySeat || 0;
+    state.matchId = data.matchId; state.matchHuCounts = data.matchHuCounts || [0, 0, 0, 0];
+    state.lastSettlementKey = data.lastSettlementKey || null;
+    state.recordSavedFor = null; state.huAnim.doneKey = null;
+    state.lbSeatPlayers = data.lbSeatPlayers;
+    state.lbHandSeq = data.lbHandSeq || 0;
+    state.lbHandScored = data.lbHandScored || {};
+    state.lbLastScoredSettlement = null;
+    state.roomRounds = MJ.normalizeRoundsTotal(data.roomRounds);
+    state.roomAiLevel = MJ.normalizeAiLevel(data.roomAiLevel);
+    state.roomMoney = data.roomMoney || state.moneySettings;
+    state.myAutoplay = !!data.myAutoplay;
+    state.chatHistory = []; $('chat-history').innerHTML = '';
+    var g = new MJ.Game({
+      players: data.game.players, roundsTotal: data.game.roundsTotal,
+      aiLevel: data.game.aiLevel, money: data.game.money
+    });
+    Object.assign(g, data.game); // rng 函數不在存檔裡，保留新建的 Math.random
+    state.game = g;
+    // 存檔時結算已計過排行榜，標記避免續玩重複計分
+    if (g.settlement) state.lbLastScoredSettlement = g.settlement;
+    state.dicePending = false; state.inMatch = true;
+    state.pendingFirstHand = false; state.pendingNextHand = false; state.pendingRematch = false;
+    state.selectedTileIdx = -1;
+    closeSingleSetup();
+    hideDiceOverlay();
+    afterStateChange({ newAnnGate: true });
+    pumpAI();
+    toast('繼續上一局：' + data.summary);
   }
 
   /* ---------------- 語音模式：房主選音質/平衡/速度，同步全房 ----------------
@@ -866,6 +966,15 @@
     return MJ.announceBehind(ann.currentItem, ann.queue);
   }
   function speakNow(item, isRetry, partIdx) {
+    // 瞇牌心跳期間所有播報都不開口（-70）：排隊下一句、失敗重播、
+    // 名稱與動作間隔等任何路徑走到這裡都直接丟掉，不排隊等瞇完再唸
+    // 過期內容；播報一開口 iPhone 就把遊戲音效壓下去，心跳會聽不到。
+    if (state.peek.active) {
+      ann.speaking = false; ann.currentItem = null;
+      clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
+      notifyAnnouncerChanged();
+      return;
+    }
     partIdx = partIdx || 0;
     var part = item.parts ? item.parts[partIdx] : null;
     if (item.parts && !part) { ann.speaking = false; ann.currentItem = null; var nx = nextAnnounceItem(); if (nx) speakNow(nx); else notifyAnnouncerChanged(); return; }
@@ -905,6 +1014,7 @@
       resumeSpeech();
       if (!isRetry && (item.forcePreview || announceEnabled(item.kind))) {
         setTimeout(function () {
+          if (state.peek.active) { ann.currentItem = null; notifyAnnouncerChanged(); return; } // 瞇牌中重播也丟掉
           if ((item.forcePreview || announceEnabled(item.kind)) && !ann.speaking) speakNow(item, true, partIdx);
           else if (item.forcePreview || announceEnabled(item.kind)) ann.queue.unshift(item); // 重播排最前，不可覆寫佇列把其他播報弄丟
         }, 150);
@@ -935,9 +1045,11 @@
   // 喊牌取代換人提示只唸一句；喊牌永遠不丟，只丟過期換人提示。
   // meta 帶座位/名字讓佇列認得出同一個人（換你打牌也算自己）。
   function speak(text, kind, parts, forcePreview, meta) {
-    // 瞇牌心跳期間不唸「換你打牌」：播報會把 iPhone 遊戲音效壓下去蓋掉
-    // 心跳；瞇牌畫面本身就表示輪到自己，這句直接丟掉不排隊（-66）。
-    if (kind === 'turn' && state.peek.active && meta && meta.seat === state.mySeat) return;
+    // 瞇牌心跳 2.5 秒期間所有播報都不唸（-70，取代 -66 只擋換你打牌）：
+    // 播報一開口 iPhone 就把遊戲音效壓下去蓋掉心跳（沒開播報的家人
+    // 聽得到、開播報的聽不到）。換人/喊牌/打牌全部直接丟掉不排隊，
+    // 瞇完也不補唸過期內容。語音通話不受影響。
+    if (state.peek.active) return;
     if ((!forcePreview && !announceEnabled(kind)) || !speechSupported()) return;
     var item = { text: text, kind: kind,
       rate: MJ.announceRate(kind === 'tile' ? 1.5 : 1.25, state.announceSpeed),
@@ -1284,7 +1396,7 @@
     };
   };
   window.__speechTest = function (text) { unlockSpeech(); speak(text || '三萬', 'tile'); };
-  // 測試掛鉤：模擬換人播報進佇列、看佇列內容（驗證瞇牌抑制與合併不壞）
+  // 測試掛鉤：模擬換人播報進佇列、看佇列內容（驗證瞇牌全播報抑制與合併不壞）
   window.__turnAnnounceTest = function (seat, name) {
     unlockSpeech();
     speak(seat === state.mySeat ? '換你打牌' : '換' + (name || '媽媽') + '打牌',
@@ -2333,23 +2445,21 @@
       }, 320);
     }
   }
-  // 瞇牌開始時，把還排隊未唸的「換你打牌」拿掉（正在唸也停掉），
-  // 其他人的換人提示與喊話播報不受影響，智慧合併佇列不動其他項目。
-  function dropOwnTurnAnnounce() {
-    var own = function (q) { return q.kind === 'turn' && q.seat === state.mySeat; };
-    ann.queue = ann.queue.filter(function (q) { return !own(q); });
-    ann.pending = ann.pending.filter(function (q) { return !own(q); });
-    if (ann.currentItem && own(ann.currentItem)) {
-      ann.speaking = false; ann.currentItem = null;
-      ann.currentId = ++ann.utteranceSeq;
-      clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
-      if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
-      var next = nextAnnounceItem();
-      if (next) speakNow(next);
-    }
+  // 瞇牌開始時，所有播報全部停掉（-70）：正在唸的立刻 cancel、
+  // 排隊未唸的與未解鎖 pending 全清、已排定的擲骰播報也取消，
+  // 心跳 2.5 秒內不讓任何播報開口蓋掉心跳；瞇牌中新進來的播報
+  // 由 speak()/speakNow() 直接丟掉。語音通話不動。
+  function suppressAnnounceForPeek() {
+    ann.queue = []; ann.pending = [];
+    ann.diceScheduled = false; clearTimeout(ann.diceTimer); ann.diceTimer = null;
+    ann.speaking = false; ann.currentItem = null;
+    ann.currentId = ++ann.utteranceSeq;
+    clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
+    if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
     notifyAnnouncerChanged();
   }
-  window.__dropOwnTurnAnnounceTest = function () { dropOwnTurnAnnounce(); };
+  window.__suppressAnnounceForPeekTest = function () { suppressAnnounceForPeek(); };
+  window.__dropOwnTurnAnnounceTest = window.__suppressAnnounceForPeekTest; // 舊測試掛鉤相容
   function maybeStartPeek(v) {
     if (state.myAutoplay) { if (state.peek.active) cancelPeek(); return; }
     if (!v || !v.myTurn || v.phase !== 'discard' || v.drawnTile == null) return;
@@ -2377,7 +2487,7 @@
       '<div class="peek-veil"></div><div class="peek-glint"></div>' +
       '<div class="peek-thumb"><span class="peek-nail"></span></div></div>' +
       '<div class="peek-caption">慢慢瞇…</div>';
-    dropOwnTurnAnnounce();
+    suppressAnnounceForPeek();
     ensureAudio();
     sfx('heartbeat'); // J 快版漸強：一開始就快（恆定約150bpm）、音量漸強到翻開
     vibrateDevice([50, 350, 50, 350, 50, 350, 50, 350, 60, 340, 60, 340, 80]); // 跟心跳恆定快節奏同步
@@ -3479,7 +3589,7 @@
     ab.classList.toggle('hidden', state.spectator); // 觀戰者不能操作，沒有代打
     var huShowing = maybeShowHuAnimation(v);
     if (!huShowing && (v.phase === 'over' || v.phase === 'matchOver') && v.settlement) showSettlement(v);
-    else $('settle-overlay').classList.add('hidden');
+    else { $('settle-overlay').classList.add('hidden'); $('reveal-overlay').classList.add('hidden'); }
     updateVoiceUI();
     // 版面定版後再量一次棄牌池（狀態列/操作列/語音列高度定下來後
     // 中央可用高寬才準），避免大牌面跟上下家棄牌重疊。
@@ -3863,14 +3973,17 @@
           ' 元（共 ' + p.score + ' 元）</span></div>';
       }).join('');
     }
+    // -70：結算後看四家的牌（房主結算時才公開，客人/觀戰從 settlement 拿）
+    var revealBtn = s.reveal
+      ? '<button class="btn btn-blue btn-reveal-hands" id="btn-reveal-hands">👀 看四家的牌</button>' : '';
     if (state.huTest) {
       html += '<p class="waiting-note">這是胡牌測試局，不計入戰績喔。</p>' +
-              '<div class="settle-actions">' +
+              '<div class="settle-actions">' + revealBtn +
               '<button class="btn btn-pink" id="btn-hutest-again">再測一次</button>' +
               '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
     } else if (state.spectatorTest) {
       html += '<p class="waiting-note">這是觀戰測試局，不計入戰績喔。</p>' +
-              '<div class="settle-actions">' +
+              '<div class="settle-actions">' + revealBtn +
               (v.phase === 'matchOver'
                 ? '<button class="btn btn-pink" id="btn-spectest-again">再測一次</button>'
                 : '<button class="btn btn-pink" id="btn-spectest-next">下一局繼續觀戰</button>') +
@@ -3879,13 +3992,14 @@
       html += '<p class="waiting-note">' + (state.spectator
         ? '👀 觀戰中，等房主開始下一局喔…'
         : '等房主開始下一局喔…') + '</p>';
+      if (revealBtn) html += '<div class="settle-actions">' + revealBtn + '</div>';
     } else if (v.phase === 'matchOver') {
-      html += '<div class="settle-actions">' +
+      html += '<div class="settle-actions">' + revealBtn +
                '<button class="btn btn-pink" id="btn-rematch">' +
               '再來一場' + '</button>' +
               '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
     } else {
-      html += '<div class="settle-actions">' +
+      html += '<div class="settle-actions">' + revealBtn +
                '<button class="btn btn-pink" id="btn-next-hand">' +
               '再來一局' + '</button>' +
               '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
@@ -3904,7 +4018,63 @@
     if (sab) sab.addEventListener('click', function () { ensureAudio(); startSpectatorTest(); });
     var hb = $('btn-settle-home');
     if (hb) { hb.textContent = state.hallJoined ? '回大廳' : '回首頁'; hb.addEventListener('click', leaveToHome); }
+    var rvb = $('btn-reveal-hands');
+    if (rvb) rvb.addEventListener('click', function () { ensureAudio(); openReveal(v); });
   }
+  /* -70 結算後公開四家牌：資料來自 settlement.reveal（房主結算時產生，
+     客人/觀戰者從 view 收到；局中沒有這份資料）。順序：自己→下家→對家→上家。 */
+  function openReveal(v) {
+    var s = v.settlement, r = s && s.reveal;
+    if (!r || !Array.isArray(r.players)) return;
+    var meSeat = v.seat;
+    var order = [0, 1, 2, 3].map(function (k) { return (meSeat + k) % 4; });
+    var html = '<div class="reveal-head"><h2>👀 四家的牌</h2>' +
+      '<button class="reveal-close" id="btn-reveal-close">關閉</button></div>' +
+      '<div class="reveal-grid">';
+    order.forEach(function (seat) {
+      var p = v.players[seat], rp = r.players[seat] || { hand: [], melds: [], flowers: [], waits: [] };
+      var tag;
+      if (s.type === 'win' && seat === s.winner)
+        tag = '<span class="reveal-tag tag-win">' + (s.selfDraw ? '自摸 ' : '胡牌 ') + s.totalTai + '台</span>';
+      else if (s.type === 'win' && !s.selfDraw && seat === s.discarder)
+        tag = '<span class="reveal-tag tag-lose">放槍</span>';
+      else if (rp.waits && rp.waits.length)
+        tag = '<span class="reveal-tag tag-wait">聽' + rp.waits.map(waitTileName).join('、') + '</span>';
+      else
+        tag = '<span class="reveal-tag tag-none">沒聽牌</span>';
+      var hand = (rp.hand || []).slice(), winTileHTML = '';
+      if (s.type === 'win' && seat === s.winner) {
+        var wi = hand.indexOf(s.winTile);
+        if (wi >= 0) hand.splice(wi, 1);
+        winTileHTML = tileHTML(s.winTile, 'sz-reveal reveal-win-tile');
+      }
+      html += '<div class="reveal-player' + (seat === meSeat ? ' me' : '') + '" data-reveal-seat="' + seat + '">' +
+        '<div class="reveal-row">' + avatarSVG(p.avatar, 34, p.name) +
+        '<span class="reveal-name">' + esc(p.name) +
+        (seat === meSeat ? (state.spectator ? '（觀看中）' : '（你）') : '') + '</span>' + tag + '</div>' +
+        '<div class="reveal-tiles">' +
+        hand.map(function (t) { return tileHTML(t, 'sz-reveal'); }).join('') + winTileHTML +
+        (rp.melds || []).map(function (m) { return meldHTML(m, seat, true); }).join('') +
+        (rp.flowers && rp.flowers.length
+          ? '<span class="reveal-flowers">' + rp.flowers.map(function (t) {
+              return tileHTML(t, 'sz-meld reveal-flower'); }).join('') + '</span>' : '') +
+        '</div></div>';
+    });
+    html += '</div>';
+    var wall = Array.isArray(r.wall) ? r.wall : [];
+    html += '<div class="reveal-wall"><h3>🌊 海底還沒摸的牌（' + wall.length + '張，照摸牌順序）</h3>' +
+      '<div class="reveal-tiles">' + wall.map(function (t, i) {
+        return i === 0
+          ? '<span class="reveal-next-col">' + tileHTML(t, 'sz-reveal-wall reveal-next') +
+            '<span class="reveal-next-lbl">下一張</span></span>'
+          : tileHTML(t, 'sz-reveal-wall');
+      }).join('') + '</div></div>';
+    $('reveal-card').innerHTML = html;
+    $('reveal-overlay').classList.remove('hidden');
+    $('btn-reveal-close').addEventListener('click', closeReveal);
+    $('reveal-overlay').onclick = function (e) { if (e.target === this) closeReveal(); };
+  }
+  function closeReveal() { $('reveal-overlay').classList.add('hidden'); }
   function rulesHTML() {
     var money = state.roomMoney || state.moneySettings || defaultMoney();
     return     '<b>共同大廳</b>：進入網址先輸入姓名選頭像（會記住），大家進同一個大廳，語音預設打開（第一次請允許麥克風，之後記住自動開；自己按離開語音就不會自動開），先聊天再選要玩的遊戲；點進台灣麻將才看到單人遊玩、目前已開的房間清單與開新房間，房間可開多間，房名預設開房人名稱、可以改。進房間語音自動開啟、只跟同房間的人講話。<br>' +
@@ -3914,7 +4084,7 @@
     '上家打出的牌可以「吃」，任何人打出的牌可以「碰／槓／胡」，優先順序是胡＞碰槓＞吃；' +
     '兩個人同時胡時，離放槍者最近的人胡。摸到花牌會自動補花，槓牌後會補摸一張。加槓的牌可以被搶槓胡。' +
     '牌牆最後 16 張留著不摸，畫面中間「剩幾張」是還能摸的張數；摸到只剩 16 張還沒人胡就是流局，莊家連莊。<br>' +
-    '<b>模式</b>：單人跟媽媽、弟弟、妹妹開打；開房間最多 4 個真人一起玩，空位由 AI 補。' +
+    '<b>模式</b>：單人跟媽媽、弟弟、妹妹開打；開房間最多 4 個真人一起玩，空位由 AI 補。單人（麻將和大老二）會自動存檔，關掉頁面回來按「▶ 繼續上一局」可以接著打。' +
     '連線時房主的頁面要一直開著（房主是裁判），關掉房間就結束了。加入房間有兩種方式：輸入房主給的 4 碼房號，或點邀請連結；' +
     '房號只有 4 碼比較好猜，適合家人朋友，想更安全就傳邀請連結（裡面有長密鑰）；' +
     '開局前房主可以在大廳座位旁按紅色 X 把人移出房間（例如有人離線卡住），被踢的人可以再輸入房號或點連結重新進來；對局開始後就不能踢人了。' +
@@ -3934,17 +4104,20 @@
     '主畫面最下面有「測試用」：裡面有「測試胡牌」（自己跟 3 個 AI，自己大三元聽牌、兩輪內必自摸，測試瞇牌、心跳、胡牌動畫與結算）與「測試觀戰者模式」（不用連線，看 4 個 AI 打牌，可切換看四家與瞇牌），測試局都不計入戰績。' +
     '有人胡牌會全畫面大字加煙火金光約 2 秒（自摸更盛大），點一下可跳過進結算。聊天室有大表情貼圖，點一下就送出，會顯示在發送者名牌上約 2 秒。' +
     '打完整場後，戰績會記在本機（主畫面「戰績」可看日期、模式、名次、輸贏金額、胡牌次數和總輸贏）。' +
-    '大廳「🏆 排行榜」是全家人共用一份的雲端排行榜：麻將榜和大老二榜分開，各有真人榜和單人榜（麻將單人再分簡單/普通/厲害），榜上只列真人。麻將每一局照胡牌台數給分（胡牌 +(5+台數) 最多 +20、放槍 -(5+台數) 最多 -20、自摸其他三家各扣 (2+台數一半) 最多 -10 且胡牌者拿三家總和、沒輸沒贏/流局 +1，台數越大分越多）；大老二贏家 +15、大頭 -15、中頭 -10、小頭 -5，頭銜從新手、青銅、白銀、黃金、白金、鑽石、大師、宗師到傳說，輸了扣分可能掉頭銜，升階會跳慶祝畫面。點名字可以看到他跟誰玩過、對誰贏輸多少。名字一樣才算同一人，家人固定用同一個暱稱就好。' +
+    '一局打完結算畫面有「👀 看四家的牌」：看每家手牌、門前牌（暗槓公開）、聽哪幾張，還有海底還沒摸上來的牌照順序排出來，下一張有標記。' +
+    '大廳「🏆 排行榜」是全家人共用一份的雲端排行榜：麻將榜和大老二榜分開，各有真人榜和單人榜（麻將單人再分簡單/普通/厲害），榜上只列真人。麻將每一局照胡牌台數給分（胡牌 +(5+台數) 最多 +20、放槍 -(5+台數) 最多 -20、自摸其他三家各扣 (2+台數一半) 最多 -10 且胡牌者拿三家總和、沒輸沒贏/流局 +1，台數越大分越多）；大老二大頭 -15、中頭 -10、小頭 -5，贏家拿三家扣分總和（通常 +30），頭銜從新手、青銅、白銀、黃金、白金、鑽石、大師、宗師到傳說，輸了扣分可能掉頭銜，升階會跳慶祝畫面。點名字可以看到他跟誰玩過、對誰贏輸多少。名字一樣才算同一人，家人固定用同一個暱稱就好。' +
     '暫時離開位置時可按「☰ 選單」裡的「開啟代打」，電腦會幫你出牌、吃碰槓胡，名牌會顯示「代打中」；回來按「取消代打」立即接手。單人與連線都可以用，連線時由房主的電腦代打。<br>' +
     '<b>計分</b>：每人初始資金 1000 元。底和一台多少錢可以自己設定，預設底 50 元、一台 20 元；' +
     '本局設定是底 ' + money.base + ' 元、一台 ' + money.perTai + ' 元。' +
     '胡牌金額＝底＋台數×一台金額。自摸三家都付，放槍只有放槍的人付。' +
     '莊家台：沒連莊 1 台、連一共 3 台、連二共 5 台（每連一次多 2 台）。莊家胡牌算莊家台；閒家胡莊家打出的牌也算；閒家自摸時莊家多付莊家台的金額（其他閒家正常）。' +
     '台數：莊家 1（連一 3、連二 5）、自摸 1、門清 1、門清自摸 3、平胡 2、碰碰胡 4、混一色 4、清一色 8、字一色 8、' +
-    '三元刻每組 1、小三元 4、大三元 8、風刻（碰到這一圈的風或自己座位的風，如「東風」1 台；' +
+    '天胡（莊家起手就胡）8、地胡（閒家第一摸自摸）8、人胡（第一圈還沒摸牌就胡別人打的）8，這三種不再另外算門清/自摸；' +
+    '大四喜 8、小四喜 4（取代風牌台）；三暗刻 2、四暗刻 5、五暗刻 8（暗槓算暗刻，碰的跟胡牌湊成的刻子不算）；' +
+    '紅中/發財/白皮每組 1 台（結算逐項列出）、小三元 4、大三元 8、風牌（碰到這一圈的風或自己座位的風，如「東風」1 台；' +
     '兩個都符合如「東風東」2 台）、' +
-    '正花每張 1、花槓 2、全求人 2、半求人 1、' +
-    '獨聽 1、海底撈月 1、河底撈魚 1、槓上開花 1、搶槓 1。結算時會逐項列出來。<br>' +
+    '一花/二花/三花/四花（對到自己座位的花，每張 1 台，結算逐張列）、花槓 2、全求人 2、半求人 1、' +
+    '單釣/中洞/邊張（只聽一張）1、海底撈月 1、河底撈魚 1、槓上開花 1、搶槓 1。結算時會逐項列出來。<br>' +
     '<b>牌面圖片</b>：傳統台灣麻將南部牌，裁切自 Wikimedia Commons《Mahjong eg TW South》（作者 Cangjie6，CC BY-SA 4.0）。';
   }
 
@@ -4396,6 +4569,7 @@
     if ((g.phase === 'over' || g.phase === 'matchOver') && g.settlement)
       lbScoreMahjongHand();
     render();
+    soloSaveWrite(); // render 後存，結算去重狀態（lastSettlementKey）才是最新
     if (state.mode === 'host') {
       if (opts.waitingOnly) {
         // 只有登記回應：只回 ack 給操作的人，不廣播全量 view 給所有人
@@ -4515,6 +4689,7 @@
     var r = g.nextHand();
     createAnnGate();
     if (r === 'matchOver') {
+      if (state.mode === 'single') soloSaveClear();
       state.view = g.viewFor(state.mySeat); state.view.matchId = state.matchId;
       state.view.annGate = annGateInfo(); render();
       if (state.mode === 'host') broadcastViews();
@@ -4536,6 +4711,7 @@
     beginMatch(playersByIdentity, old.roundsTotal, connectedByIdentity, old.money, old.aiLevel);
   }
   function startSingle() {
+    soloSaveClear(); // 開始新的一場，舊存檔清掉
     var money = readMoneySettings('', true);
     if (!money.ok) { toast(money.error); return; }
     state.roomMoney = saveMoneySettings(money);
@@ -7724,6 +7900,7 @@
         saveMatchSettings(); updateMatchSettingsUI();
       });
     });
+    $('btn-single-resume').addEventListener('click', resumeSingle);
     $('btn-single-start').addEventListener('click', function () {
       ensureAudio(); sfx('click'); closeSingleSetup(); startSingle();
     });
@@ -8634,7 +8811,7 @@
       return;
     }
     if (demo === 'windsettle') {
-      // 結算風刻叫法示意：東圈、自己坐東風位（莊家）碰東風自摸，結算顯示「東風東」2 台
+      // 結算風牌叫法示意：東圈、自己坐東風位（莊家）碰東風自摸，結算顯示「東風東」2 台
       g.dealer = 0; g.prevailingWind = 0; g.dealerStreak = 0;
       g.players[0].melds = [{ type: 'pong', tiles: [27, 27, 27], from: 3, claimed: 27 }];
       g.players[0].hand = [1, 2, 3, 13, 14, 15, 20, 21, 22, 23, 24, 25, 17, 17];
@@ -8654,6 +8831,32 @@
       g.current = 0; g.phase = 'discard'; g.drawnTile = 27;
       g.declareSelfHu(0);
       state.view = g.viewFor(0);
+      render(); finishHuAnimation();
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'reveal' || demo === 'revealguest' || demo === 'revealspec') {
+      // -70 結算看四家牌示意：媽媽胡弟弟放槍、自己聽四/七筒、海底下一張正是七筒
+      g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0;
+      g.players[0].name = '隆正';
+      g.players[0].melds = []; g.players[0].flowers = [37];
+      g.players[0].hand = [0,1,2,3,4,5,9,10,11,18,19,20,27,27,13,14];
+      g.players[1].melds = [
+        { type: 'pong', tiles: [31,31,31], from: 0, claimed: 31 },
+        { type: 'ankong', tiles: [17,17,17,17], from: 1, claimed: null }];
+      g.players[1].flowers = [34];
+      g.players[1].hand = [0,1,2,12,13,14,27,27,27,8,8];
+      g.players[2].name = '妹妹'; g.players[2].avatar = 'sister';
+      g.players[2].melds = []; g.players[2].flowers = [35, 40];
+      g.players[2].hand = [9,10,11,13,14,22,23,24,30,30,33,33,1,6,7,25];
+      g.players[3].melds = [{ type: 'chi', tiles: [18,19,20], from: 2, claimed: 20 }];
+      g.players[3].flowers = [];
+      g.players[3].hand = [6,7,8,15,16,17,24,25,26,29,29,2,3];
+      g.wall = [15,26,2,14,28,33,7,20,11,31,23,4,16,27,9,21,32,6,18,12,29,3,24,30,19,13,25,10,22,1].reverse();
+      g.finishWin(1, 8, false, 3, {});
+      if (demo === 'revealguest') state.mode = 'guest';
+      if (demo === 'revealspec') { state.mode = 'guest'; state.spectator = true; state.watchIdentity = 0; }
+      state.view = g.viewFor(0); state.view.matchId = state.matchId;
       render(); finishHuAnimation();
       window.__demoReady = true;
       return;
