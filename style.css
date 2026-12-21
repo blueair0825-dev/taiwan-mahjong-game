@@ -4682,3 +4682,67 @@ html,body{height:var(--app-h)}
 @media (orientation:landscape) and (max-height:520px){
   #game-menu{max-height:calc(var(--app-h,100dvh) - 66px - env(safe-area-inset-bottom))}
 }
+
+/* ===== -72：排行榜版面固定不跳 =====
+   問題：卡片高度隨內容縮放又置中，切到沒資料的簡單/普通/厲害榜，
+   整張卡片變矮、表頭上下跑。
+   修法：卡片固定高度；表頭（標題＋麻將/大老二＋真人/單人＋難度）
+   固定不捲，名單區固定高度自己捲，說明固定底部；
+   沒資料的空狀態撐滿名單區同高；沒有難度分頁的榜留同高空位。 */
+.lb-card{height:min(94vh,780px);height:min(94dvh,780px);
+  display:flex;flex-direction:column;overflow:hidden}
+.lb-top{flex:none}
+#lb-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.lb-head{flex:none}
+.lb-filters-ghost{visibility:hidden}
+.lb-list{flex:1 1 auto;min-height:180px;overflow-y:auto;overflow-x:hidden;
+  touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  scrollbar-gutter:stable;padding-right:2px;
+  scrollbar-width:thin;scrollbar-color:#d9a441 rgba(217,164,65,.18)}
+.lb-list::-webkit-scrollbar{width:8px}
+.lb-list::-webkit-scrollbar-track{background:rgba(217,164,65,.15);border-radius:6px}
+.lb-list::-webkit-scrollbar-thumb{background:#d9a441;border-radius:6px}
+.lb-list>.lb-empty{height:100%;box-sizing:border-box;display:flex;
+  flex-direction:column;align-items:center;justify-content:center}
+.lb-foot{flex:none;padding-top:8px;box-sizing:border-box;
+  min-height:calc(1.55em * 3 + 8px)}
+@media (orientation:landscape) and (max-height:520px){
+  .lb-card{padding:10px 14px}
+  .lb-sub{display:none}
+  .lb-top{margin-bottom:2px}
+  .lb-top h2{font-size:1.35rem}
+  .lb-back{padding:6px 14px}
+  .lb-tabs{margin-bottom:7px}
+  .lb-tabs button{padding:7px 0;font-size:1.05rem}
+  .lb-filters{margin-bottom:8px}
+  .lb-filters button{padding:6px 0;font-size:.98rem}
+  .lb-list{min-height:80px}
+  .lb-row{padding:7px 12px;margin-bottom:8px}
+  .lb-avatar{width:42px;height:42px}
+  .lb-name{font-size:1.15rem}
+  .lb-wl{font-size:.88rem;margin-top:1px}
+  .lb-bar{margin-top:4px}
+  .lb-next{font-size:.8rem;margin-top:2px}
+  .lb-foot{font-size:.8rem;padding-top:5px;min-height:calc(1.55em * 2 + 5px)}
+}
+
+/* ===== -72：大廳選單捲不到底修復 =====
+   根因：#hall 本身是 overflow-y:auto 捲動容器，#hall-menu 絕對定位在
+   大廳卡片裡，真機手指滑選單時捲的是大廳、不是選單內層，
+   底部「規則/加到主畫面」永遠滑不到（沙箱模擬捲得動、真機不行）。
+   修法：大廳與遊戲選單改 position:fixed 貼齊畫面（含 safe-area），
+   脫離大廳捲動流；內層維持單一捲動區。 */
+#hall-menu{position:fixed;z-index:90;
+  top:calc(58px + env(safe-area-inset-top));
+  right:calc(12px + env(safe-area-inset-right));
+  max-height:calc(100dvh - 68px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+#game-menu{position:fixed;z-index:90;
+  top:calc(42px + env(safe-area-inset-top));
+  right:calc(6px + env(safe-area-inset-right));
+  max-height:calc(100dvh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+@media (orientation:landscape) and (max-height:520px){
+  #hall-menu{top:calc(46px + env(safe-area-inset-top));
+    max-height:calc(100dvh - 54px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+  #game-menu{top:calc(36px + env(safe-area-inset-top));
+    max-height:calc(100dvh - 44px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+}

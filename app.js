@@ -2934,10 +2934,15 @@
     var body = $('lb-body'), myName = lbMyName();
     $('lb-back').textContent = lbUI.person ? '← 排行榜' : '← 大廳';
     $('lb-title').textContent = lbUI.person ? lbUI.person + '的戰績' : '🏆 家人排行榜';
-    if (lbUI.person) { body.innerHTML = lbPersonHTML(lbUI.person, myName); return; }
+    if (lbUI.person) {
+      body.innerHTML = '<div class="lb-list">' + lbPersonHTML(lbUI.person, myName) + '</div>';
+      return;
+    }
     var key = lbBoardKeyNow();
     var rows = MJ.lbStandings(lbMatches(), key);
-    var html = '<div class="lb-sub">全家人共用一份・點名字看跟誰玩過</div>' +
+    // 表頭（說明＋麻將/大老二＋真人/單人＋難度）固定不捲，名單區固定高度自己捲；
+    // 切到沒資料的榜，整張卡片與表頭都不會縮排跳動（-72）
+    var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・點名字看跟誰玩過</div>' +
       '<div class="lb-tabs">' +
       '<button data-lb-game="mahjong" class="' + (lbUI.game === 'mahjong' ? 'on' : '') + '">🀄 麻將榜</button>' +
       '<button data-lb-game="big2" class="' + (lbUI.game === 'big2' ? 'on' : '') + '">🃏 大老二榜</button></div>' +
@@ -2950,7 +2955,15 @@
           (lbUI.difficulty === lv ? 'on' : '') + '">' +
           (lv === 'hard' ? '🔥 ' : '') + MJ.aiLevelLabel(lv) + '</button>';
       }).join('') + '</div>';
+    } else {
+      // 沒有難度分頁的榜也留一排同高空位，表頭高度永遠一樣
+      html += '<div class="lb-filters lb-filters-ghost" aria-hidden="true">' +
+        ['easy', 'normal', 'hard'].map(function (lv) {
+          return '<button type="button" disabled tabindex="-1">' +
+            (lv === 'hard' ? '🔥 ' : '') + MJ.aiLevelLabel(lv) + '</button>';
+        }).join('') + '</div>';
     }
+    html += '</div><div class="lb-list">';
     if (!rows.length) {
       html += '<div class="lb-empty">這個榜還沒有紀錄<br>' +
         (lbUI.game === 'mahjong' ? '打完一局就會記在這裡' : '打完一局就會記在這裡') + '</div>';
@@ -2972,7 +2985,7 @@
           '<span class="lb-pts"><b>' + lbPointsText(r.points) + '</b><span>積分</span></span></button>';
       }).join('');
     }
-    html += '<div class="lb-note">' + lbNoteText() + '</div>';
+    html += '</div><div class="lb-note lb-foot">' + lbNoteText() + '</div>';
     body.innerHTML = html;
   }
   function lbDateText(ts) {
