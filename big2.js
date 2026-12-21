@@ -76,7 +76,7 @@
     Array.prototype.forEach.call(box.querySelectorAll('[data-amt-idx]'), function (btn) {
       btn.addEventListener('click', function () {
         if (btn.disabled) return;
-        BR.ensureAudio(); BR.sfx('click');
+        BR.ensureAudio(true); BR.sfx('click');
         onStep(Number(btn.dataset.amtIdx), Number(btn.dataset.amtDelta));
       });
     });
@@ -89,6 +89,9 @@
       B2.draftAmounts = stepAmounts(B2.draftAmounts, idx, delta);
       saveAmounts(B2.draftAmounts);
       renderDraftAmounts();
+    // 大老二畫面任何點按都在手勢內解鎖音訊（iOS context 卡住時重建），
+    // 避免進大老二後完全沒聲；語音通話中 ensureAudio 內部只 resume 不重建。
+    $('big2').addEventListener('pointerdown', function () { BR.ensureAudio(true); }, true);
     });
   }
   /* 房主/單人改金額：等待房間立刻生效；打到一半下一局生效並同步客人 */
@@ -200,7 +203,7 @@
     B2.selected = {}; B2.hintIdx = -1; B2.lastTurnSeat = -1;
     refreshView(); render(); broadcast();
     toast('第 ' + B2.round + ' 局開始，' + B2.seats[B2.game.turn].name + ' 有梅花3，先出！');
-    BR.sfx('turn');
+    B2.warnedOne = {}; BR.sfx('b2-deal');
     scheduleAI();
   }
   function finishRound() {
@@ -219,7 +222,7 @@
     });
     B2.phase = 'settled';
     refreshView(); render(); broadcast();
-    BR.sfx(g.winner === B2.mySeat ? 'hu' : 'pong');
+    BR.sfx(g.winner === B2.mySeat ? 'b2-win' : 'b2-lose');
     showSettle();
   }
   function afterAction() {
@@ -229,17 +232,31 @@
     B2.lastTurnSeat = B2.game.turn;
     scheduleAI();
   }
+  function playSfx(cards) {
+    var c = B.classify(cards);
+    BR.sfx('b2-play-' + (c ? c.type : 'single'));
+  }
+  function warnOneSfx(counts) {
+    B2.warnedOne = B2.warnedOne || {};
+    counts.forEach(function (n, seat) {
+      if (n === 1 && seat !== B2.mySeat && !B2.warnedOne[seat]) {
+        B2.warnedOne[seat] = true; BR.sfx('b2-warn-one');
+      }
+      if (n > 1) delete B2.warnedOne[seat];
+    });
+  }
   function doPlay(seat, cards) {
     var r = B.applyPlay(B2.game, seat, cards);
     if (!r.ok) return r;
-    BR.sfx('discard');
+    playSfx(cards);
+    warnOneSfx(B2.game.hands.map(function (h) { return h.length; }));
     afterAction();
     return r;
   }
   function doPass(seat) {
     var r = B.applyPass(B2.game, seat);
     if (!r.ok) return r;
-    BR.sfx('click');
+    BR.sfx('b2-pass');
     afterAction();
     return r;
   }
@@ -273,7 +290,7 @@
     render();
   }
   function startSingle() {
-    BR.ensureAudio(); BR.sfx('click');
+    BR.ensureAudio(true); BR.sfx('click');
     var m = me();
     B2.mode = 'single'; B2.token = null; B2.roomName = '單人遊玩'; B2.mySeat = 0;
     B2.pendingAmounts = loadAmounts(); B2.amounts = B2.pendingAmounts.slice();
@@ -286,7 +303,7 @@
     BR.publishHallPresence();
   }
   function createRoom(roomName, amounts) {
-    BR.ensureAudio(); BR.sfx('click');
+    BR.ensureAudio(true); BR.sfx('click');
     var m = me();
     B2.mode = 'host'; B2.token = BR.randomToken();
     B2.roomName = roomName || (m.name + '的房間'); B2.mySeat = 0;
@@ -309,7 +326,7 @@
     toast('房間開好了，家人點大老二房間清單就能加入');
   }
   function joinRoom(room) {
-    BR.ensureAudio(); BR.sfx('click');
+    BR.ensureAudio(true); BR.sfx('click');
     B2.mode = 'guest'; B2.token = room.roomId; B2.roomName = room.name || '大老二房間';
     B2.amounts = B.sanitizeAmounts(room.amounts);
     B2.pendingAmounts = B2.amounts.slice();
@@ -474,10 +491,17 @@
         if (msg.view.hand.indexOf(Number(id)) < 0) delete B2.selected[id];
       });
       render();
+      var curSig = msg.view.current ? msg.view.currentSeat + ':' + msg.view.current.cards.join(',') : '';
+      if (B2.phase === 'playing' && wasPhase !== 'playing') { B2.warnedOne = {}; BR.sfx('b2-deal'); }
+      else if (curSig && curSig !== B2.lastCurrentSig && msg.view.currentSeat !== B2.mySeat)
+        playSfx(msg.view.current.cards);
+      B2.lastCurrentSig = curSig;
+      if (B2.phase === 'playing')
+        warnOneSfx(msg.view.seats.map(function (s) { return s.count; }));
       if (pendingChanged && B2.phase !== 'lobby')
         setStatus('房主改了金額，下一局生效：' + amountsText(B2.pendingAmounts));
       if (B2.phase === 'settled' && wasPhase !== 'settled') {
-        BR.sfx(B2.view.winner === B2.mySeat ? 'hu' : 'pong');
+        BR.sfx(B2.view.winner === B2.mySeat ? 'b2-win' : 'b2-lose');
         showSettle();
       }
       if (B2.phase === 'playing' && B2.view.turn === B2.mySeat &&
@@ -633,9 +657,10 @@
     Array.prototype.forEach.call(handEl.children, function (el) {
       el.addEventListener('click', function () {
         var id = Number(el.dataset.id);
-        if (B2.selected[id]) delete B2.selected[id]; else B2.selected[id] = true;
+        var wasSel = !!B2.selected[id];
+        if (wasSel) delete B2.selected[id]; else B2.selected[id] = true;
         B2.hintIdx = -1;
-        BR.ensureAudio(); BR.sfx('click');
+        BR.ensureAudio(true); BR.sfx(wasSel ? 'b2-deselect' : 'b2-select');
         renderHand(); updateButtons();
       });
     });
@@ -697,7 +722,7 @@
   function openHistory() {
     var v = B2.view;
     if (!v) return;
-    BR.ensureAudio(); BR.sfx('click');
+    BR.ensureAudio(true); BR.sfx('click');
     var rels = [[1, '下家'], [2, '對家'], [3, '上家'], [0, '自己']];
     var latestSeat = v.currentSeat;
     $('b2-hist-grid').innerHTML = rels.map(function (pair) {
@@ -766,9 +791,10 @@
     if (!check.ok) { setStatus(check.reason, true); BR.sfx('click'); return; }
     B2.selected = {}; B2.hintIdx = -1;
     if (B2.mode === 'guest') {
+      BR.ensureAudio(true);
       BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-play',
         clientId: BR.state.clientId, cards: ids });
-      BR.sfx('discard');
+      playSfx(ids);
       renderHand(); updateButtons();
     } else doPlay(B2.mySeat, ids);
   }
@@ -777,8 +803,9 @@
     if (!v || v.turn !== v.mySeat || !v.current) return;
     B2.selected = {}; B2.hintIdx = -1;
     if (B2.mode === 'guest') {
+      BR.ensureAudio(true);
       BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-pass', clientId: BR.state.clientId });
-      BR.sfx('click');
+      BR.sfx('b2-pass');
     } else doPass(B2.mySeat);
   }
   function onHint() {
@@ -793,14 +820,14 @@
     var pick = opts[B2.hintIdx];
     B2.selected = {};
     pick.cards.forEach(function (id) { B2.selected[id] = true; });
-    BR.sfx('click');
+    BR.ensureAudio(true); BR.sfx('b2-select');
     setStatus('提示：出' + pick.detail + '（再按提示換一組）');
     renderHand(); updateButtons();
   }
   function onSort() {
     var order = ['size', 'combo', 'suit'];
     B2.sortMode = order[(order.indexOf(B2.sortMode) + 1) % 3];
-    BR.sfx('click');
+    BR.ensureAudio(true); BR.sfx('click');
     setStatus('理牌：' + SORT_LABEL[B2.sortMode]);
     renderHand();
   }
@@ -952,6 +979,9 @@
     B2.amounts = B2.draftAmounts.slice();
     B2.pendingAmounts = B2.draftAmounts.slice();
     renderDraftAmounts();
+    // 大老二畫面任何點按都在手勢內解鎖音訊（iOS context 卡住時重建），
+    // 避免進大老二後完全沒聲；語音通話中 ensureAudio 內部只 resume 不重建。
+    $('big2').addEventListener('pointerdown', function () { BR.ensureAudio(true); }, true);
     $('btn-hall-big2-single').addEventListener('click', startSingle);
     $('btn-hall-big2-create').addEventListener('click', function () {
       var input = $('hall-big2-room-name');
@@ -961,7 +991,7 @@
     });
     $('hall-big2-room-name').addEventListener('input', function () { this.dataset.edited = '1'; });
     $('b2-btn-start').addEventListener('click', function () {
-      if (B2.mode === 'host' && B2.phase === 'lobby') { BR.ensureAudio(); startRound(); }
+      if (B2.mode === 'host' && B2.phase === 'lobby') { BR.ensureAudio(true); startRound(); }
     });
     $('b2-btn-lobby-leave').addEventListener('click', function () { leaveToHall(); });
     $('b2-btn-play').addEventListener('click', onPlay);
@@ -972,7 +1002,7 @@
     $('b2-history-close').addEventListener('click', function () {
       $('b2-history').classList.add('hidden');
     });
-    $('b2-btn-next').addEventListener('click', function () {
+    $('b2-btn-next').addEventListener('click', function () { BR.ensureAudio(true);
       $('b2-settle').classList.add('hidden');
       if (B2.mode !== 'guest') startRound();
     });

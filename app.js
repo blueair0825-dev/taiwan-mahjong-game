@@ -76,6 +76,7 @@
     pendingAction: null, pendingTimer: null, actionSeq: 0, pendingOwnDiscardAnnounce: null,
     viewSeq: 0, lastViewSeq: -1, processedActions: {}, connectingShown: false,
     myAutoplay: false, autoplayNextTimer: null, // 代打（託管）：自己座位由電腦代打
+    autoDraw: false, autoDrawTimer: null, autoDrawKey: null, // 自動摸牌（聽牌時）
     peek: { active: false, timer: null, key: null, tsumo: false, tile: null, revealing: false }, // 聽牌瞇牌動畫
     huAnim: { active: false, timer: null, key: null, doneKey: null, frozen: false },
     matchId: null, matchHuCounts: [0, 0, 0, 0], lastSettlementKey: null,
@@ -572,10 +573,30 @@
     if (bgmTimer) clearInterval(bgmTimer);
     bgmTimer = null; nextNoteTime = 0;
   }
+  // 心跳 J 排程（純計算，測試可直接驗證恆定節奏與漸強）
+  function heartbeatSchedule() {
+    var pairs = 7, period = 0.4, gap = 0.13, baseVol = 1.35 / 2.2, freq = 64;
+    var out = [];
+    for (var j = 0; j < pairs; j++) {
+      var swell = 0.55 + 1.45 * Math.pow(j / (pairs - 1), 1.3);
+      out.push({ at: j * period, vol: baseVol * swell * 1.55, freq: freq,
+        decay: 0.16, attack: 0.005, noise: 0.3, accent: true });
+      out.push({ at: j * period + gap, vol: baseVol * swell * 0.55,
+        freq: freq * 1.18, decay: 0.14, attack: 0.008, noise: 0.15, accent: false });
+    }
+    return out;
+  }
+  window.__heartbeatDebug = function () { return heartbeatSchedule(); };
+  var sfxLog = [];
+  window.__sfxDebug = function () { return sfxLog.slice(); };
   function sfx(kind) {
+    sfxLog.push(kind); if (sfxLog.length > 80) sfxLog.shift();
     if (!state.sfxOn) return;
-    if (!AC) { ensureAudio(); return; }
-    if (AC.state !== 'running') resumeAudio();
+    // 第一次出聲不要丟掉：手勢內建立/重建後照樣排程，
+    // context 還 suspended 時 currentTime 凍結，resume 成功立刻播出。
+    if (!AC) ensureAudio(true);
+    if (!AC) return;
+    if (AC.state !== 'running') ensureAudio(true);
     var t = AC.currentTime + 0.02;
     if (kind === 'discard') { tone(880, t, 0.09, 'sine', 0.25); tone(1320, t + 0.03, 0.08, 'sine', 0.15); }
     else if (kind === 'draw') tone(1046, t, 0.08, 'sine', 0.14);
@@ -590,23 +611,32 @@
     else if (kind === 'turn') { tone(1046, t, 0.12, 'triangle', 0.3); tone(1568, t + 0.1, 0.16, 'triangle', 0.3); }
     else if (kind === 'turn-mine') { [1046, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.09, 0.16, 'triangle', 0.34); }); }
     else if (kind === 'click') tone(1175, t, 0.07, 'sine', 0.24);
+    else if (kind === 'b2-select') tone(1568, t, 0.06, 'sine', 0.22);
+    else if (kind === 'b2-deselect') tone(988, t, 0.06, 'sine', 0.18);
+    else if (kind === 'b2-pass') { tone(659, t, 0.1, 'triangle', 0.22); tone(494, t + 0.08, 0.12, 'triangle', 0.2); }
+    else if (kind === 'b2-deal') { for (var di = 0; di < 6; di++) tone(900 + di * 90, t + di * 0.05, 0.05, 'triangle', 0.16); }
+    else if (kind === 'b2-warn-one') { [1318, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.13, 0.14, 'square', 0.16); }); }
+    else if (kind.indexOf('b2-play-') === 0) {
+      // 出牌依牌型遞增爆發：單張<對子<順子<同花<葫蘆<鐵支<同花順
+      var tier = { single: 0, pair: 1, straight: 2, flush: 3, fullhouse: 4, four: 5, straightflush: 6 }[kind.slice(8)] || 0;
+      tone(700 + tier * 70, t, 0.09, 'triangle', 0.3);
+      tone(1050 + tier * 90, t + 0.04, 0.1, 'sine', 0.24);
+      for (var bi = 0; bi < tier; bi++)
+        tone(784 * Math.pow(1.122, bi + 1), t + 0.07 + bi * 0.06, 0.16, 'triangle', 0.26);
+      if (tier >= 5) tone(90, t, 0.3, 'sine', 0.5);
+    }
+    else if (kind === 'b2-win') { [523, 659, 784, 1046, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.11, 0.34, 'triangle', 0.34); }); }
+    else if (kind === 'b2-lose') { [659, 587, 494, 392].forEach(function (f, i) { tone(f, t + i * 0.16, 0.3, 'triangle', 0.26); }); }
     else if (kind === 'heartbeat') {
-      // 瞇牌心跳：跟拇指由下往上滑同步的「咚—咚」雙拍，
-      // 間隔越來越短、音量越來越大，越接近翻開越緊張。
-      // 全程約 2.5 秒：整張蓋住時先慢跳，拇指往上滑越接近翻開越快越大聲。
-      // 手機喇叭放不出 56–72Hz 純低音，所以每拍除了基音還疊 2/3/4 倍泛音
-      // （112–288Hz，手機聽得清楚），音量大幅提高並經壓縮器防破音；
-      // 瞇牌期間背景音樂先壓低，心跳不被音樂蓋住。
-      var beats = [
-        { at: 0.00, gap: 0.15, vol: 0.90, freq: 56 },
-        { at: 0.48, gap: 0.14, vol: 1.05, freq: 58 },
-        { at: 0.90, gap: 0.13, vol: 1.20, freq: 60 },
-        { at: 1.26, gap: 0.12, vol: 1.35, freq: 63 },
-        { at: 1.56, gap: 0.11, vol: 1.50, freq: 66 },
-        { at: 1.82, gap: 0.10, vol: 1.65, freq: 68 },
-        { at: 2.04, gap: 0.10, vol: 1.80, freq: 70 },
-        { at: 2.22, gap: 0.09, vol: 1.95, freq: 72 }
-      ];
+      // 瞇牌心跳 J「快版漸強」（20261221-66，主人試聽選定）：
+      // 一開始就快、恆定約 150bpm 不慢慢加速，重音（第一拍）加重，
+      // 音量由小漸強到翻開前最大。參數照 heartbeat-samples/make_samples3.py
+      // 的 J：7 組咚—咚、組距 0.4 秒、組內間隔 0.13 秒、基音 64Hz、
+      // 漸強倍率 0.55→2.0（指數 1.3）、重音 1.55 倍、第二拍 0.55 倍且
+      // 音高 1.18 倍。手機喇叭放不出純低音，疊 2/3/4 倍泛音聽得清楚；
+      // 經壓縮器防破音，瞇牌期間背景音樂壓低，心跳不被音樂蓋住。
+      // 整體音量除以 2.2 對齊舊版峰值，避免壓縮器把漸強壓平。
+      var beats = heartbeatSchedule();
       if (!heartbeatBus) {
         var comp = AC.createDynamicsCompressor();
         comp.threshold.value = -13; comp.knee.value = 15; comp.ratio.value = 5;
@@ -625,21 +655,29 @@
         mg.linearRampToValueAtTime(bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN, t + 2.75);
       }
       beats.forEach(function (b) {
-        [[0, 1, 1], [b.gap, 0.72, 1.18]].forEach(function (hit) {
-          var at = t + b.at + hit[0];
-          // 基音＋泛音：[倍頻, 相對音量]，泛音讓手機喇叭也聽得清楚
-          [[1, 1], [2, 0.80], [3, 0.50], [4, 0.24]].forEach(function (part) {
-            var o = AC.createOscillator(), g = AC.createGain();
-            o.type = 'sine';
-            o.frequency.setValueAtTime(b.freq * hit[2] * part[0], at);
-            o.frequency.exponentialRampToValueAtTime(38 * part[0], at + 0.13);
-            g.gain.setValueAtTime(0, at);
-            g.gain.linearRampToValueAtTime(b.vol * hit[1] * part[1], at + 0.018);
-            g.gain.exponentialRampToValueAtTime(0.0001, at + 0.15);
-            o.connect(g); g.connect(heartbeatBus);
-            o.start(at); o.stop(at + 0.18);
-          });
+        var at = t + b.at;
+        [[1, 1], [2, 0.80], [3, 0.50], [4, 0.24]].forEach(function (part) {
+          var o = AC.createOscillator(), g = AC.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(b.freq * part[0], at);
+          o.frequency.exponentialRampToValueAtTime(38 * part[0], at + 0.13);
+          g.gain.setValueAtTime(0, at);
+          g.gain.linearRampToValueAtTime(b.vol * part[1], at + b.attack);
+          g.gain.exponentialRampToValueAtTime(0.0001, at + b.decay);
+          o.connect(g); g.connect(heartbeatBus);
+          o.start(at); o.stop(at + b.decay + 0.03);
         });
+        // 起音敲擊感：短促噪聲（照 J 範例 noise 參數），讓重音更扎實
+        if (b.noise > 0) {
+          var nb = AC.createBuffer(1, Math.floor(AC.sampleRate * 0.05), AC.sampleRate);
+          var nd = nb.getChannelData(0);
+          for (var i = 0; i < nd.length; i++)
+            nd[i] = (Math.random() * 2 - 1) * Math.exp(-i / (AC.sampleRate * 0.02));
+          var ns = AC.createBufferSource(); ns.buffer = nb;
+          var ng = AC.createGain(); ng.gain.value = b.noise * 0.35;
+          ns.connect(ng); ng.connect(heartbeatBus);
+          ns.start(at);
+        }
       });
     }
     else if (kind === 'tsumo-burst') {
@@ -897,6 +935,9 @@
   // 喊牌取代換人提示只唸一句；喊牌永遠不丟，只丟過期換人提示。
   // meta 帶座位/名字讓佇列認得出同一個人（換你打牌也算自己）。
   function speak(text, kind, parts, forcePreview, meta) {
+    // 瞇牌心跳期間不唸「換你打牌」：播報會把 iPhone 遊戲音效壓下去蓋掉
+    // 心跳；瞇牌畫面本身就表示輪到自己，這句直接丟掉不排隊（-66）。
+    if (kind === 'turn' && state.peek.active && meta && meta.seat === state.mySeat) return;
     if ((!forcePreview && !announceEnabled(kind)) || !speechSupported()) return;
     var item = { text: text, kind: kind,
       rate: MJ.announceRate(kind === 'tile' ? 1.5 : 1.25, state.announceSpeed),
@@ -1243,6 +1284,17 @@
     };
   };
   window.__speechTest = function (text) { unlockSpeech(); speak(text || '三萬', 'tile'); };
+  // 測試掛鉤：模擬換人播報進佇列、看佇列內容（驗證瞇牌抑制與合併不壞）
+  window.__turnAnnounceTest = function (seat, name) {
+    unlockSpeech();
+    speak(seat === state.mySeat ? '換你打牌' : '換' + (name || '媽媽') + '打牌',
+      'turn', null, false, { seat: seat, name: name || null });
+  };
+  window.__announceQueueDebug = function () {
+    return { current: ann.currentItem ? ann.currentItem.text : null,
+      queue: ann.queue.map(function (q) { return q.text; }),
+      pending: ann.pending.map(function (q) { return q.text; }) };
+  };
   window.__speechActionTest = function (name, action, tileId) {
     unlockSpeech(); speakAction(name, action, tileId);
   };
@@ -2233,7 +2285,7 @@
   /* ---------------- 聽牌瞇牌動畫 ----------------
      自己聽牌時摸牌：一開始牌面整張蓋住完全看不到，大拇指從最下方
      慢慢往上滑約 2.5 秒，牌面才由下往上慢慢露出全貌，
-     全程搭配越來越快、越來越大聲的心跳聲；
+     全程搭配一開始就快、音量漸強的心跳聲（J 快版漸強）；
      自摸金光＋「自摸！」＋畫面震動。未聽牌不播，不拖慢節奏。
      代打中不播。連線客人用自己的手牌本地判定（view 已含 myHand/drawnTile）。 */
   function vibrateDevice(pattern) {
@@ -2281,6 +2333,23 @@
       }, 320);
     }
   }
+  // 瞇牌開始時，把還排隊未唸的「換你打牌」拿掉（正在唸也停掉），
+  // 其他人的換人提示與喊話播報不受影響，智慧合併佇列不動其他項目。
+  function dropOwnTurnAnnounce() {
+    var own = function (q) { return q.kind === 'turn' && q.seat === state.mySeat; };
+    ann.queue = ann.queue.filter(function (q) { return !own(q); });
+    ann.pending = ann.pending.filter(function (q) { return !own(q); });
+    if (ann.currentItem && own(ann.currentItem)) {
+      ann.speaking = false; ann.currentItem = null;
+      ann.currentId = ++ann.utteranceSeq;
+      clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
+      if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+      var next = nextAnnounceItem();
+      if (next) speakNow(next);
+    }
+    notifyAnnouncerChanged();
+  }
+  window.__dropOwnTurnAnnounceTest = function () { dropOwnTurnAnnounce(); };
   function maybeStartPeek(v) {
     if (state.myAutoplay) { if (state.peek.active) cancelPeek(); return; }
     if (!v || !v.myTurn || v.phase !== 'discard' || v.drawnTile == null) return;
@@ -2308,9 +2377,10 @@
       '<div class="peek-veil"></div><div class="peek-glint"></div>' +
       '<div class="peek-thumb"><span class="peek-nail"></span></div></div>' +
       '<div class="peek-caption">慢慢瞇…</div>';
+    dropOwnTurnAnnounce();
     ensureAudio();
-    sfx('heartbeat'); // 全程約2.5秒心跳，節奏跟拇指上滑同步、越接近翻開越快越大聲
-    vibrateDevice([40, 300, 40, 260, 50, 220, 50, 180, 60, 150, 60, 120, 70, 100, 80]);
+    sfx('heartbeat'); // J 快版漸強：一開始就快（恆定約150bpm）、音量漸強到翻開
+    vibrateDevice([50, 350, 50, 350, 50, 350, 50, 350, 60, 340, 60, 340, 80]); // 跟心跳恆定快節奏同步
     clearTimeout(state.peek.timer);
     state.peek.timer = setTimeout(finishPeek, 2500);
   }
@@ -2380,6 +2450,60 @@
     } else hint.innerHTML = '';
     tenpaiCache = { key: cacheKey, html: hint.innerHTML, cls: hint.className };
     hint._mjHtml = hint.innerHTML;
+  }
+
+
+  /* ---------------- 自動摸牌（66，聽牌時） ----------------
+     開啟後：吃/碰/槓自動不要（不跳操作打斷）、自己回合摸牌瞇牌照常、
+     沒自摸就自動打出摸到的那張。可以胡（放槍/自摸）一律停下來
+     顯示胡/不要，絕不自動放過。隨時可取消（含瞇牌中）；
+     不再聽牌或這局結束自動關閉。觀戰/代打中不顯示。 */
+  function setAutoDraw(on, silent) {
+    state.autoDraw = !!on;
+    state.autoDrawKey = null;
+    clearTimeout(state.autoDrawTimer);
+    if (!silent) toast(on ? '🤖 自動摸牌開啟：吃碰自動不要、摸到自動打' : '自動摸牌取消');
+    if (state.view) render();
+  }
+  window.__autoDrawTest = function () { return state.autoDraw; };
+  function renderAutoDraw(v) {
+    var btn = $('btn-autodraw');
+    if (!btn) return;
+    var tenpai = $('wait-hint') && $('wait-hint').className === 'tenpai-hint';
+    if (state.autoDraw && (!tenpai || v.phase === 'over' || v.phase === 'matchOver' ||
+        state.spectator || state.myAutoplay)) {
+      state.autoDraw = false; state.autoDrawKey = null;
+      clearTimeout(state.autoDrawTimer);
+    }
+    var show = !state.spectator && !state.myAutoplay && tenpai &&
+      v.phase !== 'over' && v.phase !== 'matchOver';
+    btn.classList.toggle('hidden', !show);
+    btn.classList.toggle('on', state.autoDraw);
+    btn.innerHTML = state.autoDraw
+      ? '🤖 自動摸牌中<span class="autodraw-cancel">✕ 取消</span>'
+      : '🤖 自動摸牌・開啟';
+    if (!state.autoDraw || !show) return;
+    // 可以胡就停：不自動不要、不自動打出，顯示胡/不要給玩家決定
+    if (v.claimOptions && v.claimOptions.hu) return;
+    if (v.myTurn && v.selfOptions && v.selfOptions.hu) return;
+    var action = null, key = null;
+    if (v.claimOptions) { action = { kind: 'pass' }; key = 'pass|' + v.wallRemaining + '|' + v.claimTile; }
+    else if (v.myTurn && v.phase === 'discard' && v.drawnTile != null && !state.peek.active) {
+      action = { kind: 'discard', tile: v.drawnTile };
+      key = 'discard|' + v.wallRemaining + '|' + v.drawnTile;
+    }
+    if (!action || state.autoDrawKey === key) return;
+    state.autoDrawKey = key;
+    clearTimeout(state.autoDrawTimer);
+    var trySend = function () {
+      if (!state.autoDraw) return;
+      if (!annGateOpenForAction()) { // 停頓中先等，不跳 toast
+        state.autoDrawTimer = setTimeout(trySend, 300); return;
+      }
+      if (state.peek.active) { state.autoDrawTimer = setTimeout(trySend, 300); return; }
+      sendAction(action);
+    };
+    state.autoDrawTimer = setTimeout(trySend, 350);
   }
 
   /* ---------------- 戰績紀錄（只存在自己裝置 localStorage） ---------------- */
@@ -2683,52 +2807,50 @@
       el.dataset.rows = rowsOf(id);
     });
   }
-  /* 直向棄牌（61）：頂列拿掉後牌桌變高，四家先找放得下的最大共同牌寬，
-     對家／自己的左右比較寬，剩下的高度再讓它們放大。
-     張數以 4 張為一級估算，牌不會每打一張就變一次大小。 */
+  /* 直向棄牌（66 改版，照核准示意圖）：上家／下家兩直行，第一張在
+     上方往下排、一直行最多 8 張，第 9 張起第二直行（靠中央徽章）；
+     自己／對家橫排一排最多 8 張、一律左靠（對家在直行上方、自己在
+     直行下方）。四家共同牌寬依張數動態重算：棄牌少放大、進第二
+     直行／第二排縮小，保證不壓名牌／徽章／狀態列。 */
   function layoutPortraitPools(ids, counts, fr, br) {
-    var set = function (id, w, perRow, rows) {
-      var el = $(id);
+    var gap = 1;
+    var colsOf = function (n) { return Math.max(1, Math.ceil(n / 8)); };
+    var rowsOf = function (n) { return Math.ceil(n / 8); };
+    var set = function (id, w) {
+      var el = $(id), n = counts[id] || 0;
       if (!el) return;
+      var h = w * 41 / 30;
       el.style.setProperty('--pool-tile-w', w.toFixed(2) + 'px');
-      el.style.setProperty('--pool-max-w', (perRow * w + perRow - 1 + 0.9).toFixed(2) + 'px');
-      el.dataset.rows = rows;
+      if (id === 'pool-left' || id === 'pool-right') {
+        var cols = colsOf(n), rows = Math.max(1, Math.min(8, n));
+        el.style.setProperty('--pool-max-w', (cols * w + (cols - 1) * gap + 0.9).toFixed(2) + 'px');
+        el.style.setProperty('--pool-col-h', (rows * h + (rows - 1) * gap + 0.9).toFixed(2) + 'px');
+        el.dataset.rows = cols;
+      } else {
+        el.style.setProperty('--pool-max-w', (8 * w + 7 * gap + 0.9).toFixed(2) + 'px');
+        el.dataset.rows = rowsOf(n);
+      }
     };
     if (!(fr.width >= 120) || !(fr.height >= 120)) { // 旋轉當下還沒量穩
-      ids.forEach(function (id) { set(id, 15, /left|right/.test(id) ? 4 : 10, 0); });
+      ids.forEach(function (id) { set(id, 15); });
       return;
     }
-    var gap = 1, wideAvail = fr.width - 6;
-    // 小手機中央「東風東」的字比圓框寬，左右棄牌要讓開字
-    var badgeW = Math.max.apply(null, [br.width].concat(['pw-char', 'remain'].map(function (id) {
-      var t = $(id); return t ? t.getBoundingClientRect().width : 0;
-    })));
-    var sideAvail = (fr.width - badgeW) / 2 - 6;
-    $('field').style.setProperty('--pool-badge-gap', ((badgeW - br.width) / 2 + 3).toFixed(1) + 'px');
-    var maxW = fr.width >= 420 ? 40 : 30;
-    var plan = function (id, w) {
-      var n = counts[id] || 0, avail = /left|right/.test(id) ? sideAvail : wideAvail;
-      var perRow = Math.floor((avail + gap) / (w + gap));
-      var rows = n ? Math.ceil(Math.max(4, Math.ceil(n / 4) * 4) / Math.max(1, perRow)) : 0;
-      return { perRow: perRow, rows: rows, h: rows ? rows * (w * 41 / 30 + gap) : 0 };
+    var nL = counts['pool-left'] || 0, nR = counts['pool-right'] || 0;
+    var nT = counts['pool-top'] || 0, nB = counts['pool-bottom'] || 0;
+    var sideRows = Math.max(1, Math.min(8, Math.max(nL, nR)));
+    var badgeW = Math.max(br.width, 84);
+    var fits = function (w) {
+      var h = w * 41 / 30;
+      var height = rowsOf(nT) * (h + gap) + sideRows * (h + gap) +
+        rowsOf(nB) * (h + gap) + 10;
+      var width = colsOf(nL) * (w + gap) + badgeW + colsOf(nR) * (w + gap) + 8;
+      var rowWidth = 4 + 8 * w + 7 * gap; // 自己／對家左靠固定起點 4px
+      return height <= fr.height && width + 4 <= fr.width && rowWidth + 8 <= fr.width;
     };
-    var fits = function (wide, side) {
-      var l = plan('pool-left', side), r = plan('pool-right', side);
-      var t = plan('pool-top', wide), b = plan('pool-bottom', wide);
-      if (l.perRow < 2 || t.perRow < 4) return false;
-      // 中央徽章在正中間：上下池較高的那邊決定能用的高度
-      var mid = Math.max(br.height, l.h, r.h);
-      return mid + t.h + b.h + 14 <= fr.height;
-    };
-    var base = maxW;
-    while (base > 11 && !fits(base, base)) base -= 0.5;
-    var wide = base, side = base;
-    while (wide + 0.5 <= maxW && fits(wide + 0.5, side)) wide += 0.5;
-    while (side + 0.5 <= maxW && fits(wide, side + 0.5)) side += 0.5;
-    ids.forEach(function (id) {
-      var w = /left|right/.test(id) ? side : wide, p = plan(id, w);
-      set(id, w, p.perRow, p.rows);
-    });
+    var w = fr.width >= 420 ? 34 : 30;
+    while (w > 13 && !fits(w)) w -= 0.5;
+    ids.forEach(function (id) { set(id, w); });
+    $('field').dataset.poolTileW = w.toFixed(1);
   }
   /* 左右兩家門前牌：吃碰槓和花牌多到會伸進狀態列（或超出牌桌）時才縮小排緊，
      牌少維持 style.css 原本大小。先縮牌，縮到 14px 還放不下才連頭像、名牌一起縮。 */
@@ -2949,6 +3071,7 @@
     $('own-melds').dataset.flowers = me.flowers.length;
     setHTMLIfChanged($('own-melds'), me.melds.map(function (m) { return meldHTML(m, state.mySeat); }).join('') + flowersHTML(me.flowers));
     renderTenpaiHint(v);
+    renderAutoDraw(v);
     maybeStartPeek(v);
     renderHand(v);
     renderActions(v);
@@ -3892,7 +4015,7 @@
       toast('開始比賽後才能代打喔'); return;
     }
     var on = !state.myAutoplay;
-    if (on) cancelPeek(); // 代打中不播瞇牌動畫，直接打
+    if (on) { cancelPeek(); state.autoDraw = false; clearTimeout(state.autoDrawTimer); } // 代打中不播瞇牌動畫，直接打
     state.myAutoplay = on;
     state.selectedTileIdx = -1;
     if (state.mode === 'guest') {
@@ -7219,6 +7342,7 @@
     $('btn-leave-lobby').addEventListener('click', leaveToHome);
     $('btn-exit').addEventListener('click', function () { closeGameMenu(); leaveToHome(); });
     $('btn-autoplay').addEventListener('click', function () { toggleAutoplay(); closeGameMenu(); });
+    $('btn-autodraw').addEventListener('click', function () { ensureAudio(true); sfx('click'); setAutoDraw(!state.autoDraw); });
     // 頂欄收進「☰ 選單」：代打/音樂/音效/播報/特寫/規則/離開都在裡面，
     // 省下高度給牌桌與手牌；選單按鈕大字，老人家好找。
     function closeGameMenu() { $('game-menu').classList.add('hidden'); }
