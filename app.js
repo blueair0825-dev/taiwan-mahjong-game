@@ -2243,6 +2243,9 @@
     state.avatarId = MJ.normalizeAvatarId(id, state.avatarId);
     localStorage.setItem('catmj-avatar', state.avatarId);
     updateSelectedAvatarUI();
+    // 排行榜自己那列跟著目前選的頭像走（舊紀錄存的是舊頭像），換了立刻重畫
+    var lb = $('lb-overlay');
+    if (lb && !lb.classList.contains('hidden')) renderLb();
     ensureAudio(); sfx('click');
   }
   function openAvatarPicker() {
@@ -3003,6 +3006,10 @@
       return '大老二跟麻將分開算・一局計分<br>輸了會扣分、可能掉頭銜喔';
     return '大老二單人榜不分難度・榜上只列真人<br>一局計分，輸了扣分可能掉頭銜';
   }
+  // 自己那列用目前選的頭像，不用舊紀錄裡存的舊頭像（換熊貓後榜上還是小男生）
+  function lbAvatarFor(name, avatar, myName) {
+    return (myName && name === myName) ? state.avatarId : avatar;
+  }
   function renderLb() {
     var body = $('lb-body'), myName = lbMyName();
     $('lb-back').textContent = lbUI.person ? '← 排行榜' : '← 大廳';
@@ -3046,7 +3053,7 @@
         return '<button class="lb-row' + (r.name === myName ? ' me' : '') +
           '" data-lb-person="' + esc(r.name) + '">' +
           '<span class="lb-rank">' + (i + 1) + '</span>' +
-          '<span class="lb-avatar">' + avatarSVG(r.avatar, 52, r.name) + '</span>' +
+          '<span class="lb-avatar">' + avatarSVG(lbAvatarFor(r.name, r.avatar, myName), 52, r.name) + '</span>' +
           '<span class="lb-mid"><span class="lb-nameline"><span class="lb-name">' + esc(r.name) +
           '</span>' + lbBadgeHTML(r.points) +
           (r.name === myName ? '<span class="lb-you">你</span>' : '') + '</span>' +
@@ -3076,7 +3083,7 @@
     var t = MJ.lbTitleOf(points);
     var personal = MJ.lbPersonal(matches, name, lbUI.game);
     var html = '<div class="lb-hero"><div class="lb-avatar">' +
-      avatarSVG(me ? me.avatar : null, 64, name) + '</div>' +
+      avatarSVG(lbAvatarFor(name, me ? me.avatar : null, myName), 64, name) + '</div>' +
       '<div class="lb-nameline" style="justify-content:center"><span class="lb-name">' + esc(name) +
       '</span>' + lbBadgeHTML(points) +
       (name === myName ? '<span class="lb-you">你</span>' : '') + '</div>' +
