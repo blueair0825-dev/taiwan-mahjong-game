@@ -2587,7 +2587,7 @@
   var lbUI = { game: 'mahjong', type: 'human', difficulty: 'normal', person: null };
   var lbCache = null; // {matches:{id:record}, fetchedAt}
   var lbQueue = null; // {id:record} 尚未送上雲端的紀錄
-  var lbLastFetchAt = 0, lbFetching = false, lbDemoMode = false;
+  var lbLastFetchAt = 0, lbFetching = false, lbDemoMode = false, lbAutoBoard = false;
   var lbPromoQueue = [], lbPromoTimer = null;
   function lbLoadCache() {
     if (lbCache) return lbCache;
@@ -2661,7 +2661,10 @@
       cache.fetchedAt = Date.now();
       lbSaveCache();
       lbCheckPromotions();
-      if (!$('lb-overlay').classList.contains('hidden')) renderLb();
+      if (!$('lb-overlay').classList.contains('hidden')) {
+        if (lbAutoBoard && !lbUI.person) lbPickDefaultBoard();
+        renderLb();
+      }
       return true;
     }).catch(function () { lbFetching = false; return false; });
   }
@@ -2848,9 +2851,26 @@
     }
     return html;
   }
+  // 打開排行榜先跳到自己最近一場所在的榜（例：剛打單人厲害就開單人厲害榜），
+  // 不然預設真人榜會讓人以為沒紀錄。沒有自己的紀錄才維持真人榜。
+  function lbPickDefaultBoard() {
+    var myName = lbMyName();
+    if (!myName) return;
+    var mine = lbMatches().filter(function (m) {
+      return m.players.some(function (p) { return p.human && p.name === myName; });
+    });
+    if (!mine.length) return;
+    var last = mine[mine.length - 1];
+    lbUI.game = last.game;
+    lbUI.type = last.type;
+    if (last.game === 'mahjong' && last.type === 'solo' && last.difficulty)
+      lbUI.difficulty = last.difficulty;
+  }
   function openLb() {
     ensureAudio(); sfx('click');
     lbUI.person = null;
+    lbAutoBoard = true;
+    lbPickDefaultBoard();
     renderLb();
     $('lb-overlay').classList.remove('hidden');
     lbFetch(true);
@@ -2867,13 +2887,13 @@
       if (e.target === $('lb-overlay')) { closeLb(); return; }
       var btn = e.target.closest ? e.target.closest('button') : null;
       if (!btn) return;
-      if (btn.dataset.lbGame) {
+      if (btn.dataset.lbGame) { lbAutoBoard = false;
         lbUI.game = btn.dataset.lbGame; lbUI.person = null;
         ensureAudio(); sfx('click'); renderLb();
-      } else if (btn.dataset.lbType) {
+      } else if (btn.dataset.lbType) { lbAutoBoard = false;
         lbUI.type = btn.dataset.lbType; lbUI.person = null;
         ensureAudio(); sfx('click'); renderLb();
-      } else if (btn.dataset.lbDiff) {
+      } else if (btn.dataset.lbDiff) { lbAutoBoard = false;
         lbUI.difficulty = btn.dataset.lbDiff; lbUI.person = null;
         ensureAudio(); sfx('click'); renderLb();
       } else if (btn.dataset.lbPerson) {

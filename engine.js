@@ -1515,9 +1515,12 @@
       // 門前少但打很久了，也可能門清聽牌
       threat += progress * progress * (m === 0 ? 0.30 : m === 1 ? 0.22 : 0.10);
       if (i === game.dealer) threat *= 1.25 + Math.min(game.dealerStreak, 3) * 0.18;
-      // 門前台數高（混一色/三元/風刻）放槍更痛
-      var tai = 0, suits = {};
+      // 門前台數高（混一色/三元/風刻）放槍更痛。
+      // 暗槓牌面是隱藏資訊：只算組數（上面的 threat），不讀牌算台數/花色。
+      var tai = 0, suits = {}, exposed = 0;
       p.melds.forEach(function (md) {
+        if (md.type === 'ankong') return;
+        exposed++;
         if (md.type !== 'chi') {
           var t0 = md.tiles[0];
           if (t0 >= 31) tai += 1;
@@ -1526,7 +1529,7 @@
         }
         md.tiles.forEach(function (x) { if (x < 27) suits[suitOf(x)] = true; });
       });
-      if (m >= 2 && Object.keys(suits).length === 1) tai += 2; // 疑似混一色
+      if (exposed >= 2 && Object.keys(suits).length === 1) tai += 2; // 疑似混一色（只看明牌）
       threats.push({ seat: i, threat: threat, tai: tai, melds: m, discards: p.discards });
     }
     return { list: threats, progress: progress, wall: wall };

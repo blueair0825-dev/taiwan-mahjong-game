@@ -4584,3 +4584,30 @@ html,body{height:var(--app-h)}
   border-color:#ffd75e;box-shadow:0 0 14px rgba(67,224,122,.8);padding-right:12px}
 #btn-autodraw .autodraw-cancel{background:#b71c1c;color:#fff;border-radius:999px;padding:2px 10px}
 #btn-autodraw.hidden{display:none}
+
+/* ===== -69：PWA 橫向彈窗安全區（動態島在左/右邊）=====
+   滿屏固定面板（四家棄牌/門前牌資訊面板、聊天、一般 overlay、排行榜）
+   不在 #app 的 padding 內，橫向時左緣會被動態島擋住第一張牌/頭像。
+   修法：面板寬度扣掉左右 inset 並在安全區內置中；overlay 左右加 inset。
+   瀏覽器 inset=0 不受影響；橫向牌桌版面不動。 */
+.overlay{padding:calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+#lb-overlay{padding:calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
+#player-info{left:calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
+  width:min(1120px,calc(100vw - 12px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
+#chat-panel{left:calc(6px + env(safe-area-inset-left));right:calc(6px + env(safe-area-inset-right));
+  top:calc(52px + env(safe-area-inset-top));bottom:calc(6px + env(safe-area-inset-bottom))}
+@media (orientation:landscape) and (max-height:520px){
+  #player-info{width:calc(100vw - 12px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+  #chat-panel{left:calc(6px + env(safe-area-inset-left));right:calc(6px + env(safe-area-inset-right));
+    top:46px;bottom:calc(6px + env(safe-area-inset-bottom))}
+}
+@media (orientation:portrait) and (max-width:700px){
+  #player-info{top:calc(6px + env(safe-area-inset-top));
+    width:calc(100vw - 12px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    height:calc(var(--app-h,100dvh) - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height:calc(var(--app-h,100dvh) - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+}
+/* -69：大廳測試用移左下、與打字聊天同一排，不被畫面底部切掉 */
+.hall-bottom-row{justify-content:space-between;align-items:center;
+  padding-bottom:env(safe-area-inset-bottom)}
+.hall-bottom-row .hall-test-btn{align-self:auto;padding:7px 20px;font-size:.95rem}
