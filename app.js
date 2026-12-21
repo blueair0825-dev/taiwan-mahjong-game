@@ -614,7 +614,7 @@
     } catch (e) {}
   }
   function audioWatchdogTick() {
-    if (!AC) return;
+    if (!AC || powerSaveOn) return;
     // 語音通話（getUserMedia）可能讓 context 變 interrupted/suspended，
     // ducking 也可能卡住沒恢復：定期檢查並修復，不等使用者開關開關。
     if (AC.state !== 'running') { resumeAudio(); return; }
@@ -646,7 +646,7 @@
               110, 0, 165, 0, 131, 0, 165, 0, 110, 0, 165, 0, 147, 0, 196, 0,
               131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 131, 0, 131, 0, 0, 0];
   function scheduleBGM() {
-    if (!AC || !state.musicOn || AC.state !== 'running') return;
+    if (!AC || !state.musicOn || AC.state !== 'running' || powerSaveOn) return;
     var spb = 60 / 132 / 2;
     // 關音樂、切背景或 context suspended 後 nextNoteTime 會過期；
     // 舊版 while 會一次排入大量過期音符，造成爆音、卡頓甚至之後沒聲。
@@ -673,6 +673,74 @@
     if (bgmTimer) clearInterval(bgmTimer);
     bgmTimer = null; nextNoteTime = 0;
   }
+
+  /* ---------- 背景省電（-71）----------
+     縮到背景：停 BGM 排程、非必要計時器（大廳刷新/播報喚醒/音訊看門狗/
+     升階慶祝檢查）、單人 AI 暫停、播報佇列清空；語音沒開才 suspend
+     AudioContext。語音通話中完全不碰麥克風/WebRTC/音訊工作階段。
+     連線房間不斷線：客人 ping、房主看門狗與房間廣告照常（房主背景時
+     房間還在清單上、客人不會被誤判離線），MQTT 連線保持。
+     回前景：全部恢復＋大廳刷新＋單人 AI 續打。 */
+  var powerSaveOn = false;
+  function enterPowerSave() {
+    if (powerSaveOn) return;
+    powerSaveOn = true;
+    stopBGM();
+    if (audioWatchdogTimer) { clearInterval(audioWatchdogTimer); audioWatchdogTimer = null; }
+    if (typeof ann !== 'undefined' && ann.resumeTimer) {
+      clearInterval(ann.resumeTimer); ann.resumeTimer = null;
+    }
+    if (typeof lbPromoTimer !== 'undefined' && lbPromoTimer) {
+      clearInterval(lbPromoTimer); lbPromoTimer = null; // 慶祝佇列保留，回前景再跳
+    }
+    var isHost = state.mode === 'host' || (window.Big2 && window.Big2.isHost && window.Big2.isHost());
+    if (!isHost && state.hallTimer) { clearInterval(state.hallTimer); state.hallTimer = null; }
+    if (state.mode === 'single' || state.spectatorTest) clearTimeout(state.aiTimer);
+    if (window.Big2 && window.Big2.powerSave) window.Big2.powerSave(true);
+    // 播報不要在背景繼續唸：停掉正在唸的、清掉排隊（回來唸舊的沒意義）
+    try {
+      if (speechSupported()) window.speechSynthesis.cancel();
+      if (typeof ann !== 'undefined') {
+        ann.queue = []; ann.speaking = false; ann.currentItem = null;
+        clearTimeout(ann.watchdogTimer);
+      }
+    } catch (e) {}
+    if (AC && !(state.voice && state.voice.on) && AC.state === 'running') {
+      try { AC.suspend(); } catch (e) {}
+    }
+  }
+  function exitPowerSave() {
+    if (!powerSaveOn) return;
+    powerSaveOn = false;
+    if (AC) { startAudioWatchdog(); resumeAudio(); }
+    if (typeof startSpeechKeepAlive === 'function') startSpeechKeepAlive();
+    if (typeof lbPromoWatch === 'function') lbPromoWatch();
+    if (state.hallJoined) {
+      startHallTimer();
+      publishHallPresence();
+      if (state.mode === 'host' || (window.Big2 && window.Big2.isHost())) publishHallRoomAd();
+      pruneHall();
+      if (state.screen === 'hall') renderHall();
+    }
+    if (state.musicOn && AC) startBGM(true);
+    if (state.mode === 'single' || state.spectatorTest) pumpAI();
+    if (window.Big2 && window.Big2.powerSave) window.Big2.powerSave(false);
+    // 客人回前景主動要求房主補送最新畫面（背景期間漏掉的 view）
+    if (state.mode === 'guest' && state.inMatch) {
+      mqttPublish(topicToHost(), { type: 'resync', clientId: state.clientId });
+    }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) enterPowerSave(); else exitPowerSave();
+  });
+  window.addEventListener('pagehide', enterPowerSave);
+  window.addEventListener('pageshow', function () { if (!document.hidden) exitPowerSave(); });
+  window.__powerSaveDebug = function () {
+    return { on: powerSaveOn, bgm: !!bgmTimer, audioWatchdog: !!audioWatchdogTimer,
+      annResume: !!(typeof ann !== 'undefined' && ann.resumeTimer),
+      hall: !!state.hallTimer, acState: AC ? AC.state : null,
+      voiceOn: !!(state.voice && state.voice.on) };
+  };
   // 心跳 J 排程（純計算，測試可直接驗證恆定節奏與漸強）
   function heartbeatSchedule() {
     var pairs = 7, period = 0.4, gap = 0.13, baseVol = 1.35 / 2.2, freq = 64;
@@ -3080,7 +3148,7 @@
     scoreHand: lbScoreMahjongHand, ui: lbUI
   };
   function recordMatch(v) {
-    if (state.huTest || state.spectator) return; // 胡牌測試局/觀戰不計入戰績與排行榜
+    if (state.huTest || state.spectatorTest || state.layoutTest || state.spectator) return; // 測試局/觀戰不計入戰績與排行榜
     if (!v || v.phase !== 'matchOver') return;
     var id = state.matchId || ('match-' + Date.now());
     if (state.recordSavedFor === id) return;

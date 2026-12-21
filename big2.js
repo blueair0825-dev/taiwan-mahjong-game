@@ -1148,6 +1148,12 @@
   window.Big2 = {
     isActive: function () { return B2.active; },
     isHost: function () { return B2.active && B2.mode === 'host'; },
+    // 背景省電（-71）：單人 AI 暫停/恢復；連線房主 AI 照常（客人還在打）
+    powerSave: function (on) {
+      if (!B2.active) return;
+      if (on && B2.mode === 'single') clearTimeout(B2.aiTimer);
+      if (!on && B2.mode === 'single') scheduleAI();
+    },
     ownRoomAd: ownRoomAd,
     publishRoomAd: publishRoomAd,
     renderRooms: renderRooms,

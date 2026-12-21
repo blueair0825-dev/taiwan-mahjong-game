@@ -1137,10 +1137,57 @@
     this.testDrawCount++;
     var p = this.players[seat];
     var waits = waitingTiles(p.hand, p.melds.length);
+    if (!waits.length) {
+      // 玩家打錯破聽（-71 修）：把暗手換回大三元聽東風的形狀，
+      // 跟牌牆/AI 手牌等量交換守恆，保證之後必自摸，不靠玩家打對。
+      var want = [1, 2, 3, 10, 11, 12, 27];
+      var cur = p.hand.slice();
+      // 先把現有暗手放回牌牆，再逐張從牌牆或 AI 手牌拿需要的牌
+      cur.forEach(function (t) { wall.push(t); });
+      p.hand = [];
+      var self = this;
+      want.forEach(function (t) {
+        var wi = wall.indexOf(t);
+        if (wi >= 0) { wall.splice(wi, 1); p.hand.push(t); return; }
+        for (var s2 = 0; s2 < 4; s2++) {
+          if (s2 === seat) continue;
+          var hi = self.players[s2].hand.indexOf(t);
+          if (hi >= 0) {
+            self.players[s2].hand.splice(hi, 1);
+            // 從牌牆拿一張花色牌補給 AI，張數守恆
+            var fill = -1;
+            for (var w2 = 0; w2 < wall.length; w2++) if (wall[w2] < 27) { fill = w2; break; }
+            if (fill >= 0) self.players[s2].hand.push(wall.splice(fill, 1)[0]);
+            p.hand.push(t);
+            return;
+          }
+        }
+        p.hand.push(t); // 理論上不會發生（東風共 4 張、手上最多 1 張）
+      });
+      p.hand = sortTiles(p.hand);
+      waits = waitingTiles(p.hand, p.melds.length);
+    }
     if (this.testDrawCount >= 2 && waits.length) {
-      // 第二輪起必摸到胡牌（優先東風）；就算玩家前一張打錯，只要還聽牌就成立
-      if (!moveToTop(function (t) { return t === 27 && waits.indexOf(t) >= 0; }))
+      // 第二輪起必摸到胡牌（優先東風）；聽的牌不在牌牆就從 AI 手牌換進來
+      var got = moveToTop(function (t) { return t === 27 && waits.indexOf(t) >= 0; }) ||
         moveToTop(function (t) { return waits.indexOf(t) >= 0; });
+      if (!got) {
+        for (var s3 = 0; s3 < 4 && !got; s3++) {
+          if (s3 === seat) continue;
+          var hand3 = this.players[s3].hand;
+          for (var h3 = 0; h3 < hand3.length; h3++) {
+            if (waits.indexOf(hand3[h3]) >= 0) {
+              var winTile = hand3.splice(h3, 1)[0];
+              for (var w3 = 0; w3 < wall.length; w3++) {
+                if (wall[w3] < 27 && waits.indexOf(wall[w3]) < 0) {
+                  hand3.push(wall.splice(w3, 1)[0]); break;
+                }
+              }
+              wall.push(winTile); got = true; break;
+            }
+          }
+        }
+      }
     } else if (this.testDrawCount === 1) {
       // 第一輪摸沒胡的牌（優先五條），讓玩家先看一次瞇牌沒自摸
       if (!moveToTop(function (t) { return t === 22 && waits.indexOf(t) < 0; }))
