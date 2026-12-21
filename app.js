@@ -7249,6 +7249,8 @@
     $('btn-rules').addEventListener('click', openRules);
     $('btn-rules-home').addEventListener('click', openRules);
     $('btn-rules-hall').addEventListener('click', function () { closeHallMenu(); openRules(); });
+    var installBtn = $('btn-install-hall');
+    if (installBtn) installBtn.addEventListener('click', function () { closeHallMenu(); openInstallHelp(); });
     $('btn-close-rules').addEventListener('click', function () { $('rules-overlay').classList.add('hidden'); });
     ['toggle-music', 'toggle-music-home', 'toggle-music-hall'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
     ['toggle-sfx', 'toggle-sfx-home', 'toggle-sfx-hall'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
@@ -8210,5 +8212,56 @@
     randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,
     topicHallRooms: topicHallRooms, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS
   };
+
+  /* ---------- PWA：service worker 註冊＋加到主畫面 ---------- */
+  var deferredInstallPrompt = null;
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+  }
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+  });
+  window.addEventListener('appinstalled', function () {
+    deferredInstallPrompt = null;
+    toast('安裝好了，以後點主畫面圖示就能玩');
+    refreshInstallButton();
+  });
+  function refreshInstallButton() {
+    var b = $('btn-install-hall');
+    if (b) b.classList.toggle('hidden', isStandalone());
+  }
+  function openInstallHelp() {
+    var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    $('install-ios').classList.toggle('hidden', !isIOS);
+    $('install-android').classList.toggle('hidden', isIOS || !!deferredInstallPrompt);
+    $('btn-install-now').classList.toggle('hidden', !deferredInstallPrompt);
+    $('install-overlay').classList.remove('hidden');
+  }
+  function initPWA() {
+    refreshInstallButton();
+    var close = $('btn-install-close');
+    if (close) close.addEventListener('click', function () { $('install-overlay').classList.add('hidden'); });
+    var now = $('btn-install-now');
+    if (now) now.addEventListener('click', function () {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.then(function () {
+        deferredInstallPrompt = null;
+        $('install-overlay').classList.add('hidden');
+      }).catch(function () {});
+    });
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+    navigator.serviceWorker.register('sw.js').then(function (reg) {
+      /* 回到前景時順便檢查新版 service worker */
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) reg.update().catch(function () {});
+      });
+    }).catch(function () { /* 註冊失敗就當一般網頁玩，不擋遊戲 */ });
+  }
+  document.addEventListener('DOMContentLoaded', initPWA);
   document.addEventListener('DOMContentLoaded', init);
 })();

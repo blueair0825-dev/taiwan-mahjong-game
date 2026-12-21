@@ -258,3 +258,13 @@
 #hall-big2 .b2-amt-row{padding:4px 10px}
 #hall-big2 .b2-amt-btn{height:42px}
 #hall-big2 .b2-amt-title{margin-top:8px}
+
+/* 大老二房名輸入框：與麻將館 #hall-room-name 完全同款（字級/高度/內距/邊框/圓角） */
+#hall-big2-room-name{width:100%;padding:12px 14px;border-radius:16px;border:2px solid #d9b26a;font-size:1.1rem;background:#fffdf4;color:#4a2c14;box-sizing:border-box}
+@media (orientation:portrait) and (max-width:700px){
+  /* 麻將館直向房名框在格線裡被拉高到 52px、內距 10/12，這裡照同尺寸 */
+  #hall-big2-room-name{padding:10px 12px;height:52px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #hall-big2-room-name{padding:7px 12px;font-size:1.02rem;min-width:0}
+}

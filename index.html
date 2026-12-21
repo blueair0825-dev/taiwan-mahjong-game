@@ -4,35 +4,56 @@
 <meta charset="UTF-8">
 <meta http-equiv="Cache-Control" content="no-cache">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>歡樂台灣麻將</title>
+<title>家人遊戲大廳</title>
+<meta name="theme-color" content="#0a4a34">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="家人遊戲">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261221-64">
-<link rel="stylesheet" href="big2.css?v=20261221-64">
+<link rel="stylesheet" href="style.css?v=20261221-65">
+<link rel="stylesheet" href="big2.css?v=20261221-65">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新：開啟時比對 version.txt，有新版自動重載到新版（保留邀請參數、防迴圈、對局中不打斷） */
 (function(){
-  var CURRENT='20261221-64';
+  var CURRENT='20261221-65';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
-  var pending=null;
+  var pending=null, bannerShown=false;
+  function showBanner(){
+    if(bannerShown)return; bannerShown=true;
+    var b=document.createElement('div');
+    b.id='pwa-update-banner'; b.textContent='有新版，打完這局回大廳會自動更新';
+    b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:200;background:#0a4a34;color:#ffe9a8;border:2px solid #e8b84b;border-radius:999px;padding:10px 18px;font-size:16px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap';
+    document.body.appendChild(b);
+  }
   function apply(v){
     var key='mj-auto-updated-'+v;
     try{ if(sessionStorage.getItem(key)) return; sessionStorage.setItem(key,'1'); }catch(e){}
+    if(navigator.serviceWorker&&navigator.serviceWorker.getRegistration){
+      navigator.serviceWorker.getRegistration().then(function(r){
+        if(r){ r.update().catch(function(){});
+          if(r.waiting)r.waiting.postMessage({type:'SKIP_WAITING'}); }
+      }).catch(function(){});
+    }
     var u=new URL(location.href);
     u.searchParams.set('v',v);
-    location.replace(u.toString());
+    setTimeout(function(){location.replace(u.toString());},350);
   }
   function check(){
     if(pending&&onHome()){apply(pending);return;}
-    if(!onHome())return;
+    if(!onHome()){ if(pending)showBanner(); return; }
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){
       if(!r.ok)throw 0; return r.text();
     }).then(function(t){
       var v=(t||'').trim();
-      if(newer(v,CURRENT)){ pending=v; if(onHome())apply(v); }
+      if(newer(v,CURRENT)){ pending=v; if(onHome())apply(v); else showBanner(); }
     }).catch(function(){});
   }
   document.addEventListener('DOMContentLoaded',function(){ setTimeout(check,300); });
@@ -64,7 +85,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261221-64</p>
+    <p class="version-tag">版本 20261221-65</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -112,6 +133,7 @@
           <button class="game-menu-item" id="toggle-zoom-hall">出牌特寫：開</button>
           <button class="game-menu-item" id="btn-voice-check-hall">🎙 語音檢測</button>
           <button class="game-menu-item" id="btn-rules-hall">規則</button>
+          <button class="game-menu-item" id="btn-install-hall">📱 加到主畫面（像 App 一樣開）</button>
         </div>
       </div>
       <div class="hall-me" id="hall-me"></div>
@@ -165,9 +187,9 @@
         <div class="hall-rooms" id="hall-big2-rooms"><p class="waiting-note">目前沒有大老二房間，按下面「開新房間」開一間吧！</p></div>
         <label class="hall-room-name-label" for="hall-big2-room-name">新房間名稱（預設你的名字，可以改）</label>
         <input type="text" id="hall-big2-room-name" maxlength="16" aria-label="新大老二房間名稱">
-        <div class="b2-amt-title">輸家付多少錢（房主設定，全房照這個算）</div>
-        <div class="b2-amt-box" id="hall-big2-amounts"></div>
         <button class="btn btn-pink btn-create-room" id="btn-hall-big2-create">開新房間</button>
+        <div class="b2-amt-title">輸家付多少錢（房主設定，全房照這個算；先改好金額，再按上面「開新房間」）</div>
+        <div class="b2-amt-box" id="hall-big2-amounts"></div>
         <p class="hall-note">進房間後語音自動開啟，只跟同房間的人講話。最多 4 個真人，空位由電腦補。</p>
       </div>
     </div>
@@ -250,7 +272,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261221-64</p>
+  <p class="version-tag">版本 20261221-65</p>
   </section>
 
   <!-- LOBBY -->
@@ -594,6 +616,24 @@
 </div>
 
 <!-- TEST MENU：首頁「測試用」進來選測試項目 -->
+<div class="overlay hidden" id="install-overlay" role="dialog" aria-modal="true" aria-label="加到主畫面">
+  <div class="overlay-card install-card">
+    <h2>📱 加到主畫面</h2>
+    <p class="install-lead">加好之後，點主畫面的「家人遊戲」圖示就能全螢幕打開，不用再找網址，也不會有網址列。</p>
+    <div id="install-ios" class="install-steps hidden">
+      <p><b>第 1 步</b>：點 Safari 下方（或上方）的「分享」按鈕 <span class="install-share-icon">⬆</span></p>
+      <p><b>第 2 步</b>：往下滑，點「加入主畫面」</p>
+      <p><b>第 3 步</b>：點右上角「加入」，就完成了</p>
+    </div>
+    <div id="install-android" class="install-steps hidden">
+      <p><b>第 1 步</b>：點瀏覽器右上角的「⋮」選單</p>
+      <p><b>第 2 步</b>：點「安裝應用程式」或「加到主畫面」</p>
+      <p><b>第 3 步</b>：點「安裝」，就完成了</p>
+    </div>
+    <button class="btn btn-pink hidden" id="btn-install-now">現在就安裝</button>
+    <button class="btn btn-cream" id="btn-install-close">知道了</button>
+  </div>
+</div>
 <div class="overlay hidden" id="test-overlay" role="dialog" aria-modal="true" aria-label="測試用選單">
   <div class="overlay-card test-card">
     <h2>測試用</h2>
@@ -689,11 +729,11 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261221-64"></script>
-<script src="tiles-data.js?v=20261221-64"></script>
-<script src="voice-config.js?v=20261221-64"></script>
-<script src="app.js?v=20261221-64"></script>
-<script src="big2-engine.js?v=20261221-64"></script>
-<script src="big2.js?v=20261221-64"></script>
+<script src="engine.js?v=20261221-65"></script>
+<script src="tiles-data.js?v=20261221-65"></script>
+<script src="voice-config.js?v=20261221-65"></script>
+<script src="app.js?v=20261221-65"></script>
+<script src="big2-engine.js?v=20261221-65"></script>
+<script src="big2.js?v=20261221-65"></script>
 </body>
 </html>

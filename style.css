@@ -4450,3 +4450,11 @@ html,body{height:var(--app-h)}
 @media (orientation:portrait) and (max-width:380px){
   #topbar #btn-game-menu{top:6px;right:8px;padding:4px 10px;font-size:.95rem}
 }
+
+/* PWA 加到主畫面教學（大字、老人家好讀） */
+.install-card h2{font-size:28px}
+.install-lead{font-size:19px;line-height:1.6;margin:0;color:#5a4632}
+.install-steps p{font-size:21px;line-height:1.65;margin:10px 0;color:#3d2c1c}
+.install-steps b{color:#0a4a34}
+.install-share-icon{display:inline-block;border:2px solid #0a4a34;border-radius:8px;padding:0 8px;color:#0a4a34;font-weight:900}
+.install-card .btn{font-size:20px;padding:14px}
