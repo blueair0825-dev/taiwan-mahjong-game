@@ -2576,7 +2576,7 @@
 
   /* ---------------- 雲端排行榜（20261221-67） ----------------
      麻將榜/大老二榜完全分開，各有真人榜/單人榜；麻將單人分簡單/普通/厲害，
-     大老二單人不分難度。榜上只列真人，麻將每局贏 +8/輸 -8/平 +1，頭銜可升可降。
+     大老二單人不分難度。榜上只列真人，麻將每局照台數給分（胡 +(5+台數) 封頂 +20、放槍 -(5+台數) 封頂 -20、自摸三家各扣、平 +1），頭銜可升可降。
      資料在 Firebase Realtime Database（REST，不用 SDK），全家人共用一份；
      寫入由房主/單人玩家在計分時做一次（id 固定，重送不會重複），
      失敗先排隊存本機，下次進大廳/開排行榜自動補送。 */
@@ -2742,9 +2742,9 @@
   function lbBoardKeyNow() { return MJ.lbBoardKey(lbUI.game, lbUI.type, lbUI.difficulty); }
   function lbNoteText() {
     if (lbUI.game === 'mahjong' && lbUI.type === 'human')
-      return '麻將跟大老二分開算・每局計分：贏 +8、輸 -8、平 +1<br>輸了會扣分、可能掉頭銜喔';
+      return '麻將跟大老二分開算・每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1<br>台數越大分越多，輸了會扣分、可能掉頭銜喔';
     if (lbUI.game === 'mahjong')
-      return '簡單／普通／厲害各一份・榜上只列真人<br>每局計分：贏 +8、輸 -8、平 +1，輸了扣分可能掉頭銜';
+      return '簡單／普通／厲害各一份・榜上只列真人<br>每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1';
     if (lbUI.type === 'human')
       return '大老二跟麻將分開算・一局計分<br>輸了會扣分、可能掉頭銜喔';
     return '大老二單人榜不分難度・榜上只列真人<br>一局計分，輸了扣分可能掉頭銜';
@@ -2891,11 +2891,13 @@
   }
   /* 麻將計分：每一局結算就計分，不用打完一風。房主/單人端在該局
      settlement 產生時呼叫；金額是這一局各家淨輸贏（settlement.payments），
-     贏 +8、輸 -8、沒輸沒贏 +1。真人 >=2 進真人榜，
+     積分照台數算：胡 +(5+總台數) 封頂 +20、放槍 -(5+總台數) 封頂 -20、
+     自摸三家各 -(2+台數一半) 封頂 -10 且胡牌者得總和、沒輸沒贏/流局 +1。
+     真人 >=2 進真人榜，
      只有 1 個真人（單人或房主自己跟電腦打）進單人榜照難度分。
-     moneys/handKey 參數只供測試直接餵一局金額；正式流程不帶參數，
+     moneys/handKey/info 參數只供測試直接餵一局金額與結算資訊；正式流程不帶參數，
      以 settlement 物件本身去重，同一局重複呼叫只記一次。 */
-  function lbScoreMahjongHand(moneys, handKey) {
+  function lbScoreMahjongHand(moneys, handKey, info) {
     if (state.huTest || state.spectatorTest || state.layoutTest) return false;
     if (state.mode !== 'host' && state.mode !== 'single') return false;
     var seats = state.lbSeatPlayers;
@@ -2918,7 +2920,12 @@
     if (settlement) state.lbLastScoredSettlement = settlement;
     if (typeof handKey === 'number' && handKey >= (state.lbHandSeq || 0))
       state.lbHandSeq = handKey + 1;
-    var scored = MJ.lbMahjongPoints(moneys);
+    if (!info && settlement) info = {
+      type: settlement.type, winner: settlement.winner,
+      discarder: settlement.discarder, selfDraw: settlement.selfDraw,
+      totalTai: settlement.totalTai
+    };
+    var scored = MJ.lbMahjongPoints(moneys, info);
     var humans = seats.filter(function (p) { return !p.isAI; }).length;
     var type = humans >= 2 ? 'human' : 'solo';
     return lbSubmit('mj-' + state.matchId + '-h' + handKey, {
@@ -3907,7 +3914,7 @@
     '主畫面最下面有「測試用」：裡面有「測試胡牌」（自己跟 3 個 AI，自己大三元聽牌、兩輪內必自摸，測試瞇牌、心跳、胡牌動畫與結算）與「測試觀戰者模式」（不用連線，看 4 個 AI 打牌，可切換看四家與瞇牌），測試局都不計入戰績。' +
     '有人胡牌會全畫面大字加煙火金光約 2 秒（自摸更盛大），點一下可跳過進結算。聊天室有大表情貼圖，點一下就送出，會顯示在發送者名牌上約 2 秒。' +
     '打完整場後，戰績會記在本機（主畫面「戰績」可看日期、模式、名次、輸贏金額、胡牌次數和總輸贏）。' +
-    '大廳「🏆 排行榜」是全家人共用一份的雲端排行榜：麻將榜和大老二榜分開，各有真人榜和單人榜（麻將單人再分簡單/普通/厲害），榜上只列真人。麻將每一局照該局輸贏給分（贏 +8、輸 -8、沒輸沒贏 +1）；大老二贏家 +15、大頭 -15、中頭 -10、小頭 -5，頭銜從新手、青銅、白銀、黃金、白金、鑽石、大師、宗師到傳說，輸了扣分可能掉頭銜，升階會跳慶祝畫面。點名字可以看到他跟誰玩過、對誰贏輸多少。名字一樣才算同一人，家人固定用同一個暱稱就好。' +
+    '大廳「🏆 排行榜」是全家人共用一份的雲端排行榜：麻將榜和大老二榜分開，各有真人榜和單人榜（麻將單人再分簡單/普通/厲害），榜上只列真人。麻將每一局照胡牌台數給分（胡牌 +(5+台數) 最多 +20、放槍 -(5+台數) 最多 -20、自摸其他三家各扣 (2+台數一半) 最多 -10 且胡牌者拿三家總和、沒輸沒贏/流局 +1，台數越大分越多）；大老二贏家 +15、大頭 -15、中頭 -10、小頭 -5，頭銜從新手、青銅、白銀、黃金、白金、鑽石、大師、宗師到傳說，輸了扣分可能掉頭銜，升階會跳慶祝畫面。點名字可以看到他跟誰玩過、對誰贏輸多少。名字一樣才算同一人，家人固定用同一個暱稱就好。' +
     '暫時離開位置時可按「☰ 選單」裡的「開啟代打」，電腦會幫你出牌、吃碰槓胡，名牌會顯示「代打中」；回來按「取消代打」立即接手。單人與連線都可以用，連線時由房主的電腦代打。<br>' +
     '<b>計分</b>：每人初始資金 1000 元。底和一台多少錢可以自己設定，預設底 50 元、一台 20 元；' +
     '本局設定是底 ' + money.base + ' 元、一台 ' + money.perTai + ' 元。' +

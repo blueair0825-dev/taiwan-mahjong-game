@@ -2005,7 +2005,8 @@
 
   /* 雲端排行榜（20261221-67）：麻將榜/大老二榜完全分開，各有真人榜/單人榜；
      麻將單人再分簡單/普通/厲害三份，大老二單人不分難度。榜上只列真人。
-     麻將每一局照該局淨輸贏給分（贏 +8、輸 -8、沒輸沒贏 +1），
+     麻將每一局照胡牌台數給分（胡 +(5+台數) 封頂 +20、放槍 -(5+台數) 封頂 -20；
+     自摸其他三家各 -(2+台數一半) 封頂 -10、胡牌者得三家扣分總和；沒輸沒贏/流局 +1），
      大老二照名次給分；不用金額大小，避免開大金額刷分，輸了扣分可能掉頭銜。
      資料是一筆筆對戰紀錄（Firebase /leaderboard/matches），前端自己算榜。 */
   var LB_TIERS = [
@@ -2043,17 +2044,51 @@
     }
     return { points: points, ranks: ranks };
   }
-  // 麻將每一局：該局淨贏 +8、淨輸 -8、沒輸沒贏（流局/打平）+1。
+  // 麻將每一局照台數給分（20261221-68）：info 為結算資訊
+  // {type:'win'|'draw', winner, discarder, selfDraw, totalTai}，
+  // totalTai 是引擎結算的最終總台數（連莊/莊家台已含在內）。
+  // 胡牌 +(5+台數) 封頂 +20；放槍 -(5+台數) 封頂 -20；自摸其他三家
+  // 各 -(2+floor(台數/2)) 封頂 -10，胡牌者得三家扣分總和；
+  // 沒輸沒贏（旁觀他人胡牌）與流局 +1。
+  // 一炮多響（info.winners=[{seat,totalTai},...]，目前引擎不產生）：
+  // 每位胡牌者照自己台數加分，放槍者扣各家總和封頂 -20，其餘 +1。
+  // 沒帶 info 時退回舊版淨輸贏給分（相容舊測試呼叫）。
   // rank 仍照該局金額排名，供個人頁紀錄顯示；電腦也算分但不上榜。
-  function lbMahjongPoints(moneys) {
+  function lbMahjongPoints(moneys, info) {
     var ranked = lbPlacementPoints(moneys, [0, 0, 0, 0]);
-    return {
-      points: moneys.map(function (m) {
-        var money = Number(m) || 0;
-        return money > 0 ? 8 : money < 0 ? -8 : 1;
-      }),
-      ranks: ranked.ranks
-    };
+    if (!info || (info.type !== 'win' && info.type !== 'draw')) {
+      return {
+        points: moneys.map(function (m) {
+          var money = Number(m) || 0;
+          return money > 0 ? 8 : money < 0 ? -8 : 1;
+        }),
+        ranks: ranked.ranks
+      };
+    }
+    var points = [1, 1, 1, 1]; // 沒輸沒贏/流局 +1
+    if (info.type === 'win') {
+      var winners = Array.isArray(info.winners) && info.winners.length
+        ? info.winners
+        : [{ seat: info.winner, totalTai: info.totalTai }];
+      if (info.selfDraw && winners.length === 1) {
+        var w = winners[0], tai = Math.max(0, Number(w.totalTai) || 0);
+        var each = Math.min(10, 2 + Math.floor(tai / 2));
+        var gain = 0;
+        for (var s = 0; s < 4; s++) if (s !== w.seat) { points[s] = -each; gain += each; }
+        points[w.seat] = gain;
+      } else {
+        var discarderLoss = 0;
+        winners.forEach(function (wn) {
+          var t = Math.max(0, Number(wn.totalTai) || 0);
+          var pts = Math.min(20, 5 + t);
+          points[wn.seat] = pts;
+          discarderLoss += pts;
+        });
+        if (info.discarder != null && points[info.discarder] === 1)
+          points[info.discarder] = -Math.min(20, discarderLoss);
+      }
+    }
+    return { points: points, ranks: ranked.ranks };
   }
   // 大老二一局：贏家 +15，輸家照剩牌分數高低大頭 -15/中頭 -10/小頭 -5，同分平分。
   function lbBig2Points(winner, losers) {
