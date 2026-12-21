@@ -2092,6 +2092,94 @@ html,body{overflow-x:clip}
 .leaderboard-sub{font-size:1.05rem;font-weight:900;color:#6d3b12}
 .leaderboard-net{font-size:1.5rem;font-weight:900;white-space:nowrap}
 .leaderboard-net.plus{color:#2e7d32}.leaderboard-net.minus{color:#c62828}
+/* ===== 雲端排行榜（20261221-67）深綠金邊，照核准示意圖 ===== */
+.hall-leaderboard-btn{width:100%;font-size:1.3rem;padding:14px 10px}
+#lb-overlay{background:rgba(3,25,17,.72);z-index:80;padding:10px}
+.lb-card{width:min(520px,97vw);max-height:94vh;max-height:94dvh;overflow-y:auto;
+  background:radial-gradient(circle at 50% -10%,#1d7a52 0,#0e4d34 55%,#083826 100%);
+  border:3px solid #d9a441;border-radius:26px;padding:16px 14px;color:#fff8ec;
+  box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.lb-top{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.lb-back{flex:none;background:rgba(255,248,236,.14);border:2px solid #d9a441;color:#ffe9b8;
+  border-radius:999px;padding:9px 16px;font-size:1.05rem;font-weight:900;font-family:inherit;cursor:pointer}
+.lb-top h2{margin:0;font-size:1.7rem;font-weight:900;color:#ffd76e;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.lb-sub{font-size:.95rem;color:#bfe6d2;margin:0 2px 12px}
+.lb-tabs{display:flex;background:rgba(0,0,0,.28);border:2px solid #d9a441;border-radius:999px;padding:4px;margin-bottom:10px}
+.lb-tabs button{flex:1;text-align:center;padding:11px 0;font-size:1.2rem;font-weight:900;border:none;
+  border-radius:999px;background:transparent;color:#cfe9da;font-family:inherit;cursor:pointer}
+.lb-tabs button.on{background:linear-gradient(180deg,#ffd76e,#e8a93c);color:#5a3a08}
+.lb-filters{display:flex;gap:8px;margin-bottom:12px}
+.lb-filters button{flex:1;text-align:center;padding:9px 0;font-size:1.05rem;font-weight:800;border-radius:999px;
+  background:rgba(255,248,236,.12);color:#e6f3ea;border:1.5px solid rgba(217,164,65,.55);
+  font-family:inherit;cursor:pointer}
+.lb-filters button.on{background:#fff8ec;color:#0e4d34;border-color:#fff8ec}
+.lb-row{display:flex;align-items:center;gap:11px;width:100%;text-align:left;font-family:inherit;cursor:pointer;
+  background:linear-gradient(180deg,rgba(255,248,236,.13),rgba(255,248,236,.07));
+  border:2px solid rgba(217,164,65,.5);border-radius:18px;padding:11px 13px;margin-bottom:10px;color:#fff8ec}
+.lb-row.me{border-color:#ffd76e;background:linear-gradient(180deg,rgba(255,215,110,.30),rgba(255,215,110,.14));
+  box-shadow:0 0 0 2px rgba(255,215,110,.35)}
+.lb-rank{font-size:1.6rem;font-weight:900;width:34px;flex:none;text-align:center;color:#ffd76e}
+.lb-avatar{flex:none;width:52px;height:52px;border-radius:50%;overflow:hidden;border:3px solid #ffd76e;background:#fff8ec}
+.lb-avatar svg{display:block;width:100%;height:100%}
+.lb-mid{flex:1;min-width:0}
+.lb-nameline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lb-name{font-size:1.35rem;font-weight:900}
+.lb-you{background:#e05252;color:#fff;font-size:.8rem;font-weight:900;border-radius:999px;padding:2px 9px}
+.lb-badge{font-size:.88rem;font-weight:900;border-radius:999px;padding:3px 11px;color:#fff;
+  white-space:nowrap;border:1.5px solid rgba(255,255,255,.65)}
+.lb-badge-0{background:#8a9a90}
+.lb-badge-1{background:linear-gradient(180deg,#d08a4e,#9c5a28)}
+.lb-badge-2{background:linear-gradient(180deg,#cfd8dc,#8fa3ad)}
+.lb-badge-3{background:linear-gradient(180deg,#ffd76e,#d99a1f);color:#5a3a08}
+.lb-badge-4{background:linear-gradient(180deg,#bfeef2,#5fb6c4);color:#0b3d46}
+.lb-badge-5{background:linear-gradient(180deg,#9fd8ff,#4a7de0)}
+.lb-badge-6{background:linear-gradient(180deg,#c39bff,#7c4dd6)}
+.lb-badge-7{background:linear-gradient(180deg,#ff9d9d,#d63c3c)}
+.lb-badge-8{background:linear-gradient(180deg,#ffe27a,#ff8a3c);color:#5a2a08}
+.lb-wl{display:block;font-size:.95rem;color:#cfe9da;margin-top:3px}
+.lb-bar{display:block;height:9px;background:rgba(0,0,0,.35);border-radius:99px;margin-top:6px;overflow:hidden}
+.lb-bar i{display:block;height:100%;background:linear-gradient(90deg,#ffd76e,#ff9d3c);border-radius:99px}
+.lb-next{display:block;font-size:.85rem;color:#ffe9b8;margin-top:3px}
+.lb-pts{text-align:right;flex:none}
+.lb-pts b{font-size:1.65rem;color:#ffd76e}
+.lb-pts span{display:block;font-size:.82rem;color:#cfe9da}
+.lb-note{font-size:.92rem;color:#a9d6bf;text-align:center;line-height:1.55;margin-top:4px}
+.lb-empty{text-align:center;font-size:1.1rem;color:#e6f3ea;line-height:1.7;padding:26px 8px}
+.lb-hero{text-align:center;background:linear-gradient(180deg,rgba(255,215,110,.25),rgba(255,248,236,.08));
+  border:2.5px solid #ffd76e;border-radius:22px;padding:14px;margin-bottom:12px}
+.lb-hero .lb-avatar{width:64px;height:64px;margin:0 auto 6px}
+.lb-hero .lb-name{font-size:1.7rem}
+.lb-hero .lb-badge{font-size:1.05rem;padding:5px 16px}
+.lb-hero-pts{font-size:2rem;font-weight:900;color:#ffd76e;margin-top:4px}
+.lb-hero-pts small{font-size:1rem;color:#cfe9da}
+.lb-hero .lb-bar{height:13px;margin:9px 4px 5px}
+.lb-hero .lb-next{font-size:1rem}
+.lb-h2{font-size:1.25rem;color:#ffd76e;margin:10px 0 9px}
+.lb-vs{display:flex;align-items:center;gap:10px;background:rgba(255,248,236,.10);
+  border:1.5px solid rgba(217,164,65,.45);border-radius:14px;padding:10px 13px;margin-bottom:8px;font-size:1.05rem}
+.lb-vs .who{font-weight:900}
+.lb-vs .rec{flex:1;color:#cfe9da}
+.lb-vs .net{font-weight:900;white-space:nowrap}
+.lb-pos{color:#7fe3a8}.lb-neg{color:#ff9d9d}
+.lb-rec{display:flex;align-items:center;gap:9px;background:rgba(255,248,236,.08);
+  border-radius:14px;padding:10px 13px;margin-bottom:8px;font-size:.98rem}
+.lb-rec .d{color:#a9d6bf;flex:none}
+.lb-rec .g{flex:none;font-weight:900;background:rgba(0,0,0,.3);border-radius:8px;padding:2px 8px}
+.lb-rec .w{flex:1;color:#e6f3ea;min-width:0}
+.lb-rec .m{font-weight:900;text-align:right;white-space:nowrap}
+.lb-rec .p{display:block;font-size:.82rem;color:#ffe9b8;font-weight:800}
+#lb-promo-overlay{background:rgba(3,25,17,.72);z-index:95}
+.lb-pop{width:min(340px,94vw);background:linear-gradient(180deg,#fff8ec,#ffe9c4);color:#5a4038;
+  border-radius:26px;border:4px solid #d9a441;text-align:center;padding:28px 22px 24px;
+  box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.lb-pop-trophy{font-size:4rem;line-height:1}
+.lb-pop h2{color:#b97a12;font-size:2rem;margin:8px 0 4px}
+.lb-pop p{font-size:1.15rem;font-weight:700;margin:0}
+.lb-pop-arrow{font-size:1.3rem;font-weight:900;margin:14px 0}
+.lb-pop-arrow .lb-badge{font-size:1.2rem;padding:7px 20px}
+.lb-pop-pts{font-size:1.05rem;color:#8a6a4a;margin-bottom:18px;font-weight:700}
+.lb-pop .btn{background:linear-gradient(180deg,#ffd76e,#e8a93c);color:#5a3a08;border:none;
+  border-radius:999px;padding:14px 52px;font-size:1.35rem;font-weight:900}
 /* 首頁加排行榜按鈕後仍一屏：直向再壓縮標題/卡片間距（按鈕仍大顆好按） */
 @media (orientation:portrait) and (max-height:920px){
   #home{gap:2px;padding-top:2px}

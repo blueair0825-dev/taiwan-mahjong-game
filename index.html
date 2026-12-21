@@ -15,13 +15,13 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261221-66">
-<link rel="stylesheet" href="big2.css?v=20261221-66">
+<link rel="stylesheet" href="style.css?v=20261221-67">
+<link rel="stylesheet" href="big2.css?v=20261221-67">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新：開啟時比對 version.txt，有新版自動重載到新版（保留邀請參數、防迴圈、對局中不打斷） */
 (function(){
-  var CURRENT='20261221-66';
+  var CURRENT='20261221-67';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -85,7 +85,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261221-66</p>
+    <p class="version-tag">版本 20261221-67</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -159,6 +159,7 @@
           </div>
           <button class="btn btn-pink hall-game-enter" id="btn-enter-big2">進入</button>
         </div>
+        <button class="btn btn-leaderboard hall-leaderboard-btn" id="btn-hall-leaderboard">🏆 排行榜</button>
         <div class="hall-small-row">
           <button class="small-btn hall-small-btn" id="btn-hall-chat">打字聊天</button>
         </div>
@@ -272,7 +273,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261221-66</p>
+  <p class="version-tag">版本 20261221-67</p>
   </section>
 
   <!-- LOBBY -->
@@ -616,6 +617,29 @@
   </div>
 </div>
 
+<!-- 雲端排行榜（20261221-67）：麻將榜/大老二榜分開，真人榜/單人榜，
+     麻將單人分難度；點名字看跟誰玩過。資料在 Firebase，全家人共用一份。 -->
+<div class="overlay hidden" id="lb-overlay" role="dialog" aria-modal="true" aria-label="排行榜">
+  <div class="lb-card">
+    <div class="lb-top">
+      <button class="lb-back" id="lb-back">← 大廳</button>
+      <h2 id="lb-title">🏆 家人排行榜</h2>
+    </div>
+    <div id="lb-body"></div>
+  </div>
+</div>
+<!-- 升階慶祝 -->
+<div class="overlay hidden" id="lb-promo-overlay" role="dialog" aria-modal="true" aria-label="升階慶祝">
+  <div class="lb-pop">
+    <div class="lb-pop-trophy">🏆</div>
+    <h2>恭喜升階！</h2>
+    <p id="lb-promo-who"></p>
+    <div class="lb-pop-arrow" id="lb-promo-arrow"></div>
+    <div class="lb-pop-pts" id="lb-promo-pts"></div>
+    <button class="btn" id="lb-promo-ok">太棒了</button>
+  </div>
+</div>
+
 <!-- TEST MENU：首頁「測試用」進來選測試項目 -->
 <div class="overlay hidden" id="install-overlay" role="dialog" aria-modal="true" aria-label="加到主畫面">
   <div class="overlay-card install-card">
@@ -730,11 +754,11 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261221-66"></script>
-<script src="tiles-data.js?v=20261221-66"></script>
-<script src="voice-config.js?v=20261221-66"></script>
-<script src="app.js?v=20261221-66"></script>
-<script src="big2-engine.js?v=20261221-66"></script>
-<script src="big2.js?v=20261221-66"></script>
+<script src="engine.js?v=20261221-67"></script>
+<script src="tiles-data.js?v=20261221-67"></script>
+<script src="voice-config.js?v=20261221-67"></script>
+<script src="app.js?v=20261221-67"></script>
+<script src="big2-engine.js?v=20261221-67"></script>
+<script src="big2.js?v=20261221-67"></script>
 </body>
 </html>

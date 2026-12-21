@@ -2003,6 +2003,197 @@
       });
   }
 
+  /* 雲端排行榜（20261221-67）：麻將榜/大老二榜完全分開，各有真人榜/單人榜；
+     麻將單人再分簡單/普通/厲害三份，大老二單人不分難度。榜上只列真人。
+     麻將每一局照該局淨輸贏給分（贏 +8、輸 -8、沒輸沒贏 +1），
+     大老二照名次給分；不用金額大小，避免開大金額刷分，輸了扣分可能掉頭銜。
+     資料是一筆筆對戰紀錄（Firebase /leaderboard/matches），前端自己算榜。 */
+  var LB_TIERS = [
+    { name: '新手', min: 0 }, { name: '青銅', min: 100 }, { name: '白銀', min: 250 },
+    { name: '黃金', min: 450 }, { name: '白金', min: 700 }, { name: '鑽石', min: 1000 },
+    { name: '大師', min: 1400 }, { name: '宗師', min: 1900 }, { name: '傳說', min: 2500 }
+  ];
+  function lbTitleOf(points) {
+    var p = Number(points) || 0, idx = 0;
+    for (var i = 0; i < LB_TIERS.length; i++) if (p >= LB_TIERS[i].min) idx = i;
+    var cur = LB_TIERS[idx], next = LB_TIERS[idx + 1] || null;
+    var pct = next ? Math.max(0, Math.min(100,
+      Math.round((p - cur.min) / (next.min - cur.min) * 100))) : 100;
+    return {
+      index: idx, name: cur.name, min: cur.min,
+      nextName: next ? next.name : null, nextMin: next ? next.min : null,
+      toNext: next ? next.min - p : 0, pct: pct
+    };
+  }
+  // 依金額名次給積分（table 由第一名到最後一名）；同分者平分那幾名的積分。
+  function lbPlacementPoints(moneys, table) {
+    var order = moneys.map(function (m, seat) { return { seat: seat, money: Number(m) || 0 }; })
+      .sort(function (a, b) { return b.money - a.money || a.seat - b.seat; });
+    var points = moneys.map(function () { return 0; });
+    var ranks = moneys.map(function () { return 1; });
+    var i = 0;
+    while (i < order.length) {
+      var j = i;
+      while (j + 1 < order.length && order[j + 1].money === order[i].money) j++;
+      var total = 0;
+      for (var k = i; k <= j; k++) total += table[k] || 0;
+      var each = total / (j - i + 1);
+      for (var m = i; m <= j; m++) { points[order[m].seat] = each; ranks[order[m].seat] = i + 1; }
+      i = j + 1;
+    }
+    return { points: points, ranks: ranks };
+  }
+  // 麻將每一局：該局淨贏 +8、淨輸 -8、沒輸沒贏（流局/打平）+1。
+  // rank 仍照該局金額排名，供個人頁紀錄顯示；電腦也算分但不上榜。
+  function lbMahjongPoints(moneys) {
+    var ranked = lbPlacementPoints(moneys, [0, 0, 0, 0]);
+    return {
+      points: moneys.map(function (m) {
+        var money = Number(m) || 0;
+        return money > 0 ? 8 : money < 0 ? -8 : 1;
+      }),
+      ranks: ranked.ranks
+    };
+  }
+  // 大老二一局：贏家 +15，輸家照剩牌分數高低大頭 -15/中頭 -10/小頭 -5，同分平分。
+  function lbBig2Points(winner, losers) {
+    var points = [0, 0, 0, 0], ranks = [0, 0, 0, 0];
+    points[winner] = 15; ranks[winner] = 1;
+    var sorted = (losers || []).slice().sort(function (a, b) {
+      return (Number(b.score) || 0) - (Number(a.score) || 0) || a.seat - b.seat;
+    });
+    var table = [-15, -10, -5], i = 0;
+    while (i < sorted.length) {
+      var j = i;
+      while (j + 1 < sorted.length &&
+        (Number(sorted[j + 1].score) || 0) === (Number(sorted[i].score) || 0)) j++;
+      var total = 0;
+      for (var k = i; k <= j; k++) total += table[k] || 0;
+      var each = total / (j - i + 1);
+      for (var m = i; m <= j; m++) {
+        points[sorted[m].seat] = each; ranks[sorted[m].seat] = i + 2;
+      }
+      i = j + 1;
+    }
+    return { points: points, ranks: ranks };
+  }
+  function lbBoardKey(game, type, difficulty) {
+    if (game === 'big2') return type === 'solo' ? 'big2-solo' : 'big2-human';
+    if (type === 'solo') return 'mahjong-solo-' + normalizeAiLevel(difficulty);
+    return 'mahjong-human';
+  }
+  var LB_BOARDS = ['mahjong-human', 'mahjong-solo-easy', 'mahjong-solo-normal',
+    'mahjong-solo-hard', 'big2-human', 'big2-solo'];
+  function lbBoardLabel(key) {
+    var labels = {
+      'mahjong-human': '麻將真人榜', 'mahjong-solo-easy': '麻將單人榜（簡單）',
+      'mahjong-solo-normal': '麻將單人榜（普通）', 'mahjong-solo-hard': '麻將單人榜（厲害）',
+      'big2-human': '大老二真人榜', 'big2-solo': '大老二單人榜'
+    };
+    return labels[key] || key;
+  }
+  // 雲端紀錄防呆正規化：格式不對的整筆丟掉，數字夾範圍，名字去空白。
+  function lbNormalizeMatch(m) {
+    if (!m || typeof m !== 'object') return null;
+    var game = m.game === 'big2' ? 'big2' : m.game === 'mahjong' ? 'mahjong' : null;
+    if (!game) return null;
+    var type = m.type === 'solo' ? 'solo' : m.type === 'human' ? 'human' : null;
+    if (!type) return null;
+    if (!Array.isArray(m.players) || m.players.length !== 4) return null;
+    var players = [];
+    for (var i = 0; i < 4; i++) {
+      var p = m.players[i];
+      if (!p || typeof p !== 'object') return null;
+      var name = String(p.name || '').trim().slice(0, 10);
+      if (!name) return null;
+      var money = Number(p.money), points = Number(p.points), rank = Number(p.rank);
+      if (!isFinite(money) || !isFinite(points)) return null;
+      players.push({
+        name: name, human: !!p.human,
+        avatar: normalizeAvatarId(p.avatar, defaultAvatarForName(name)),
+        money: Math.max(-100000, Math.min(100000, Math.round(money))),
+        points: Math.max(-100, Math.min(100, points)),
+        rank: Math.max(1, Math.min(4, Math.round(rank) || 1))
+      });
+    }
+    if (!players.some(function (p) { return p.human; })) return null;
+    return {
+      ts: Math.max(0, Number(m.ts) || 0), game: game, type: type,
+      difficulty: game === 'mahjong' && type === 'solo'
+        ? normalizeAiLevel(m.difficulty) : null,
+      players: players
+    };
+  }
+  function lbMatchList(matchesObj) {
+    var out = [];
+    if (!matchesObj || typeof matchesObj !== 'object') return out;
+    Object.keys(matchesObj).forEach(function (id) {
+      var m = lbNormalizeMatch(matchesObj[id]);
+      if (m) { m.id = id; out.push(m); }
+    });
+    return out.sort(function (a, b) { return a.ts - b.ts; });
+  }
+  // 某一個榜的排名：只算真人；同名合併（名字一樣算同一人）。
+  function lbStandings(matches, boardKey) {
+    var rows = {}, order = [];
+    (matches || []).forEach(function (m) {
+      if (lbBoardKey(m.game, m.type, m.difficulty) !== boardKey) return;
+      m.players.forEach(function (p) {
+        if (!p.human) return;
+        var row = rows[p.name];
+        if (!row) {
+          row = rows[p.name] = {
+            name: p.name, avatar: p.avatar, points: 0, wins: 0, losses: 0,
+            matches: 0, moneyNet: 0, lastTs: 0
+          };
+          order.push(row);
+        }
+        row.points += p.points;
+        row.matches += 1;
+        if (p.money > 0) row.wins += 1;
+        else if (p.money < 0) row.losses += 1;
+        row.moneyNet += p.money;
+        if (m.ts >= row.lastTs) { row.lastTs = m.ts; row.avatar = p.avatar; }
+      });
+    });
+    order.forEach(function (r) { r.points = Math.round(r.points * 10) / 10; });
+    return order.sort(function (a, b) {
+      return b.points - a.points || b.wins - a.wins || b.moneyNet - a.moneyNet ||
+        a.name.localeCompare(b.name);
+    });
+  }
+  // 個人頁：對誰戰績（真人對打，照金額比輸贏）＋最近對戰紀錄（該遊戲全部）。
+  function lbPersonal(matches, name, game) {
+    var vs = {}, vsOrder = [], recent = [];
+    var sorted = (matches || []).slice().sort(function (a, b) { return b.ts - a.ts; });
+    sorted.forEach(function (m) {
+      if (m.game !== game) return;
+      var me = null;
+      m.players.forEach(function (p) { if (p.human && p.name === name) me = p; });
+      if (!me) return;
+      recent.push({
+        ts: m.ts, game: m.game, type: m.type, difficulty: m.difficulty,
+        money: me.money, points: me.points, rank: me.rank,
+        others: m.players.filter(function (p) { return p !== me; })
+          .map(function (p) { return { name: p.name, human: p.human }; })
+      });
+      if (m.type !== 'human') return;
+      m.players.forEach(function (p) {
+        if (p === me || !p.human || p.name === name) return;
+        var row = vs[p.name];
+        if (!row) { row = vs[p.name] = { name: p.name, w: 0, l: 0, net: 0, matches: 0 }; vsOrder.push(row); }
+        row.matches += 1;
+        if (me.money > p.money) row.w += 1;
+        else if (me.money < p.money) row.l += 1;
+        // 淨額＝跟他同桌的場次裡自己總共贏/輸多少（四人局金額不是兩兩結算，
+        // 這樣標示最直觀：對老婆淨輸 = 跟老婆同桌時總共輸的錢）
+        row.net += me.money;
+      });
+    });
+    vsOrder.sort(function (a, b) { return b.matches - a.matches || a.name.localeCompare(b.name); });
+    return { vs: vsOrder, recent: recent.slice(0, 30) };
+  }
+
 
   return {
     WINDS: WINDS, meldDisplayTiles: meldDisplayTiles, tileName: tileName, isFlower: isFlower, buildWall: buildWall,
@@ -2053,6 +2244,11 @@
     announceQueuePush: announceQueuePush,
     announceForPlay: announceForPlay, announceBehind: announceBehind,
     normalizeLeaderboard: normalizeLeaderboard, leaderboardApply: leaderboardApply,
+    LB_TIERS: LB_TIERS, LB_BOARDS: LB_BOARDS, lbTitleOf: lbTitleOf,
+    lbPlacementPoints: lbPlacementPoints, lbMahjongPoints: lbMahjongPoints,
+    lbBig2Points: lbBig2Points, lbBoardKey: lbBoardKey, lbBoardLabel: lbBoardLabel,
+    lbNormalizeMatch: lbNormalizeMatch, lbMatchList: lbMatchList,
+    lbStandings: lbStandings, lbPersonal: lbPersonal,
     HALL_ROOM_FRESH_MS: HALL_ROOM_FRESH_MS, defaultRoomName: defaultRoomName,
     normalizeRoomName: normalizeRoomName, normalizeHallRoom: normalizeHallRoom,
     hallRoomJoinAction: hallRoomJoinAction, sortHallRooms: sortHallRooms,

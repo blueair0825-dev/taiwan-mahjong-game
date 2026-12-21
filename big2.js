@@ -198,6 +198,13 @@
     fillAI();
     B2.amounts = B.sanitizeAmounts(B2.pendingAmounts);
     B2.round++;
+    // 雲端排行榜快照：座位身分以開局為準；id 固定重送不重複計分
+    B2.lbSeats = B2.seats.map(function (s) {
+      return { name: s.name, ai: !!s.ai, avatar: s.avatar };
+    });
+    B2.lbRoundId = 'b2-' + (B2.mode === 'host' && B2.token
+      ? B2.token + '-r' + B2.round
+      : 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
     B2.game = B.createGame(B.deal());
     B2.phase = 'playing'; B2.settle = null;
     B2.selected = {}; B2.hintIdx = -1; B2.lastTurnSeat = -1;
@@ -224,6 +231,29 @@
     refreshView(); render(); broadcast();
     BR.sfx(g.winner === B2.mySeat ? 'b2-win' : 'b2-lose');
     showSettle();
+    lbScoreBig2(st);
+  }
+  /* 雲端排行榜（20261221-67）：一局計分，房主/單人寫入。
+     贏家 +15，大頭 -15/中頭 -10/小頭 -5（同分平分）；真人 >=2 進真人榜，
+     只有 1 個真人進單人榜（大老二不分難度），榜上只列真人。 */
+  function lbScoreBig2(st) {
+    if (!BR.lbSubmit || !B2.lbSeats || !B2.lbRoundId) return;
+    var g = B2.game;
+    var scored = BR.MJ.lbBig2Points(g.winner, st.losers);
+    var moneys = [0, 0, 0, 0];
+    moneys[g.winner] = st.winnerGain;
+    st.losers.forEach(function (l) { moneys[l.seat] = -l.pay; });
+    var humans = B2.lbSeats.filter(function (s) { return !s.ai; }).length;
+    BR.lbSubmit(B2.lbRoundId, {
+      ts: Date.now(), game: 'big2', type: humans >= 2 ? 'human' : 'solo',
+      difficulty: null,
+      players: B2.lbSeats.map(function (s, seat) {
+        return {
+          name: s.name, human: !s.ai, avatar: s.avatar,
+          money: moneys[seat], points: scored.points[seat], rank: scored.ranks[seat]
+        };
+      })
+    });
   }
   function afterAction() {
     refreshView(); render(); broadcast();
@@ -503,6 +533,11 @@
       if (B2.phase === 'settled' && wasPhase !== 'settled') {
         BR.sfx(B2.view.winner === B2.mySeat ? 'b2-win' : 'b2-lose');
         showSettle();
+        // 房主剛寫入排行榜，客人延遲抓最新榜檢查升階
+        if (BR.lbFetch) {
+          setTimeout(function () { BR.lbFetch(true); }, 1500);
+          setTimeout(function () { BR.lbFetch(true); }, 5000);
+        }
       }
       if (B2.phase === 'playing' && B2.view.turn === B2.mySeat &&
           B2.lastTurnSeat !== B2.mySeat) BR.sfx('turn-mine');
