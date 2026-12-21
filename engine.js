@@ -1671,6 +1671,17 @@
     var humans = Math.max(0, Math.min(4, Number(room.humans) || 0));
     var spectators = Math.max(0, Number(room.spectators) || 0);
     var playing = room.status === 'playing';
+    // 大老二房間金額（大頭/中頭/小頭）；舊廣告沒帶就用預設 50/30/20
+    var amounts = [50, 30, 20];
+    if (Array.isArray(room.amounts) && room.amounts.length === 3) {
+      amounts = room.amounts.map(function (x, i) {
+        var n = Math.round(Number(x));
+        if (!isFinite(n)) n = amounts[i];
+        return Math.max(0, Math.min(1000, n));
+      });
+      amounts[1] = Math.min(amounts[1], amounts[0]);
+      amounts[2] = Math.min(amounts[2], amounts[1]);
+    }
     return {
       roomId: String(room.roomId), game: room.game === 'big2' ? 'big2' : 'mahjong',
       seatClientIds: Array.isArray(room.seatClientIds)
@@ -1679,7 +1690,7 @@
       name: normalizeRoomName(room.name, room.hostName),
       hostName: String(room.hostName || '').trim().slice(0, 10),
       hostClientId: String(room.hostClientId),
-      humans: humans, spectators: spectators,
+      humans: humans, spectators: spectators, amounts: amounts,
       status: playing ? 'playing' : 'waiting', ts: ts
     };
   }

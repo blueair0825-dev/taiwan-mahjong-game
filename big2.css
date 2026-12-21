@@ -217,3 +217,32 @@
   .b2-hand-card{width:68px;height:100px}
   .b2-hand{height:118px}
 }
+/* 金額設定（大頭/中頭/小頭） */
+.b2-amt-title{font-size:16px;font-weight:900;color:#7a4a00;margin-top:10px}
+.b2-amt-box{display:flex;flex-direction:column;gap:7px;margin:7px 0 3px}
+.b2-amt-row{display:flex;align-items:center;gap:10px;background:#fff;border:2px solid #e3cf9a;
+  border-radius:16px;padding:6px 10px}
+.b2-amt-row .lbl{flex:1;font-size:18px;font-weight:900;color:#4a2c14;white-space:nowrap}
+.b2-amt-row .val{min-width:86px;text-align:center;font-size:21px;font-weight:900;color:#0d4d2e;white-space:nowrap}
+.b2-amt-btn{width:52px;height:46px;flex:none;border-radius:13px;font-size:26px;font-weight:900;
+  border:3px solid #b9822e;background:linear-gradient(180deg,#fff3cf,#f3d488);color:#5a3418;
+  box-shadow:0 3px 0 rgba(0,0,0,.25)}
+.b2-amt-btn:active{transform:scale(.95)}
+.b2-amt-btn:disabled{opacity:.4}
+.b2-amt-note{margin:2px 0 0;font-size:14px;font-weight:700;color:#7a5a1e;text-align:center}
+.b2-lobby-amounts{margin:-4px 0 0;text-align:center;font-size:17px;font-weight:900;color:#0d4d2e}
+.b2-amounts-chip{position:absolute;top:8px;left:8px;z-index:3;background:rgba(6,42,25,.85);
+  border:2px solid #d9a441;border-radius:999px;color:#ffe9a8;font-size:13px;font-weight:900;
+  padding:3px 11px;white-space:nowrap;pointer-events:none}
+.b2-menu-card{max-height:100%;overflow-y:auto}
+@media (orientation:landscape) and (max-height:560px){
+  .b2-amounts-chip{top:6px;left:10px;font-size:12px;padding:2px 9px}
+  .b2-amt-row{padding:4px 8px}
+  .b2-amt-btn{width:46px;height:40px;font-size:23px}
+  .b2-amt-row .val{font-size:19px;min-width:76px}
+}
+/* 金額牌兩行版（下一局金額換行，不壓對家名牌） */
+.b2-amounts-chip{max-width:190px;white-space:normal;line-height:1.35;text-align:center}
+#hall-big2 .b2-amt-row{padding:4px 10px}
+#hall-big2 .b2-amt-btn{height:42px}
+#hall-big2 .b2-amt-title{margin-top:8px}

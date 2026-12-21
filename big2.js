@@ -12,6 +12,7 @@
     hintIdx: -1, hintSig: '', statusMsg: '', statusTimer: null,
     aiTimer: null, pingTimer: null, joinTimer: null, watchdog: null,
     guestLastSeen: {}, lastHostSeen: 0, chat: [], chatUnread: 0,
+    amounts: [50, 30, 20], pendingAmounts: [50, 30, 20], draftAmounts: [50, 30, 20],
     lastTurnSeat: -1, lastSfxKey: ''
   };
   var SORT_LABEL = { size: '照大小排', combo: '組合排', suit: '照花色排' };
@@ -26,6 +27,81 @@
       ai: true, connected: true, money: 0 };
   }
   function moneyText(m) { return (m > 0 ? '+' : '') + m; }
+
+  /* ---------- 金額設定（大頭/中頭/小頭） ---------- */
+  var AMT_KEY = 'catmj-big2-amounts';
+  var AMT_LABELS = ['大頭', '中頭', '小頭'];
+  function loadAmounts() {
+    try {
+      var a = JSON.parse(localStorage.getItem(AMT_KEY) || 'null');
+      return B.sanitizeAmounts(a);
+    } catch (e) { return [50, 30, 20]; }
+  }
+  function saveAmounts(a) {
+    try { localStorage.setItem(AMT_KEY, JSON.stringify(B.sanitizeAmounts(a))); } catch (e) {}
+  }
+  function amountsText(a) {
+    a = B.sanitizeAmounts(a);
+    return '大頭' + a[0] + '・中頭' + a[1] + '・小頭' + a[2];
+  }
+  function amountsShort(a) {
+    a = B.sanitizeAmounts(a);
+    return '大' + a[0] + '・中' + a[1] + '・小' + a[2];
+  }
+  function sameAmounts(a, b) {
+    a = B.sanitizeAmounts(a); b = B.sanitizeAmounts(b);
+    return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+  }
+  /* 加減一格並自動夾順序：大頭≥中頭≥小頭，被擠到的跟著動，不讓老人家卡住 */
+  function stepAmounts(a, idx, delta) {
+    var out = B.sanitizeAmounts(a);
+    out[idx] = Math.max(0, Math.min(1000, out[idx] + delta));
+    for (var i = idx + 1; i < 3; i++) out[i] = Math.min(out[i], out[i - 1]);
+    for (var j = idx - 1; j >= 0; j--) out[j] = Math.max(out[j], out[j + 1]);
+    return out;
+  }
+  function amountsRowsHTML(a, editable) {
+    a = B.sanitizeAmounts(a);
+    return a.map(function (v, i) {
+      return '<div class="b2-amt-row"><div class="lbl">' + AMT_LABELS[i] + '付</div>' +
+        '<button class="b2-amt-btn" data-amt-idx="' + i + '" data-amt-delta="-10"' +
+        (editable && v > 0 ? '' : ' disabled') + ' aria-label="' + AMT_LABELS[i] + '減少">－</button>' +
+        '<div class="val">' + v + ' 元</div>' +
+        '<button class="b2-amt-btn" data-amt-idx="' + i + '" data-amt-delta="10"' +
+        (editable && v < 1000 ? '' : ' disabled') + ' aria-label="' + AMT_LABELS[i] + '增加">＋</button></div>';
+    }).join('');
+  }
+  function bindAmountSteppers(box, onStep) {
+    if (!box) return;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-amt-idx]'), function (btn) {
+      btn.addEventListener('click', function () {
+        if (btn.disabled) return;
+        BR.ensureAudio(); BR.sfx('click');
+        onStep(Number(btn.dataset.amtIdx), Number(btn.dataset.amtDelta));
+      });
+    });
+  }
+  function renderDraftAmounts() {
+    var box = $('hall-big2-amounts');
+    if (!box) return;
+    box.innerHTML = amountsRowsHTML(B2.draftAmounts, true);
+    bindAmountSteppers(box, function (idx, delta) {
+      B2.draftAmounts = stepAmounts(B2.draftAmounts, idx, delta);
+      saveAmounts(B2.draftAmounts);
+      renderDraftAmounts();
+    });
+  }
+  /* 房主/單人改金額：等待房間立刻生效；打到一半下一局生效並同步客人 */
+  function changeAmounts(idx, delta) {
+    if (B2.mode === 'guest') return;
+    B2.pendingAmounts = stepAmounts(B2.pendingAmounts, idx, delta);
+    B2.draftAmounts = B2.pendingAmounts.slice();
+    saveAmounts(B2.pendingAmounts);
+    if (B2.phase === 'lobby') B2.amounts = B2.pendingAmounts.slice();
+    refreshView(); render(); broadcast(); refreshMenu();
+    if (B2.phase !== 'lobby')
+      setStatus('金額改好了，下一局生效：' + amountsText(B2.pendingAmounts));
+  }
 
   /* ---------- 牌面 HTML ---------- */
   function cardHTML(id, cls) {
@@ -52,6 +128,7 @@
     });
     return {
       phase: B2.phase, round: B2.round, roomName: B2.roomName, mySeat: seatIdx,
+      amounts: B2.amounts.slice(), pendingAmounts: B2.pendingAmounts.slice(),
       seats: seats,
       hand: g ? g.hands[seatIdx].slice() : [],
       turn: g ? g.turn : -1, leader: g ? g.leader : -1,
@@ -86,6 +163,7 @@
       name: B2.roomName, hostName: BR.currentName('家人'),
       hostClientId: BR.state.clientId, humans: humans, spectators: 0,
       status: B2.phase === 'lobby' ? 'waiting' : 'playing',
+      amounts: B2.pendingAmounts.slice(),
       seatClientIds: B2.seats.map(function (s) { return s && !s.ai ? s.clientId : ''; }),
       ts: Date.now()
     }, 0);
@@ -97,6 +175,7 @@
       hostName: BR.currentName('家人'), hostClientId: BR.state.clientId,
       humans: humans, spectators: 0,
       status: B2.phase === 'lobby' ? 'waiting' : 'playing',
+      amounts: B2.pendingAmounts.slice(),
       seatClientIds: B2.seats.map(function (s) { return s && !s.ai ? s.clientId : ''; }),
       ts: Date.now() };
   }
@@ -114,6 +193,7 @@
   }
   function startRound() {
     fillAI();
+    B2.amounts = B.sanitizeAmounts(B2.pendingAmounts);
     B2.round++;
     B2.game = B.createGame(B.deal());
     B2.phase = 'playing'; B2.settle = null;
@@ -125,9 +205,9 @@
   }
   function finishRound() {
     var g = B2.game;
-    var st = B.settle(g.hands, g.winner);
+    var st = B.settle(g.hands, g.winner, B2.amounts);
     B2.settle = {
-      winner: g.winner, winnerGain: st.winnerGain,
+      winner: g.winner, winnerGain: st.winnerGain, amounts: st.amounts,
       losers: st.losers.map(function (l) {
         return { seat: l.seat, cards: l.cards, count: l.count, score: l.score,
           reasons: l.reasons, tier: l.tier, pay: l.pay };
@@ -196,6 +276,8 @@
     BR.ensureAudio(); BR.sfx('click');
     var m = me();
     B2.mode = 'single'; B2.token = null; B2.roomName = '單人遊玩'; B2.mySeat = 0;
+    B2.pendingAmounts = loadAmounts(); B2.amounts = B2.pendingAmounts.slice();
+    B2.draftAmounts = B2.pendingAmounts.slice();
     B2.seats = [{ clientId: m.clientId, name: m.name, avatar: m.avatar, ai: false, connected: true, money: 0 },
       null, null, null];
     B2.round = 0; B2.chat = []; B2.chatUnread = 0;
@@ -203,13 +285,17 @@
     startRound();
     BR.publishHallPresence();
   }
-  function createRoom(roomName) {
+  function createRoom(roomName, amounts) {
     BR.ensureAudio(); BR.sfx('click');
     var m = me();
     B2.mode = 'host'; B2.token = BR.randomToken();
     B2.roomName = roomName || (m.name + '的房間'); B2.mySeat = 0;
     B2.seats = [{ clientId: m.clientId, name: m.name, avatar: m.avatar, ai: false, connected: true, money: 0 },
       null, null, null];
+    B2.pendingAmounts = B.sanitizeAmounts(amounts || B2.draftAmounts);
+    B2.amounts = B2.pendingAmounts.slice();
+    B2.draftAmounts = B2.pendingAmounts.slice();
+    saveAmounts(B2.pendingAmounts);
     B2.phase = 'lobby'; B2.game = null; B2.round = 0; B2.settle = null;
     B2.chat = []; B2.chatUnread = 0; B2.guestLastSeen = {};
     BR.state.token = B2.token; BR.state.roomName = B2.roomName;
@@ -225,6 +311,8 @@
   function joinRoom(room) {
     BR.ensureAudio(); BR.sfx('click');
     B2.mode = 'guest'; B2.token = room.roomId; B2.roomName = room.name || '大老二房間';
+    B2.amounts = B.sanitizeAmounts(room.amounts);
+    B2.pendingAmounts = B2.amounts.slice();
     B2.mySeat = -1; B2.phase = 'lobby'; B2.game = null; B2.view = null;
     B2.chat = []; B2.chatUnread = 0; B2.lastHostSeen = Date.now();
     BR.state.token = B2.token; BR.state.roomName = B2.roomName;
@@ -373,6 +461,10 @@
     if (msg.type === 'b2-view' && msg.view) {
       var wasPhase = B2.phase;
       B2.view = msg.view;
+      var newAmounts = B.sanitizeAmounts(msg.view.amounts);
+      var newPending = B.sanitizeAmounts(msg.view.pendingAmounts || msg.view.amounts);
+      var pendingChanged = !sameAmounts(newPending, B2.pendingAmounts);
+      B2.amounts = newAmounts; B2.pendingAmounts = newPending;
       B2.mySeat = msg.view.mySeat;
       B2.phase = msg.view.phase;
       B2.round = msg.view.round;
@@ -382,6 +474,8 @@
         if (msg.view.hand.indexOf(Number(id)) < 0) delete B2.selected[id];
       });
       render();
+      if (pendingChanged && B2.phase !== 'lobby')
+        setStatus('房主改了金額，下一局生效：' + amountsText(B2.pendingAmounts));
       if (B2.phase === 'settled' && wasPhase !== 'settled') {
         BR.sfx(B2.view.winner === B2.mySeat ? 'hu' : 'pong');
         showSettle();
@@ -473,6 +567,14 @@
     var v = B2.view;
     $('b2-round').textContent = B2.mode === 'single' ? '單人遊玩' :
       (B2.roomName || '大老二房間') + (B2.round ? '・第' + B2.round + '局' : '');
+    var chip = $('b2-amounts-chip');
+    if (chip) {
+      var cur = v && v.amounts ? v.amounts : B2.amounts;
+      var pend = v && v.pendingAmounts ? v.pendingAmounts : B2.pendingAmounts;
+      chip.textContent = amountsShort(cur) +
+        (!sameAmounts(cur, pend) ? '（下一局 ' + amountsShort(pend) + '）' : '');
+      chip.title = amountsText(cur);
+    }
     var inLobby = !v || v.phase === 'lobby';
     $('b2-lobby').classList.toggle('hidden', !inLobby);
     $('b2-game').classList.toggle('hidden', inLobby);
@@ -564,6 +666,7 @@
   function renderLobby() {
     var title = $('b2-lobby-title'), list = $('b2-lobby-seats'), note = $('b2-lobby-note');
     title.textContent = B2.roomName || '大老二房間';
+    $('b2-lobby-amounts').textContent = '輸家付：' + amountsText(B2.pendingAmounts);
     var seats;
     if (B2.mode === 'host') {
       var aiIdx = 0;
@@ -638,7 +741,9 @@
           return cardHTML(id, 'b2-mini');
         }).join('') + '</div></div>');
     });
-    $('b2-settle-list').innerHTML = rows.join('');
+    $('b2-settle-list').innerHTML =
+      '<div class="b2-amt-note">這一局金額：' + amountsText(st.amounts || B2.amounts) + '</div>' +
+      rows.join('');
     var canNext = B2.mode !== 'guest';
     $('b2-btn-next').classList.toggle('hidden', !canNext);
     $('b2-settle-note').textContent = canNext ? '' : '等房主按「再來一局」';
@@ -723,6 +828,18 @@
     }
   }
   function refreshMenu() {
+    var editable = B2.mode !== 'guest';
+    var box = $('b2-menu-amounts');
+    if (box) {
+      box.innerHTML = amountsRowsHTML(B2.pendingAmounts, editable);
+      bindAmountSteppers(box, changeAmounts);
+    }
+    $('b2-menu-amt-title').textContent = editable
+      ? '金額設定（大頭／中頭／小頭）' : '這一間的金額（房主設定）';
+    $('b2-menu-amt-note').textContent = !editable
+      ? '客人不能改金額，照房主設定的算'
+      : (B2.phase === 'lobby' ? '改完立刻生效，全房照這個算'
+        : '現在改，下一局生效（這一局照 ' + amountsText(B2.amounts) + ' 算）');
     $('b2-menu-music').textContent = '音樂：' + (BR.state.musicOn ? '開' : '關');
     $('b2-menu-sfx').textContent = '音效：' + (BR.state.sfxOn ? '開' : '關');
   }
@@ -749,7 +866,8 @@
       return '<div class="hall-room"><div class="hall-room-main">' +
         '<div class="hall-room-name">' + esc(r.name) + '</div>' +
         '<div class="hall-room-sub">房主 ' + esc(r.hostName) + '・' + r.humans + ' 人' +
-        (playing ? '・遊戲中' : '・等家人加入') + '</div></div>' +
+        (playing ? '・遊戲中' : '・等家人加入') + '</div>' +
+        '<div class="hall-room-sub">' + amountsText(r.amounts) + '</div></div>' +
         '<button class="btn btn-mint hall-join-btn" data-b2-room="' + esc(r.roomId) + '"' +
         disabled + '>' + action + '</button></div>';
     }).join('');
@@ -779,6 +897,7 @@
       { clientId: 'ai3', name: '弟弟', avatar: 'brother', ai: true, connected: true, money: -20 }
     ];
     B2.chat = []; B2.selected = {}; B2.sortMode = 'size';
+    B2.amounts = [50, 30, 20]; B2.pendingAmounts = [50, 30, 20];
     if (kind === 'big2-open') {
       var my = [C(3,0),C(4,1),C(5,2),C(6,3),C(7,1),C(8,0),C(9,2),C(10,3),C(11,0),C(12,1),C(13,2),C(14,3),C(15,2)];
       var used = {}; my.forEach(function (id) { used[id] = 1; });
@@ -798,7 +917,7 @@
       ];
       B2.phase = 'settled';
       var st = B.settle(B2.game.hands, 0);
-      B2.settle = { winner: 0, winnerGain: st.winnerGain, losers: st.losers };
+      B2.settle = { winner: 0, winnerGain: st.winnerGain, amounts: st.amounts, losers: st.losers };
     } else { // big2-mid / big2-history
       var myHand = [C(4,1),C(5,3),C(6,2),C(8,1),C(10,1),C(10,3),C(11,2),C(13,1),C(14,1),C(15,3)];
       var used2 = {}; myHand.forEach(function (id) { used2[id] = 1; });
@@ -829,12 +948,16 @@
   function init() {
     BR = window.__big2Bridge;
     if (!BR) return;
+    B2.draftAmounts = loadAmounts();
+    B2.amounts = B2.draftAmounts.slice();
+    B2.pendingAmounts = B2.draftAmounts.slice();
+    renderDraftAmounts();
     $('btn-hall-big2-single').addEventListener('click', startSingle);
     $('btn-hall-big2-create').addEventListener('click', function () {
       var input = $('hall-big2-room-name');
       var name = BR.MJ.normalizeRoomName(input.value, BR.currentName('家人'));
       input.value = name;
-      createRoom(name);
+      createRoom(name, B2.draftAmounts);
     });
     $('hall-big2-room-name').addEventListener('input', function () { this.dataset.edited = '1'; });
     $('b2-btn-start').addEventListener('click', function () {

@@ -291,7 +291,21 @@
   }
   var TIER_AMOUNTS = [50, 30, 20];
   var TIER_LABELS = ['大頭', '中頭', '小頭'];
-  function settle(hands, winner) {
+  /* 金額設定清理：網路/存檔來的資料都先過這裡。
+     非陣列或長度不對用預設；每格取整、夾 0..1000，並強制大頭≥中頭≥小頭。 */
+  function sanitizeAmounts(a) {
+    if (!Array.isArray(a) || a.length !== 3) return TIER_AMOUNTS.slice();
+    var out = a.map(function (x, i) {
+      var n = Math.round(Number(x));
+      if (!isFinite(n)) n = TIER_AMOUNTS[i];
+      return Math.max(0, Math.min(1000, n));
+    });
+    out[1] = Math.min(out[1], out[0]);
+    out[2] = Math.min(out[2], out[1]);
+    return out;
+  }
+  function settle(hands, winner, amounts) {
+    var tierAmounts = sanitizeAmounts(amounts);
     var losers = [0, 1, 2, 3].filter(function (s) { return s !== winner; })
       .map(function (seat) {
         var sc = scoreHand(hands[seat]);
@@ -304,7 +318,7 @@
       var j = i;
       while (j + 1 < losers.length && losers[j + 1].score === losers[i].score) j++;
       var total = 0, labels = [];
-      for (var k = i; k <= j; k++) { total += TIER_AMOUNTS[k]; labels.push(TIER_LABELS[k]); }
+      for (var k = i; k <= j; k++) { total += tierAmounts[k]; labels.push(TIER_LABELS[k]); }
       var each = Math.floor(total / (j - i + 1)); // 三人同分 100/3 -> 33
       for (var m = i; m <= j; m++) {
         losers[m].pay = each;
@@ -315,7 +329,8 @@
     var gain = losers.reduce(function (sum, l) { return sum + l.pay; }, 0);
     var bySeat = {};
     losers.forEach(function (l) { bySeat[l.seat] = l; });
-    return { winner: winner, losers: losers, bySeat: bySeat, winnerGain: gain };
+    return { winner: winner, losers: losers, bySeat: bySeat, winnerGain: gain,
+      amounts: tierAmounts };
   }
 
   /* ---------- AI ---------- */
@@ -382,7 +397,8 @@
     beats: beats, legalPlays: legalPlays, hintOptions: hintOptions,
     validateSelection: validateSelection, createGame: createGame,
     applyPlay: applyPlay, applyPass: applyPass,
-    scoreHand: scoreHand, settle: settle, aiChoose: aiChoose,
+    scoreHand: scoreHand, settle: settle, sanitizeAmounts: sanitizeAmounts,
+    TIER_AMOUNTS: TIER_AMOUNTS, aiChoose: aiChoose,
     sortHand: sortHand
   };
 });
