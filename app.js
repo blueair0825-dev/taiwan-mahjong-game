@@ -238,6 +238,70 @@
     if (prefix === 'lobby-' && state.mode === 'host') broadcastLobby();
   }
 
+  /* ---------------- 比賽長度（一風/一圈）與電腦難度 ----------------
+     一風 = 東圈四局、一圈 = 東南西北十六局；電腦簡單/普通（預設）/厲害。
+     單人開局前在面板選；連線房主在等待房間選、同步給客人與大廳房間卡，
+     開局後不能改（再來一場沿用）。選過記在自己手機，下次預選。 */
+  state.matchRounds = MJ.normalizeRoundsTotal(localStorage.getItem('catmj-match-rounds'));
+  state.aiLevel = MJ.normalizeAiLevel(localStorage.getItem('catmj-ai-level'));
+  state.roomRounds = state.matchRounds; // 本房間設定（房主決定，客人看同步值）
+  state.roomAiLevel = state.aiLevel;
+  function matchSettingsText(rounds, aiLevel) {
+    return '打' + MJ.roundsTotalLabel(rounds) + '・電腦' + MJ.aiLevelLabel(aiLevel);
+  }
+  function saveMatchSettings() {
+    try {
+      localStorage.setItem('catmj-match-rounds', String(state.matchRounds));
+      localStorage.setItem('catmj-ai-level', state.aiLevel);
+    } catch (e) {}
+    var sel = $('match-length');
+    if (sel) sel.value = String(state.matchRounds);
+  }
+  function updateMatchSettingsUI() {
+    var summary = $('lobby-match-summary');
+    if (summary) summary.textContent = matchSettingsText(state.roomRounds, state.roomAiLevel) +
+      (state.mode === 'guest' ? '（房主設定）' : '');
+    var hostBox = $('lobby-match-host');
+    if (hostBox) hostBox.classList.toggle('hidden', state.mode !== 'host');
+    Array.prototype.forEach.call(document.querySelectorAll('.match-rounds-btn'), function (b) {
+      b.classList.toggle('selected', Number(b.dataset.rounds) === state.roomRounds);
+      b.setAttribute('aria-pressed', Number(b.dataset.rounds) === state.roomRounds ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.match-ai-btn'), function (b) {
+      b.classList.toggle('selected', b.dataset.ai === state.roomAiLevel);
+      b.setAttribute('aria-pressed', b.dataset.ai === state.roomAiLevel ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.single-rounds-btn'), function (b) {
+      b.classList.toggle('selected', Number(b.dataset.rounds) === state.matchRounds);
+      b.setAttribute('aria-pressed', Number(b.dataset.rounds) === state.matchRounds ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.single-ai-btn'), function (b) {
+      b.classList.toggle('selected', b.dataset.ai === state.aiLevel);
+      b.setAttribute('aria-pressed', b.dataset.ai === state.aiLevel ? 'true' : 'false');
+    });
+  }
+  function applyRoomMatchSettings(rounds, aiLevel) {
+    state.roomRounds = MJ.normalizeRoundsTotal(rounds);
+    state.roomAiLevel = MJ.normalizeAiLevel(aiLevel);
+    updateMatchSettingsUI();
+  }
+  function setRoomMatchSettings(rounds, aiLevel) { // 房主在等待房間選
+    if (state.mode !== 'host') return;
+    state.matchRounds = MJ.normalizeRoundsTotal(rounds);
+    state.aiLevel = MJ.normalizeAiLevel(aiLevel);
+    saveMatchSettings();
+    applyRoomMatchSettings(state.matchRounds, state.aiLevel);
+    broadcastLobby(); // 內含大廳房間廣告更新
+    toast(matchSettingsText(state.roomRounds, state.roomAiLevel));
+  }
+  function openSingleSetup() {
+    updateMatchSettingsUI();
+    $('single-setup-overlay').classList.remove('hidden');
+  }
+  function closeSingleSetup() {
+    $('single-setup-overlay').classList.add('hidden');
+  }
+
   /* ---------------- 語音模式：房主選音質/平衡/速度，同步全房 ----------------
      音質優先：瀏覽器預設參數，無雜音但緩衝大、延遲較高。
      平衡（預設）：音質不壓，播放緩衝壓到約 120ms，延遲明顯變小。
@@ -2757,7 +2821,8 @@
     showScreen('game');
     var roundLabel = v.roundLabel || (MJ.WINDS[v.prevailingWind] + '風東');
     $('round-info').textContent = roundLabel +
-      (v.dealerStreak ? '・連莊 ' + v.dealerStreak : '');
+      (v.dealerStreak ? '・連莊 ' + v.dealerStreak : '') +
+      '・' + matchSettingsText(v.roundsTotal, v.aiLevel);
     $('pw-char').textContent = roundLabel;
     $('remain').textContent = '剩 ' + v.wallRemaining + ' 張';
     // 中央只放「誰莊」，連莊數在名牌紅徽章與上方標籤顯示，避免圓框切字
@@ -3652,7 +3717,7 @@
     seatOverlay.forEach(function (o) { o.callout = null; o.chat = null; clearTimeout(o.timer); });
   }
   // playersByIdentity: 以身分編號為索引（0=自己/房主）；connectedByIdentity 可省略
-  function beginMatch(playersByIdentity, roundsTotal, connectedByIdentity, money) {
+  function beginMatch(playersByIdentity, roundsTotal, connectedByIdentity, money, aiLevel) {
     state.huTest = false; state.spectatorTest = false; state.layoutTest = false; // 正式比賽不是測試局
     state.matchId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     state.matchHuCounts = [0, 0, 0, 0]; state.lastSettlementKey = null;
@@ -3667,8 +3732,10 @@
     state.roomMoney = moneySettings.ok
       ? { base: moneySettings.base, perTai: moneySettings.perTai, startScore: moneySettings.startScore }
       : defaultMoney();
+    state.roomRounds = MJ.normalizeRoundsTotal(roundsTotal);
+    state.roomAiLevel = MJ.normalizeAiLevel(aiLevel);
     state.game = new MJ.Game({
-      players: plan.players, roundsTotal: roundsTotal,
+      players: plan.players, roundsTotal: state.roomRounds, aiLevel: state.roomAiLevel,
       startDealer: plan.dice.dealer, dice: plan.dice, money: state.roomMoney
     });
     if (connectedByIdentity) {
@@ -3934,7 +4001,7 @@
       connectedByIdentity[identity] = p.connected;
     });
     resetAnnouncer();
-    beginMatch(playersByIdentity, old.roundsTotal, connectedByIdentity, old.money);
+    beginMatch(playersByIdentity, old.roundsTotal, connectedByIdentity, old.money, old.aiLevel);
   }
   function startSingle() {
     var money = readMoneySettings('', true);
@@ -3954,7 +4021,7 @@
     beginMatch(
       [{ name: name, isAI: false, avatar: state.avatarId }].concat(
         AI_NAMES.map(function (n, i) { return { name: n, isAI: true, avatar: AI_AVATARS[i] }; })),
-      Number($('match-length').value), null, state.roomMoney);
+      state.matchRounds, null, state.roomMoney, state.aiLevel);
     toast('座位打亂了，先擲骰決定莊家');
   }
   /* 胡牌測試：自己＋3 AI，自己做莊、門前中發白大三元聽東風，
@@ -4257,6 +4324,7 @@
       humans: state.lobbySeats.filter(function (x) { return !!x; }).length,
       spectators: state.spectators.length,
       status: (state.game || state.dicePending || state.inMatch) ? 'playing' : 'waiting',
+      roundsTotal: state.roomRounds, aiLevel: state.roomAiLevel,
       ts: Date.now()
     }, 0);
   }
@@ -4363,7 +4431,7 @@
     var sig = list.map(function (x) {
       return [x.clientId, x.name, x.avatar, x.voiceOn, x.speaking].join(':');
     }).join(',') + '|' + rooms.map(function (r) {
-      return [r.roomId, r.game, r.name, r.humans, r.spectators, r.status, (r.seatClientIds || []).join('/')].join(':');
+      return [r.roomId, r.game, r.name, r.humans, r.spectators, r.status, r.roundsTotal, r.aiLevel, (r.seatClientIds || []).join('/')].join(':');
     }).join(',') + '|' + state.nickname + '|' + state.mode + '|' + state.token + '|' + state.roomName + '|' + state.voice.on + '|' + state.voice.speakingSelf + '|' + state.hallView;
     if (sig === state.hallRenderSig) { updateVoiceUI(); return; }
     state.hallRenderSig = sig;
@@ -4376,6 +4444,7 @@
         hostClientId: state.clientId,
         humans: state.lobbySeats.filter(function (x) { return !!x; }).length,
         spectators: state.spectators.length,
+        roundsTotal: state.roomRounds, aiLevel: state.roomAiLevel,
         status: (state.game || state.inMatch) ? 'playing' : 'waiting', ts: now });
     }
     rooms = mjRooms;
@@ -4404,6 +4473,7 @@
         var act = MJ.hallRoomJoinAction(r, state.clientId);
         var playing = r.status === 'playing';
         var meta = r.humans + '/4 人・' + (playing ? '遊戲中' + (r.humans < 4 ? '・電腦 ' + (4 - r.humans) + ' 位可接管' : '') : '等待開始') +
+          '・' + matchSettingsText(r.roundsTotal, r.aiLevel) +
           (r.spectators ? '・觀戰 ' + r.spectators + ' 人' : '');
         var btn = act === 'mine'
           ? '<button class="btn btn-cream" disabled>你的房間</button>'
@@ -4748,6 +4818,7 @@
     saveNickname(name); syncNameInputs(name);
     state.roomName = MJ.normalizeRoomName(opts.roomName, name);
     state.mode = 'host'; state.mySeat = 0; state.inMatch = false; state.game = null; state.view = null;
+    state.roomRounds = state.matchRounds; state.roomAiLevel = state.aiLevel;
     state.spectator = false; state.spectatorTest = false; state.spectators = []; state.watchIdentity = 0; state.layoutTest = false;
     state.annGate = null; state.clientAnnGate = null; state.hostDiscardPauseMs = null; refreshDiscardPause(); state.pendingFirstHand = false;
     state.pendingNextHand = false; state.pendingRematch = false;
@@ -4811,6 +4882,7 @@
     });
     updateLobbyMoneyUI();
     updateLobbyVoiceUI();
+    updateMatchSettingsUI();
     renderSpectatorList();
     updateSwitchRoleUI();
   }
@@ -4875,7 +4947,7 @@
   }
   function lobbyPayload() {
     return {
-      type: 'lobby', roomCode: state.roomCode, roomName: state.roomName, money: state.roomMoney, voiceQuality: state.roomVoiceQuality, discardPauseMs: state.discardPauseMs,
+      type: 'lobby', roomCode: state.roomCode, roomName: state.roomName, money: state.roomMoney, voiceQuality: state.roomVoiceQuality, discardPauseMs: state.discardPauseMs, roundsTotal: state.roomRounds, aiLevel: state.roomAiLevel,
       seats: state.lobbySeats.map(function (s, i) {
         return s ? { name: s.name, avatar: s.avatar, connected: s.connected, isHost: i === 0, clientId: s.clientId }
                  : { name: AI_NAMES[i - 1] || 'AI', avatar: AI_AVATARS[i - 1], ai: true };
@@ -5248,7 +5320,7 @@
     });
     var connectedByIdentity = state.lobbySeats.map(function (s) { return s ? s.connected : true; });
     resetAnnouncer();
-    beginMatch(playersByIdentity, Number($('match-length').value), connectedByIdentity, state.roomMoney);
+    beginMatch(playersByIdentity, state.roomRounds, connectedByIdentity, state.roomMoney, state.roomAiLevel);
     publishHallRoomAd(); publishHallPresence();
     toast('座位打亂了，先擲骰決定莊家');
   }
@@ -5343,6 +5415,7 @@
     $('host-tools').classList.add('hidden');
     $('lobby-money-host').classList.add('hidden');
     $('lobby-voice-host').classList.add('hidden');
+    $('lobby-match-host').classList.add('hidden');
     updateLobbyVoiceUI();
     $('guest-wait-note').classList.remove('hidden');
     $('guest-wait-note').textContent = state.spectator
@@ -5440,6 +5513,7 @@
       if (msg.roomName) { state.roomName = msg.roomName; if (!state.inMatch) $('lobby-title').textContent = msg.roomName; }
       if (msg.money) applyRoomMoney(msg.money);
       if (msg.voiceQuality) applyRoomVoiceQuality(msg.voiceQuality);
+      applyRoomMatchSettings(msg.roundsTotal, msg.aiLevel); // 舊版房主沒帶就預設一風/普通
       if (msg.discardPauseMs != null) {
         state.hostDiscardPauseMs = MJ.normalizeDiscardPauseMs(msg.discardPauseMs);
         refreshDiscardPause();
@@ -6956,7 +7030,7 @@
     $('btn-hall-single').addEventListener('click', function () {
       ensureAudio(); sfx('click'); cancelJoinSearch();
       syncNameInputs(state.nickname || currentName('主人'));
-      startSingle();
+      openSingleSetup();
     });
     $('btn-hall-code').addEventListener('click', function () {
       ensureAudio(); sfx('click'); showScreen('home');
@@ -7026,7 +7100,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { closeAvatarPicker(); closeRecords(); closeLeaderboard(); closeKickConfirm(); closeTestMenu(); }
     });
-    $('btn-single').addEventListener('click', function () { cancelJoinSearch(); startSingle(); });
+    $('btn-single').addEventListener('click', function () { cancelJoinSearch(); openSingleSetup(); });
     $('btn-test-menu').addEventListener('click', function () { cancelJoinSearch(); openTestMenu(); });
     $('btn-test-hu').addEventListener('click', function () { closeTestMenu(); startHuTest(); });
     $('btn-test-spectator').addEventListener('click', function () { startSpectatorTest(); });
@@ -7091,6 +7165,52 @@
       else { $('invite-link').select(); document.execCommand('copy'); toast('連結複製好了'); }
     });
     $('btn-start-match').addEventListener('click', hostStartMatch);
+    // 單人面板：一風/一圈＋電腦難度，選好按開始；選過記住
+    Array.prototype.forEach.call(document.querySelectorAll('.single-rounds-btn'), function (b) {
+      b.addEventListener('click', function () {
+        ensureAudio(); sfx('click');
+        state.matchRounds = MJ.normalizeRoundsTotal(b.dataset.rounds);
+        saveMatchSettings(); updateMatchSettingsUI();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.single-ai-btn'), function (b) {
+      b.addEventListener('click', function () {
+        ensureAudio(); sfx('click');
+        state.aiLevel = MJ.normalizeAiLevel(b.dataset.ai);
+        saveMatchSettings(); updateMatchSettingsUI();
+      });
+    });
+    $('btn-single-start').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); closeSingleSetup(); startSingle();
+    });
+    $('btn-single-cancel').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); closeSingleSetup();
+    });
+    $('single-setup-overlay').addEventListener('click', function (e) {
+      if (e.target === $('single-setup-overlay')) closeSingleSetup();
+    });
+    // 等待房間房主設定：一風/一圈＋電腦難度，同步客人與大廳房間卡
+    Array.prototype.forEach.call(document.querySelectorAll('.match-rounds-btn'), function (b) {
+      b.addEventListener('click', function () {
+        ensureAudio(); sfx('click');
+        setRoomMatchSettings(Number(b.dataset.rounds), state.roomAiLevel);
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.match-ai-btn'), function (b) {
+      b.addEventListener('click', function () {
+        ensureAudio(); sfx('click');
+        setRoomMatchSettings(state.roomRounds, b.dataset.ai);
+      });
+    });
+    var matchLengthSel = $('match-length');
+    if (matchLengthSel) {
+      matchLengthSel.value = String(state.matchRounds);
+      matchLengthSel.addEventListener('change', function () {
+        state.matchRounds = MJ.normalizeRoundsTotal(matchLengthSel.value);
+        saveMatchSettings(); updateMatchSettingsUI();
+      });
+    }
+    updateMatchSettingsUI();
     $('btn-kick-confirm').addEventListener('click', function () { ensureAudio(); confirmKick(); });
     $('btn-kick-cancel').addEventListener('click', function () { ensureAudio(); sfx('click'); closeKickConfirm(); });
     $('kick-overlay').addEventListener('click', function (e) {
@@ -7399,7 +7519,7 @@
         'demo-dad': { clientId: 'demo-dad', name: '爸爸', avatar: 'uncle', status: 'hall', voiceOn: true, speaking: false, ts: nowD }
       };
       state.hallRooms = {
-        'demo-room-1': { roomId: 'demo-room-1', roomCode: '1234', name: '老婆的房間', hostName: '老婆', hostClientId: 'demo-wife', humans: 3, spectators: 1, status: 'waiting', ts: nowD },
+        'demo-room-1': { roomId: 'demo-room-1', roomCode: '1234', name: '老婆的房間', hostName: '老婆', hostClientId: 'demo-wife', humans: 3, spectators: 1, status: 'waiting', roundsTotal: 4, aiLevel: 'hard', ts: nowD },
         'demo-room-2': { roomId: 'demo-room-2', roomCode: '5678', name: '媽媽的房間', hostName: '媽媽', hostClientId: 'demo-mom', humans: 4, spectators: 0, status: 'playing', ts: nowD - 1000 },
         'demo-room-3': { roomId: 'demo-room-3', roomCode: '9012', name: '阿純的房間', hostName: '阿純', hostClientId: 'demo-pure', humans: 2, spectators: 0, status: 'waiting', ts: nowD - 2000 },
         'demo-room-4': { roomId: 'demo-room-4', roomCode: '3456', name: '爸爸的房間', hostName: '爸爸', hostClientId: 'demo-dad', humans: 1, spectators: 0, status: 'playing', ts: nowD - 3000 },
@@ -7434,8 +7554,15 @@
       $('leaderboard-overlay').classList.remove('hidden');
       window.__demoReady = true; return;
     }
+    if (demo === 'singlesetup') {
+      state.nickname = '主人'; state.avatarId = 'handsome'; syncNameInputs('主人');
+      state.hallJoined = true; state.hallView = 'mahjong';
+      showScreen('hall'); renderHall(); openSingleSetup();
+      window.__demoReady = true; return;
+    }
     if (demo === 'lobbyvq') {
       state.mode = 'host'; state.mySeat = 0; state.roomCode = '8888';
+      state.roomRounds = 4; state.roomAiLevel = 'hard';
       state.lobbySeats = [
         { clientId: state.clientId, name: '主人', avatar: 'handsome', connected: true },
         { clientId: 'demo-wife', name: '老婆', avatar: 'beauty', connected: true },

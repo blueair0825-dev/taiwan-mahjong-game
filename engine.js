@@ -467,6 +467,18 @@
     if (!m.ok) m = normalizeMoneySettings(null);
     return m.base + m.perTai * totalTai;
   }
+  // 比賽長度：一風 = 只打東圈（roundsTotal 1），一圈 = 東南西北四圈（4）。
+  // 舊版房主/舊廣告沒帶這個值時預設一風。
+  function normalizeRoundsTotal(v) { return Number(v) === 4 ? 4 : 1; }
+  function roundsTotalLabel(v) { return normalizeRoundsTotal(v) === 4 ? '一圈' : '一風'; }
+  // 電腦難度：easy 簡單 / normal 普通（預設）/ hard 厲害；不認得的值一律普通。
+  function normalizeAiLevel(v) {
+    return (v === 'easy' || v === 'hard') ? v : 'normal';
+  }
+  function aiLevelLabel(v) {
+    var lv = normalizeAiLevel(v);
+    return lv === 'easy' ? '簡單' : lv === 'hard' ? '厲害' : '普通';
+  }
 
   /* ---------- 4 碼房號 ----------
      房主開房時把「房號 -> 房間密鑰 token」以 MQTT retained 訊息發布，
@@ -919,7 +931,10 @@
     this.money = money.ok ? { base: money.base, perTai: money.perTai, startScore: START_SCORE }
                           : { base: BASE, perTai: PER_TAI, startScore: START_SCORE };
     this.rng = opts.rng || Math.random;
-    this.roundsTotal = opts.roundsTotal || 1;
+    this.roundsTotal = normalizeRoundsTotal(opts.roundsTotal);
+    // 電腦難度：easy 簡單（舊版只攻不守）/ normal 普通（預設）/ hard 厲害。
+    // AI 座位與代打共用；個別座位可用 players[i].aiLevel 覆寫（模擬對照用）。
+    this.aiLevel = normalizeAiLevel(opts.aiLevel);
     this.players = [];
     for (var i = 0; i < 4; i++) {
       var p = (opts.players || [])[i] || {};
@@ -928,6 +943,7 @@
         avatar: normalizeAvatarId(p.avatar, defaultAvatarForName(p.name)),
         // 代打（託管）：真人暫時離開時由電腦代打，isAI 維持 false（身分不變）
         autoplay: !!p.autoplay,
+        aiLevel: p.aiLevel ? normalizeAiLevel(p.aiLevel) : null,
         hand: [], melds: [], flowers: [], discards: [],
         score: this.money.startScore, connected: true
       });
@@ -1412,8 +1428,20 @@
     return 'next';
   };
 
-  /* ---------- AI ---------- */
-  function aiChooseDiscard(game, seat) {
+  /* ---------- AI ----------
+     三段難度（Game.aiLevel，個別座位可覆寫）：
+     - easy 簡單：舊版邏輯，只看向聽與進張，不防守（給家人練手）。
+     - normal 普通：進攻同上再加台數價值、聽牌品質與基本防守。
+     - hard 厲害：完整攻守——危險牌判斷（現物/筋/壁/字牌）、後期棄和、
+       混一色/碰碰胡/三元風刻價值、吃碰槓取捨、搶槓風險。
+     所有判斷只用自己的手牌＋公開資訊（棄牌、門前牌、花牌、剩餘牌牆），
+     絕不偷看別人的暗手牌。 */
+  function aiLevelFor(game, seat) {
+    var p = game.players[seat];
+    return normalizeAiLevel((p && p.aiLevel) || game.aiLevel);
+  }
+  // 舊版出牌（簡單）：向聽最優先，其次進張，孤張字牌先打。
+  function aiChooseDiscardEasy(game, seat) {
     var p = game.players[seat], visible = game.visibleCounts();
     var uniq = Array.from(new Set(p.hand));
     var evaluated = uniq.map(function (t) {
@@ -1424,7 +1452,7 @@
     var best = null, bestScore = -1e9;
     evaluated.forEach(function (e) {
       var t = e.tile;
-      var uk = e.sh <= minSh + 0 ? ukeire(e.rest, p.melds.length, visible) : { kinds: 0, count: 0 };
+      var uk = e.sh <= minSh ? ukeire(e.rest, p.melds.length, visible) : { kinds: 0, count: 0 };
       var score = -e.sh * 1000 + uk.count * 4 + uk.kinds * 6;
       var c = countsOf(p.hand);
       if (isHonor(t) && c[t] === 1) score += 14;
@@ -1432,8 +1460,204 @@
       if ((t === 27 + game.seatWind(seat) || t === 27 + game.prevailingWind) && c[t] >= 2) score -= 18;
       if (isTerminalOrHonor(t) && c[t] === 1) score += 5;
       if (visible[t] >= 2) score += 4;
-      score += game.rng() * 3;
+      score += game.rng() * 6; // 簡單版隨機多一點，比較像新手
       if (score > bestScore) { bestScore = score; best = t; }
+    });
+    return best;
+  }
+  // 手牌（打掉一張後）＋門前牌的台數潛力：三元/風刻、混一色、碰碰胡。
+  function aiValuePotential(game, seat, handTiles, melds) {
+    var c = countsOf(handTiles), score = 0;
+    var seatWindTile = 27 + game.seatWind(seat), prevWindTile = 27 + game.prevailingWind;
+    for (var t = 27; t < 34; t++) {
+      var meldTriplet = melds.some(function (m) {
+        return m.type !== 'chi' && m.tiles[0] === t;
+      });
+      if (meldTriplet) score += t >= 31 ? 34 : (t === seatWindTile || t === prevWindTile) ? 26 : 4;
+      else if (c[t] >= 3) score += t >= 31 ? 30 : (t === seatWindTile || t === prevWindTile) ? 22 : 3;
+      else if (c[t] === 2) score += t >= 31 ? 24 : (t === seatWindTile || t === prevWindTile) ? 16 : 2;
+    }
+    // 混一色/清一色潛力：門前花色一致、手牌雜色越少越值錢
+    var suitCount = [0, 0, 0], honorCount = 0, meldSuits = {};
+    handTiles.forEach(function (x) {
+      if (x >= 27) honorCount++; else suitCount[suitOf(x)]++;
+    });
+    melds.forEach(function (m) {
+      m.tiles.forEach(function (x) { if (x < 27) meldSuits[suitOf(x)] = true; });
+    });
+    var meldSuitList = Object.keys(meldSuits).map(Number);
+    if (meldSuitList.length <= 1) {
+      var dom = meldSuitList.length ? meldSuitList[0]
+        : suitCount.indexOf(Math.max.apply(null, suitCount));
+      var offSuit = 0;
+      for (var s = 0; s < 3; s++) if (s !== dom) offSuit += suitCount[s];
+      if (offSuit <= 5 && suitCount[dom] + honorCount >= 9)
+        score += (6 - offSuit) * 9 + (honorCount === 0 && offSuit <= 2 ? 18 : 0);
+    }
+    // 碰碰胡潛力：對子＋刻子多
+    var pairs = 0;
+    for (var u = 0; u < 34; u++) if (c[u] >= 2) pairs++;
+    var tripletMelds = melds.filter(function (m) { return m.type !== 'chi'; }).length;
+    if (pairs + tripletMelds >= 4) score += (pairs + tripletMelds - 3) * 8;
+    // 門清價值（還沒吃碰槓開門）：離聽牌近時比較值錢
+    if (!melds.some(function (m) { return m.type !== 'ankong'; })) score += 7;
+    return score;
+  }
+  // 對手威脅（公開資訊）：門前組數、已打張數、莊家連莊、門前台數。
+  function aiThreats(game, seat) {
+    var wall = game.drawableRemaining();
+    var progress = Math.max(0, Math.min(1, (68 - wall) / 68)); // 0 開局 → 1 尾盤
+    var threats = [];
+    for (var i = 0; i < 4; i++) {
+      if (i === seat) continue;
+      var p = game.players[i], m = p.melds.length;
+      var threat = [0.06, 0.22, 0.55, 1.0, 1.35, 1.6][Math.min(m, 5)];
+      // 門前少但打很久了，也可能門清聽牌
+      threat += progress * progress * (m === 0 ? 0.30 : m === 1 ? 0.22 : 0.10);
+      if (i === game.dealer) threat *= 1.25 + Math.min(game.dealerStreak, 3) * 0.18;
+      // 門前台數高（混一色/三元/風刻）放槍更痛
+      var tai = 0, suits = {};
+      p.melds.forEach(function (md) {
+        if (md.type !== 'chi') {
+          var t0 = md.tiles[0];
+          if (t0 >= 31) tai += 1;
+          if (t0 === 27 + game.seatWind(i)) tai += 1;
+          if (t0 === 27 + game.prevailingWind) tai += 1;
+        }
+        md.tiles.forEach(function (x) { if (x < 27) suits[suitOf(x)] = true; });
+      });
+      if (m >= 2 && Object.keys(suits).length === 1) tai += 2; // 疑似混一色
+      threats.push({ seat: i, threat: threat, tai: tai, melds: m, discards: p.discards });
+    }
+    return { list: threats, progress: progress, wall: wall };
+  }
+  // 一張牌對某位對手的危險度 0（絕對安全）～1（很危險）。
+  function aiDangerVs(tile, opp, visible, game) {
+    if (opp.discards.indexOf(tile) >= 0) return 0; // 現物：他打過，胡不了這張
+    var seen = visible[tile];
+    if (seen >= 3) return 0.03; // 壁：外面已見 3 張，幾乎不可能等這張
+    var d;
+    if (tile >= 27) {
+      // 字牌：三元與圈風/門風最危險（可能對碰聽），生張字牌也危險
+      d = tile >= 31 ? 0.62
+        : (tile === 27 + game.seatWind(opp.seat) || tile === 27 + game.prevailingWind) ? 0.58 : 0.42;
+      if (seen === 2) d *= 0.35;
+      else if (seen === 1) d *= 0.7;
+      return d;
+    }
+    var rank = tile % 9 + 1, suitBase = tile - tile % 9;
+    d = [0, 0.30, 0.42, 0.55, 0.68, 0.78, 0.68, 0.55, 0.42, 0.30][rank];
+    // 筋牌：對手打過 ±3 的牌，兩面聽的可能下降
+    var suji = 0;
+    if (rank >= 4 && opp.discards.indexOf(suitBase + rank - 4) >= 0) suji++;
+    if (rank <= 6 && opp.discards.indexOf(suitBase + rank + 2) >= 0) suji++;
+    if (suji === 2) d *= 0.45;
+    else if (suji === 1) d *= 0.72;
+    if (seen === 2) d *= 0.55;
+    else if (seen === 1) d *= 0.85;
+    return d;
+  }
+  // 聽牌品質：等幾種、還剩幾張、是不是值錢的等牌。
+  function aiWaitQuality(game, seat, rest, meldCount, visible) {
+    var c = countsOf(rest), kinds = 0, count = 0, bonus = 0;
+    var candidates = {};
+    rest.forEach(function (t) {
+      if (t >= 27) candidates[t] = 1;
+      else for (var d = -2; d <= 2; d++) {
+        var r = t % 9 + d;
+        if (r >= 0 && r <= 8) candidates[t - t % 9 + r] = 1;
+      }
+    });
+    Object.keys(candidates).map(Number).forEach(function (t) {
+      if (c[t] >= 4) return;
+      c[t]++;
+      if (shantenCounts(c, meldCount) < 0) {
+        var left = Math.max(0, 4 - (c[t] - 1) - visible[t]);
+        kinds++; count += left;
+        if (t >= 31) bonus += 5;
+        if (t === 27 + game.seatWind(seat) || t === 27 + game.prevailingWind) bonus += 4;
+      }
+      c[t]--;
+    });
+    return { kinds: kinds, count: count, score: count * 4 + kinds * 5 + bonus };
+  }
+  // 普通/厲害出牌：進攻骨架與簡單版相同（台灣 16 張速度優先，實測亂加權
+  // 反而胡得慢），再疊小幅修正：台數價值、聽牌品質、放槍風險。
+  // 修正量刻意小於一向聽的差距，只在同速選項間做取捨、尾盤才明顯棄和。
+  function aiChooseDiscardSmart(game, seat, level) {
+    var p = game.players[seat], visible = game.visibleCounts();
+    var hard = level === 'hard';
+    var uniq = Array.from(new Set(p.hand));
+    var threats = aiThreats(game, seat);
+    var maxThreat = Math.max.apply(null, threats.list.map(function (x) { return x.threat; }));
+    var evaluated = uniq.map(function (t) {
+      var rest = p.hand.slice(); rest.splice(rest.indexOf(t), 1);
+      return { tile: t, rest: rest, sh: shanten(rest, p.melds.length) };
+    });
+    var minSh = Math.min.apply(null, evaluated.map(function (e) { return e.sh; }));
+    var handCounts = countsOf(p.hand);
+    var best = null, bestScore = -1e18;
+    evaluated.forEach(function (e) {
+      var t = e.tile, score = -e.sh * 1000;
+      if (e.sh <= minSh) {
+        var uk = ukeire(e.rest, p.melds.length, visible);
+        score += uk.count * 4 + uk.kinds * 6;
+        if (e.sh === 0)
+          score += aiWaitQuality(game, seat, e.rest, p.melds.length, visible).score * 0.9;
+      }
+      score += aiValuePotential(game, seat, e.rest, p.melds) * (hard ? 0.55 : 0.38);
+      if (hard) {
+        // 厲害版多看牌形：對子與搭子（兩面/邊張/嵌張）留得越多越好進張
+        var rc = countsOf(e.rest), shape = 0;
+        for (var q = 0; q < 34; q++) if (rc[q] >= 2) shape += 3;
+        for (var b = 0; b < 27; b++) {
+          if (b % 9 <= 7 && rc[b] > 0 && rc[b + 1] > 0) shape += 2;
+          if (b % 9 <= 6 && rc[b] > 0 && rc[b + 2] > 0) shape += 1;
+        }
+        score += shape;
+      }
+      if (handCounts[t] === 1) {
+        if (isHonor(t)) score += 14;
+        if (isTerminalOrHonor(t)) score += 5;
+      }
+      if (visible[t] >= 2) score += 4;
+      // 防守：威脅越大、自己離聽牌越遠、越尾盤，越要打安全牌
+      var risk = 0;
+      threats.list.forEach(function (opp) {
+        risk += opp.threat * aiDangerVs(t, opp, visible, game) * (1 + opp.tai * 0.35);
+      });
+      var push = e.sh === 0 ? 0.25 : e.sh === 1 ? 0.55 : e.sh === 2 ? 0.95 : 1.25;
+      // 厲害版平常跟普通一樣攻，只有真的有人門前三組以上逼近聽牌、
+      // 又是尾盤時才明顯棄和（全程防守實測只會胡得慢、放槍沒比較少）
+      var defBase = hard && maxThreat > 0.9 ? 28 + 34 * threats.progress : 28;
+      var defWeight = defBase * push *
+        (0.3 + threats.progress * 0.95) * (maxThreat > 0.5 ? 1 : 0.4);
+      score -= risk * defWeight;
+      score += game.rng() * (hard ? 1.2 : 3);
+      if (score > bestScore) { bestScore = score; best = t; }
+    });
+    return best;
+  }
+  function aiChooseDiscard(game, seat) {
+    var level = aiLevelFor(game, seat);
+    if (level === 'easy') return aiChooseDiscardEasy(game, seat);
+    return aiChooseDiscardSmart(game, seat, level);
+  }
+  // 吃碰後（還要打一張）的最佳向聽與進張，評估要不要喊牌用。
+  function aiAfterClaim(game, seat, removeTiles, extraMeld) {
+    var p = game.players[seat], rest = p.hand.slice();
+    removeTiles.forEach(function (t) { rest.splice(rest.indexOf(t), 1); });
+    var melds = p.melds.concat([extraMeld]);
+    var visible = game.visibleCounts();
+    var best = null;
+    Array.from(new Set(rest)).forEach(function (t) {
+      var r2 = rest.slice(); r2.splice(r2.indexOf(t), 1);
+      var sh = shanten(r2, melds.length);
+      var uk = ukeire(r2, melds.length, visible);
+      var val = aiValuePotential(game, seat, r2, melds);
+      var score = -sh * 400 + Math.min(uk.count, 48) * 4 + uk.kinds * 6 + val * 0.38 +
+        (sh === 0 ? aiWaitQuality(game, seat, r2, melds.length, visible).score : 0);
+      if (!best || score > best.score) best = { sh: sh, score: score, uk: uk };
     });
     return best;
   }
@@ -1441,13 +1665,13 @@
     var o = game.claimOptions[seat];
     if (!o) return null;
     if (o.hu) return { kind: 'hu' };
+    var level = aiLevelFor(game, seat);
     var p = game.players[seat], tile = game.phase === 'robkong'
       ? game.pendingRobKong.tile : game.lastDiscard.tile;
     var baseShanten = shanten(p.hand, p.melds.length);
     function shantenAfter(removeTiles) {
       var rest = p.hand.slice();
       removeTiles.forEach(function (t) { rest.splice(rest.indexOf(t), 1); });
-      // after claim player must discard: evaluate best discard
       var best = 99;
       Array.from(new Set(rest)).forEach(function (t) {
         var r2 = rest.slice(); r2.splice(r2.indexOf(t), 1);
@@ -1455,17 +1679,51 @@
       });
       return best;
     }
+    if (level === 'easy') {
+      if (o.kong) return { kind: 'kong' };
+      if (o.pong) {
+        var valueE = tile >= 31 || tile === 27 + game.seatWind(seat) || tile === 27 + game.prevailingWind;
+        if (valueE || shantenAfter([tile, tile]) < baseShanten || baseShanten <= 1)
+          return { kind: 'pong' };
+      }
+      if (o.chi) {
+        for (var i = 0; i < o.chi.length; i++)
+          if (shantenAfter(o.chi[i]) < baseShanten)
+            return { kind: 'chi', chiTiles: o.chi[i] };
+      }
+      return { kind: 'pass' };
+    }
+    var hard = level === 'hard';
+    var threats = aiThreats(game, seat);
+    var maxThreat = Math.max.apply(null, threats.list.map(function (x) { return x.threat; }));
+    var valueTile = tile >= 31 || tile === 27 + game.seatWind(seat) ||
+      tile === 27 + game.prevailingWind;
+    var closed = !p.melds.some(function (m) { return m.type !== 'ankong'; });
+    var curValue = aiValuePotential(game, seat, p.hand, p.melds);
+    // 混一色成形中（價值高）時，非本門花色的吃碰會破壞牌型，除非直接聽牌
+    var flushChase = closed && curValue >= 42;
+    var tileSuit = tile < 27 ? suitOf(tile) : -1;
+    var suitCount = [0, 0, 0];
+    p.hand.forEach(function (x) { if (x < 27) suitCount[suitOf(x)]++; });
+    var domSuit = suitCount.indexOf(Math.max.apply(null, suitCount));
+    var offSuitTile = tileSuit >= 0 && tileSuit !== domSuit;
     if (o.kong) return { kind: 'kong' };
     if (o.pong) {
-      var value = tile >= 31 || tile === 27 + game.seatWind(seat) || tile === 27 + game.prevailingWind;
-      if (value || shantenAfter([tile, tile]) < baseShanten || baseShanten <= 1)
+      var pongSh = shantenAfter([tile, tile]);
+      var pongOk = valueTile || pongSh < baseShanten || baseShanten <= 1;
+      if (pongOk && !(flushChase && offSuitTile && pongSh >= 1 && !valueTile))
         return { kind: 'pong' };
     }
     if (o.chi) {
-      for (var i = 0; i < o.chi.length; i++) {
-        if (shantenAfter(o.chi[i]) < baseShanten)
-          return { kind: 'chi', chiTiles: o.chi[i] };
-      }
+      var bestChi = null;
+      o.chi.forEach(function (ct) {
+        var after = aiAfterClaim(game, seat, ct,
+          { type: 'chi', tiles: sortTiles(ct.concat([tile])) });
+        if (after.sh < baseShanten && (!bestChi || after.score > bestChi.after.score))
+          bestChi = { tiles: ct, after: after };
+      });
+      if (bestChi && !(flushChase && offSuitTile && bestChi.after.sh >= 1))
+        return { kind: 'chi', chiTiles: bestChi.tiles };
     }
     return { kind: 'pass' };
   }
@@ -1482,6 +1740,29 @@
     p.autoplay = !!on;
     return true;
   };
+  // 自摸槓的取捨：暗槓多半划算，但聽牌好等時不亂槓改等牌；
+  // 加槓有搶槓風險，尾盤/有人威脅大時普通以上會忍住。
+  function aiShouldKong(game, seat, kind, tile) {
+    var level = aiLevelFor(game, seat);
+    if (level === 'easy') return game.rng() < (kind === 'ankong' ? 0.85 : 0.8);
+    var p = game.players[seat];
+    var threats = aiThreats(game, seat);
+    var maxThreat = Math.max.apply(null, threats.list.map(function (x) { return x.threat; }));
+    if (kind === 'addkong') {
+      // 搶槓：別人正好等這張就被胡，還多一台
+      if (level === 'hard' && maxThreat > 0.85 && threats.progress > 0.45) return false;
+      if (maxThreat > 1.25 && threats.progress > 0.7) return false;
+      return game.rng() < 0.9;
+    }
+    // 暗槓：聽牌中先看槓完等牌有沒有變差
+    var rest = p.hand.filter(function (t) { return t !== tile; });
+    if (shanten(p.hand, p.melds.length) === 0 || shanten(rest, p.melds.length + 1) === 0) {
+      var before = aiWaitQuality(game, seat, p.hand, p.melds.length, game.visibleCounts());
+      var after = aiWaitQuality(game, seat, rest, p.melds.length + 1, game.visibleCounts());
+      if (after.count < before.count) return false;
+    }
+    return game.rng() < 0.95;
+  }
   // Perform one AI action if the game is waiting on an AI seat. Returns true if acted.
   // eligibleSeat(seat) 可選：打完停頓還沒完的座位先跳過。
   function stepAI(game, eligibleSeat) {
@@ -1506,14 +1787,20 @@
         return true;
       }
       if (o.hu) { game.declareSelfHu(seat); return true; }
-      if (o.ankong.length && game.rng() < 0.85) { game.declareAnkong(seat, o.ankong[0]); return true; }
-      if (o.addkong.length && game.rng() < 0.8) { game.declareAddkong(seat, o.addkong[0]); return true; }
+      if (o.ankong.length && aiShouldKong(game, seat, 'ankong', o.ankong[0])) {
+        game.declareAnkong(seat, o.ankong[0]); return true;
+      }
+      if (o.addkong.length) {
+        var meld = game.players[seat].melds[o.addkong[0]];
+        if (aiShouldKong(game, seat, 'addkong', meld.tiles[0])) {
+          game.declareAddkong(seat, o.addkong[0]); return true;
+        }
+      }
       game.discard(seat, aiChooseDiscard(game, seat));
       return true;
     }
     return false;
   }
-
   /* ---------- per-seat view (never leaks other concealed hands) ---------- */
   Game.prototype.viewFor = function (seat) {
     var self = this;
@@ -1545,6 +1832,7 @@
       dealer: this.dealer, prevailingWind: this.prevailingWind,
       dealerStreak: this.dealerStreak, handNumber: this.handNumber,
       roundHand: this.roundHandNumber(), roundLabel: this.roundLabel(),
+      roundsTotal: this.roundsTotal, aiLevel: this.aiLevel,
       money: { base: this.money.base, perTai: this.money.perTai, startScore: this.money.startScore },
       wallRemaining: this.drawableRemaining(), players: players, // 可摸張數（已扣保留 16 張）
       myHand: sortTiles(me.hand), drawnTile: this.current === seat ? this.drawnTile : null,
@@ -1691,6 +1979,9 @@
       hostName: String(room.hostName || '').trim().slice(0, 10),
       hostClientId: String(room.hostClientId),
       humans: humans, spectators: spectators, amounts: amounts,
+      // 麻將比賽長度與電腦難度；舊廣告沒帶就預設一風/普通
+      roundsTotal: normalizeRoundsTotal(room.roundsTotal),
+      aiLevel: normalizeAiLevel(room.aiLevel),
       status: playing ? 'playing' : 'waiting', ts: ts
     };
   }
@@ -1723,6 +2014,9 @@
     rollDealerDice: rollDealerDice,
     shuffleOrder: shuffleOrder, planMatchStart: planMatchStart,
     aiChooseDiscard: aiChooseDiscard, aiClaimResponse: aiClaimResponse,
+    normalizeRoundsTotal: normalizeRoundsTotal, roundsTotalLabel: roundsTotalLabel,
+    normalizeAiLevel: normalizeAiLevel, aiLevelLabel: aiLevelLabel, aiLevelFor: aiLevelFor,
+    aiValuePotential: aiValuePotential, aiThreats: aiThreats, aiDangerVs: aiDangerVs,
     BASE: BASE, PER_TAI: PER_TAI, START_SCORE: START_SCORE, WALL_RESERVE: WALL_RESERVE,
     MONEY_LIMITS: MONEY_LIMITS, normalizeMoneySettings: normalizeMoneySettings,
     moneyAmount: moneyAmount,

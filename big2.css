@@ -211,6 +211,18 @@
   .b2-center .who{font-size:15px}
   .b2-center .who small{display:none}
   .b2-status{font-size:17px}
+  /* 直向中央五張牌不可超出牌桌（20261221-64 修右邊被截）：
+     牌寬跟著螢幕縮，五張＋間距永遠塞得進牌桌寬 */
+  .b2-center{max-width:calc(100% - 12px);z-index:4}
+  .b2-center .cards{max-width:100%}
+  .b2-center-card{width:min(74px,16.5vw);height:min(106px,23.6vw)}
+  /* 頂列在窄手機（375）不可溢出：標題/語音牌/按鈕一起收一點 */
+  .b2-title{font-size:19px}
+  #voice-bar-big2 .voice-overview{max-width:30vw;padding:4px 8px}
+  .b2-hbtn{padding:5px 9px}
+  /* 自己名牌名字長＋金額＋輪到你時可換行，不可超出右邊 */
+  .b2-me-plate{max-width:100%}
+  .b2-me-plate .b2-plate{flex-wrap:wrap;row-gap:1px;min-width:0}
 }
 @media (min-width:900px){
   #big2{width:min(1020px,100%);margin:0 auto}
