@@ -392,6 +392,33 @@
     render();
   }
   function startSingle() {
+    // 有未打完的續玩存檔卻開新場＝放棄上一局（-73）：警告後扣 2 分
+    var save = soloSaveLoad();
+    if (save && save.phase === 'playing' && save.lbSeats &&
+        save.lbSeats.length === 4 && BR.confirmLeavePenalty) {
+      BR.confirmLeavePenalty(
+        '上一局還沒打完，開始新的一場等於放棄上一局，會扣排行榜積分 2 分喔。想繼續打上一局請按「繼續上一局」。',
+        function (yes) {
+          if (!yes) return;
+          if (BR.lbSubmitLeave) BR.lbSubmitLeave({
+            game: 'big2', difficulty: null, myIndex: save.mySeat || 0,
+            id: 'b2-leave-' + (save.lbRoundId || 'save') + '-' +
+              (save.mySeat || 0) + '-' + Date.now().toString(36),
+            players: save.lbSeats.map(function (s, i) {
+              return i === (save.mySeat || 0)
+                ? { name: (BR.lbMyName && BR.lbMyName()) || s.name,
+                    human: true, avatar: s.avatar }
+                : { name: s.name, human: !s.ai, avatar: s.avatar };
+            })
+          });
+          soloSaveClear();
+          startSingleNow();
+        });
+      return;
+    }
+    startSingleNow();
+  }
+  function startSingleNow() {
     soloSaveClear(); // 開始新的一場，舊存檔清掉
     BR.ensureAudio(true); BR.sfx('click');
     var m = me();
@@ -453,6 +480,48 @@
     var m = me();
     BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-join',
       clientId: m.clientId, name: m.name, avatar: m.avatar });
+  }
+  /* 按離開（-73）：這一局進行中先警告扣 2 分，確認才扣分離開；
+     等待房間/結算後直接離開不扣。房主中途離開也扣。 */
+  function big2LeavePenaltyInfo() {
+    var phase = B2.mode === 'guest' ? (B2.view && B2.view.phase) : B2.phase;
+    if (phase !== 'playing') return null;
+    if (['single', 'host', 'guest'].indexOf(B2.mode) < 0) return null;
+    var seats = null;
+    if (B2.lbSeats && B2.lbSeats.length === 4) {
+      seats = B2.lbSeats.map(function (s) {
+        return { name: s.name, human: !s.ai, avatar: s.avatar };
+      });
+    } else if (B2.view && Array.isArray(B2.view.seats) && B2.view.seats.length === 4) {
+      seats = B2.view.seats.map(function (s) {
+        return { name: s.name, human: !s.ai, avatar: s.avatar };
+      });
+    } else if (Array.isArray(B2.seats) && B2.seats.length === 4 &&
+        B2.seats.every(function (s) { return !!s; })) {
+      seats = B2.seats.map(function (s) {
+        return { name: s.name, human: !s.ai, avatar: s.avatar };
+      });
+    }
+    if (!seats || B2.mySeat < 0) return null;
+    seats[B2.mySeat] = {
+      name: (BR.lbMyName && BR.lbMyName()) || seats[B2.mySeat].name,
+      human: true, avatar: seats[B2.mySeat].avatar
+    };
+    return { game: 'big2', difficulty: null, players: seats, myIndex: B2.mySeat,
+      id: 'b2-leave-' + (B2.lbRoundId || B2.token || 'x') + '-' + B2.mySeat +
+        '-' + Date.now().toString(36) };
+  }
+  function requestLeaveBig2() {
+    var info = big2LeavePenaltyInfo();
+    if (!info || !BR.confirmLeavePenalty) { leaveToHall(); return; }
+    BR.confirmLeavePenalty(
+      '這一局還沒打完，中途離開會扣排行榜積分 2 分喔。只是休息一下的話，把畫面滑掉就好，單人回來可以繼續打。',
+      function (yes) {
+        if (!yes) return;
+        if (BR.lbSubmitLeave) BR.lbSubmitLeave(info);
+        if (B2.mode === 'single') soloSaveClear();
+        leaveToHall('中途離開，排行榜扣 2 分');
+      });
   }
   function leaveToHall(msg) {
     clearTimeout(B2.aiTimer); clearInterval(B2.pingTimer);
@@ -1129,7 +1198,9 @@
       refreshMenu(); $('b2-menu').classList.remove('hidden');
     });
     $('b2-menu-close').addEventListener('click', function () { $('b2-menu').classList.add('hidden'); });
-    $('b2-menu-leave').addEventListener('click', function () { leaveToHall(); });
+    $('b2-menu-leave').addEventListener('click', function () {
+      $('b2-menu').classList.add('hidden'); requestLeaveBig2();
+    });
     $('b2-menu-music').addEventListener('click', function () { BR.toggleMusic(); refreshMenu(); });
     $('b2-menu-sfx').addEventListener('click', function () { BR.toggleSfx(); refreshMenu(); });
     $('b2-menu-rules').addEventListener('click', function () {

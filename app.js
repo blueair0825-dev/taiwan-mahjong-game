@@ -873,6 +873,44 @@
     if (typeof refreshAnnounceSpeed === 'function') refreshAnnounceSpeed();
     if (typeof refreshHandSort === 'function') refreshHandSort();
   }
+  /* 畫面方向（-73）：跟隨手機/固定直向/固定橫向，每支手機自己記住。
+     固定方向跟目前擺法不合就全屏提示請轉手機，擺好自動消失；
+     不做旋轉/縮放版面。 */
+  var ORIENTATION_KEY = 'catmj-orientation';
+  function orientationSetting() {
+    var v = null;
+    try { v = localStorage.getItem(ORIENTATION_KEY); } catch (e) {}
+    return (v === 'portrait' || v === 'landscape') ? v : 'auto';
+  }
+  function applyOrientation() {
+    var setting = orientationSetting();
+    document.querySelectorAll('.orientation-btn').forEach(function (b) {
+      b.setAttribute('aria-pressed',
+        b.dataset.orientation === setting ? 'true' : 'false');
+    });
+    var overlay = $('orientation-overlay');
+    if (!overlay) return;
+    var isLandscape = window.innerWidth > window.innerHeight;
+    var mismatch = (setting === 'landscape' && !isLandscape) ||
+      (setting === 'portrait' && isLandscape);
+    if (mismatch) {
+      $('orientation-text').textContent =
+        setting === 'landscape' ? '請把手機擺橫的' : '請把手機擺直的';
+      $('orientation-icon').textContent = '📱';
+      overlay.classList.remove('hidden');
+    } else {
+      overlay.classList.add('hidden');
+    }
+  }
+  function setOrientation(v) {
+    try { localStorage.setItem(ORIENTATION_KEY, v); } catch (e) {}
+    ensureAudio(); sfx('click');
+    applyOrientation();
+  }
+  window.addEventListener('resize', applyOrientation);
+  window.addEventListener('orientationchange', function () {
+    setTimeout(applyOrientation, 60);
+  });
   function toggleMusic() {
     state.musicOn = !state.musicOn;
     localStorage.setItem('catmj-music', state.musicOn ? '1' : '0');
@@ -2857,6 +2895,41 @@
     lbFlushQueue();
     return true;
   }
+  /* 中途離開扣分（-73）：自己按離開牌局/放棄續玩存檔扣 2 分，
+     寫一筆 leave 紀錄進對應的榜（單人照難度、真人 >=2 進真人榜），
+     個人頁最近紀錄顯示「中途離開」。斷線/關 App/打完/等待房間/觀戰/測試局不扣。 */
+  var LB_LEAVE_PENALTY = 2;
+  function lbSubmitLeave(opts) {
+    if (!opts || !Array.isArray(opts.players) || opts.players.length !== 4) return false;
+    var humans = opts.players.filter(function (p) { return p.human; }).length;
+    var type = humans >= 2 ? 'human' : 'solo';
+    var id = opts.id || ('leave-' + Date.now().toString(36) +
+      Math.random().toString(36).slice(2, 8));
+    return lbSubmit(id, {
+      ts: Date.now(), game: opts.game, type: type, leave: true,
+      difficulty: opts.game === 'mahjong' && type === 'solo' ? opts.difficulty : null,
+      players: opts.players.map(function (p, i) {
+        return {
+          name: p.name, human: !!p.human, avatar: p.avatar,
+          money: 0, points: i === opts.myIndex ? -LB_LEAVE_PENALTY : 0,
+          rank: i === opts.myIndex ? 4 : 1
+        };
+      })
+    });
+  }
+  var leaveConfirmCb = null;
+  function confirmLeavePenalty(text, cb) {
+    ensureAudio(); sfx('click');
+    $('leave-confirm-text').textContent = text ||
+      '這一局還沒打完，中途離開會扣排行榜積分 2 分喔。';
+    leaveConfirmCb = cb;
+    $('leave-confirm-overlay').classList.remove('hidden');
+  }
+  function closeLeaveConfirm(yes) {
+    $('leave-confirm-overlay').classList.add('hidden');
+    var cb = leaveConfirmCb; leaveConfirmCb = null;
+    if (cb) cb(!!yes);
+  }
   function lbMyName() { return String(currentName('') || state.nickname || '').trim(); }
   function lbCheckPromotions() {
     var myName = lbMyName();
@@ -2923,7 +2996,7 @@
   function lbBoardKeyNow() { return MJ.lbBoardKey(lbUI.game, lbUI.type, lbUI.difficulty); }
   function lbNoteText() {
     if (lbUI.game === 'mahjong' && lbUI.type === 'human')
-      return '麻將跟大老二分開算・每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1<br>台數越大分越多，輸了會扣分、可能掉頭銜喔';
+      return '麻將跟大老二分開算・每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1<br>中途離開扣 2 分・輸了會扣分、可能掉頭銜喔';
     if (lbUI.game === 'mahjong')
       return '簡單／普通／厲害各一份・榜上只列真人<br>每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1';
     if (lbUI.type === 'human')
@@ -3034,8 +3107,8 @@
         return '<div class="lb-rec"><span class="d">' + lbDateText(r.ts) + '</span>' +
           '<span class="g">' + (r.game === 'big2' ? '大老二' : '麻將') + '</span>' +
           '<span class="w">跟' + esc(others) + '（' + kind + '）</span>' +
-          '<span class="m ' + (r.money >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
-          (r.money >= 0 ? '贏 ' : '輸 ') + Math.abs(r.money) + ' 元' +
+          '<span class="m ' + (r.leave ? 'lb-neg' : r.money >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
+          (r.leave ? '中途離開' : (r.money >= 0 ? '贏 ' : '輸 ') + Math.abs(r.money) + ' 元') +
           '<span class="p">積分 ' + (r.points > 0 ? '+' : '') + lbPointsText(r.points) +
           '</span></span></div>';
       }).join('');
@@ -4792,6 +4865,33 @@
     beginMatch(playersByIdentity, old.roundsTotal, connectedByIdentity, old.money, old.aiLevel);
   }
   function startSingle() {
+    // 有未打完的續玩存檔卻開新場＝放棄上一局（-73）：警告後扣 2 分
+    var save = soloSaveLoad();
+    if (save && save.game && save.game.phase !== 'over' &&
+        save.lbSeatPlayers && save.lbSeatPlayers.length === 4) {
+      confirmLeavePenalty(
+        '上一局還沒打完，開始新的一場等於放棄上一局，會扣排行榜積分 2 分喔。想繼續打上一局請按「繼續上一局」。',
+        function (yes) {
+          if (!yes) { openSingleSetup(); return; }
+          lbSubmitLeave({
+            game: 'mahjong', difficulty: save.roomAiLevel,
+            myIndex: save.mySeat || 0,
+            id: 'mj-leave-' + (save.matchId || 'save') + '-' +
+              (save.mySeat || 0) + '-' + Date.now().toString(36),
+            players: save.lbSeatPlayers.map(function (p, i) {
+              return i === (save.mySeat || 0)
+                ? { name: lbMyName() || p.name, human: true, avatar: p.avatar }
+                : { name: p.name, human: !p.isAI, avatar: p.avatar };
+            })
+          });
+          soloSaveClear();
+          startSingleNow();
+        });
+      return;
+    }
+    startSingleNow();
+  }
+  function startSingleNow() {
     soloSaveClear(); // 開始新的一場，舊存檔清掉
     var money = readMoneySettings('', true);
     if (!money.ok) { toast(money.error); return; }
@@ -6426,6 +6526,51 @@
       if (state.hallJoined) toast(text); else showJoinError(text);
     }
   }
+  /* 按「離開牌局」（-73）：對局進行中（這一局還沒結算）先警告扣 2 分，
+     確認才扣分離開；等待房間/結算後/整場打完/觀戰/測試局直接離開不扣。 */
+  function mahjongLeavePenaltyInfo() {
+    if (state.huTest || state.spectatorTest || state.layoutTest || state.spectator)
+      return null;
+    if (!state.inMatch || ['single', 'host', 'guest'].indexOf(state.mode) < 0)
+      return null;
+    var phase = state.mode === 'guest'
+      ? (state.view && state.view.phase)
+      : (state.game && state.game.phase);
+    if (['discard', 'claim', 'robkong'].indexOf(phase) < 0) return null;
+    var seats = null;
+    if (state.lbSeatPlayers && state.lbSeatPlayers.length === 4) {
+      seats = state.lbSeatPlayers.map(function (p) {
+        return { name: p.name, human: !p.isAI, avatar: p.avatar };
+      });
+    } else if (state.view && Array.isArray(state.view.players) &&
+        state.view.players.length === 4) {
+      seats = state.view.players.map(function (p) {
+        return { name: p.name, human: !p.isAI, avatar: p.avatar };
+      });
+    }
+    if (!seats) return null;
+    seats[state.mySeat] = {
+      name: lbMyName() || seats[state.mySeat].name, human: true,
+      avatar: seats[state.mySeat].avatar
+    };
+    return { game: 'mahjong', difficulty: state.roomAiLevel,
+      players: seats, myIndex: state.mySeat,
+      id: 'mj-leave-' + (state.matchId || 'x') + '-' + state.mySeat + '-' +
+        Date.now().toString(36) };
+  }
+  function requestLeaveMahjong() {
+    var info = mahjongLeavePenaltyInfo();
+    if (!info) { leaveToHome(); return; }
+    confirmLeavePenalty(
+      '這一局還沒打完，中途離開會扣排行榜積分 2 分喔。只是休息一下的話，把畫面滑掉就好，單人回來可以繼續打。',
+      function (yes) {
+        if (!yes) return;
+        lbSubmitLeave(info);
+        if (state.mode === 'single') soloSaveClear();
+        leaveToHome();
+        toast('中途離開，排行榜扣 2 分');
+      });
+  }
   function leaveToHome() {
     // 離開房間/牌局：有進過共同大廳就回大廳（語音自動切回大廳範圍，
     // 大廳開過語音不用再點），否則回主畫面（單人/房號/邀請連結舊流程）。
@@ -8019,7 +8164,13 @@
       if (e.target === $('kick-overlay')) closeKickConfirm();
     });
     $('btn-leave-lobby').addEventListener('click', leaveToHome);
-    $('btn-exit').addEventListener('click', function () { closeGameMenu(); leaveToHome(); });
+    $('btn-leave-confirm-yes').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); closeLeaveConfirm(true);
+    });
+    $('btn-leave-confirm-no').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); closeLeaveConfirm(false);
+    });
+    $('btn-exit').addEventListener('click', function () { closeGameMenu(); requestLeaveMahjong(); });
     $('btn-autoplay').addEventListener('click', function () { toggleAutoplay(); closeGameMenu(); });
     $('btn-autodraw').addEventListener('click', function () { ensureAudio(true); sfx('click'); setAutoDraw(!state.autoDraw); });
     // 頂欄收進「☰ 選單」：代打/音樂/音效/播報/特寫/規則/離開都在裡面，
@@ -8056,6 +8207,10 @@
     if (installBtn) installBtn.addEventListener('click', function () { closeHallMenu(); openInstallHelp(); });
     $('btn-close-rules').addEventListener('click', function () { $('rules-overlay').classList.add('hidden'); });
     ['toggle-music', 'toggle-music-home', 'toggle-music-hall'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
+    document.querySelectorAll('.orientation-btn').forEach(function (b) {
+      b.addEventListener('click', function () { setOrientation(b.dataset.orientation); });
+    });
+    applyOrientation();
     ['toggle-sfx', 'toggle-sfx-home', 'toggle-sfx-hall'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
     ['toggle-announce', 'toggle-announce-home', 'toggle-announce-hall'].forEach(function (id) { $(id).addEventListener('click', toggleAnnounce); });
     ['toggle-turn-announce', 'toggle-turn-announce-hall'].forEach(function (id) { $(id).addEventListener('click', toggleTurnAnnounce); });
@@ -9107,7 +9262,9 @@
     toggleMusic: toggleMusic, toggleSfx: toggleSfx,
     randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,
     topicHallRooms: topicHallRooms, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
-    lbSubmit: lbSubmit, lbFetch: lbFetch
+    lbSubmit: lbSubmit, lbFetch: lbFetch,
+    lbSubmitLeave: lbSubmitLeave, confirmLeavePenalty: confirmLeavePenalty,
+    lbMyName: lbMyName
   };
 
   /* ---------- PWA：service worker 註冊＋加到主畫面 ---------- */

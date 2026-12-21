@@ -15,50 +15,78 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261221-72">
-<link rel="stylesheet" href="big2.css?v=20261221-72">
+<link rel="stylesheet" href="style.css?v=20261221-73">
+<link rel="stylesheet" href="big2.css?v=20261221-73">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
-/* 自動更新：開啟時比對 version.txt，有新版自動重載到新版（保留邀請參數、防迴圈、對局中不打斷） */
+/* 自動更新（-73）：在大廳/麻將館/大老二館（不在對局中）檢查 version.txt，
+   有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
+   檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20261221-72';
+  var CURRENT='20261221-73';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
-  var pending=null, bannerShown=false;
+  var pending=null, bannerShown=false, promptShown=false;
   function showBanner(){
-    if(bannerShown)return; bannerShown=true;
+    if(bannerShown||promptShown)return; bannerShown=true;
     var b=document.createElement('div');
-    b.id='pwa-update-banner'; b.textContent='有新版，打完這局回大廳會自動更新';
+    b.id='pwa-update-banner'; b.textContent='有新版，打完這局回大廳會更新';
     b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:200;background:#0a4a34;color:#ffe9a8;border:2px solid #e8b84b;border-radius:999px;padding:10px 18px;font-size:16px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap';
     document.body.appendChild(b);
   }
+  function showPrompt(){
+    if(promptShown)return; promptShown=true;
+    var bn=document.getElementById('pwa-update-banner'); if(bn)bn.remove();
+    var o=document.createElement('div');
+    o.id='pwa-update-overlay';
+    o.style.cssText='position:fixed;inset:0;z-index:400;background:rgba(4,32,24,.72);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box';
+    o.innerHTML='<div style="background:#fff8e6;border:3px solid #e8b84b;border-radius:24px;padding:28px 24px;max-width:360px;width:100%;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.45)">'+
+      '<div style="font-size:30px;font-weight:900;color:#0a4a34;margin-bottom:10px">有新版喔！</div>'+
+      '<div style="font-size:18px;color:#5a4632;line-height:1.5;margin-bottom:20px">更新到最新版再繼續玩，<br>家人也都會是同一個版本。</div>'+
+      '<button id="pwa-update-btn" style="width:100%;font-size:24px;font-weight:900;color:#fff;background:linear-gradient(180deg,#e05545,#c73a2c);border:3px solid #e8b84b;border-radius:999px;padding:16px 20px;cursor:pointer">有新版，點我更新</button></div>';
+    document.body.appendChild(o);
+    document.getElementById('pwa-update-btn').addEventListener('click',function(){apply(pending);});
+  }
   function apply(v){
+    if(!v)return;
     var key='mj-auto-updated-'+v;
-    try{ if(sessionStorage.getItem(key)) return; sessionStorage.setItem(key,'1'); }catch(e){}
+    try{ sessionStorage.setItem(key,'1'); }catch(e){}
+    var done=false;
+    function go(){ if(done)return; done=true;
+      var u=new URL(location.href); u.searchParams.set('v',v);
+      location.replace(u.toString()); }
     if(navigator.serviceWorker&&navigator.serviceWorker.getRegistration){
       navigator.serviceWorker.getRegistration().then(function(r){
-        if(r){ r.update().catch(function(){});
-          if(r.waiting)r.waiting.postMessage({type:'SKIP_WAITING'}); }
-      }).catch(function(){});
-    }
-    var u=new URL(location.href);
-    u.searchParams.set('v',v);
-    setTimeout(function(){location.replace(u.toString());},350);
+        if(r){ if(r.waiting)r.waiting.postMessage({type:'SKIP_WAITING'});
+          return r.update().catch(function(){}); }
+      }).then(function(){setTimeout(go,350);}).catch(function(){setTimeout(go,350);});
+      setTimeout(go,2500);
+    } else setTimeout(go,100);
   }
   function check(){
-    if(pending&&onHome()){apply(pending);return;}
-    if(!onHome()){ if(pending)showBanner(); return; }
+    if(pending){ if(onHome())showPrompt(); else showBanner(); return; }
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){
       if(!r.ok)throw 0; return r.text();
     }).then(function(t){
       var v=(t||'').trim();
-      if(newer(v,CURRENT)){ pending=v; if(onHome())apply(v); else showBanner(); }
+      if(newer(v,CURRENT)){ pending=v; if(onHome())showPrompt(); else showBanner(); }
     }).catch(function(){});
   }
-  document.addEventListener('DOMContentLoaded',function(){ setTimeout(check,300); });
+  window.__updateCheck={check:check,current:function(){return CURRENT;},
+    pending:function(){return pending;}};
+  document.addEventListener('DOMContentLoaded',function(){
+    setTimeout(check,300);
+    if(window.MutationObserver){
+      var mo=new MutationObserver(function(){ if(pending&&onHome())showPrompt(); });
+      ['entry','hall','home','game','big2','lobby'].forEach(function(id){
+        var el=document.getElementById(id);
+        if(el)mo.observe(el,{attributes:true,attributeFilter:['class']});
+      });
+    }
+  });
   document.addEventListener('visibilitychange',function(){ if(!document.hidden)check(); });
-  setInterval(check,15000);
+  setInterval(check,60000);
 })();
 </script>
 </head>
@@ -85,7 +113,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261221-72</p>
+    <p class="version-tag">版本 20261221-73</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -105,6 +133,12 @@
             <div class="announce-style-title">手牌排列（拖拉換順序）</div>
             <div class="hand-sort-row" id="hand-sort-row-hall"></div>
             <div class="hand-sort-now" id="hand-sort-now-hall"></div>
+          </div>
+          <div class="announce-style-box orientation-box" role="group" aria-label="畫面方向">
+            <div class="announce-style-title">畫面方向</div>
+            <button class="announce-style-btn orientation-btn" data-orientation="auto" aria-pressed="true">跟隨手機</button>
+            <button class="announce-style-btn orientation-btn" data-orientation="portrait" aria-pressed="false">固定直向</button>
+            <button class="announce-style-btn orientation-btn" data-orientation="landscape" aria-pressed="false">固定橫向</button>
           </div>
           <button class="game-menu-item" id="toggle-music-hall">音樂：開</button>
           <button class="game-menu-item" id="toggle-sfx-hall">音效：開</button>
@@ -275,7 +309,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261221-72</p>
+  <p class="version-tag">版本 20261221-73</p>
   </section>
 
   <!-- LOBBY -->
@@ -377,7 +411,13 @@
         <button class="game-menu-item hidden" id="btn-menu-layout-test">🧪 改測試版面設定</button>
         <button class="game-menu-item game-menu-chat" id="btn-menu-chat">💬 聊天<span class="badge hidden" id="menu-chat-item-badge">0</span></button>
         <button class="game-menu-item autoplay-btn" id="btn-autoplay">開啟代打</button>
-        <button class="game-menu-item" id="toggle-music">音樂：開</button>
+        <div class="announce-style-box orientation-box" role="group" aria-label="畫面方向">
+            <div class="announce-style-title">畫面方向</div>
+            <button class="announce-style-btn orientation-btn" data-orientation="auto" aria-pressed="true">跟隨手機</button>
+            <button class="announce-style-btn orientation-btn" data-orientation="portrait" aria-pressed="false">固定直向</button>
+            <button class="announce-style-btn orientation-btn" data-orientation="landscape" aria-pressed="false">固定橫向</button>
+          </div>
+          <button class="game-menu-item" id="toggle-music">音樂：開</button>
         <button class="game-menu-item" id="toggle-sfx">音效：開</button>
         <button class="game-menu-item" id="toggle-turn-announce">換誰打牌播報：開</button>
         <button class="game-menu-item" id="toggle-announce">喊話打牌播報：開</button>
@@ -763,11 +803,28 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261221-72"></script>
-<script src="tiles-data.js?v=20261221-72"></script>
-<script src="voice-config.js?v=20261221-72"></script>
-<script src="app.js?v=20261221-72"></script>
-<script src="big2-engine.js?v=20261221-72"></script>
-<script src="big2.js?v=20261221-72"></script>
+<script src="engine.js?v=20261221-73"></script>
+<script src="tiles-data.js?v=20261221-73"></script>
+<script src="voice-config.js?v=20261221-73"></script>
+<script src="app.js?v=20261221-73"></script>
+<script src="big2-engine.js?v=20261221-73"></script>
+<script src="big2.js?v=20261221-73"></script>
+  <!-- 中途離開扣分警告（-73） -->
+  <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
+    <div class="leave-confirm-card">
+      <div class="leave-confirm-title">確定要離開嗎？</div>
+      <div class="leave-confirm-text" id="leave-confirm-text">這一局還沒打完，中途離開會扣排行榜積分 2 分喔。</div>
+      <button class="leave-confirm-yes" id="btn-leave-confirm-yes">確定離開（扣 2 分）</button>
+      <button class="leave-confirm-no" id="btn-leave-confirm-no">繼續打</button>
+    </div>
+  </div>
+  <!-- 畫面方向固定提示（-73） -->
+  <div id="orientation-overlay" class="hidden" role="alert">
+    <div class="orientation-card">
+      <div class="orientation-icon" id="orientation-icon">📱</div>
+      <div class="orientation-text" id="orientation-text">請把手機擺橫的</div>
+      <div class="orientation-sub">擺好就會自動繼續喔</div>
+    </div>
+  </div>
 </body>
 </html>

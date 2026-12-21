@@ -2284,6 +2284,7 @@
     if (!players.some(function (p) { return p.human; })) return null;
     return {
       ts: Math.max(0, Number(m.ts) || 0), game: game, type: type,
+      leave: !!m.leave,
       difficulty: game === 'mahjong' && type === 'solo'
         ? normalizeAiLevel(m.difficulty) : null,
       players: players
@@ -2316,7 +2317,7 @@
         row.points += p.points;
         row.matches += 1;
         if (p.money > 0) row.wins += 1;
-        else if (p.money < 0) row.losses += 1;
+        else if (p.money < 0 || (m.leave && p.points < 0)) row.losses += 1;
         row.moneyNet += p.money;
         if (m.ts >= row.lastTs) { row.lastTs = m.ts; row.avatar = p.avatar; }
       });
@@ -2338,6 +2339,7 @@
       if (!me) return;
       recent.push({
         ts: m.ts, game: m.game, type: m.type, difficulty: m.difficulty,
+        leave: !!m.leave,
         money: me.money, points: me.points, rank: me.rank,
         others: m.players.filter(function (p) { return p !== me; })
           .map(function (p) { return { name: p.name, human: p.human }; })

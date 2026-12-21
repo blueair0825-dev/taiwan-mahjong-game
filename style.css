@@ -4746,3 +4746,22 @@ html,body{height:var(--app-h)}
   #game-menu{top:calc(36px + env(safe-area-inset-top));
     max-height:calc(100dvh - 44px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
 }
+
+/* -73 中途離開扣分警告 */
+#leave-confirm-overlay{position:fixed;inset:0;z-index:390;background:rgba(4,32,24,.72);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+#leave-confirm-overlay.hidden{display:none}
+.leave-confirm-card{background:#fff8e6;border:3px solid #e8b84b;border-radius:24px;padding:26px 22px;max-width:360px;width:100%;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.leave-confirm-title{font-size:28px;font-weight:900;color:#0a4a34;margin-bottom:10px}
+.leave-confirm-text{font-size:18px;color:#5a4632;line-height:1.55;margin-bottom:20px}
+.leave-confirm-yes{display:block;width:100%;font-size:21px;font-weight:900;color:#fff;background:linear-gradient(180deg,#e05545,#c73a2c);border:3px solid #e8b84b;border-radius:999px;padding:14px 18px;cursor:pointer;margin-bottom:12px}
+.leave-confirm-no{display:block;width:100%;font-size:21px;font-weight:900;color:#0a4a34;background:#ffe9a8;border:3px solid #e8b84b;border-radius:999px;padding:14px 18px;cursor:pointer}
+
+/* -73 畫面方向固定提示 */
+#orientation-overlay{position:fixed;inset:0;z-index:380;background:#0a4a34;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
+#orientation-overlay.hidden{display:none}
+.orientation-card{text-align:center;color:#ffe9a8}
+.orientation-icon{font-size:84px;line-height:1.2;animation:orientation-rock 1.6s ease-in-out infinite}
+@keyframes orientation-rock{0%,100%{transform:rotate(-18deg)}50%{transform:rotate(72deg)}}
+.orientation-text{font-size:34px;font-weight:900;margin:14px 0 8px}
+.orientation-sub{font-size:19px;color:#fff8e6}
+.orientation-btn[aria-pressed="true"]{outline:3px solid #e8b84b}
