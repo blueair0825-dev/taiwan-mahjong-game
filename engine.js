@@ -1672,7 +1672,10 @@
     var spectators = Math.max(0, Number(room.spectators) || 0);
     var playing = room.status === 'playing';
     return {
-      roomId: String(room.roomId), roomCode: String(room.roomCode || ''),
+      roomId: String(room.roomId), game: room.game === 'big2' ? 'big2' : 'mahjong',
+      seatClientIds: Array.isArray(room.seatClientIds)
+        ? room.seatClientIds.slice(0, 4).map(function (x) { return String(x || ''); }) : [],
+      roomCode: String(room.roomCode || ''),
       name: normalizeRoomName(room.name, room.hostName),
       hostName: String(room.hostName || '').trim().slice(0, 10),
       hostClientId: String(room.hostClientId),

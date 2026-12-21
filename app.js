@@ -51,7 +51,7 @@
     mqtt: null, token: null, roomCode: null, roomName: '',
     // 共同大廳（20261219-37）：姓名頁 -> 共同大廳（語音/打字）-> 麻將房間列表
     screen: 'entry', hallJoined: false, hallPeople: {}, hallRooms: {},
-    hallView: 'games', // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
+    hallView: 'games', big2Active: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
     hallTimer: null, hallChatSeen: {}, pendingInvite: null, mqttReadyCallbacks: [],
     subscribedTopics: {},
     roomCodeReady: false, // 4 碼房號：請求頻道已定案可加入
@@ -2524,7 +2524,7 @@
   }
   function showScreen(id) {
     state.screen = id;
-    ['entry', 'hall', 'home', 'lobby', 'game'].forEach(function (s) {
+    ['entry', 'hall', 'home', 'lobby', 'game', 'big2'].forEach(function (s) {
       var el = $(s); if (el) el.classList.toggle('hidden', s !== id);
     });
     updateVoiceUI();
@@ -4166,6 +4166,8 @@
     });
     var rn = $('hall-room-name');
     if (rn && !rn.dataset.edited) rn.value = MJ.defaultRoomName(name);
+    var rn2 = $('hall-big2-room-name');
+    if (rn2 && !rn2.dataset.edited) rn2.value = MJ.defaultRoomName(name);
     updateSelectedAvatarUI();
   }
   function currentName(fallback) {
@@ -4176,7 +4178,7 @@
     return name || fallback || state.nickname || '主人';
   }
   function setHallView(view) {
-    state.hallView = view === 'mahjong' ? 'mahjong' : 'games';
+    state.hallView = (view === 'mahjong' || view === 'big2') ? view : 'games';
     try { sessionStorage.setItem('catmj-hall-view', state.hallView); } catch (e) {}
     state.hallRenderSig = null; // 切層強制重繪標題/面板/房間數
     if (state.screen === 'hall') renderHall();
@@ -4187,7 +4189,7 @@
   function maybeAutoEnableHallVoice() {
     var v = state.voice;
     if (!v.auto || v.on || v.enabling) return;
-    if (!state.hallJoined || state.screen !== 'hall' || state.mode) return;
+    if (!state.hallJoined || state.screen !== 'hall' || state.mode || state.big2Active) return;
     // 重載自動回大廳時還沒點過畫面：等第一次點按再開麥克風，不一載入就跳允許視窗
     if (window.navigator && navigator.userActivation && !navigator.userActivation.hasBeenActive) {
       if (!v.autoUnlockBound) {
@@ -4207,9 +4209,9 @@
     saveNickname(name); syncNameInputs(name);
     state.hallJoined = true;
     // 手動進大廳先選遊戲；頁面重載自動回來時，回到重載前的大廳層級
-    state.hallView = opts.view === 'mahjong' ? 'mahjong' : 'games';
+    state.hallView = (opts.view === 'mahjong' || opts.view === 'big2') ? opts.view : 'games';
     try { sessionStorage.setItem('catmj-hall-view', state.hallView); } catch (e) {}
-    if (!state.mode) state.voice.scope = 'hall';
+    if (!state.mode && !state.big2Active) state.voice.scope = 'hall';
     showScreen('hall');
     renderHall();
     mqttConnect(function () {
@@ -4226,11 +4228,12 @@
     state.hallTimer = setInterval(function () {
       if (!state.hallJoined) return;
       publishHallPresence();
-      if (state.mode === 'host') publishHallRoomAd();
+      if (state.mode === 'host' || (window.Big2 && Big2.isHost())) publishHallRoomAd();
       pruneHall();
     }, 4000);
   }
   function hallStatus() {
+    if (state.big2Active) return 'room';
     if (state.mode === 'host' || state.mode === 'guest')
       return (state.game || state.inMatch) ? 'game' : 'room';
     return state.screen === 'hall' ? 'hall' : state.screen;
@@ -4245,9 +4248,10 @@
     }, 0);
   }
   function publishHallRoomAd() {
+    if (window.Big2 && Big2.isHost()) { Big2.publishRoomAd(); return; }
     if (!state.hallJoined || state.mode !== 'host' || !state.token) return;
     mqttPublish(topicHallRooms(), {
-      type: 'room', roomId: state.token, roomCode: state.roomCode || '',
+      type: 'room', game: 'mahjong', roomId: state.token, roomCode: state.roomCode || '',
       name: state.roomName || MJ.defaultRoomName(state.nickname),
       hostName: state.nickname, hostClientId: state.clientId,
       humans: state.lobbySeats.filter(function (x) { return !!x; }).length,
@@ -4257,7 +4261,8 @@
     }, 0);
   }
   function publishHallRoomClosed() {
-    if (!state.hallJoined || state.mode !== 'host' || !state.token) return;
+    if (!state.hallJoined || !state.token) return;
+    if (state.mode !== 'host' && !(window.Big2 && Big2.isHost())) return;
     mqttPublish(topicHallRooms(), { type: 'room-closed', roomId: state.token,
       hostClientId: state.clientId, ts: Date.now() }, 1);
   }
@@ -4317,20 +4322,24 @@
     var me = $('hall-me'), people = $('hall-people'), roomsEl = $('hall-rooms');
     if (!me || !people || !roomsEl) return;
     var inMahjong = state.hallView === 'mahjong';
+    var inBig2 = state.hallView === 'big2';
+    var inList = inMahjong || inBig2;
     var hallCard = document.querySelector('.hall-card');
-    if (hallCard) hallCard.dataset.view = inMahjong ? 'mahjong' : 'games';
+    if (hallCard) hallCard.dataset.view = inList ? 'mahjong' : 'games';
     // 語音區塊：選遊戲時在遊戲卡片上方；進麻將清單後移到「開新房間」下面，
     // 單人遊玩與目前已開的房間因此往上（主人指定）。
     var voiceBar = $('voice-bar-hall');
     if (voiceBar) {
       if (inMahjong) $('hall-mahjong').appendChild(voiceBar);
+      else if (inBig2) $('hall-big2').appendChild(voiceBar);
       else $('hall-games').parentNode.insertBefore(voiceBar, $('hall-games'));
     }
-    $('hall-games').classList.toggle('hidden', inMahjong);
+    $('hall-games').classList.toggle('hidden', inList);
     $('hall-mahjong').classList.toggle('hidden', !inMahjong);
-    $('btn-hall-back').classList.toggle('hidden', !inMahjong);
-    $('btn-hall-profile').classList.toggle('hidden', inMahjong);
-    $('hall-title').textContent = inMahjong ? '台灣麻將' : '家人遊戲大廳';
+    $('hall-big2').classList.toggle('hidden', !inBig2);
+    $('btn-hall-back').classList.toggle('hidden', !inList);
+    $('btn-hall-profile').classList.toggle('hidden', inList);
+    $('hall-title').textContent = inMahjong ? '台灣麻將' : inBig2 ? '大老二' : '家人遊戲大廳';
     me.textContent = '你是「' + (state.nickname || '家人') + '」';
     var now = Date.now();
     var list = [{ clientId: state.clientId, name: state.nickname || '家人', avatar: state.avatarId,
@@ -4354,19 +4363,22 @@
     var sig = list.map(function (x) {
       return [x.clientId, x.name, x.avatar, x.voiceOn, x.speaking].join(':');
     }).join(',') + '|' + rooms.map(function (r) {
-      return [r.roomId, r.name, r.humans, r.spectators, r.status].join(':');
+      return [r.roomId, r.game, r.name, r.humans, r.spectators, r.status, (r.seatClientIds || []).join('/')].join(':');
     }).join(',') + '|' + state.nickname + '|' + state.mode + '|' + state.token + '|' + state.roomName + '|' + state.voice.on + '|' + state.voice.speakingSelf + '|' + state.hallView;
     if (sig === state.hallRenderSig) { updateVoiceUI(); return; }
     state.hallRenderSig = sig;
+    var mjRooms = rooms.filter(function (r) { return r.game !== 'big2'; });
+    var b2Rooms = rooms.filter(function (r) { return r.game === 'big2'; });
     // 自己開的房間也列出來（廣告是自己發的，不會收到自己的）
     if (state.mode === 'host' && state.token && !state.hallRooms[state.token]) {
-      rooms.unshift({ roomId: state.token, roomCode: state.roomCode || '',
+      mjRooms.unshift({ roomId: state.token, game: 'mahjong', roomCode: state.roomCode || '',
         name: state.roomName || MJ.defaultRoomName(state.nickname), hostName: state.nickname,
         hostClientId: state.clientId,
         humans: state.lobbySeats.filter(function (x) { return !!x; }).length,
         spectators: state.spectators.length,
         status: (state.game || state.inMatch) ? 'playing' : 'waiting', ts: now });
     }
+    rooms = mjRooms;
     roomsEl.dataset.count = rooms.length;
     var roomsTitle = $('hall-rooms-title');
     if (roomsTitle) roomsTitle.textContent = '目前已開的房間' +
@@ -4375,6 +4387,16 @@
     if (metaEl) metaEl.textContent = !rooms.length ? '還沒有房間，可以開新房間'
       : rooms.length + ' 間房間' + (rooms.some(function (r) { return r.status === 'playing'; })
         ? '・可以觀戰' : '・等待開始');
+    var b2Own = window.Big2 ? Big2.ownRoomAd() : null;
+    var b2Count = b2Rooms.length + (b2Own && !b2Rooms.some(function (r) {
+      return r.roomId === b2Own.roomId; }) ? 1 : 0);
+    var b2Meta = $('hall-big2-meta');
+    if (b2Meta) b2Meta.textContent = !b2Count ? '還沒有房間，可以開新房間'
+      : b2Count + ' 間房間' + (b2Rooms.some(function (r) { return r.status === 'playing'; })
+        ? '・遊戲中' : '・等待開始');
+    var b2Title = $('hall-big2-rooms-title');
+    if (b2Title) b2Title.textContent = '目前已開的房間' + (b2Count ? '（' + b2Count + ' 間）' : '');
+    if (window.Big2) Big2.renderRooms(b2Rooms, $('hall-big2-rooms'));
     if (!rooms.length) {
       roomsEl.innerHTML = '<p class="waiting-note">還沒有房間，開一間邀大家進來吧。</p>';
     } else {
@@ -4632,6 +4654,10 @@
         want[topicRoomCodeReply(state.roomCodeClaim.code, state.clientId)] = 1;
     }
     if (state.mode === 'guest') want[topicGuest(state.clientId)] = 1;
+    if (state.big2Active && window.Big2) {
+      if (Big2.isHost()) want[topicToHost()] = 1;
+      else if (state.token) want[topicGuest(state.clientId)] = 1;
+    }
     return want;
   }
   function ensureSubscriptions() {
@@ -4672,7 +4698,8 @@
       hideConnecting();
       state.subscribedTopics = {};
       ensureSubscriptions();
-      if (state.hallJoined) { publishHallPresence(); if (state.mode === 'host') publishHallRoomAd(); }
+      if (state.hallJoined) { publishHallPresence(); if (state.mode === 'host' || (window.Big2 && Big2.isHost())) publishHallRoomAd(); }
+      if (window.Big2 && Big2.isActive()) Big2.onMqttConnect();
       if (state.voice.on) publishVoiceHello();
       state.mqttReadyCallbacks.slice().forEach(function (cb) { try { cb(); } catch (e) {} });
     });
@@ -4694,6 +4721,7 @@
         if (topic !== topicVoice()) return;
         onVoiceMessage(msg); return;
       }
+      if (msg.game === 'big2' && window.Big2) { Big2.onMessage(topic, msg); return; }
       if (state.mode === 'host') hostOnMessage(msg);
       else if (state.mode === 'guest') guestOnMessage(msg);
     });
@@ -5833,16 +5861,16 @@
   }
   function updateVoiceUI() {
     var v = state.voice;
-    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game')].filter(Boolean);
+    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2')].filter(Boolean);
     if (!bars.length) return;
     var inHall = state.screen === 'hall' && state.hallJoined && !state.mode;
-    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall;
+    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active;
     var counts = voiceCounts();
     var peerSig = Object.keys(v.peers).sort().map(function (id) {
       var p = v.peers[id];
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
-    var sig = [state.mode, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, v.listenOnly, counts.connected, counts.connecting, v.note,
+    var sig = [state.mode, state.big2Active, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, v.listenOnly, counts.connected, counts.connecting, v.note,
       v.audioBlocked, v.barExpanded, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig;
@@ -5911,8 +5939,8 @@
           esc(voiceOverviewText()) + '</button>' +
           '<span class="voice-actions">' + buttonsHtml + '</span>';
         bars.forEach(function (bar) {
-          bar.innerHTML = bar.id === 'voice-bar-game' ? gameHtml : html;
-          if (bar.id === 'voice-bar-game') {
+          bar.innerHTML = (bar.id === 'voice-bar-game' || bar.id === 'voice-bar-big2') ? gameHtml : html;
+          if (bar.id === 'voice-bar-game' || bar.id === 'voice-bar-big2') {
             bar.classList.toggle('voice-expanded', !!v.barExpanded);
             bar.classList.toggle('voice-collapsed', !v.barExpanded);
           }
@@ -5920,7 +5948,7 @@
       } else {
         bars.forEach(function (bar) {
           bar.innerHTML = '';
-          if (bar.id === 'voice-bar-game') {
+          if (bar.id === 'voice-bar-game' || bar.id === 'voice-bar-big2') {
             bar.classList.remove('voice-expanded');
             bar.classList.add('voice-collapsed');
           }
@@ -6939,6 +6967,9 @@
     $('btn-enter-mahjong').addEventListener('click', function () {
       ensureAudio(); sfx('click'); setHallView('mahjong');
     });
+    $('btn-enter-big2').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); setHallView('big2');
+    });
     $('btn-hall-back').addEventListener('click', function () {
       ensureAudio(); sfx('click'); setHallView('games');
     });
@@ -7213,7 +7244,7 @@
       if (e.key === 'Escape' && state.infoSeat !== null) closePlayerInfo();
     });
     window.__openPlayerInfo = openPlayerInfo; window.__closePlayerInfo = closePlayerInfo;
-    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game'].forEach(function (id) {
+    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;
         if (!btn) return;
@@ -7221,8 +7252,8 @@
         var act = btn.getAttribute('data-voice-act');
         if (act === 'toggle') {
           // 收合只在手機橫向生效；直向/電腦維持按鈕全顯示，不改版面。
-          if (window.matchMedia &&
-              window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches) {
+          if (id === 'voice-bar-big2' || (window.matchMedia &&
+              window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches)) {
             state.voice.barExpanded = !state.voice.barExpanded;
             state.voice.uiSig = ''; updateVoiceUI();
           }
@@ -7242,7 +7273,7 @@
         }
         // 操作後自動收起不擋牌局；切換模式先保持展開，
         // 讓玩家能接著按住說話或切回來，再點狀態小牌收起。
-        if (id === 'voice-bar-game' && act !== 'mode' && act !== 'ptt') {
+        if ((id === 'voice-bar-game' || id === 'voice-bar-big2') && act !== 'mode' && act !== 'ptt') {
           state.voice.barExpanded = false;
           state.voice.uiSig = ''; updateVoiceUI();
         }
@@ -7316,6 +7347,7 @@
     window.addEventListener('beforeunload', function () {
       if (state.voice.on) publishVoice({ kind: 'bye' });
       if (state.mode === 'host') { publishHallRoomClosed(); stopRoomCodeChannel(); }
+      if (window.Big2 && Big2.isHost()) { Big2.onBeforeUnload(); publishHallRoomClosed(); }
     });
     updateVoiceUI();
     // invite link in URL -> guest join screen prefilled
@@ -7344,6 +7376,7 @@
   // scripted states for screenshots / smoke tests: ?demo=game|action|chat|settle
   function demoHook(demo) {
     if (!demo) return;
+    if (demo.indexOf('big2') === 0 && window.Big2) { Big2.demo(demo); return; }
     function mulberry32(a) {
       return function () {
         a |= 0; a = a + 0x6D2B79F5 | 0;
@@ -7356,7 +7389,7 @@
       state.nickname = '主人'; syncNameInputs('主人'); showScreen('entry');
       window.__demoReady = true; return;
     }
-    if (demo === 'hall' || demo === 'hallrooms') {
+    if (demo === 'hall' || demo === 'hallrooms' || demo === 'hallbig2') {
       state.nickname = '主人'; state.avatarId = 'handsome'; syncNameInputs('主人');
       state.hallJoined = true; state.voice.scope = 'hall';
       var nowD = Date.now();
@@ -7369,9 +7402,10 @@
         'demo-room-1': { roomId: 'demo-room-1', roomCode: '1234', name: '老婆的房間', hostName: '老婆', hostClientId: 'demo-wife', humans: 3, spectators: 1, status: 'waiting', ts: nowD },
         'demo-room-2': { roomId: 'demo-room-2', roomCode: '5678', name: '媽媽的房間', hostName: '媽媽', hostClientId: 'demo-mom', humans: 4, spectators: 0, status: 'playing', ts: nowD - 1000 },
         'demo-room-3': { roomId: 'demo-room-3', roomCode: '9012', name: '阿純的房間', hostName: '阿純', hostClientId: 'demo-pure', humans: 2, spectators: 0, status: 'waiting', ts: nowD - 2000 },
-        'demo-room-4': { roomId: 'demo-room-4', roomCode: '3456', name: '爸爸的房間', hostName: '爸爸', hostClientId: 'demo-dad', humans: 1, spectators: 0, status: 'playing', ts: nowD - 3000 }
+        'demo-room-4': { roomId: 'demo-room-4', roomCode: '3456', name: '爸爸的房間', hostName: '爸爸', hostClientId: 'demo-dad', humans: 1, spectators: 0, status: 'playing', ts: nowD - 3000 },
+        'demo-big2-1': { roomId: 'demo-big2-1', game: 'big2', roomCode: '', name: '老婆的房間', hostName: '老婆', hostClientId: 'demo-wife', humans: 2, spectators: 0, status: 'waiting', seatClientIds: ['demo-wife', 'demo-mom', '', ''], ts: nowD }
       };
-      state.hallView = demo === 'hallrooms' ? 'mahjong' : 'games';
+      state.hallView = demo === 'hallrooms' ? 'mahjong' : demo === 'hallbig2' ? 'big2' : 'games';
       showScreen('hall'); renderHall();
       window.__demoReady = true; return;
     }
@@ -8033,5 +8067,21 @@
     if (demo === 'chat') { state.chatOpen = true; $('chat-panel').classList.add('open'); }
     window.__demoReady = true;
   }
+  /* 大老二橋接：big2.js 只透過這裡用既有大廳/MQTT/語音，不改麻將路徑 */
+  window.__big2Bridge = {
+    state: state, MJ: MJ, esc: esc, toast: toast, sfx: sfx,
+    ensureAudio: ensureAudio, avatarSVG: avatarSVG, showScreen: showScreen,
+    currentName: currentName, syncNameInputs: syncNameInputs,
+    mqttConnect: mqttConnect, mqttPublish: mqttPublish,
+    switchVoiceScope: switchVoiceScope, ensureSubscriptions: ensureSubscriptions,
+    renderHall: renderHall, setHallView: setHallView,
+    publishHallPresence: publishHallPresence,
+    publishHallRoomClosed: publishHallRoomClosed,
+    maybeAutoEnableHallVoice: maybeAutoEnableHallVoice,
+    updateVoiceUI: updateVoiceUI, stopVoice: stopVoice,
+    toggleMusic: toggleMusic, toggleSfx: toggleSfx,
+    randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,
+    topicHallRooms: topicHallRooms, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS
+  };
   document.addEventListener('DOMContentLoaded', init);
 })();

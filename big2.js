@@ -1,0 +1,906 @@
+/* 歡樂大老二 big2.js — UI + 連線（房主裁判制，走既有 MQTT/語音） */
+(function () {
+  'use strict';
+  var B = window.Big2Engine;
+  var BR = window.__big2Bridge || null; // app.js bridge（app.js 先載入）
+  var B2 = {
+    active: false, mode: null, // single | host | guest
+    token: null, roomName: '', mySeat: 0,
+    seats: [null, null, null, null], // host/single 權威座位 {clientId,name,avatar,ai,connected,money}
+    game: null, phase: 'lobby', round: 0, settle: null,
+    view: null, selected: {}, sortMode: 'size',
+    hintIdx: -1, hintSig: '', statusMsg: '', statusTimer: null,
+    aiTimer: null, pingTimer: null, joinTimer: null, watchdog: null,
+    guestLastSeen: {}, lastHostSeen: 0, chat: [], chatUnread: 0,
+    lastTurnSeat: -1, lastSfxKey: ''
+  };
+  var SORT_LABEL = { size: '照大小排', combo: '組合排', suit: '照花色排' };
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return BR.esc(s); }
+  function toast(m) { BR.toast(m); }
+  function me() {
+    return { clientId: BR.state.clientId, name: BR.currentName('家人'), avatar: BR.state.avatarId };
+  }
+  function aiSeat(i) {
+    return { clientId: 'ai-' + i, name: BR.AI_NAMES[i % 3], avatar: BR.AI_AVATARS[i % 3],
+      ai: true, connected: true, money: 0 };
+  }
+  function moneyText(m) { return (m > 0 ? '+' : '') + m; }
+
+  /* ---------- 牌面 HTML ---------- */
+  function cardHTML(id, cls) {
+    var c = B.cardOf(id);
+    return '<div class="b2-card ' + cls + (c.red ? ' red' : '') + '">' +
+      '<div class="corner"><div class="r">' + c.label + '</div><div class="s">' + c.suitChar + '</div></div>' +
+      '<div class="pip">' + c.suitChar + '</div></div>';
+  }
+  function plateHTML(seat, count) {
+    var money = seat.money || 0;
+    return '<div class="b2-plate"><div class="nm">' + esc(seat.name) +
+      (seat.ai ? '（電腦）' : '') + '</div>' +
+      (count != null ? '<div class="ct">剩 ' + count + ' 張</div>' : '') +
+      '<div class="money' + (money < 0 ? ' neg' : '') + '">' + moneyText(money) + '</div></div>';
+  }
+
+  /* ---------- 遮蔽後的畫面資料（客人只拿到自己的手牌） ---------- */
+  function viewFor(seatIdx) {
+    var g = B2.game;
+    var seats = B2.seats.map(function (s, i) {
+      if (!s) return { name: '空位', avatar: 'cat', ai: true, connected: false, money: 0, count: 0, empty: true };
+      return { name: s.name, avatar: s.avatar, ai: !!s.ai, connected: !!s.connected,
+        money: s.money || 0, count: g ? g.hands[i].length : 0 };
+    });
+    return {
+      phase: B2.phase, round: B2.round, roomName: B2.roomName, mySeat: seatIdx,
+      seats: seats,
+      hand: g ? g.hands[seatIdx].slice() : [],
+      turn: g ? g.turn : -1, leader: g ? g.leader : -1,
+      currentSeat: g ? g.currentSeat : -1,
+      current: g && g.current ? { cards: g.current.cards.slice(), label: g.current.label,
+        detail: g.current.detail } : null,
+      firstPlay: g ? g.firstPlay : false,
+      history: g ? g.history.map(function (h) {
+        return h.map(function (e) {
+          return e.pass ? { pass: true } : { cards: e.cards.slice(), label: e.label };
+        });
+      }) : [[], [], [], []],
+      winner: g ? g.winner : -1,
+      settle: B2.settle
+    };
+  }
+  function refreshView() { B2.view = viewFor(B2.mySeat); }
+  function broadcast() {
+    if (B2.mode !== 'host') return;
+    B2.seats.forEach(function (s, i) {
+      if (s && !s.ai && s.clientId !== BR.state.clientId)
+        BR.mqttPublish(BR.topicGuest(s.clientId),
+          { game: 'big2', type: 'b2-view', view: viewFor(i) });
+    });
+    publishRoomAd();
+  }
+  function publishRoomAd() {
+    if (B2.mode !== 'host') return;
+    var humans = B2.seats.filter(function (s) { return s && !s.ai; }).length;
+    BR.mqttPublish(BR.topicHallRooms(), {
+      type: 'room', roomId: B2.token, game: 'big2', roomCode: '',
+      name: B2.roomName, hostName: BR.currentName('家人'),
+      hostClientId: BR.state.clientId, humans: humans, spectators: 0,
+      status: B2.phase === 'lobby' ? 'waiting' : 'playing',
+      seatClientIds: B2.seats.map(function (s) { return s && !s.ai ? s.clientId : ''; }),
+      ts: Date.now()
+    }, 0);
+  }
+  function ownRoomAd() {
+    if (B2.mode !== 'host') return null;
+    var humans = B2.seats.filter(function (s) { return s && !s.ai; }).length;
+    return { roomId: B2.token, game: 'big2', roomCode: '', name: B2.roomName,
+      hostName: BR.currentName('家人'), hostClientId: BR.state.clientId,
+      humans: humans, spectators: 0,
+      status: B2.phase === 'lobby' ? 'waiting' : 'playing',
+      seatClientIds: B2.seats.map(function (s) { return s && !s.ai ? s.clientId : ''; }),
+      ts: Date.now() };
+  }
+
+  /* ---------- 開始/下一局 ---------- */
+  function fillAI() {
+    var aiIdx = 0;
+    for (var i = 0; i < 4; i++) {
+      if (!B2.seats[i]) {
+        var s = aiSeat(aiIdx++);
+        s.clientId = 'ai-seat-' + i;
+        B2.seats[i] = s;
+      }
+    }
+  }
+  function startRound() {
+    fillAI();
+    B2.round++;
+    B2.game = B.createGame(B.deal());
+    B2.phase = 'playing'; B2.settle = null;
+    B2.selected = {}; B2.hintIdx = -1; B2.lastTurnSeat = -1;
+    refreshView(); render(); broadcast();
+    toast('第 ' + B2.round + ' 局開始，' + B2.seats[B2.game.turn].name + ' 有梅花3，先出！');
+    BR.sfx('turn');
+    scheduleAI();
+  }
+  function finishRound() {
+    var g = B2.game;
+    var st = B.settle(g.hands, g.winner);
+    B2.settle = {
+      winner: g.winner, winnerGain: st.winnerGain,
+      losers: st.losers.map(function (l) {
+        return { seat: l.seat, cards: l.cards, count: l.count, score: l.score,
+          reasons: l.reasons, tier: l.tier, pay: l.pay };
+      })
+    };
+    B2.seats[g.winner].money = (B2.seats[g.winner].money || 0) + st.winnerGain;
+    st.losers.forEach(function (l) {
+      B2.seats[l.seat].money = (B2.seats[l.seat].money || 0) - l.pay;
+    });
+    B2.phase = 'settled';
+    refreshView(); render(); broadcast();
+    BR.sfx(g.winner === B2.mySeat ? 'hu' : 'pong');
+    showSettle();
+  }
+  function afterAction() {
+    refreshView(); render(); broadcast();
+    if (B2.game.finished) { finishRound(); return; }
+    if (B2.game.turn === B2.mySeat && B2.lastTurnSeat !== B2.mySeat) BR.sfx('turn-mine');
+    B2.lastTurnSeat = B2.game.turn;
+    scheduleAI();
+  }
+  function doPlay(seat, cards) {
+    var r = B.applyPlay(B2.game, seat, cards);
+    if (!r.ok) return r;
+    BR.sfx('discard');
+    afterAction();
+    return r;
+  }
+  function doPass(seat) {
+    var r = B.applyPass(B2.game, seat);
+    if (!r.ok) return r;
+    BR.sfx('click');
+    afterAction();
+    return r;
+  }
+  function scheduleAI() {
+    clearTimeout(B2.aiTimer);
+    if (B2.mode === 'guest' || B2.phase !== 'playing' || !B2.game || B2.game.finished) return;
+    var seat = B2.game.turn, s = B2.seats[seat];
+    if (!s) return;
+    var aiPlays = s.ai || !s.connected;
+    if (!aiPlays) return;
+    var sig = B2.round + ':' + seat + ':' + B2.game.history.flat().length;
+    B2.aiTimer = setTimeout(function () {
+      if (!B2.active || B2.phase !== 'playing' || !B2.game || B2.game.finished) return;
+      if (B2.game.turn !== seat) return;
+      if (sig !== B2.round + ':' + seat + ':' + B2.game.history.flat().length) return;
+      var g = B2.game;
+      var oppMin = Math.min.apply(null, g.hands.filter(function (_, i) { return i !== seat; })
+        .map(function (h) { return h.length; }));
+      var choice = B.aiChoose(g.hands[seat], g.current, g.firstPlay,
+        { oppMinRemaining: oppMin, nextRemaining: g.hands[(seat + 1) % 4].length });
+      if (choice) doPlay(seat, choice.cards); else doPass(seat);
+    }, 900 + Math.random() * 500);
+  }
+
+  /* ---------- 進入/離開 ---------- */
+  function enterScreen() {
+    B2.active = true;
+    BR.state.big2Active = true;
+    BR.showScreen('big2');
+    BR.updateVoiceUI();
+    render();
+  }
+  function startSingle() {
+    BR.ensureAudio(); BR.sfx('click');
+    var m = me();
+    B2.mode = 'single'; B2.token = null; B2.roomName = '單人遊玩'; B2.mySeat = 0;
+    B2.seats = [{ clientId: m.clientId, name: m.name, avatar: m.avatar, ai: false, connected: true, money: 0 },
+      null, null, null];
+    B2.round = 0; B2.chat = []; B2.chatUnread = 0;
+    enterScreen();
+    startRound();
+    BR.publishHallPresence();
+  }
+  function createRoom(roomName) {
+    BR.ensureAudio(); BR.sfx('click');
+    var m = me();
+    B2.mode = 'host'; B2.token = BR.randomToken();
+    B2.roomName = roomName || (m.name + '的房間'); B2.mySeat = 0;
+    B2.seats = [{ clientId: m.clientId, name: m.name, avatar: m.avatar, ai: false, connected: true, money: 0 },
+      null, null, null];
+    B2.phase = 'lobby'; B2.game = null; B2.round = 0; B2.settle = null;
+    B2.chat = []; B2.chatUnread = 0; B2.guestLastSeen = {};
+    BR.state.token = B2.token; BR.state.roomName = B2.roomName;
+    enterScreen();
+    BR.mqttConnect();
+    BR.switchVoiceScope('room');
+    BR.ensureSubscriptions();
+    publishRoomAd();
+    BR.publishHallPresence();
+    startWatchdog();
+    toast('房間開好了，家人點大老二房間清單就能加入');
+  }
+  function joinRoom(room) {
+    BR.ensureAudio(); BR.sfx('click');
+    B2.mode = 'guest'; B2.token = room.roomId; B2.roomName = room.name || '大老二房間';
+    B2.mySeat = -1; B2.phase = 'lobby'; B2.game = null; B2.view = null;
+    B2.chat = []; B2.chatUnread = 0; B2.lastHostSeen = Date.now();
+    BR.state.token = B2.token; BR.state.roomName = B2.roomName;
+    enterScreen();
+    BR.mqttConnect();
+    BR.switchVoiceScope('room');
+    BR.ensureSubscriptions();
+    sendJoin();
+    clearInterval(B2.joinTimer);
+    B2.joinTimer = setInterval(function () {
+      if (B2.mode === 'guest' && !B2.view) sendJoin();
+      else clearInterval(B2.joinTimer);
+    }, 2000);
+    BR.publishHallPresence();
+    startPing();
+  }
+  function sendJoin() {
+    var m = me();
+    BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-join',
+      clientId: m.clientId, name: m.name, avatar: m.avatar });
+  }
+  function leaveToHall(msg) {
+    clearTimeout(B2.aiTimer); clearInterval(B2.pingTimer);
+    clearInterval(B2.joinTimer); clearInterval(B2.watchdog);
+    if (B2.mode === 'host') {
+      B2.seats.forEach(function (s) {
+        if (s && !s.ai && s.clientId !== BR.state.clientId)
+          BR.mqttPublish(BR.topicGuest(s.clientId), { game: 'big2', type: 'b2-closed' });
+      });
+      BR.publishHallRoomClosed();
+    } else if (B2.mode === 'guest') {
+      BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-leave', clientId: BR.state.clientId });
+    }
+    if (BR.state.hallJoined) BR.switchVoiceScope('hall');
+    else { BR.stopVoice(true); BR.state.voice.scope = 'hall'; }
+    B2.active = false; B2.mode = null; B2.game = null; B2.view = null; B2.phase = 'lobby';
+    BR.state.big2Active = false;
+    BR.state.token = null; BR.state.roomName = '';
+    hideOverlays();
+    BR.ensureSubscriptions();
+    BR.setHallView('big2');
+    BR.showScreen('hall');
+    BR.renderHall();
+    BR.publishHallPresence();
+    BR.maybeAutoEnableHallVoice();
+    if (msg) toast(msg);
+  }
+  function startPing() {
+    clearInterval(B2.pingTimer);
+    B2.pingTimer = setInterval(function () {
+      if (B2.mode !== 'guest') return;
+      BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-ping', clientId: BR.state.clientId }, 0);
+      if (B2.view && Date.now() - B2.lastHostSeen > 30000)
+        setStatus('房主好像離線了，可以按選單回大廳', true);
+    }, 4000);
+  }
+  function startWatchdog() {
+    clearInterval(B2.watchdog);
+    B2.watchdog = setInterval(function () {
+      if (B2.mode !== 'host') return;
+      var changed = false;
+      B2.seats.forEach(function (s, i) {
+        if (!s || s.ai || i === B2.mySeat) return;
+        var last = B2.guestLastSeen[s.clientId] || 0;
+        if (s.connected && last && Date.now() - last > 14000) {
+          s.connected = false; changed = true;
+          toast(s.name + ' 斷線了，先由電腦代打');
+        }
+      });
+      if (changed) { refreshView(); render(); broadcast(); scheduleAI(); }
+    }, 3000);
+  }
+
+  /* ---------- 連線訊息 ---------- */
+  function seatOfClient(clientId) {
+    for (var i = 0; i < 4; i++)
+      if (B2.seats[i] && B2.seats[i].clientId === clientId) return i;
+    return -1;
+  }
+  function onMessage(topic, msg) {
+    if (!msg || msg.game !== 'big2') return;
+    if (B2.mode === 'host' && topic === BR.topicToHost()) hostOnMessage(msg);
+    else if (B2.mode === 'guest' && topic === BR.topicGuest(BR.state.clientId)) guestOnMessage(msg);
+  }
+  function hostOnMessage(msg) {
+    var seat = seatOfClient(msg.clientId);
+    if (msg.type === 'b2-join') {
+      if (seat >= 0) { // 同一支手機回來，恢復座位
+        B2.seats[seat].connected = true;
+        B2.seats[seat].name = String(msg.name || B2.seats[seat].name).slice(0, 12);
+        B2.seats[seat].avatar = msg.avatar || B2.seats[seat].avatar;
+      } else if (B2.phase === 'lobby') {
+        var empty = -1;
+        for (var i = 0; i < 4; i++) if (!B2.seats[i]) { empty = i; break; }
+        if (empty < 0) {
+          BR.mqttPublish(BR.topicGuest(msg.clientId),
+            { game: 'big2', type: 'b2-reject', reason: '房間滿了（最多4個人）' });
+          return;
+        }
+        seat = empty;
+        B2.seats[seat] = { clientId: msg.clientId, name: String(msg.name || '家人').slice(0, 12),
+          avatar: msg.avatar || 'cat', ai: false, connected: true, money: 0 };
+        toast(B2.seats[seat].name + ' 加入房間了');
+        BR.sfx('chat');
+      } else {
+        BR.mqttPublish(BR.topicGuest(msg.clientId),
+          { game: 'big2', type: 'b2-reject', reason: '遊戲已經開始了，等下一局再加入' });
+        return;
+      }
+      B2.guestLastSeen[msg.clientId] = Date.now();
+      refreshView(); render(); broadcast();
+      BR.mqttPublish(BR.topicGuest(msg.clientId),
+        { game: 'big2', type: 'b2-view', view: viewFor(seat) });
+      scheduleAI();
+      return;
+    }
+    if (seat < 0) return;
+    B2.guestLastSeen[msg.clientId] = Date.now();
+    if (msg.type === 'b2-ping') {
+      if (!B2.seats[seat].connected) {
+        B2.seats[seat].connected = true;
+        refreshView(); render(); broadcast();
+      }
+      BR.mqttPublish(BR.topicGuest(msg.clientId), { game: 'big2', type: 'b2-pong' }, 0);
+    } else if (msg.type === 'b2-play') {
+      if (B2.phase === 'playing' && B2.game.turn === seat) doPlay(seat, msg.cards || []);
+      else BR.mqttPublish(BR.topicGuest(msg.clientId),
+        { game: 'big2', type: 'b2-view', view: viewFor(seat) });
+    } else if (msg.type === 'b2-pass') {
+      if (B2.phase === 'playing' && B2.game.turn === seat) doPass(seat);
+    } else if (msg.type === 'b2-chat') {
+      relayChat(seat, String(msg.text || '').slice(0, 200));
+    } else if (msg.type === 'b2-leave') {
+      if (B2.phase === 'lobby') {
+        toast(B2.seats[seat].name + ' 離開房間了');
+        B2.seats[seat] = null;
+      } else {
+        B2.seats[seat].connected = false;
+        toast(B2.seats[seat].name + ' 離開了，先由電腦代打');
+      }
+      refreshView(); render(); broadcast(); scheduleAI();
+    }
+  }
+  function guestOnMessage(msg) {
+    B2.lastHostSeen = Date.now();
+    if (msg.type === 'b2-view' && msg.view) {
+      var wasPhase = B2.phase;
+      B2.view = msg.view;
+      B2.mySeat = msg.view.mySeat;
+      B2.phase = msg.view.phase;
+      B2.round = msg.view.round;
+      B2.roomName = msg.view.roomName;
+      // 清掉已經不在手牌的選取
+      Object.keys(B2.selected).forEach(function (id) {
+        if (msg.view.hand.indexOf(Number(id)) < 0) delete B2.selected[id];
+      });
+      render();
+      if (B2.phase === 'settled' && wasPhase !== 'settled') {
+        BR.sfx(B2.view.winner === B2.mySeat ? 'hu' : 'pong');
+        showSettle();
+      }
+      if (B2.phase === 'playing' && B2.view.turn === B2.mySeat &&
+          B2.lastTurnSeat !== B2.mySeat) BR.sfx('turn-mine');
+      B2.lastTurnSeat = B2.view.turn;
+    } else if (msg.type === 'b2-chat' && msg.chat) {
+      appendChat(msg.chat);
+    } else if (msg.type === 'b2-reject') {
+      leaveToHall(msg.reason || '進不了這個房間');
+    } else if (msg.type === 'b2-closed') {
+      leaveToHall('房主離開了，房間結束了');
+    }
+  }
+  function relayChat(seat, text) {
+    if (!text.trim()) return;
+    var s = B2.seats[seat];
+    var chat = { name: s.name, avatar: s.avatar, text: text, ts: Date.now() };
+    appendChat(chat);
+    B2.seats.forEach(function (o) {
+      if (o && !o.ai && o.clientId !== BR.state.clientId)
+        BR.mqttPublish(BR.topicGuest(o.clientId), { game: 'big2', type: 'b2-chat', chat: chat });
+    });
+  }
+  function appendChat(chat) {
+    B2.chat.push(chat);
+    if (B2.chat.length > 80) B2.chat.shift();
+    renderChat();
+    if ($('b2-chat').classList.contains('hidden')) {
+      B2.chatUnread++;
+      renderChatBadge();
+      BR.sfx('chat');
+    }
+  }
+  function renderChatBadge() {
+    var b = $('b2-chat-badge');
+    if (!b) return;
+    b.textContent = B2.chatUnread;
+    b.classList.toggle('hidden', !B2.chatUnread);
+  }
+
+  /* ---------- 畫面 ---------- */
+  function relSeat(offset) { return (B2.mySeat + offset) % 4; }
+  function passSeats(v) {
+    var set = {};
+    if (!v.current || v.turn < 0) return set;
+    var s = (v.currentSeat + 1) % 4;
+    while (s !== v.turn) { set[s] = true; s = (s + 1) % 4; }
+    return set;
+  }
+  function setStatus(msg, warn) {
+    B2.statusMsg = msg;
+    clearTimeout(B2.statusTimer);
+    B2.statusTimer = setTimeout(function () { B2.statusMsg = ''; renderStatus(); }, 2600);
+    renderStatus(warn);
+  }
+  function statusHTML(v) {
+    if (B2.statusMsg) return esc(B2.statusMsg);
+    if (!v || v.phase === 'lobby') return '等家人加入，房主按「開始遊戲」';
+    if (v.phase === 'settled') return '<b>' + esc(v.seats[v.winner].name) + '</b> 出完牌了！';
+    var turnName = v.seats[v.turn].name;
+    if (!v.current) {
+      if (v.firstPlay)
+        return v.turn === v.mySeat
+          ? '輪到<b>你</b>了！第一手要帶<b>梅花3</b>'
+          : '輪到<b>' + esc(turnName) + '</b>，第一手要帶梅花3';
+      return v.turn === v.mySeat
+        ? '輪到<b>你</b>領出，選牌後按「出牌」'
+        : '輪到<b>' + esc(turnName) + '</b>領出';
+    }
+    var who = v.seats[v.currentSeat].name;
+    var combo = v.current.detail || v.current.label;
+    if (v.turn === v.mySeat)
+      return '輪到<b>你</b>！要大過' + esc(who) + '的<b>' + esc(combo) + '</b>，或按不要';
+    return '輪到<b>' + esc(turnName) + '</b>，要大過' + esc(who) + '的<b>' + esc(combo) + '</b>';
+  }
+  function renderStatus(warn) {
+    var el = $('b2-status');
+    if (!el || !B2.view) return;
+    el.innerHTML = statusHTML(B2.view);
+    el.classList.toggle('warn', !!warn);
+  }
+  function selectedIds() {
+    return Object.keys(B2.selected).map(Number).sort(function (a, b) { return a - b; });
+  }
+  function render() {
+    if (!B2.active) return;
+    var v = B2.view;
+    $('b2-round').textContent = B2.mode === 'single' ? '單人遊玩' :
+      (B2.roomName || '大老二房間') + (B2.round ? '・第' + B2.round + '局' : '');
+    var inLobby = !v || v.phase === 'lobby';
+    $('b2-lobby').classList.toggle('hidden', !inLobby);
+    $('b2-game').classList.toggle('hidden', inLobby);
+    if (inLobby) { renderLobby(); return; }
+    // 三家座位：右=下家、上=對家、左=上家
+    var passes = passSeats(v);
+    [[1, 'b2-seat-right'], [2, 'b2-seat-top'], [3, 'b2-seat-left']].forEach(function (pair) {
+      var seat = relSeat(pair[0]), s = v.seats[seat], el = $(pair[1]);
+      var backs = '';
+      var n = Math.min(s.count, 13);
+      for (var i = 0; i < n; i++) backs += '<div class="b2-back"></div>';
+      el.className = 'b2-seat ' + pair[1] + (v.turn === seat && v.phase === 'playing' ? ' turn' : '');
+      el.innerHTML = '<div class="avatar">' + BR.avatarSVG(s.avatar) + '</div>' +
+        plateHTML(s, s.count) +
+        (passes[seat] ? '<div class="b2-pass">不要</div>' :
+          '<div class="b2-backs">' + backs + '</div>');
+    });
+    // 中央最後一手
+    var center = $('b2-center');
+    if (v.current) {
+      center.innerHTML = '<div class="who">' + esc(v.seats[v.currentSeat].name) + ' 出了 ' +
+        esc(v.current.detail || v.current.label) + ' <small>（點這裡看打過的牌）</small></div>' +
+        '<div class="cards">' + v.current.cards.map(function (id) {
+          return cardHTML(id, 'b2-center-card');
+        }).join('') + '</div>' +
+        '<div class="b2-sellabel">' + esc(v.current.label) + '</div>';
+    } else {
+      center.innerHTML = '<div class="who">' + (v.phase === 'playing'
+        ? esc(v.seats[v.turn].name) + ' 領出中 <small>（點這裡看打過的牌）</small>' : '') + '</div>';
+    }
+    renderStatus();
+    // 自己名牌
+    var mine = v.seats[v.mySeat];
+    $('b2-me-plate').innerHTML = '<div class="avatar">' + BR.avatarSVG(mine.avatar) + '</div>' +
+      '<div class="b2-plate"><span class="nm">' + esc(mine.name) + '（你）</span>' +
+      '<span class="ct">剩 ' + mine.count + ' 張</span>' +
+      '<span class="money' + (mine.money < 0 ? ' neg' : '') + '">' + moneyText(mine.money) + '</span>' +
+      (v.turn === v.mySeat && v.phase === 'playing' ? '<span class="turn">輪到你</span>' : '') +
+      '</div>';
+    renderHand();
+    updateButtons();
+    renderChatBadge();
+  }
+  function renderHand() {
+    var v = B2.view;
+    var handEl = $('b2-hand');
+    if (!v) { handEl.innerHTML = ''; return; }
+    var cards = B.sortHand(v.hand, B2.sortMode);
+    handEl.innerHTML = cards.map(function (id) {
+      var c = B.cardOf(id);
+      return '<div class="b2-card b2-hand-card' + (c.red ? ' red' : '') +
+        (B2.selected[id] ? ' sel' : '') + '" data-id="' + id + '">' +
+        '<div class="corner"><div class="r">' + c.label + '</div><div class="s">' + c.suitChar + '</div></div>' +
+        '<div class="pip">' + c.suitChar + '</div></div>';
+    }).join('');
+    Array.prototype.forEach.call(handEl.children, function (el) {
+      el.addEventListener('click', function () {
+        var id = Number(el.dataset.id);
+        if (B2.selected[id]) delete B2.selected[id]; else B2.selected[id] = true;
+        B2.hintIdx = -1;
+        BR.ensureAudio(); BR.sfx('click');
+        renderHand(); updateButtons();
+      });
+    });
+    layoutHand();
+  }
+  function layoutHand() {
+    var handEl = $('b2-hand');
+    var cards = handEl.children;
+    if (!cards.length) return;
+    var W = handEl.clientWidth, cw = cards[0].offsetWidth;
+    var n = cards.length;
+    var step = n > 1 ? Math.min(cw * 0.72, (W - cw) / (n - 1)) : 0;
+    var total = cw + step * (n - 1);
+    var x0 = Math.max(0, (W - total) / 2);
+    for (var i = 0; i < n; i++) {
+      cards[i].style.left = (x0 + i * step) + 'px';
+      cards[i].style.zIndex = i + 1;
+    }
+  }
+  function updateButtons() {
+    var v = B2.view;
+    var myTurn = v && v.phase === 'playing' && v.turn === v.mySeat;
+    $('b2-btn-play').disabled = !myTurn || !selectedIds().length;
+    $('b2-btn-pass').disabled = !myTurn || !v.current;
+    $('b2-btn-hint').disabled = !myTurn;
+    $('b2-btn-sort').disabled = !v || v.phase === 'lobby';
+  }
+  function renderLobby() {
+    var title = $('b2-lobby-title'), list = $('b2-lobby-seats'), note = $('b2-lobby-note');
+    title.textContent = B2.roomName || '大老二房間';
+    var seats;
+    if (B2.mode === 'host') {
+      var aiIdx = 0;
+      seats = B2.seats.map(function (s, i) {
+        if (s) return { name: s.name, avatar: s.avatar,
+          st: i === B2.mySeat ? '房主（你）' : (s.connected ? '已加入' : '斷線中') };
+        var a = aiSeat(aiIdx++);
+        return { name: a.name, avatar: a.avatar, st: '沒人坐就由電腦打' };
+      });
+      note.textContent = '家人從大廳點「大老二」就能看到這個房間，點一下就加入。';
+      $('b2-btn-start').classList.remove('hidden');
+    } else {
+      seats = (B2.view ? B2.view.seats : []).map(function (s, i) {
+        return { name: s.empty ? '等待加入' : s.name, avatar: s.avatar,
+          st: i === B2.mySeat ? '你' : (s.empty ? '沒人坐就由電腦打' : '已加入') };
+      });
+      if (!seats.length) seats = [{ name: '加入房間中…', avatar: 'cat', st: '' }];
+      note.textContent = '等房主按「開始遊戲」，語音已經可以講話了。';
+      $('b2-btn-start').classList.add('hidden');
+    }
+    list.innerHTML = seats.map(function (s) {
+      return '<div class="b2-seat-row"><div class="avatar">' + BR.avatarSVG(s.avatar) + '</div>' +
+        '<div class="who">' + esc(s.name) + '</div><div class="st">' + esc(s.st) + '</div></div>';
+    }).join('');
+  }
+
+  /* ---------- 打過的牌 ---------- */
+  function openHistory() {
+    var v = B2.view;
+    if (!v) return;
+    BR.ensureAudio(); BR.sfx('click');
+    var rels = [[1, '下家'], [2, '對家'], [3, '上家'], [0, '自己']];
+    var latestSeat = v.currentSeat;
+    $('b2-hist-grid').innerHTML = rels.map(function (pair) {
+      var seat = relSeat(pair[0]), s = v.seats[seat];
+      var plays = v.history[seat].map(function (e, idx) {
+        if (e.pass) return '<div class="b2-passchip">不要</div>';
+        var latest = seat === latestSeat && v.current &&
+          idx === v.history[seat].length - 1;
+        return '<div class="b2-play' + (latest ? ' latest' : '') + '"><div class="cards">' +
+          e.cards.map(function (id) { return cardHTML(id, 'b2-mini'); }).join('') +
+          '</div><div class="lbl">' + esc(e.label) + '</div></div>';
+      }).join('');
+      return '<div class="b2-hist-sec"><div class="b2-hist-head"><span class="b2-rel">' +
+        pair[1] + '</span>' + esc(s.name) + '<span class="ct">剩 ' + s.count + ' 張</span></div>' +
+        '<div class="b2-hist-plays">' + (plays || '<span class="b2-panel-sub">還沒出過牌</span>') +
+        '</div></div>';
+    }).join('');
+    $('b2-history').classList.remove('hidden');
+  }
+
+  /* ---------- 結算 ---------- */
+  function showSettle() {
+    var v = B2.view;
+    if (!v || !v.settle) return;
+    var st = v.settle;
+    $('b2-settle-title').textContent = v.seats[st.winner].name + ' 贏了！';
+    var rows = ['<div class="b2-settle-row winner"><div class="b2-settle-head">' +
+      '<div class="avatar">' + BR.avatarSVG(v.seats[st.winner].avatar) + '</div>' +
+      esc(v.seats[st.winner].name) + '（贏家）' +
+      '<span class="amt plus">+' + st.winnerGain + '</span></div>' +
+      '<div class="b2-settle-detail">累計 ' + moneyText(v.seats[st.winner].money) + '</div></div>'];
+    st.losers.forEach(function (l) {
+      var s = v.seats[l.seat];
+      rows.push('<div class="b2-settle-row"><div class="b2-settle-head">' +
+        '<div class="avatar">' + BR.avatarSVG(s.avatar) + '</div>' +
+        esc(s.name) + '（' + esc(l.tier) + '）' +
+        '<span class="amt minus">-' + l.pay + '</span></div>' +
+        '<div class="b2-settle-detail">' + esc(l.reasons.join('・')) + ' = ' + l.score +
+        ' 分・累計 ' + moneyText(s.money) + '</div>' +
+        '<div class="b2-settle-cards">' + l.cards.map(function (id) {
+          return cardHTML(id, 'b2-mini');
+        }).join('') + '</div></div>');
+    });
+    $('b2-settle-list').innerHTML = rows.join('');
+    var canNext = B2.mode !== 'guest';
+    $('b2-btn-next').classList.toggle('hidden', !canNext);
+    $('b2-settle-note').textContent = canNext ? '' : '等房主按「再來一局」';
+    $('b2-settle').classList.remove('hidden');
+  }
+  function hideOverlays() {
+    ['b2-history', 'b2-settle', 'b2-chat', 'b2-menu', 'b2-rules'].forEach(function (id) {
+      var el = $(id); if (el) el.classList.add('hidden');
+    });
+  }
+
+  /* ---------- 操作 ---------- */
+  function onPlay() {
+    var v = B2.view;
+    if (!v || v.turn !== v.mySeat) return;
+    var ids = selectedIds();
+    var current = v.current ? B.classify(v.current.cards) : null;
+    var check = B.validateSelection(v.hand, ids, current, v.firstPlay,
+      v.current ? v.seats[v.currentSeat].name : '');
+    if (!check.ok) { setStatus(check.reason, true); BR.sfx('click'); return; }
+    B2.selected = {}; B2.hintIdx = -1;
+    if (B2.mode === 'guest') {
+      BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-play',
+        clientId: BR.state.clientId, cards: ids });
+      BR.sfx('discard');
+      renderHand(); updateButtons();
+    } else doPlay(B2.mySeat, ids);
+  }
+  function onPass() {
+    var v = B2.view;
+    if (!v || v.turn !== v.mySeat || !v.current) return;
+    B2.selected = {}; B2.hintIdx = -1;
+    if (B2.mode === 'guest') {
+      BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-pass', clientId: BR.state.clientId });
+      BR.sfx('click');
+    } else doPass(B2.mySeat);
+  }
+  function onHint() {
+    var v = B2.view;
+    if (!v || v.turn !== v.mySeat) return;
+    var current = v.current ? B.classify(v.current.cards) : null;
+    var opts = B.hintOptions(v.hand, current, v.firstPlay);
+    if (!opts.length) { setStatus('沒有能出的牌，可以按「不要」', true); return; }
+    var sig = v.hand.join(',') + '|' + (v.current ? v.current.cards.join(',') : '');
+    if (sig !== B2.hintSig) { B2.hintSig = sig; B2.hintIdx = -1; }
+    B2.hintIdx = (B2.hintIdx + 1) % opts.length;
+    var pick = opts[B2.hintIdx];
+    B2.selected = {};
+    pick.cards.forEach(function (id) { B2.selected[id] = true; });
+    BR.sfx('click');
+    setStatus('提示：出' + pick.detail + '（再按提示換一組）');
+    renderHand(); updateButtons();
+  }
+  function onSort() {
+    var order = ['size', 'combo', 'suit'];
+    B2.sortMode = order[(order.indexOf(B2.sortMode) + 1) % 3];
+    BR.sfx('click');
+    setStatus('理牌：' + SORT_LABEL[B2.sortMode]);
+    renderHand();
+  }
+  function renderChat() {
+    var el = $('b2-chat-list');
+    if (!el) return;
+    el.innerHTML = B2.chat.map(function (c) {
+      return '<div class="b2-chat-msg"><div class="avatar">' + BR.avatarSVG(c.avatar) + '</div>' +
+        '<div class="bubble"><div class="who">' + esc(c.name) + '</div>' + esc(c.text) + '</div></div>';
+    }).join('');
+    el.scrollTop = el.scrollHeight;
+  }
+  function sendChat() {
+    var input = $('b2-chat-input');
+    var text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    if (B2.mode === 'guest') {
+      BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-chat',
+        clientId: BR.state.clientId, text: text });
+    } else if (B2.mode === 'host') relayChat(B2.mySeat, text);
+    else {
+      var m = me();
+      appendChat({ name: m.name, avatar: m.avatar, text: text, ts: Date.now() });
+    }
+  }
+  function refreshMenu() {
+    $('b2-menu-music').textContent = '音樂：' + (BR.state.musicOn ? '開' : '關');
+    $('b2-menu-sfx').textContent = '音效：' + (BR.state.sfxOn ? '開' : '關');
+  }
+
+  /* ---------- 大廳房間清單 ---------- */
+  function renderRooms(rooms, el) {
+    var own = ownRoomAd();
+    var list = rooms.slice();
+    if (own && !list.some(function (r) { return r.roomId === own.roomId; })) list.unshift(own);
+    if (!list.length) {
+      el.innerHTML = '<div class="waiting-note">目前沒有大老二房間，按下面「開新房間」開一間吧！</div>';
+      return;
+    }
+    el.innerHTML = list.map(function (r) {
+      var isOwn = r.hostClientId === BR.state.clientId && B2.mode === 'host';
+      var iAmSeated = (r.seatClientIds || []).indexOf(BR.state.clientId) >= 0;
+      var playing = r.status === 'playing';
+      var action, disabled = '';
+      if (isOwn) action = '回我的房間';
+      else if (playing && iAmSeated) action = '回我的座位';
+      else if (playing) { action = '遊戲中'; disabled = ' disabled'; }
+      else if (r.humans >= 4) { action = '滿了'; disabled = ' disabled'; }
+      else action = '加入';
+      return '<div class="hall-room"><div class="hall-room-main">' +
+        '<div class="hall-room-name">' + esc(r.name) + '</div>' +
+        '<div class="hall-room-sub">房主 ' + esc(r.hostName) + '・' + r.humans + ' 人' +
+        (playing ? '・遊戲中' : '・等家人加入') + '</div></div>' +
+        '<button class="btn btn-mint hall-join-btn" data-b2-room="' + esc(r.roomId) + '"' +
+        disabled + '>' + action + '</button></div>';
+    }).join('');
+    Array.prototype.forEach.call(el.querySelectorAll('[data-b2-room]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var room = list.filter(function (r) { return r.roomId === btn.dataset.b2Room; })[0];
+        if (!room) return;
+        if (room.hostClientId === BR.state.clientId && B2.mode === 'host') {
+          enterScreen(); return;
+        }
+        joinRoom(room);
+      });
+    });
+  }
+
+  /* ---------- 示範狀態（截圖/煙霧測試） ---------- */
+  function demo(kind) {
+    BR.state.nickname = '主人'; BR.state.avatarId = 'handsome';
+    BR.syncNameInputs('主人');
+    BR.state.hallJoined = true; BR.state.voice.scope = 'hall';
+    var C = B.cardId;
+    B2.mode = 'single'; B2.mySeat = 0; B2.roomName = '單人遊玩'; B2.round = 1;
+    B2.seats = [
+      { clientId: 'me', name: '主人', avatar: 'handsome', ai: false, connected: true, money: 100 },
+      { clientId: 'ai1', name: '妹妹', avatar: 'sister', ai: true, connected: true, money: -50 },
+      { clientId: 'ai2', name: '媽媽', avatar: 'aunt', ai: true, connected: true, money: -30 },
+      { clientId: 'ai3', name: '弟弟', avatar: 'brother', ai: true, connected: true, money: -20 }
+    ];
+    B2.chat = []; B2.selected = {}; B2.sortMode = 'size';
+    if (kind === 'big2-open') {
+      var my = [C(3,0),C(4,1),C(5,2),C(6,3),C(7,1),C(8,0),C(9,2),C(10,3),C(11,0),C(12,1),C(13,2),C(14,3),C(15,2)];
+      var used = {}; my.forEach(function (id) { used[id] = 1; });
+      var rest = B.buildDeck().filter(function (id) { return !used[id]; });
+      B2.game = B.createGame([my, rest.slice(0,13), rest.slice(13,26), rest.slice(26,39)]);
+      B2.phase = 'playing'; B2.settle = null;
+      [C(3,0),C(4,1),C(5,2),C(6,3),C(7,1)].forEach(function (id) { B2.selected[id] = true; });
+    } else if (kind === 'big2-settle') {
+      var loser1 = [C(3,1),C(5,0),C(6,1),C(8,3),C(9,0),C(11,2),C(12,3),C(13,1),C(14,0),C(15,3)];
+      var loser2 = [C(4,0),C(6,2),C(7,3),C(9,1),C(10,2),C(12,0),C(13,3),C(15,0)];
+      var loser3 = [C(4,3),C(7,0),C(10,1),C(11,3),C(14,2)];
+      B2.game = B.createGame([[], loser1, loser2, loser3]);
+      B2.game.winner = 0; B2.game.finished = true; B2.game.turn = 0;
+      B2.game.history = [
+        [{ cards: [C(15,2)], label: '單張' }],
+        [{ pass: true }], [{ pass: true }], [{ pass: true }]
+      ];
+      B2.phase = 'settled';
+      var st = B.settle(B2.game.hands, 0);
+      B2.settle = { winner: 0, winnerGain: st.winnerGain, losers: st.losers };
+    } else { // big2-mid / big2-history
+      var myHand = [C(4,1),C(5,3),C(6,2),C(8,1),C(10,1),C(10,3),C(11,2),C(13,1),C(14,1),C(15,3)];
+      var used2 = {}; myHand.forEach(function (id) { used2[id] = 1; });
+      var rest2 = B.buildDeck().filter(function (id) { return !used2[id]; });
+      B2.game = B.createGame([myHand, rest2.slice(0,3), rest2.slice(3,8), rest2.slice(8,13)]);
+      B2.game.firstPlay = false;
+      B2.game.current = B.classify([C(9,2),C(9,3)]);
+      B2.game.currentSeat = 1; B2.game.leader = 1; B2.game.turn = 0; B2.game.passCount = 2;
+      B2.game.history = [
+        [{ cards: [C(3,0),C(4,0),C(5,0),C(6,0),C(7,0)], label: '同花順' },
+         { pass: true }],
+        [{ cards: [C(8,2),C(8,3)], label: '對子' },
+         { cards: [C(9,2),C(9,3)], label: '對子' }],
+        [{ cards: [C(13,3)], label: '單張' }, { pass: true }],
+        [{ pass: true }, { pass: true }]
+      ];
+      B2.phase = 'playing'; B2.settle = null;
+      B2.selected[C(10,1)] = true; B2.selected[C(10,3)] = true;
+    }
+    refreshView();
+    enterScreen();
+    if (kind === 'big2-history') openHistory();
+    if (kind === 'big2-settle') showSettle();
+    window.__demoReady = true;
+  }
+
+  /* ---------- 初始化 ---------- */
+  function init() {
+    BR = window.__big2Bridge;
+    if (!BR) return;
+    $('btn-hall-big2-single').addEventListener('click', startSingle);
+    $('btn-hall-big2-create').addEventListener('click', function () {
+      var input = $('hall-big2-room-name');
+      var name = BR.MJ.normalizeRoomName(input.value, BR.currentName('家人'));
+      input.value = name;
+      createRoom(name);
+    });
+    $('hall-big2-room-name').addEventListener('input', function () { this.dataset.edited = '1'; });
+    $('b2-btn-start').addEventListener('click', function () {
+      if (B2.mode === 'host' && B2.phase === 'lobby') { BR.ensureAudio(); startRound(); }
+    });
+    $('b2-btn-lobby-leave').addEventListener('click', function () { leaveToHall(); });
+    $('b2-btn-play').addEventListener('click', onPlay);
+    $('b2-btn-pass').addEventListener('click', onPass);
+    $('b2-btn-hint').addEventListener('click', onHint);
+    $('b2-btn-sort').addEventListener('click', onSort);
+    $('b2-center').addEventListener('click', openHistory);
+    $('b2-history-close').addEventListener('click', function () {
+      $('b2-history').classList.add('hidden');
+    });
+    $('b2-btn-next').addEventListener('click', function () {
+      $('b2-settle').classList.add('hidden');
+      if (B2.mode !== 'guest') startRound();
+    });
+    $('b2-btn-settle-leave').addEventListener('click', function () { leaveToHall(); });
+    $('b2-btn-chat').addEventListener('click', function () {
+      $('b2-chat').classList.remove('hidden');
+      B2.chatUnread = 0; renderChatBadge(); renderChat();
+    });
+    $('b2-chat-close').addEventListener('click', function () { $('b2-chat').classList.add('hidden'); });
+    $('b2-chat-send').addEventListener('click', sendChat);
+    $('b2-chat-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendChat(); });
+    $('b2-btn-menu').addEventListener('click', function () {
+      refreshMenu(); $('b2-menu').classList.remove('hidden');
+    });
+    $('b2-menu-close').addEventListener('click', function () { $('b2-menu').classList.add('hidden'); });
+    $('b2-menu-leave').addEventListener('click', function () { leaveToHall(); });
+    $('b2-menu-music').addEventListener('click', function () { BR.toggleMusic(); refreshMenu(); });
+    $('b2-menu-sfx').addEventListener('click', function () { BR.toggleSfx(); refreshMenu(); });
+    $('b2-menu-rules').addEventListener('click', function () {
+      $('b2-menu').classList.add('hidden');
+      $('b2-rules').classList.remove('hidden');
+    });
+    $('b2-rules-close').addEventListener('click', function () { $('b2-rules').classList.add('hidden'); });
+    window.addEventListener('resize', function () { if (B2.active) layoutHand(); });
+    window.addEventListener('orientationchange', function () {
+      if (!B2.active) return;
+      [60, 250, 600].forEach(function (ms) { setTimeout(layoutHand, ms); });
+    });
+  }
+  document.addEventListener('DOMContentLoaded', init);
+
+  window.Big2 = {
+    isActive: function () { return B2.active; },
+    isHost: function () { return B2.active && B2.mode === 'host'; },
+    ownRoomAd: ownRoomAd,
+    publishRoomAd: publishRoomAd,
+    renderRooms: renderRooms,
+    onMessage: onMessage,
+    demo: demo,
+    onMqttConnect: function () {
+      if (B2.mode === 'host') { publishRoomAd(); broadcast(); }
+      else if (B2.mode === 'guest') sendJoin();
+    },
+    onBeforeUnload: function () {
+      if (B2.mode === 'host') {
+        B2.seats.forEach(function (s) {
+          if (s && !s.ai && s.clientId !== BR.state.clientId)
+            BR.mqttPublish(BR.topicGuest(s.clientId), { game: 'big2', type: 'b2-closed' });
+        });
+      }
+    },
+    _state: B2
+  };
+})();

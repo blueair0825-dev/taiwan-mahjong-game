@@ -7,12 +7,13 @@
 <title>歡樂台灣麻將</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261221-61">
+<link rel="stylesheet" href="style.css?v=20261221-62">
+<link rel="stylesheet" href="big2.css?v=20261221-62">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新：開啟時比對 version.txt，有新版自動重載到新版（保留邀請參數、防迴圈、對局中不打斷） */
 (function(){
-  var CURRENT='20261221-61';
+  var CURRENT='20261221-62';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -63,7 +64,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261221-61</p>
+    <p class="version-tag">版本 20261221-62</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -128,12 +129,13 @@
           </div>
           <button class="btn btn-pink hall-game-enter" id="btn-enter-mahjong">進入</button>
         </div>
-        <div class="hall-game-card hall-game-soon" aria-disabled="true">
-          <div class="hall-game-tile hall-game-tile-soon" aria-hidden="true"><span class="hall-game-tile-top">♠</span><span class="hall-game-tile-bottom">♥</span></div>
+        <div class="hall-game-card">
+          <div class="hall-game-tile hall-game-tile-soon" aria-hidden="true"><span class="hall-game-tile-top">2</span><span class="hall-game-tile-bottom">♠</span></div>
           <div class="hall-game-main">
-            <div class="hall-game-name">其他遊戲</div>
-            <div class="hall-game-meta">敬請期待</div>
+            <div class="hall-game-name">大老二</div>
+            <div class="hall-game-meta" id="hall-big2-meta">還沒有房間，可以開新房間</div>
           </div>
+          <button class="btn btn-pink hall-game-enter" id="btn-enter-big2">進入</button>
         </div>
         <div class="hall-small-row">
           <button class="small-btn hall-small-btn" id="btn-hall-chat">打字聊天</button>
@@ -154,6 +156,17 @@
         <input type="text" id="hall-room-name" maxlength="16" aria-label="新房間名稱">
         <button class="btn btn-pink btn-create-room" id="btn-hall-create">開新房間</button>
         <p class="hall-note">進房間後語音自動開啟，只跟同房間的人講話。</p>
+      </div>
+      <!-- 大廳第二層：大老二 -->
+      <div class="hall-panel hidden" id="hall-big2">
+        <button class="btn btn-blue btn-hall-single" id="btn-hall-big2-single">單人遊玩</button>
+        <p class="hall-actions-note">單人：跟媽媽、弟弟、妹妹打大老二</p>
+        <div class="hall-section-title" id="hall-big2-rooms-title">目前已開的房間</div>
+        <div class="hall-rooms" id="hall-big2-rooms"><p class="waiting-note">目前沒有大老二房間，按下面「開新房間」開一間吧！</p></div>
+        <label class="hall-room-name-label" for="hall-big2-room-name">新房間名稱（預設你的名字，可以改）</label>
+        <input type="text" id="hall-big2-room-name" maxlength="16" aria-label="新大老二房間名稱">
+        <button class="btn btn-pink btn-create-room" id="btn-hall-big2-create">開新房間</button>
+        <p class="hall-note">進房間後語音自動開啟，只跟同房間的人講話。最多 4 個真人，空位由電腦補。</p>
       </div>
     </div>
   </section>
@@ -235,7 +248,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261221-61</p>
+  <p class="version-tag">版本 20261221-62</p>
   </section>
 
   <!-- LOBBY -->
@@ -388,6 +401,98 @@
     </div>
     <div id="hand"></div>
   </section>
+  <!-- 大老二 -->
+  <section id="big2" class="hidden">
+    <div class="b2-head">
+      <div class="b2-title">♠ 歡樂大老二</div>
+      <div class="b2-round" id="b2-round">單人遊玩</div>
+      <div class="voice-bar" id="voice-bar-big2"></div>
+      <button class="b2-hbtn" id="b2-btn-chat">聊天<span class="badge hidden" id="b2-chat-badge">0</span></button>
+      <button class="b2-hbtn" id="b2-btn-menu">選單</button>
+    </div>
+    <div class="b2-lobby hidden" id="b2-lobby">
+      <div class="b2-lobby-card">
+        <h2 id="b2-lobby-title">大老二房間</h2>
+        <div id="b2-lobby-seats"></div>
+        <p class="b2-lobby-note" id="b2-lobby-note"></p>
+        <button class="b2-big-btn hidden" id="b2-btn-start">開始遊戲</button>
+        <button class="b2-cream-btn" id="b2-btn-lobby-leave">回大廳</button>
+      </div>
+    </div>
+    <div id="b2-game" style="display:contents">
+      <div class="b2-table" id="b2-table">
+        <div class="b2-seat b2-seat-top" id="b2-seat-top"></div>
+        <div class="b2-seat b2-seat-left" id="b2-seat-left"></div>
+        <div class="b2-seat b2-seat-right" id="b2-seat-right"></div>
+        <div class="b2-center" id="b2-center" title="點這裡看打過的牌"></div>
+        <div class="b2-status" id="b2-status" role="status"></div>
+      </div>
+      <div class="b2-actions">
+        <button class="b2-abtn" id="b2-btn-pass">不要</button>
+        <button class="b2-abtn" id="b2-btn-hint">提示</button>
+        <button class="b2-abtn" id="b2-btn-sort">理牌</button>
+        <button class="b2-abtn" id="b2-btn-play">出牌</button>
+      </div>
+      <div class="b2-me">
+        <div class="b2-me-plate" id="b2-me-plate"></div>
+        <div class="b2-hand" id="b2-hand"></div>
+      </div>
+    </div>
+    <div class="b2-overlay hidden" id="b2-history">
+      <div class="b2-panel-head">
+        <div class="b2-panel-title">打過的牌</div>
+        <div class="b2-panel-sub">金框＝桌上這一手</div>
+        <button class="b2-close" id="b2-history-close">關閉 ✕</button>
+      </div>
+      <div class="b2-hist-grid" id="b2-hist-grid"></div>
+    </div>
+    <div class="b2-overlay hidden" id="b2-settle">
+      <div class="b2-panel-head">
+        <div class="b2-panel-title" id="b2-settle-title">結算</div>
+        <div class="b2-panel-sub" id="b2-settle-note"></div>
+      </div>
+      <div class="b2-settle-list" id="b2-settle-list"></div>
+      <div class="b2-settle-btns">
+        <button class="b2-big-btn" id="b2-btn-next">再來一局</button>
+        <button class="b2-cream-btn" id="b2-btn-settle-leave">回大廳</button>
+      </div>
+    </div>
+    <div class="b2-overlay hidden" id="b2-chat">
+      <div class="b2-panel-head">
+        <div class="b2-panel-title">聊天</div>
+        <button class="b2-close" id="b2-chat-close">關閉 ✕</button>
+      </div>
+      <div class="b2-chat-list" id="b2-chat-list"></div>
+      <div class="b2-chat-input-row">
+        <input type="text" id="b2-chat-input" maxlength="200" placeholder="打字跟大家說…">
+        <button id="b2-chat-send">送出</button>
+      </div>
+    </div>
+    <div class="b2-overlay hidden" id="b2-menu">
+      <div class="b2-menu-card">
+        <div class="b2-panel-head"><div class="b2-panel-title">選單</div>
+          <button class="b2-close" id="b2-menu-close">關閉 ✕</button></div>
+        <button class="b2-cream-btn" id="b2-menu-music">音樂：開</button>
+        <button class="b2-cream-btn" id="b2-menu-sfx">音效：開</button>
+        <button class="b2-cream-btn" id="b2-menu-rules">大老二規則</button>
+        <button class="b2-big-btn" id="b2-menu-leave">回大廳</button>
+      </div>
+    </div>
+    <div class="b2-overlay hidden" id="b2-rules">
+      <div class="b2-panel-head">
+        <div class="b2-panel-title">大老二規則</div>
+        <button class="b2-close" id="b2-rules-close">關閉 ✕</button>
+      </div>
+      <div class="b2-rules-text">
+        <p>每人 13 張，有<b>梅花3</b>的人先出，第一手一定要帶梅花3。</p>
+        <p>可以出<b>單張、對子、五張</b>（順子＜同花＜葫蘆＜鐵支＜同花順）。跟牌要出一樣張數，而且要比桌上大；不想出就按「不要」。其他三家都不要，最後出牌的人再領出。</p>
+        <p>大小：2 最大，再來 A、K、Q、J、10…3 最小。同點數比花色：♠＞♥＞♦＞♣。</p>
+        <p>順子最小是 A2345，最大是 23456（沒有 JQKA2）。</p>
+        <p>有人出完牌立刻結算：剩下每張牌 1 分，剩 8 張以上加倍、10 張以上再加倍，手上有老二（2）每張再加倍。分數最高付 50、第二付 30、第三付 20，贏家全拿；同分平分。</p>
+        <p>小技巧：按「提示」會幫你選最小能出的牌，再按換一組；按「理牌」換手牌排法；點桌子中間的牌可以看大家打過的牌。</p>
+      </div>
+    </div>
+  </section>
 </div>
 
 <!-- CHAT PANEL -->
@@ -530,7 +635,6 @@
       <button class="btn btn-kick-confirm" id="btn-kick-confirm">確定踢掉</button>
     </div>
   </div>
-</div>
 
 <!-- SETTLEMENT -->
 <div class="overlay hidden" id="settle-overlay">
@@ -540,9 +644,11 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261221-61"></script>
-<script src="tiles-data.js?v=20261221-61"></script>
-<script src="voice-config.js?v=20261221-61"></script>
-<script src="app.js?v=20261221-61"></script>
+<script src="engine.js?v=20261221-62"></script>
+<script src="tiles-data.js?v=20261221-62"></script>
+<script src="voice-config.js?v=20261221-62"></script>
+<script src="app.js?v=20261221-62"></script>
+<script src="big2-engine.js?v=20261221-62"></script>
+<script src="big2.js?v=20261221-62"></script>
 </body>
 </html>
