@@ -15,11 +15,21 @@
      對策：合併到下一格才量、忽略 1px 抖動、偵測到 A→B→A→B 來回跳就
      鎖定較高的那個，直到下次轉向（或高度大變，例如鍵盤）才解鎖。 */
   var appH = { cur: 0, lock: 0, orient: '', hist: [], raf: 0 };
+  /* iPhone 會短暫回報比螢幕還高的高度，被上面的防閃爍鎖住後，整個畫面會變成可以上下滑、
+     手牌掉到螢幕外（-82）。手機上高度一律不超過螢幕實際高度。 */
+  function viewportHeightLimit() {
+    var sc = window.screen;
+    if (!navigator.maxTouchPoints || !sc || !(sc.width > 0 && sc.height > 0)) return Infinity;
+    // iPhone 轉橫後 screen 寬高不會對調，要自己依方向取
+    return window.innerWidth > window.innerHeight
+      ? Math.min(sc.width, sc.height) : Math.max(sc.width, sc.height);
+  }
   function applyAppViewportHeight() {
     appH.raf = 0;
     var vv = window.visualViewport;
     var h = Math.round(vv ? vv.height * (vv.scale || 1) : window.innerHeight);
     if (!(h > 0)) return;
+    h = Math.min(h, viewportHeightLimit());
     var orient = window.innerWidth > window.innerHeight ? 'L' : 'P';
     if (orient !== appH.orient) { appH.orient = orient; appH.lock = 0; appH.hist = []; }
     if (appH.lock) {

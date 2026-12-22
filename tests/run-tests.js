@@ -760,6 +760,31 @@ test('檔案清單：網頁用到的程式與樣式都在、離線清單有列�
   assert(n >= 8, '網頁引用檔案數不對');
 });
 
+/* 畫面高度：取 app.js 裡那一段，在假手機上執行 */
+function phoneHeight(w, h, screenW, screenH, touch) {
+  var src = read('app.js').replace(/\r\n/g, '\n');
+  var from = src.indexOf('  var appH = {'), to = src.indexOf('  function syncAppViewportHeight()');
+  assert(from > 0 && to > from, '找不到畫面高度程式');
+  var out = '', win = { innerWidth: w, innerHeight: h, visualViewport: { height: h, scale: 1 },
+    screen: { width: screenW, height: screenH } };
+  var ctx = { window: win, navigator: { maxTouchPoints: touch ? 5 : 0 },
+    document: { documentElement: { style: { setProperty: function (k, v) { out = v; } } } } };
+  vm.runInNewContext(src.slice(from, to) + '\nthis.run = applyAppViewportHeight;', ctx);
+  return function (list) {
+    list.forEach(function (x) { win.visualViewport.height = x; ctx.run(); });
+    return out;
+  };
+}
+
+test('畫面高度：iPhone 回報過高也不超過螢幕，畫面不會變成可以滑', function () {
+  eq(phoneHeight(430, 932, 430, 932, true)([932, 1074, 932, 1074, 932, 932]), '932px', '直向');
+  eq(phoneHeight(932, 430, 430, 932, true)([430, 572, 430, 572, 430]), '430px', '橫向');
+  eq(phoneHeight(430, 932, 430, 932, true)([932, 600, 932]), '932px', '鍵盤收起要恢復');
+  eq(phoneHeight(430, 932, 430, 932, true)([932, 600]), '600px', '鍵盤打開要縮');
+  eq(phoneHeight(430, 932, 430, 932, true)([873, 932, 873, 932, 873, 873]), '932px', '防閃爍仍有效');
+  eq(phoneHeight(1600, 1200, 1280, 800, false)([1200]), '1200px', '電腦縮小網頁不受影響');
+});
+
 /* ============================================================
    排行榜（leaderboard.js）：假的雲端與假的手機儲存，不碰真資料
    ============================================================ */
