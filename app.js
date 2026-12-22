@@ -107,7 +107,6 @@
       // 按住說話模式（家人坐太近防回音尖叫）：記住上次選擇
       // 預設自由聊天；舊版記住的按住說話不沿用（新版記憶 key）
       mode: localStorage.getItem('catmj-voice-mode-v2') === 'ptt' ? 'ptt' : 'free',
-      listenOnly: localStorage.getItem('catmj-spec-listen') !== '0', // 觀戰預設只聽不說
       pttHeld: false,
       // 回授保護：偵測尖叫自動降遠端音量/麥克風增益並短暫不收音
       micGainNode: null, micGain: 0.75, remoteVolume: 1,
@@ -2379,7 +2378,7 @@
     var isSelf = seat === state.mySeat && !state.spectator;
     if (isSelf) {
       return MJ.voiceSeatBadge({ isAI: p.isAI, isSelf: true, voiceOn: v.on,
-        listenOnly: v.listenOnly, speaking: v.speakingSelf,
+        speaking: v.speakingSelf,
         muted: v.muted || (v.mode === 'ptt' && !v.pttHeld),
         anyConnected: voiceCounts().connected > 0 });
     }
@@ -2406,10 +2405,9 @@
   function voiceOverviewText() {
     var v = state.voice;
     // 縮起狀態小牌只顯示短狀態文字（20261219-58）：未開啟／開啟／
-    // 靜音／按住說話／只聽不說／重連／聲音被擋一眼看懂，不只剩圖示。
+    // 靜音／按住說話／重連／聲音被擋一眼看懂，不只剩圖示。
     if (!v.on) return v.enabling ? '🎙 語音開啟中' : '🎙 語音未開啟';
     if (v.audioBlocked) return '🎙 聲音被擋';
-    if (v.listenOnly) return '🔊 只聽不說';
     if (v.muted) return '🎙 已靜音';
     if (v.mode === 'ptt') return v.pttHeld ? '🎙 說話中' : '🎙 按住說話';
     var warn = 0, bad = 0;
@@ -4259,7 +4257,7 @@
     '出牌方式：點手牌選牌（選中的牌會跳高放大），再按黃色「打出這張」才打出去，選錯按「取消」重選，連點兩下不會打出，防誤觸。摸進來的牌跟手牌隔半張牌的距離，一眼分得出來。音樂、音效、換誰打牌播報、喊話打牌播報、出牌特寫、代打、規則、離開都在右上角「☰ 選單」裡，離開牌局固定在選單底部。' +
     '<b>觀戰／接管電腦</b>：加入房間時可選「👀 觀戰」，不佔座位，房間滿了或已經開始打也能進去看；已經開始的遊戲如果還有電腦位置，大廳房間會顯示「接管電腦上場」，點了就接管電腦的手牌和分數上場打，也可以先觀戰，點頭像看到電腦那一家時按「接管電腦上場」接管那個位置（看真人玩家時不顯示接管按鈕）。' +
     '觀戰者直接點牌桌上玩家頭像切換觀看對象（點棄牌池或名牌看打過的牌資訊），畫面跟該玩家一樣，含手牌、聽牌提示與瞇牌動畫；可以文字聊天和語音，但不能出牌操作。' +
-    '觀戰者看得到手牌，請不要報牌；被看的玩家頭像旁會出現觀戰者的小頭像，大家都知道觀戰者在看誰。房主可以踢掉觀戰者（手機橫向時在「☰ 選單」最下面）。觀戰語音預設「只聽不說」（不開麥、只聽大家聊，比較不卡），想說話再按「開麥說話」。房主在大廳可選語音模式：音質優先（無雜音、延遲較高）、平衡（預設，音質好延遲小）、速度優先（低延遲、可能有雜音），全房同步。' +
+    '觀戰者看得到手牌，請不要報牌；被看的玩家頭像旁會出現觀戰者的小頭像，大家都知道觀戰者在看誰。房主可以踢掉觀戰者（手機橫向時在「☰ 選單」最下面）。觀戰語音預設「按住說話」（按住大按鈕才收音，不會吵到牌局），也可以切換自由聊天。房主在大廳可選語音模式：音質優先（無雜音、延遲較高）、平衡（預設，音質好延遲小）、速度優先（低延遲、可能有雜音），全房同步。' +
     '自己聽牌時摸牌會有瞇牌動畫：一開始牌面整張蓋住看不到，大拇指指尖朝左、從牌下方慢慢往上滑約 2.5 秒，牌面才慢慢露出全貌，全程有越來越快的心跳聲，自摸會金光大字加震動；未聽牌不播，不拖慢節奏，代打中也不播。' +
     '<b>聲音</b>：主畫面有大顆「🔊 測試聲音」按鈕，一按會播叮咚聲確認聽不聽得到，旁邊會顯示聲音狀態；音樂/音效切到開也會立刻播確認聲。iPhone 請注意側邊靜音開關與媒體音量，靜音開著網頁聲音也會聽不到。' +
     '主畫面最下面有「測試用」：裡面有「測試胡牌」（自己跟 3 個 AI，自己大三元聽牌、兩輪內必自摸，測試瞇牌、心跳、胡牌動畫與結算）與「測試觀戰者模式」（不用連線，看 4 個 AI 打牌，可切換看四家與瞇牌），測試局都不計入戰績。' +
@@ -5161,9 +5159,7 @@
       }
       return;
     }
-    var listenOnly = false;
-    try { listenOnly = localStorage.getItem('catmj-spec-listen') === '1'; } catch (e) {}
-    enableVoice(listenOnly);
+    enableVoice();
   }
   function enterHall(opts) {
     opts = opts || {};
@@ -5295,8 +5291,12 @@
     // 單人遊玩與目前已開的房間因此往上（主人指定）。
     var voiceBar = $('voice-bar-hall');
     if (voiceBar) {
-      if (inMahjong) $('hall-mahjong').appendChild(voiceBar);
-      else if (inBig2) $('hall-big2').appendChild(voiceBar);
+      // 語音列插在底部打字聊天列之前，聊天鈕永遠在最底下右邊（-75）
+      if (inMahjong || inBig2) {
+        var panel = $(inMahjong ? 'hall-mahjong' : 'hall-big2');
+        var chatRow = panel.querySelector('.hall-lobby-chat-row');
+        if (chatRow) panel.insertBefore(voiceBar, chatRow); else panel.appendChild(voiceBar);
+      }
       else $('hall-games').parentNode.insertBefore(voiceBar, $('hall-games'));
     }
     $('hall-games').classList.toggle('hidden', inList);
@@ -5420,10 +5420,15 @@
     }
     v.scope = scope;
     ensureSubscriptions();
+    // 觀戰預設按住說話；回大廳/上場恢復自己記住的模式。
+    // 只改本次模式不寫記憶，觀戰中手動切自由聊天才會記住。
+    if (scope === 'room' && state.spectator) { v.mode = 'ptt'; v.pttHeld = false; }
+    else {
+      try { v.mode = localStorage.getItem('catmj-voice-mode-v2') === 'ptt' ? 'ptt' : 'free'; } catch (e) {}
+      v.pttHeld = false;
+    }
+    applyMicState();
     if (v.on) {
-      if (scope === 'room' && !state.spectator && v.listenOnly) {
-        v.listenOnly = false; ensureMicForVoice();
-      }
       publishVoiceHello();
       toast(scope === 'room' ? '語音自動開啟，只跟同房間的人講話' : '回到大廳語音了');
     }
@@ -5432,10 +5437,10 @@
   }
   async function ensureMicForVoice() {
     var v = state.voice;
-    if (!v.on || v.stream || v.listenOnly) return;
+    if (!v.on || v.stream) return;
     try {
       var raw = await getMicStream();
-      if (!v.on || v.listenOnly) { raw.getTracks().forEach(function (t) { t.stop(); }); return; }
+      if (!v.on) { raw.getTracks().forEach(function (t) { t.stop(); }); return; }
       v.stream = processMicStream(raw);
       applyMicState(); watchMicTracks(raw);
       var made = makeAnalyser(raw);
@@ -6745,7 +6750,6 @@
   }
   async function checkMic() {
     var v = state.voice;
-    if (v.on && v.listenOnly) return ['warn', '目前是只聽不說，麥克風沒開'];
     if (v.on && v.stream) {
       var live = v.stream.getAudioTracks().some(function (t) { return t.readyState === 'live' && !t.muted; });
       return live ? ['ok', v.muted ? '正常（目前是靜音）' : '正常'] : ['bad', '麥克風中斷了，請離開語音再開一次'];
@@ -6896,7 +6900,7 @@
       var p = v.peers[id];
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
-    var sig = [state.mode, state.big2Active, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, v.listenOnly, counts.connected, counts.connecting, v.note,
+    var sig = [state.mode, state.big2Active, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
       v.audioBlocked, v.barExpanded, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig;
@@ -6905,9 +6909,8 @@
         var status;
         if (!v.on) status = inHall && v.enabling ? '語音開啟中…第一次請允許麥克風'
           : inHall ? '大廳語音未開啟，開啟後大家就能聊天'
-          : state.spectator ? '觀戰語音未開啟（預設只聽不說）'
+          : state.spectator ? '觀戰語音未開啟（預設按住說話）'
           : '語音未開啟' + (v.mode === 'ptt' ? '（按住說話模式）' : '');
-        else if (v.listenOnly) status = '🔊 只聽不說中（聽得到大家，麥克風關著）';
         else if (counts.connected > 0) status = '語音共 ' + (counts.connected + 1) + ' 人' +
           (counts.connecting ? '（有人重新連線中…）' : '');
         else if (counts.connecting > 0) status = '語音重新連線中…';
@@ -6929,19 +6932,12 @@
         if (v.on && v.audioBlocked)
           buttonsHtml += '<button class="voice-btn voice-unblock" data-voice-act="unblock">點這裡開啟聲音</button>';
         if (!v.on) {
-          if (state.spectator && !inHall) {
-            buttonsHtml += '<button class="voice-btn voice-listen' + (v.listenOnly ? ' voice-listen-on' : '') +
-              '" data-voice-act="listen">🔊 只聽不說</button>';
-            buttonsHtml += '<button class="voice-btn" data-voice-act="speak">🎙 開麥說話</button>';
-          } else {
+          {
             buttonsHtml += '<button class="voice-btn" data-voice-act="enable">' +
               (inHall ? '🎙 開啟語音聊天' : '開啟語音') + '</button>';
             buttonsHtml += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
               (v.mode === 'ptt' ? '切換自由聊天' : '切換按住說話') + '</button>';
           }
-        } else if (v.listenOnly) {
-          buttonsHtml += '<button class="voice-btn" data-voice-act="speak">🎙 開麥說話</button>';
-          buttonsHtml += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
         } else {
           if (v.mode === 'ptt')
             buttonsHtml += '<button type="button" class="voice-btn voice-ptt' + (v.pttHeld ? ' voice-ptt-held' : '') +
@@ -6952,8 +6948,6 @@
               '" data-voice-act="mute">' + (v.muted ? '取消靜音' : '靜音') + '</button>';
           buttonsHtml += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
             (v.mode === 'ptt' ? '切換自由聊天' : '切換按住說話') + '</button>';
-          if (state.spectator || inHall)
-            buttonsHtml += '<button class="voice-btn voice-listen" data-voice-act="listen">🔊 只聽不說</button>';
           buttonsHtml += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
         }
         html += buttonsHtml;
@@ -7063,7 +7057,6 @@
   // 麥克風此刻該不該收音（自由聊天/按住說話/靜音/回授保護統一判定）
   function micCurrentlyEnabled() {
     var v = state.voice;
-    if (v.listenOnly) return false;
     return MJ.voiceMicEnabled({
       on: v.on, muted: v.muted, mode: v.mode, pttHeld: v.pttHeld,
       feedbackGuard: Date.now() < v.feedbackGuardUntil
@@ -7419,10 +7412,6 @@
     if (v.stream) v.stream.getTracks().forEach(function (track) {
       pc.addTrack(track, v.stream); // 瀏覽器預設編碼參數，不強制碼率（強制曾造成雜音）
     });
-    else if (v.listenOnly && pc.addTransceiver) {
-      // 只聽不說：不開麥，只收音，減少語音負擔
-      try { pc.addTransceiver('audio', { direction: 'recvonly' }); } catch (e) {}
-    }
     pc.onicecandidate = function (ev) {
       if (ev.candidate) publishVoice({ kind: 'ice', to: remoteId, candidate: ev.candidate.toJSON() });
     };
@@ -7746,7 +7735,7 @@
     }
     throw lastErr;
   }
-  async function enableVoice(listenOnly) {
+  async function enableVoice() {
     var v = state.voice;
     if (v.on || v.enabling) return;
     if (state.mode !== 'host' && state.mode !== 'guest' &&
@@ -7764,12 +7753,12 @@
     }
     unlockAudioPlayback();
     v.enabling = true; v.uiSig = ''; updateVoiceUI();
-    v.listenOnly = !!(listenOnly && (state.spectator || v.scope === 'hall'));
-    try { localStorage.setItem('catmj-spec-listen', v.listenOnly ? '1' : '0'); } catch (e) {}
+    // 觀戰開語音預設按住說話（不寫記憶；手動切自由聊天才記住）
+    if (state.spectator) { v.mode = 'ptt'; v.pttHeld = false; }
     var stream = null;
     var turnReady = waitTurnServers(3000); // 跟麥克風權限同時進行，不多等
     try {
-      if (!v.listenOnly) stream = await getMicStream();
+      stream = await getMicStream();
     } catch (err) {
       var name = err && err.name;
       if (name === 'NotAllowedError' || name === 'SecurityError')
@@ -7816,7 +7805,7 @@
     clearInterval(v.watchdogTimer);
     v.watchdogTimer = setInterval(voiceWatchdogTick, 2000);
     v.uiSig = ''; updateVoiceUI();
-    toast(v.listenOnly ? '只聽不說開啟了，聽得到大家' : v.mode === 'ptt' ? '語音開啟了，按住大按鈕說話' : v.scope === 'hall' ? '大廳語音開啟了，跟大家聊天吧' : '語音開啟了，邊打邊聊吧');
+    toast(v.mode === 'ptt' ? '語音開啟了，按住大按鈕說話' : v.scope === 'hall' ? '大廳語音開啟了，跟大家聊天吧' : '語音開啟了，邊打邊聊吧');
     publishHallPresence(); if (state.screen === 'hall') renderHall();
   }
   function toggleVoiceMute() {
@@ -7827,13 +7816,6 @@
     if (v.muted) v.speakingSelf = false;
     publishVoiceHello();
     v.uiSig = ''; updateVoiceUI();
-  }
-  // 觀戰切換只聽不說/開麥：重建語音連線（只聽不說不開麥、只收音）
-  async function setSpectatorListenOnly(listenOnly) {
-    if (!state.spectator && state.voice.scope !== 'hall') return;
-    ensureAudio();
-    if (state.voice.on) stopVoice(true);
-    await enableVoice(listenOnly);
   }
   function stopVoice(publishBye) {
     var v = state.voice;
@@ -7876,7 +7858,7 @@
       on: v.on, auto: v.auto, enabling: v.enabling, hallView: state.hallView,
       scope: v.scope, screen: state.screen, hallJoined: state.hallJoined,
       muted: v.muted, speakingSelf: v.speakingSelf,
-      mode: v.mode, pttHeld: v.pttHeld, listenOnly: !!v.listenOnly, micEnabled: micCurrentlyEnabled(),
+      mode: v.mode, pttHeld: v.pttHeld, micEnabled: micCurrentlyEnabled(),
       micGain: v.micGain, remoteVolume: v.remoteVolume,
       feedbackGuard: Date.now() < v.feedbackGuardUntil,
       selfLevel: Math.round(analyserLevel(v.selfAnalyser) * 1000) / 1000,
@@ -8263,7 +8245,7 @@
     document.addEventListener('pointerdown', function (e) {
       if (!state.chatOpen) return;
       var t = e.target;
-      if (t.closest && (t.closest('#chat-panel') || t.closest('#btn-float-chat') || t.closest('#btn-menu-chat') || t.closest('#btn-lobby-chat') || t.closest('#btn-hall-chat') || t.closest('#btn-hall-chat-mahjong'))) return;
+      if (t.closest && (t.closest('#chat-panel') || t.closest('#btn-float-chat') || t.closest('#btn-menu-chat') || t.closest('#btn-lobby-chat') || t.closest('#btn-hall-chat') || t.closest('#btn-hall-chat-mahjong') || t.closest('#btn-hall-chat-big2'))) return;
       closeChat();
     });
     document.addEventListener('keydown', function (e) {
@@ -8278,6 +8260,7 @@
     $('btn-lobby-chat').addEventListener('click', openChat);
     $('btn-hall-chat').addEventListener('click', openChat);
     $('btn-hall-chat-mahjong').addEventListener('click', openChat);
+    $('btn-hall-chat-big2').addEventListener('click', openChat);
     $('btn-close-chat').addEventListener('click', closeChat);
     // 點玩家頭像/名牌/門前牌/棄牌池 -> 該家資訊；點中央牌池空白/中央風向徽章 -> 四家總覽
     $('game').addEventListener('click', function (e) {
@@ -8346,9 +8329,7 @@
           }
           return;
         }
-        if (act === 'enable') enableVoice(false);
-        else if (act === 'listen') setSpectatorListenOnly(true);
-        else if (act === 'speak') setSpectatorListenOnly(false);
+        if (act === 'enable') enableVoice();
         else if (act === 'unblock') { unlockAudioPlayback(); toast('聲音開啟了，應該聽得到了'); }
         else if (act === 'mute') toggleVoiceMute();
         else if (act === 'mode')
@@ -8821,7 +8802,7 @@
         state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
         state.voice.scope = 'room';
         if (demo !== 'voicestatusoff') {
-          state.voice.on = true; state.voice.muted = false; state.voice.mode = 'free'; state.voice.listenOnly = false;
+          state.voice.on = true; state.voice.muted = false; state.voice.mode = 'free';
           var fakePeer = function (seat, connState, extra) {
             var peer = { id: 'demo-voice-' + seat, name: g.players[seat].name, seat: seat,
               pc: { connectionState: connState, iceConnectionState: connState },
@@ -8848,7 +8829,7 @@
         state.voice.barExpanded = demo === 'layout58voiceexpanded';
         state.voice.on = demo === 'layout58voiceon' || demo === 'layout58voicemuted';
         state.voice.muted = demo === 'layout58voicemuted';
-        state.voice.mode = 'free'; state.voice.listenOnly = false;
+        state.voice.mode = 'free';
         state.voice.audioBlocked = false; state.voice.peers = {};
       }
       if (demo === 'convertai') {
@@ -8908,7 +8889,7 @@
         });
         state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
         state.voice.scope = 'room'; state.voice.on = true; state.voice.muted = false;
-        state.voice.mode = 'free'; state.voice.listenOnly = false;
+        state.voice.mode = 'free';
         state.voice.barExpanded = false; state.voice.audioBlocked = false;
         state.voice.peers = { 'demo-60-2': { id: 'demo-60-2', name: '老婆', seat: 2,
           pc: { connectionState: 'connected', iceConnectionState: 'connected' },
@@ -8964,7 +8945,7 @@
         state.spectators = [{ clientId: 'demo-spec-longzheng', name: '隆正', avatar: 'handsome',
           connected: true, watchIdentity: 0 }];
         state.voice.scope = 'room'; state.voice.on = true; state.voice.muted = false;
-        state.voice.mode = 'free'; state.voice.listenOnly = false;
+        state.voice.mode = 'free';
         state.voice.peers = { 'demo-own-2': { id: 'demo-own-2', name: '老婆', seat: 2,
           pc: { connectionState: 'connected', iceConnectionState: 'connected' },
           speaking: false, pttSpeaking: false, audioBlocked: false, trackMuted: false,

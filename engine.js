@@ -710,13 +710,12 @@
 
   // 每人名牌旁的語音狀態牌（純判定，app.js 顯示）：一眼知道誰正常、誰出問題。
   // 只讀既有連線狀態做顯示，不參與連通/修復邏輯。AI 不顯示（回 null）。
-  // cat 供總覽計數：ok=連通（含靜音/只聽不說）、warn=重連/被擋、bad=連不上、off=自己未開。
+  // cat 供總覽計數：ok=連通（含靜音）、warn=重連/被擋、bad=連不上、off=自己未開。
   function voiceSeatBadge(opts) {
     opts = opts || {};
     if (opts.isAI) return null;
     if (opts.isSelf) {
       if (!opts.voiceOn) return { text: '未開語音', cls: 'off', cat: 'off' };
-      if (opts.listenOnly) return { text: '只聽不說', cls: 'ok', cat: 'ok' };
       if (opts.speaking) return { text: '說話中', cls: 'ok speaking', cat: 'ok' };
       if (opts.muted) return { text: '已靜音', cls: 'warn', cat: 'ok' };
       return { text: opts.anyConnected ? '已連通' : '語音已開', cls: 'ok', cat: 'ok' };
