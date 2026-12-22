@@ -829,6 +829,37 @@ test('畫面高度：回報過高、鍵盤、手指縮放、來回跳動都正�
   eq(phoneHeight(430, 932, 1)([932, 873, 932, 873, 932, 873, 873]), '932px', '防閃爍仍有效');
 });
 
+test('畫面高度：iPhone 主畫面 App 少算狀態列時仍要填滿到底，不留白邊', function () {
+  // 網頁可用高度被少算成 873，實際看得到的是 932
+  eq(phoneHeight(430, 873, 1)([932]), '932px');
+  assert(!/body\s*\{[^}]*position\s*:\s*fixed/.test(read('style.css')), 'body 不能固定，底部會變白');
+});
+
+test('牌面檔沒載到會自動重新下載，載到就不再重試', function () {
+  var src = read('app.js').replace(/\r\n/g, '\n');
+  var from = src.indexOf('  var tilesPreload = null;'), to = src.indexOf('  loadTiles(1);');
+  assert(from > 0 && to > from, '找不到牌面載入程式');
+  function run(failTimes, ready) {
+    var urls = [], css = '', toasts = 0, win = ready ? { TILES_DATA: 'data:x' } : {}, waits = [];
+    var ctx = { window: win, Image: function () {}, toast: function () { toasts++; },
+      setTimeout: function (fn) { waits.push(fn); },
+      document: { documentElement: { style: { setProperty: function (k, v) { css = v; } } },
+        querySelector: function () { return { getAttribute: function () { return 'tiles-data.js?v=9'; } }; },
+        createElement: function () { return { remove: function () {} }; },
+        head: { appendChild: function (el) {
+          urls.push(el.src);
+          if (urls.length > failTimes) { win.TILES_DATA = 'data:x'; el.onload(); } else el.onerror();
+        } } } };
+    vm.runInNewContext(src.slice(from, to) + '\nloadTiles(1);', ctx);
+    for (var i = 0; i < 20 && waits.length; i++) waits.shift()();
+    return { urls: urls, css: css, toasts: toasts };
+  }
+  eq(run(0, true), { urls: [], css: 'url("data:x")', toasts: 0 }, '正常載到');
+  var a = run(2, false);
+  eq(a.urls, [1, 2, 3].map(function (n) { return 'tiles-data.js?v=9&retry=' + n; }));
+  eq([a.css, a.toasts], ['url("data:x")', 2]);
+});
+
 test('新版提示：不貼在螢幕下面擋手牌，會自己消失', function () {
   var html = read('index.html'), from = html.indexOf('function showBanner()'), to = html.indexOf('function showPrompt()');
   assert(from > 0 && to > from, '找不到新版提示');

@@ -5011,10 +5011,8 @@ html,body{height:var(--app-h)}
 @media (max-width:380px){.lb-tabs button{font-size:.95rem}}
 .lb-tabs button[data-lb-game="idiot2"]{flex:1.45}
 
-/* ===== 整頁固定貼齊螢幕（-83）：頁面高度不由 --app-h 決定，撐不高也滑不動 ===== */
-html{height:100%;overflow:hidden;overscroll-behavior:none}
-body{position:fixed;top:0;right:0;bottom:0;left:0;height:auto;overflow:hidden;overscroll-behavior:none}
-#app{width:100%;height:min(100%,var(--app-h,100%))}
+/* 不要把 body 改成 position:fixed：iPhone 主畫面 App 底部會多一塊白色（-83 的錯，-86 拿掉）。
+   高度一律由 --app-h 決定，app.js 會處理網頁縮放。 */
 
 /* 選牌後「打X聽幾洞」放大（-84）：牌和剩幾張要一眼看清；聽 4 種以上，字一排、牌一排 */
 .ting-wait{white-space:nowrap}

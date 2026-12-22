@@ -5,9 +5,28 @@
   var MJ = window.MJ;
   /* 牌面 sprite 以 base64 data URI 內嵌在 tiles-data.js（上傳工具只接受文字檔），
      啟動時寫入 CSS 變數供 .tile-sprite 使用，不依賴 tiles.jpg 檔案 */
-  if (window.TILES_DATA) {
+  /* 網路不穩時牌面檔可能沒載到，牌會變成一片空白（-84 真機回報）：
+     沒載到就自動重新下載，載好立刻補上；載到後先解碼，進牌桌不用等。 */
+  var tilesPreload = null;
+  function applyTiles() {
     document.documentElement.style.setProperty('--tiles-img', 'url("' + window.TILES_DATA + '")');
+    tilesPreload = new Image(); tilesPreload.src = window.TILES_DATA;
+    if (tilesPreload.decode) tilesPreload.decode().catch(function () {});
   }
+  function loadTiles(tries) {
+    if (window.TILES_DATA) { applyTiles(); return; }
+    var old = document.querySelector('script[src*="tiles-data.js"]');
+    var s = document.createElement('script');
+    s.src = (old ? old.getAttribute('src').split('&')[0] : 'tiles-data.js?v=0') + '&retry=' + tries;
+    s.onload = s.onerror = function () {
+      s.remove();
+      if (window.TILES_DATA) { applyTiles(); return; }
+      toast('牌面圖片下載中，請稍等…');
+      setTimeout(function () { loadTiles(tries + 1); }, Math.min(8000, 1000 * tries));
+    };
+    document.head.appendChild(s);
+  }
+  loadTiles(1);
   /* Chrome 橫向工具列/鍵盤收起後 100dvh 有時沒跟上，遊戲下方留一大段空白：
      用 visualViewport 實際可見高度校正 --app-h，旋轉與工具列變化都即時跟上。 */
   /* iPhone 主畫面 App 橫轉直後，visualViewport 高度會跟著 --app-h 改變而變，
@@ -17,9 +36,15 @@
   var appH = { cur: 0, lock: 0, orient: '', hist: [], raf: 0, baseScale: 0 };
   /* iPhone 把網頁放大（例如 115%）時，visualViewport 換算出來會比網頁可用高度還高，
      整個畫面變成可以上下滑、手牌掉到螢幕外（-79 起，-83 修正）。
-     body 固定貼齊螢幕（style.css 最後面），它的高度就是真正可用的高度，一律不超過它。 */
+     上限用螢幕實際高度換算網頁縮放。不要用 body 或 100% 的高度：
+     iPhone 主畫面 App 會少算上方狀態列 59 點，底部變成一塊白色（-83 的錯，-86 修正）。 */
   function viewportHeightLimit() {
-    return (document.body && document.body.clientHeight) || window.innerHeight || Infinity;
+    var sc = window.screen;
+    if (!navigator.maxTouchPoints || !sc || !(sc.width > 0 && sc.height > 0)) return Infinity;
+    var small = Math.min(sc.width, sc.height), big = Math.max(sc.width, sc.height);
+    // iPhone 轉橫後 screen 寬高不會對調，要自己依方向取
+    return window.innerWidth > window.innerHeight
+      ? Math.ceil(small * window.innerWidth / big) : Math.ceil(big * window.innerWidth / small);
   }
   function applyAppViewportHeight() {
     appH.raf = 0;
