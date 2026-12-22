@@ -219,18 +219,43 @@
     bgmTimer = null; nextNoteTime = 0;
   }
 
-  // 心跳 J 排程（純計算，測試可直接驗證恆定節奏與漸強）
+  // 瞇牌心跳 N「心跳驟停」排程（純計算，測試可直接驗證）：
+  // 6 組急促的咚—咚（約 194bpm、漸強）→ 約 0.7 秒沒有新的心跳 → 翻牌前一下重擊。
+  // 重擊在 2.4 秒，剛好落在瞇牌翻開（2.5 秒）前。
   function heartbeatSchedule() {
-    var pairs = 7, period = 0.4, gap = 0.13, baseVol = 1.35 / 2.2, freq = 64;
     var out = [];
-    for (var j = 0; j < pairs; j++) {
-      var swell = 0.55 + 1.45 * Math.pow(j / (pairs - 1), 1.3);
-      out.push({ at: j * period, vol: baseVol * swell * 1.55, freq: freq,
-        decay: 0.16, attack: 0.005, noise: 0.3, accent: true });
-      out.push({ at: j * period + gap, vol: baseVol * swell * 0.55,
-        freq: freq * 1.18, decay: 0.14, attack: 0.008, noise: 0.15, accent: false });
+    for (var j = 0; j < 6; j++) {
+      var vol = 0.34 + 0.06 * j; // 前面收一點，襯出最後重擊
+      out.push({ at: j * 0.31, vol: vol, kind: 'lub' });
+      out.push({ at: j * 0.31 + 0.115, vol: vol * 0.6, kind: 'dub' });
     }
+    out.push({ at: 2.4, vol: 1.6, kind: 'boom' });
     return out;
+  }
+  // 三種心跳音色：f0→f1 音高下滑、decay 衰減秒數、drive 飽和（讓手機喇叭聽得到）、noise 起音敲擊感
+  var HEARTBEAT_TONES = {
+    lub: { f0: 166.4, f1: 64, decay: 0.07, drive: 2.6, noise: 0.7 },
+    dub: { f0: 192, f1: 76.8, decay: 0.0525, drive: 2.6, noise: 0.42 },
+    boom: { f0: 230, f1: 46, decay: 0.25, drive: 7, noise: 0.5 }
+  };
+  var HEARTBEAT_GAIN = 0.5; // 整體音量
+  var HEARTBEAT_RATE = 22050, heartbeatWaves = {};
+  // 每種音色只算一次就留著重複用，瞇牌當下不會卡
+  function heartbeatWave(kind) {
+    if (heartbeatWaves[kind]) return heartbeatWaves[kind];
+    var p = HEARTBEAT_TONES[kind], n = Math.floor(p.decay * 4 * HEARTBEAT_RATE);
+    var d = new Float32Array(n), ph = 0, lp = 0, norm = Math.tanh(p.drive);
+    for (var i = 0; i < n; i++) {
+      var s = i / HEARTBEAT_RATE;
+      ph += 2 * Math.PI * (p.f1 + (p.f0 - p.f1) * Math.exp(-s / 0.035)) / HEARTBEAT_RATE;
+      var env = Math.min(1, s / 0.004) * Math.exp(-s / p.decay);
+      var x = Math.tanh(p.drive * env * (Math.sin(ph) + 0.45 * Math.sin(2 * ph) + 0.25 * Math.sin(3 * ph))) / norm;
+      lp += 0.226 * ((Math.random() * 2 - 1) - lp);
+      // 最後 20% 淡出，尾巴不會「啪」一聲
+      d[i] = (x + p.noise * lp * 2.1 * Math.exp(-s / 0.018)) * Math.min(1, (n - i) / (n * 0.2));
+    }
+    heartbeatWaves[kind] = d;
+    return d;
   }
   window.__heartbeatDebug = function () { return heartbeatSchedule(); };
   var sfxLog = [];
@@ -274,56 +299,34 @@
     else if (kind === 'b2-win') { [523, 659, 784, 1046, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.11, 0.34, 'triangle', 0.34); }); }
     else if (kind === 'b2-lose') { [659, 587, 494, 392].forEach(function (f, i) { tone(f, t + i * 0.16, 0.3, 'triangle', 0.26); }); }
     else if (kind === 'heartbeat') {
-      // 瞇牌心跳 J「快版漸強」（20261221-66，主人試聽選定）：
-      // 一開始就快、恆定約 150bpm 不慢慢加速，重音（第一拍）加重，
-      // 音量由小漸強到翻開前最大。參數照 heartbeat-samples/make_samples3.py
-      // 的 J：7 組咚—咚、組距 0.4 秒、組內間隔 0.13 秒、基音 64Hz、
-      // 漸強倍率 0.55→2.0（指數 1.3）、重音 1.55 倍、第二拍 0.55 倍且
-      // 音高 1.18 倍。手機喇叭放不出純低音，疊 2/3/4 倍泛音聽得清楚；
-      // 經壓縮器防破音，瞇牌期間背景音樂壓低，心跳不被音樂蓋住。
-      // 整體音量除以 2.2 對齊舊版峰值，避免壓縮器把漸強壓平。
+      // 瞇牌心跳 N「心跳驟停」（主人試聽選定）：急跳漸強 → 突然安靜 → 翻牌前重擊。
+      // 壓縮器只擋破音，不把漸強和重擊壓平；瞇牌期間背景音樂壓低。
       var beats = heartbeatSchedule();
-      if (!heartbeatBus) {
+      if (!heartbeatBus || heartbeatBus.context !== AC) {
         var comp = AC.createDynamicsCompressor();
-        comp.threshold.value = -13; comp.knee.value = 15; comp.ratio.value = 5;
-        comp.attack.value = 0.003; comp.release.value = 0.22;
+        comp.threshold.value = -3; comp.knee.value = 3; comp.ratio.value = 12;
+        comp.attack.value = 0.002; comp.release.value = 0.12;
         comp.connect(masterGain);
-        heartbeatBus = AC.createGain(); heartbeatBus.gain.value = 1.45;
+        heartbeatBus = AC.createGain(); heartbeatBus.gain.value = HEARTBEAT_GAIN;
         heartbeatBus.connect(comp);
       }
       if (musicGain) {
         var mg = musicGain.gain;
         mg.cancelScheduledValues(t);
         mg.setValueAtTime(mg.value, t);
-        heartbeatDuckUntil = t + 2.75;
+        heartbeatDuckUntil = t + 3.4;
         mg.linearRampToValueAtTime(MUSIC_DUCK_GAIN, t + 0.12);
-        mg.setValueAtTime(MUSIC_DUCK_GAIN, t + 2.45);
-        mg.linearRampToValueAtTime(bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN, t + 2.75);
+        mg.setValueAtTime(MUSIC_DUCK_GAIN, t + 3.1); // 重擊的尾音也不被音樂蓋住
+        mg.linearRampToValueAtTime(bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN, t + 3.4);
       }
       beats.forEach(function (b) {
-        var at = t + b.at;
-        [[1, 1], [2, 0.80], [3, 0.50], [4, 0.24]].forEach(function (part) {
-          var o = AC.createOscillator(), g = AC.createGain();
-          o.type = 'sine';
-          o.frequency.setValueAtTime(b.freq * part[0], at);
-          o.frequency.exponentialRampToValueAtTime(38 * part[0], at + 0.13);
-          g.gain.setValueAtTime(0, at);
-          g.gain.linearRampToValueAtTime(b.vol * part[1], at + b.attack);
-          g.gain.exponentialRampToValueAtTime(0.0001, at + b.decay);
-          o.connect(g); g.connect(heartbeatBus);
-          o.start(at); o.stop(at + b.decay + 0.03);
-        });
-        // 起音敲擊感：短促噪聲（照 J 範例 noise 參數），讓重音更扎實
-        if (b.noise > 0) {
-          var nb = AC.createBuffer(1, Math.floor(AC.sampleRate * 0.05), AC.sampleRate);
-          var nd = nb.getChannelData(0);
-          for (var i = 0; i < nd.length; i++)
-            nd[i] = (Math.random() * 2 - 1) * Math.exp(-i / (AC.sampleRate * 0.02));
-          var ns = AC.createBufferSource(); ns.buffer = nb;
-          var ng = AC.createGain(); ng.gain.value = b.noise * 0.35;
-          ns.connect(ng); ng.connect(heartbeatBus);
-          ns.start(at);
-        }
+        var wave = heartbeatWave(b.kind);
+        var buf = AC.createBuffer(1, wave.length, HEARTBEAT_RATE);
+        buf.getChannelData(0).set(wave);
+        var src = AC.createBufferSource(), g = AC.createGain();
+        src.buffer = buf; g.gain.value = b.vol;
+        src.connect(g); g.connect(heartbeatBus);
+        src.start(t + b.at);
       });
     }
     else if (kind === 'tsumo-burst') {

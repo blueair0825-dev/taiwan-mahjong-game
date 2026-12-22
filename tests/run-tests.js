@@ -734,6 +734,18 @@ test('每一種音效都排得出聲音；關掉音效就不出聲', function ()
   eq(off.log.started, 0);
 });
 
+test('瞇牌心跳「心跳驟停」：急跳漸強、停住、翻牌前重擊', function () {
+  var beats = loadSound({ musicOn: false, sfxOn: true, voice: {} }).snd.heartbeatSchedule();
+  var last = beats[beats.length - 1], fast = beats.slice(0, -1);
+  var lubs = fast.filter(function (b) { return b.kind === 'lub'; });
+  eq(lubs.length, 6);
+  for (var i = 1; i < lubs.length; i++) assert(lubs[i].vol > lubs[i - 1].vol, '要越來越大聲');
+  eq(last.kind, 'boom');
+  assert(last.at - fast[fast.length - 1].at >= 0.6, '重擊前要安靜一下');
+  assert(last.at > 2.3 && last.at < 2.5, '重擊要落在翻牌（2.5 秒）前');
+  assert(last.vol > lubs[5].vol, '最後一下要最大聲');
+});
+
 test('背景省電：停音樂並暫停聲音，回來會恢復；語音通話中不暫停', function () {
   var state = { musicOn: true, sfxOn: true, voice: { on: false } };
   var a = loadSound(state); a.snd.ensureAudio();
