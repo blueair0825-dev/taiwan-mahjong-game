@@ -61,8 +61,8 @@
     }
     return null;
   }
-  var CAT = { straight: 0, flush: 1, fullhouse: 2, four: 3, straightflush: 4 };
-  var CAT_LABEL = { straight: '順子', flush: '同花', fullhouse: '葫蘆', four: '鐵支', straightflush: '同花順' };
+  var CAT = { straight: 0, fullhouse: 2, four: 3, straightflush: 4 };
+  var CAT_LABEL = { straight: '順子', fullhouse: '葫蘆', four: '鐵支', straightflush: '同花順' };
 
   function classify(cards) {
     if (!cards || !cards.length) return null;
@@ -111,12 +111,6 @@
       return { type: 'fullhouse', count: 5, cards: trip.concat(pair),
         key: [CAT.fullhouse, groups[0].rank, groups[1].rank], label: '葫蘆',
         detail: '葫蘆' + rankLabel(groups[0].rank) + '帶' + rankLabel(groups[1].rank) };
-    }
-    if (isFlush) {
-      var desc = cs.slice().sort(cmpCardDesc), key = [CAT.flush];
-      desc.forEach(function (c) { key.push(rankOf(c), suitOf(c)); });
-      return { type: 'flush', count: 5, cards: desc, key: key,
-        label: '同花', detail: SUITS[suits[0]] + '同花' };
     }
     if (st) {
       var ordered = orderBySeq();
@@ -242,7 +236,7 @@
     if (!combo)
       return { ok: false, reason: total === 2
         ? '這張跟桌上的牌接不成一對'
-        : total === 5 ? '接完這 5 張不是順子、同花、葫蘆、鐵支或同花順'
+        : total === 5 ? '接完這 5 張不是順子、葫蘆、鐵支或同花順'
         : '接完是 ' + total + ' 張，大老二沒有這種牌型（要接成對子或 5 張）' };
     combo.connect = { base: current.cards.slice(),
       added: selected.slice().sort(cmpCardAsc) };
@@ -290,7 +284,7 @@
     var combo = classify(selected);
     if (!combo)
       return { ok: false, reason: selected.length === 5
-        ? '這 5 張不是順子、同花、葫蘆、鐵支或同花順'
+        ? '這 5 張不是順子、葫蘆、鐵支或同花順'
         : selected.length === 2 ? '這兩張不是一對'
         : '只能出 1 張、1 對，或 5 張的組合' };
     if (current && !beats(combo, current))
