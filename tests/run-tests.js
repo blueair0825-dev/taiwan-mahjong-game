@@ -706,7 +706,7 @@ function loadSound(state) {
       start: function () { log.started++; } };
   }
   function Ctx() { log.contexts++; this.state = 'running'; this.currentTime = 1; this.sampleRate = 8000; this.destination = {}; }
-  Ctx.prototype = { createGain: node, createOscillator: node, createDynamicsCompressor: node, createBufferSource: node,
+  Ctx.prototype = { createGain: node, createOscillator: node, createDynamicsCompressor: node, createWaveShaper: node, createBufferSource: node,
     createBuffer: function (c, n) { return { getChannelData: function () { return new Float32Array(n); } }; },
     addEventListener: function () {}, resume: function () { this.state = 'running'; return Promise.resolve(); },
     suspend: function () { this.state = 'suspended'; } };
@@ -734,16 +734,15 @@ test('每一種音效都排得出聲音；關掉音效就不出聲', function ()
   eq(off.log.started, 0);
 });
 
-test('瞇牌心跳「心跳驟停」：急跳漸強、停住、翻牌前重擊', function () {
+test('瞇牌心跳 J「快版漸強」：節奏固定、越來越大聲、翻牌前結束', function () {
   var beats = loadSound({ musicOn: false, sfxOn: true, voice: {} }).snd.heartbeatSchedule();
-  var last = beats[beats.length - 1], fast = beats.slice(0, -1);
-  var lubs = fast.filter(function (b) { return b.kind === 'lub'; });
-  eq(lubs.length, 6);
-  for (var i = 1; i < lubs.length; i++) assert(lubs[i].vol > lubs[i - 1].vol, '要越來越大聲');
-  eq(last.kind, 'boom');
-  assert(last.at - fast[fast.length - 1].at >= 0.6, '重擊前要安靜一下');
-  assert(last.at > 2.3 && last.at < 2.5, '重擊要落在翻牌（2.5 秒）前');
-  assert(last.vol > lubs[5].vol, '最後一下要最大聲');
+  var main = beats.filter(function (b) { return b.accent; });
+  eq([beats.length, main.length], [14, 7]);
+  for (var i = 1; i < main.length; i++) {
+    assert(Math.abs(main[i].at - main[i - 1].at - 0.4) < 1e-9, '節奏要固定 0.4 秒');
+    assert(main[i].vol > main[i - 1].vol, '要越來越大聲');
+  }
+  assert(beats[beats.length - 1].at <= 2.54, '不能拖到翻牌之後');
 });
 
 test('背景省電：停音樂並暫停聲音，回來會恢復；語音通話中不暫停', function () {
