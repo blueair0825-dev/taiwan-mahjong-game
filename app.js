@@ -10,11 +10,41 @@
   }
   /* Chrome 橫向工具列/鍵盤收起後 100dvh 有時沒跟上，遊戲下方留一大段空白：
      用 visualViewport 實際可見高度校正 --app-h，旋轉與工具列變化都即時跟上。 */
-  function syncAppViewportHeight() {
-    var h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-    if (h > 0) document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
+  /* iPhone 主畫面 App 橫轉直後，visualViewport 高度會跟著 --app-h 改變而變，
+     兩個高度來回切換、每格畫面都重排 → 瘋狂閃爍（真機錄影確認）。
+     對策：合併到下一格才量、忽略 1px 抖動、偵測到 A→B→A→B 來回跳就
+     鎖定較高的那個，直到下次轉向（或高度大變，例如鍵盤）才解鎖。 */
+  var appH = { cur: 0, lock: 0, orient: '', hist: [], raf: 0 };
+  function applyAppViewportHeight() {
+    appH.raf = 0;
+    var vv = window.visualViewport;
+    var h = Math.round(vv ? vv.height * (vv.scale || 1) : window.innerHeight);
+    if (!(h > 0)) return;
+    var orient = window.innerWidth > window.innerHeight ? 'L' : 'P';
+    if (orient !== appH.orient) { appH.orient = orient; appH.lock = 0; appH.hist = []; }
+    if (appH.lock) {
+      if (Math.abs(h - appH.lock) < 150) return; // 鎖定中，小幅變動不理
+      appH.lock = 0; appH.hist = [];
+    }
+    if (Math.abs(h - appH.cur) <= 1) return;
+    var now = Date.now();
+    appH.hist = appH.hist.filter(function (e) { return now - e.t < 1500; });
+    appH.hist.push({ h: h, t: now });
+    var n = appH.hist.length, s = appH.hist;
+    if (n >= 4 && s[n - 1].h === s[n - 3].h && s[n - 2].h === s[n - 4].h) {
+      h = Math.max(s[n - 1].h, s[n - 2].h);
+      appH.lock = h;
+    }
+    appH.cur = h;
+    document.documentElement.style.setProperty('--app-h', h + 'px');
   }
-  syncAppViewportHeight();
+  function syncAppViewportHeight() {
+    if (appH.raf) return;
+    appH.raf = window.requestAnimationFrame
+      ? window.requestAnimationFrame(applyAppViewportHeight)
+      : setTimeout(applyAppViewportHeight, 16);
+  }
+  applyAppViewportHeight();
   window.addEventListener('resize', syncAppViewportHeight);
   window.addEventListener('orientationchange', function () {
     syncAppViewportHeight(); setTimeout(syncAppViewportHeight, 120);
@@ -2483,8 +2513,8 @@
     var x = (col / 8 * 100).toFixed(3), y = (row / 4 * 100).toFixed(3);
     return '<span class="tile-sprite" style="background-position:' + x + '% ' + y + '%"></span>';
   }
-  function tileHTML(t, cls, extra) {
-    return '<div class="tile ' + (cls || '') + '" ' + (extra || '') + ' title="' + MJ.tileName(t) + '">' + tileFace(t) + '</div>';
+  function tileHTML(t, cls, extra, inner) {
+    return '<div class="tile ' + (cls || '') + '" ' + (extra || '') + ' title="' + MJ.tileName(t) + '">' + tileFace(t) + (inner || '') + '</div>';
   }
   function meldHTML(m, ownerSeat, reveal) {
     // 別人的暗槓四張全部蓋牌；自己的暗槓顯示牌面方便確認；結算 reveal 時公開
@@ -2662,6 +2692,118 @@
       return { tile: tile, remaining: Math.max(0, 4 - seen[tile]) };
     });
   }
+  /* ---------- 聽牌預覽（20261222-78）：打哪張聽幾洞、吃碰槓後能不能聽 ----------
+     只用自己的手牌＋桌上看得到的牌在本機算，房主/客人/單人都一樣，不進 view 同步。 */
+  function tingSeenCounts(v) {
+    var seen = new Array(34).fill(0);
+    v.myHand.forEach(function (t) { if (t < 34) seen[t]++; });
+    v.players.forEach(function (p) {
+      p.discards.forEach(function (t) { if (t < 34) seen[t]++; });
+      p.melds.forEach(function (m) {
+        (m.tiles || []).forEach(function (t) { if (t != null && t < 34) seen[t]++; });
+      });
+    });
+    return seen;
+  }
+  function tingWithout(hand, tiles) {
+    var rest = hand.slice();
+    for (var i = 0; i < tiles.length; i++) {
+      var k = rest.indexOf(tiles[i]);
+      if (k < 0) return null;
+      rest.splice(k, 1);
+    }
+    return rest;
+  }
+  function tingWaitInfo(waits, seen) {
+    var list = waits.map(function (w) { return { tile: w, remaining: Math.max(0, 4 - seen[w]) }; });
+    var total = list.reduce(function (s, w) { return s + w.remaining; }, 0);
+    return { waits: list, total: total };
+  }
+  // 手上 3n+2 張：每一種牌打出去後聽什麼。回傳 { 牌: {waits, total} }
+  function tingDiscardMap(hand, meldCount, seen) {
+    var map = {}, done = {};
+    hand.forEach(function (t) {
+      if (done[t] || t >= 34) return;
+      done[t] = true;
+      var waits = MJ.waitingTiles(tingWithout(hand, [t]), meldCount);
+      if (waits.length) map[t] = tingWaitInfo(waits, seen);
+    });
+    return map;
+  }
+  function tingBest(map) { // 聽最多張的打法（同張數比洞數）
+    var best = null;
+    Object.keys(map).forEach(function (k) {
+      var e = map[k];
+      if (!best || e.total > best.total ||
+          (e.total === best.total && e.waits.length > best.waits.length))
+        best = { discard: Number(k), waits: e.waits, total: e.total };
+    });
+    return best;
+  }
+  var tingDiscardCache = { key: '', map: null };
+  function tingDiscardInfo(v) {
+    if (!v || state.spectator || state.myAutoplay || state.peek.active ||
+        !v.myTurn || v.phase !== 'discard' || v.myHand.length % 3 !== 2) return null;
+    var me = v.players[state.mySeat];
+    if (!me) return null;
+    var seen = tingSeenCounts(v);
+    var key = v.myHand.join(',') + '|' + me.melds.length + '|' + seen.join('');
+    if (tingDiscardCache.key !== key)
+      tingDiscardCache = { key: key, map: tingDiscardMap(v.myHand, me.melds.length, seen) };
+    return tingDiscardCache.map;
+  }
+  // 別人打牌、自己可以吃碰槓時：每個動作做了之後最好能聽什麼
+  var tingClaimCache = { key: '', info: null };
+  function tingClaimInfo(v) {
+    if (!v || !v.claimOptions || v.phase !== 'claim' || v.claimTile == null ||
+        state.spectator || state.myAutoplay || state.autoDraw || state.peek.active) return null;
+    var me = v.players[state.mySeat], o = v.claimOptions, c = v.claimTile;
+    if (!me) return null;
+    var seen = tingSeenCounts(v), m = me.melds.length;
+    var key = v.myHand.join(',') + '|' + m + '|' + c + '|' + JSON.stringify(o) + '|' + seen.join('');
+    if (tingClaimCache.key === key) return tingClaimCache.info;
+    var info = { pong: null, kong: null, chi: [], chiBest: null }, any = false;
+    if (o.pong) {
+      var pr = tingWithout(v.myHand, [c, c]);
+      if (pr) info.pong = tingBest(tingDiscardMap(pr, m + 1, seen));
+    }
+    if (o.kong) {
+      var kr = tingWithout(v.myHand, [c, c, c]);
+      var kw = kr ? MJ.waitingTiles(kr, m + 1) : [];
+      if (kw.length) { info.kong = tingWaitInfo(kw, seen); info.kong.discard = null; }
+    }
+    (o.chi || []).forEach(function (pair, i) {
+      var cr = tingWithout(v.myHand, pair);
+      var best = cr ? tingBest(tingDiscardMap(cr, m + 1, seen)) : null;
+      info.chi[i] = best;
+      if (best && (!info.chiBest || best.total > info.chiBest.total ||
+          (best.total === info.chiBest.total && best.waits.length > info.chiBest.waits.length))) {
+        info.chiBest = best; info.chiBest.pair = pair;
+      }
+    });
+    any = !!(info.pong || info.kong || info.chiBest);
+    tingClaimCache = { key: key, info: any ? info : null };
+    return tingClaimCache.info;
+  }
+  function tingWaitsHTML(waits) {
+    var shown = waits.slice(0, 5);
+    return shown.map(function (w) {
+      return tileHTML(w.tile, 'sz-wait ting-mini') + '<span class="ting-left">剩' + w.remaining + '</span>';
+    }).join('') + (waits.length > shown.length ? '<span class="ting-left">…</span>' : '');
+  }
+  function tingClaimLines(info) {
+    var lines = [];
+    if (info.chiBest) lines.push('吃<span class="ting-arrow">→</span>打' + esc(MJ.tileName(info.chiBest.discard)) +
+      ' 聽' + info.chiBest.waits.length + '洞 ' + tingWaitsHTML(info.chiBest.waits));
+    if (info.pong) lines.push('碰<span class="ting-arrow">→</span>打' + esc(MJ.tileName(info.pong.discard)) +
+      ' 聽' + info.pong.waits.length + '洞 ' + tingWaitsHTML(info.pong.waits));
+    if (info.kong) lines.push('槓<span class="ting-arrow">→</span>直接聽' + info.kong.waits.length + '洞 ' +
+      tingWaitsHTML(info.kong.waits));
+    return lines;
+  }
+  function tingLandscapePhone() {
+    return window.innerWidth > window.innerHeight && window.innerHeight <= 520;
+  }
   var tenpaiCache = { key: '', html: null, cls: '' }; // 紅底橫幅已移除，只留圖示聽牌列
   function renderTenpaiHint(v) {
     var hint = $('wait-hint');
@@ -2670,7 +2812,9 @@
     var cacheKey = v.myHand.join(',') + '|' + v.myTurn + '|' + v.drawnTile + '|' +
       v.players.map(function (p) {
         return p.discards.join('.') + '/' + p.melds.map(function (m) { return (m.tiles || []).join('.'); }).join('.');
-      }).join('|');
+      }).join('|') + '|' + v.phase + '|' + v.claimTile + '|' + JSON.stringify(v.claimOptions || null) +
+      '|' + (state.selectedTileIdx >= 0) + '|' + tingLandscapePhone() + '|' + !!state.spectator +
+      !!state.myAutoplay + !!state.autoDraw + !!state.peek.active;
     if (tenpaiCache.key === cacheKey && tenpaiCache.html !== null) {
       if (hint._mjHtml !== tenpaiCache.html) { hint.className = tenpaiCache.cls; setHTMLIfChanged(hint, tenpaiCache.html); }
       return;
@@ -2688,7 +2832,18 @@
       return;
     }
     hint.className = '';
-    if (v.waitHint && v.waitHint.length && v.phase === 'discard' && v.myTurn) {
+    var tingMap = tingDiscardInfo(v), tingClaim = tingClaimInfo(v);
+    if (tingClaim && tingLandscapePhone()) {
+      // 橫向手機：吃碰槓後能聽什麼放在自己名牌右邊（狀態列變兩行會蓋到自己的棄牌）
+      hint.innerHTML = '<div class="ting-claim">' + tingClaimLines(tingClaim).map(function (l) {
+        return '<div>' + l + '</div>';
+      }).join('') + '</div>';
+    } else if (tingMap) {
+      // 打牌：手牌上紅圈標聽幾洞；選了牌後細節顯示在狀態列，這裡只留說明
+      hint.innerHTML = Object.keys(tingMap).length && state.selectedTileIdx < 0
+        ? '<span class="ting-legend"><span class="ting-badge-demo">2</span>打有紅圈的牌就能聽，數字是聽幾洞</span>'
+        : '';
+    } else if (v.waitHint && v.waitHint.length && v.phase === 'discard' && v.myTurn) {
       hint.innerHTML = '<span>打一張可聽：</span>' + v.waitHint.slice(0, 6).map(function (w) {
         return tileHTML(w.tile, 'sz-wait') + '<span>×' + w.remaining + '</span>';
       }).join('');
@@ -3028,9 +3183,11 @@
       return '麻將跟大老二分開算・每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1<br>中途離開扣 2 分・輸了會扣分、可能掉頭銜喔';
     if (lbUI.game === 'mahjong')
       return '簡單／普通／厲害各一份・榜上只列真人<br>每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1';
+    var gname = MJ.lbGameLabel(lbUI.game);
     if (lbUI.type === 'human')
-      return '大老二跟麻將分開算・一局計分<br>輸了會扣分、可能掉頭銜喔';
-    return '大老二單人榜不分難度・榜上只列真人<br>一局計分，輸了扣分可能掉頭銜';
+      return gname + (lbUI.game === 'idiot2' ? '跟大老二、麻將分開算' : '跟麻將分開算') +
+        '・一局計分<br>輸了會扣分、可能掉頭銜喔';
+    return gname + '單人榜不分難度・榜上只列真人<br>一局計分，輸了扣分可能掉頭銜';
   }
   // 自己那列用目前選的頭像，不用舊紀錄裡存的舊頭像（換熊貓後榜上還是小男生）
   function lbAvatarFor(name, avatar, myName) {
@@ -3050,8 +3207,9 @@
     // 切到沒資料的榜，整張卡片與表頭都不會縮排跳動（-72）
     var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・點名字看跟誰玩過</div>' +
       '<div class="lb-tabs">' +
-      '<button data-lb-game="mahjong" class="' + (lbUI.game === 'mahjong' ? 'on' : '') + '">🀄 麻將榜</button>' +
-      '<button data-lb-game="big2" class="' + (lbUI.game === 'big2' ? 'on' : '') + '">🃏 大老二榜</button></div>' +
+      '<button data-lb-game="mahjong" class="' + (lbUI.game === 'mahjong' ? 'on' : '') + '">🀄 麻將</button>' +
+      '<button data-lb-game="big2" class="' + (lbUI.game === 'big2' ? 'on' : '') + '">🃏 大老二</button>' +
+      '<button data-lb-game="idiot2" class="' + (lbUI.game === 'idiot2' ? 'on' : '') + '">🤪 白癡大老二</button></div>' +
       '<div class="lb-filters">' +
       '<button data-lb-type="human" class="' + (lbUI.type === 'human' ? 'on' : '') + '">👨‍👩‍👧 真人榜</button>' +
       '<button data-lb-type="solo" class="' + (lbUI.type === 'solo' ? 'on' : '') + '">🤖 單人榜</button></div>';
@@ -3138,7 +3296,7 @@
         var kind = r.type === 'solo'
           ? '單人' + (r.difficulty ? '・' + MJ.aiLevelLabel(r.difficulty) : '') : '真人';
         return '<div class="lb-rec"><span class="d">' + lbDateText(r.ts) + '</span>' +
-          '<span class="g">' + (r.game === 'big2' ? '大老二' : '麻將') + '</span>' +
+          '<span class="g">' + MJ.lbGameLabel(r.game) + '</span>' +
           '<span class="w">跟' + esc(others) + '（' + kind + '）</span>' +
           '<span class="m ' + (r.leave ? 'lb-neg' : r.money >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
           (r.leave ? '中途離開' : (r.money >= 0 ? '贏 ' : '輸 ') + Math.abs(r.money) + ' 元') +
@@ -3659,6 +3817,7 @@
     if (old) old.remove();
     hint.classList.remove('wait-covered');
     if ($('game').dataset.actionPlacement !== 'float') return;
+    if (st.querySelector('.ting-detail')) return; // 狀態列已寫打這張聽什麼，不再重複
     var br = $('action-bar').getBoundingClientRect();
     var covered = Array.prototype.some.call(hint.querySelectorAll('.tile'), function (t) {
       return rectsHit(br, t.getBoundingClientRect(), -1);
@@ -3675,6 +3834,7 @@
   /* 橫向手機：吃牌選項浮在自己頭像名牌上，不蓋棄牌、門前牌和按鈕。 */
   function layoutLandscapeChi(chi) {
     chi.classList.remove('chi-own');
+    $('wait-hint').classList.remove('ting-under-chi');
     if (window.innerWidth <= window.innerHeight || window.innerHeight > 520 ||
         chi.classList.contains('hidden') || !chi.children.length) return;
     var gr = $('game').getBoundingClientRect(), own = $('own-bar').getBoundingClientRect();
@@ -3688,6 +3848,8 @@
     var n = chi.children.length, each = (right - own.left - 4 - (n - 1) * 6) / n;
     var tileW = Math.max(14, Math.min((h - 10) * 0.72, (each - 20) / 3));
     chi.classList.add('chi-own');
+    // 吃牌選擇框蓋在名牌那一列：名牌旁的吃碰聽牌細節先藏起來（每個吃法框頂已標打哪張聽幾洞）
+    $('wait-hint').classList.add('ting-under-chi');
     chi.style.setProperty('--chi-w', tileW.toFixed(1) + 'px');
     chi.style.setProperty('--chi-h', h + 'px');
     chi.style.setProperty('top', Math.round(own.top - gr.top) + 'px');
@@ -3961,8 +4123,15 @@
     else if (v.myTurn) status = state.spectator
       ? '輪到 ' + esc(v.players[state.mySeat].name) + ' 出牌（觀戰中）'
       : (state.selectedTileIdx >= 0 && state.renderedHand && state.renderedHand[state.selectedTileIdx] != null
-        ? '選好 <span class="hl">' + MJ.tileName(state.renderedHand[state.selectedTileIdx]) +
-          '</span>，按 <span class="status-discard-box">打出這張</span>'
+        ? (function () {
+          var selTile = state.renderedHand[state.selectedTileIdx];
+          var ting = (tingDiscardInfo(v) || {})[selTile];
+          // 選的牌打出去會聽：狀態列直接寫聽幾洞、聽哪幾張、各剩幾張
+          if (ting) return '<span class="ting-detail">打 <span class="hl">' + MJ.tileName(selTile) +
+            '</span> 聽 ' + ting.waits.length + ' 洞：' + tingWaitsHTML(ting.waits) + '</span>';
+          return '選好 <span class="hl">' + MJ.tileName(selTile) +
+            '</span>，按 <span class="status-discard-box">打出這張</span>';
+        })()
         : '輪到你了，點牌按 <span class="status-discard-box">打出這張</span>');
     else if (v.phase === 'claim' || v.phase === 'robkong') status = '等大家決定要不要…';
     else status = '輪到 ' + esc(v.players[v.current].name) + ' 出牌';
@@ -3980,6 +4149,11 @@
     if ((!annGateOpenForAction() || annGateAnyWaiting()) &&
         (v.phase === 'discard' || v.phase === 'claim' || v.phase === 'robkong'))
       status += '・' + esc(annGateWaitingText());
+    var tingClaimSt = tingClaimInfo(v);
+    if (tingClaimSt && !tingLandscapePhone()) // 直向：吃碰槓後能聽什麼寫在狀態列下面幾行
+      status += '<span class="ting-claim ting-claim-status">' + tingClaimLines(tingClaimSt).map(function (l) {
+        return '<span class="ting-line">' + l + '</span>';
+      }).join('') + '</span>';
     $('status-line').innerHTML = status;
     // 橫向輪到自己未選牌時不顯示「輪到你了，點牌…」提示列，牌桌往下延伸（直向保留大字提示）。
     // 停頓中保留狀態列，讓老人家知道為什麼按鈕還不能按。
@@ -4050,10 +4224,13 @@
     var rendered = renderedHandFor(v); // 照自己選的手牌排列，摸牌仍在最右隔半張
     var hand = rendered.hand, drawnIdx = rendered.drawnIdx;
     state.renderedHand = hand;
+    var tingMap = tingDiscardInfo(v) || {}; // 打這張會聽幾洞：牌頂紅圈
     var handChanged = setHTMLIfChanged($('hand'), hand.map(function (t, i) {
+      var ting = tingMap[t];
       return tileHTML(t, 'sz-hand' + (i === drawnIdx ? ' drawn' : '') +
         (i === drawnIdx && state.peek.active ? ' peek-concealed' : '') +
-        (i === state.selectedTileIdx ? ' selected' : ''), 'data-idx="' + i + '"');
+        (i === state.selectedTileIdx ? ' selected' : '') + (ting ? ' has-ting' : ''), 'data-idx="' + i + '"',
+        ting ? '<span class="ting-badge">' + ting.waits.length + '</span>' : '');
     }).join(''));
     if (handChanged) Array.prototype.forEach.call($('hand').children, function (el) {
       el.addEventListener('click', function () { onTileTap(Number(el.getAttribute('data-idx'))); });
@@ -4192,10 +4369,12 @@
     } else if (v.claimOptions) {
       // 只顯示真的能做的動作＋「不要」，沒有的動作不顯示灰按鈕，
       // 按鈕因此能做得很大，老人家看得清（20261219-11）
-      var o = v.claimOptions;
-      if (o.chi) html += '<button class="act-btn act-chi" data-act="chi">吃牌</button>';
-      if (o.pong) html += '<button class="act-btn act-pong" data-act="pong">碰牌</button>';
-      if (o.kong) html += '<button class="act-btn act-kong" data-act="kong">槓牌</button>';
+      var o = v.claimOptions, ti = tingClaimInfo(v) || {};
+      // 吃碰槓後能聽：按鈕裡加一行小紅字「可聽 N 洞」
+      var tingSub = function (e) { return e ? '<span class="ting-sub">可聽 ' + e.waits.length + ' 洞</span>' : ''; };
+      if (o.chi) html += '<button class="act-btn act-chi" data-act="chi">吃牌' + tingSub(ti.chiBest) + '</button>';
+      if (o.pong) html += '<button class="act-btn act-pong" data-act="pong">碰牌' + tingSub(ti.pong) + '</button>';
+      if (o.kong) html += '<button class="act-btn act-kong" data-act="kong">槓牌' + tingSub(ti.kong) + '</button>';
       if (o.hu) html += '<button class="act-btn act-hu ready" data-act="hu">胡牌</button>';
       html += '<button class="act-btn act-pass" data-act="pass">不要</button>';
     } else if (v.myTurn) {
@@ -4322,9 +4501,13 @@
       else {
         var box = $('chi-options');
         box.classList.remove('hidden');
+        var chiTing = (tingClaimInfo(v) || {}).chi || [];
         box.innerHTML = options.map(function (pr, i) {
+          var e = chiTing[i];
           return '<button class="chi-opt" data-i="' + i + '">' +
-            tileHTML(pr[0], 'sz-meld') + tileHTML(v.claimTile, 'sz-meld last') + tileHTML(pr[1], 'sz-meld') + '</button>';
+            tileHTML(pr[0], 'sz-meld') + tileHTML(v.claimTile, 'sz-meld last') + tileHTML(pr[1], 'sz-meld') +
+            (e ? '<span class="ting-sub">打' + esc(MJ.tileName(e.discard)) + '聽' + e.waits.length + '洞</span>' : '') +
+            '</button>';
         }).join('');
         Array.prototype.forEach.call(box.children, function (el) {
           el.disabled = !annGateOpenForAction();
@@ -5403,8 +5586,10 @@
     });
     var rn = $('hall-room-name');
     if (rn && !rn.dataset.edited) rn.value = MJ.defaultRoomName(name);
-    var rn2 = $('hall-big2-room-name');
-    if (rn2 && !rn2.dataset.edited) rn2.value = MJ.defaultRoomName(name);
+    ['hall-big2-room-name', 'hall-idiot2-room-name'].forEach(function (id) {
+      var rn2 = $(id);
+      if (rn2 && !rn2.dataset.edited) rn2.value = MJ.defaultRoomName(name);
+    });
     updateSelectedAvatarUI();
   }
   function currentName(fallback) {
@@ -5415,7 +5600,7 @@
     return name || fallback || state.nickname || '主人';
   }
   function setHallView(view) {
-    state.hallView = (view === 'mahjong' || view === 'big2') ? view : 'games';
+    state.hallView = (view === 'mahjong' || view === 'big2' || view === 'idiot2') ? view : 'games';
     try { sessionStorage.setItem('catmj-hall-view', state.hallView); } catch (e) {}
     state.hallRenderSig = null; // 切層強制重繪標題/面板/房間數
     if (state.screen === 'hall') renderHall();
@@ -5444,7 +5629,8 @@
     saveNickname(name); syncNameInputs(name);
     state.hallJoined = true;
     // 手動進大廳先選遊戲；頁面重載自動回來時，回到重載前的大廳層級
-    state.hallView = (opts.view === 'mahjong' || opts.view === 'big2') ? opts.view : 'games';
+    state.hallView = (opts.view === 'mahjong' || opts.view === 'big2' || opts.view === 'idiot2')
+      ? opts.view : 'games';
     try { sessionStorage.setItem('catmj-hall-view', state.hallView); } catch (e) {}
     if (!state.mode && !state.big2Active) state.voice.scope = 'hall';
     showScreen('hall');
@@ -5560,7 +5746,8 @@
     if (!me || !people || !roomsEl) return;
     var inMahjong = state.hallView === 'mahjong';
     var inBig2 = state.hallView === 'big2';
-    var inList = inMahjong || inBig2;
+    var inIdiot2 = state.hallView === 'idiot2';
+    var inList = inMahjong || inBig2 || inIdiot2;
     var hallCard = document.querySelector('.hall-card');
     if (hallCard) hallCard.dataset.view = inList ? 'mahjong' : 'games';
     // 語音區塊：選遊戲時在遊戲卡片上方；進麻將清單後移到「開新房間」下面，
@@ -5568,8 +5755,8 @@
     var voiceBar = $('voice-bar-hall');
     if (voiceBar) {
       // 語音列插在底部打字聊天列之前，聊天鈕永遠在最底下右邊（-75）
-      if (inMahjong || inBig2) {
-        var panel = $(inMahjong ? 'hall-mahjong' : 'hall-big2');
+      if (inList) {
+        var panel = $(inMahjong ? 'hall-mahjong' : inBig2 ? 'hall-big2' : 'hall-idiot2');
         var chatRow = panel.querySelector('.hall-lobby-chat-row');
         if (chatRow) panel.insertBefore(voiceBar, chatRow); else panel.appendChild(voiceBar);
       }
@@ -5578,9 +5765,11 @@
     $('hall-games').classList.toggle('hidden', inList);
     $('hall-mahjong').classList.toggle('hidden', !inMahjong);
     $('hall-big2').classList.toggle('hidden', !inBig2);
+    $('hall-idiot2').classList.toggle('hidden', !inIdiot2);
     $('btn-hall-back').classList.toggle('hidden', !inList);
     $('btn-hall-profile').classList.toggle('hidden', inList);
-    $('hall-title').textContent = inMahjong ? '台灣麻將' : inBig2 ? '大老二' : '家人遊戲大廳';
+    $('hall-title').textContent = inMahjong ? '台灣麻將' : inBig2 ? '大老二' :
+      inIdiot2 ? '白癡大老二' : '家人遊戲大廳';
     me.textContent = '你是「' + (state.nickname || '家人') + '」';
     var now = Date.now();
     var list = [{ clientId: state.clientId, name: state.nickname || '家人', avatar: state.avatarId,
@@ -5604,12 +5793,13 @@
     var sig = list.map(function (x) {
       return [x.clientId, x.name, x.avatar, x.voiceOn, x.speaking].join(':');
     }).join(',') + '|' + rooms.map(function (r) {
-      return [r.roomId, r.game, r.name, r.humans, r.spectators, r.status, r.roundsTotal, r.aiLevel, (r.seatClientIds || []).join('/')].join(':');
+      return [r.roomId, r.game, r.variant || '', r.name, r.humans, r.spectators, r.status, r.roundsTotal, r.aiLevel, (r.seatClientIds || []).join('/')].join(':');
     }).join(',') + '|' + state.nickname + '|' + state.mode + '|' + state.token + '|' + state.roomName + '|' + state.voice.on + '|' + state.voice.speakingSelf + '|' + state.hallView;
     if (sig === state.hallRenderSig) { updateVoiceUI(); return; }
     state.hallRenderSig = sig;
     var mjRooms = rooms.filter(function (r) { return r.game !== 'big2'; });
-    var b2Rooms = rooms.filter(function (r) { return r.game === 'big2'; });
+    var b2Rooms = rooms.filter(function (r) { return r.game === 'big2' && r.variant !== 'idiot'; });
+    var i2Rooms = rooms.filter(function (r) { return r.game === 'big2' && r.variant === 'idiot'; });
     // 自己開的房間也列出來（廣告是自己發的，不會收到自己的）
     if (state.mode === 'host' && state.token && !state.hallRooms[state.token]) {
       mjRooms.unshift({ roomId: state.token, game: 'mahjong', roomCode: state.roomCode || '',
@@ -5629,16 +5819,21 @@
     if (metaEl) metaEl.textContent = !rooms.length ? '還沒有房間，可以開新房間'
       : rooms.length + ' 間房間' + (rooms.some(function (r) { return r.status === 'playing'; })
         ? '・可以觀戰' : '・等待開始');
-    var b2Own = window.Big2 ? Big2.ownRoomAd() : null;
-    var b2Count = b2Rooms.length + (b2Own && !b2Rooms.some(function (r) {
-      return r.roomId === b2Own.roomId; }) ? 1 : 0);
-    var b2Meta = $('hall-big2-meta');
-    if (b2Meta) b2Meta.textContent = !b2Count ? '還沒有房間，可以開新房間'
-      : b2Count + ' 間房間' + (b2Rooms.some(function (r) { return r.status === 'playing'; })
-        ? '・遊戲中' : '・等待開始');
-    var b2Title = $('hall-big2-rooms-title');
-    if (b2Title) b2Title.textContent = '目前已開的房間' + (b2Count ? '（' + b2Count + ' 間）' : '');
-    if (window.Big2) Big2.renderRooms(b2Rooms, $('hall-big2-rooms'));
+    // 大老二館與白癡大老二館：各算各的房間數（自己開的房間只算進自己那一館）
+    var b2OwnAd = window.Big2 ? Big2.ownRoomAd() : null;
+    [['big2', b2Rooms, 'big2'], ['idiot2', i2Rooms, 'idiot']].forEach(function (cfg) {
+      var list = cfg[1];
+      var own = b2OwnAd && (b2OwnAd.variant === 'idiot') === (cfg[2] === 'idiot') ? b2OwnAd : null;
+      var count = list.length + (own && !list.some(function (r) {
+        return r.roomId === own.roomId; }) ? 1 : 0);
+      var metaEl2 = $('hall-' + cfg[0] + '-meta');
+      if (metaEl2) metaEl2.textContent = !count ? '還沒有房間，可以開新房間'
+        : count + ' 間房間' + (list.some(function (r) { return r.status === 'playing'; })
+          ? '・遊戲中' : '・等待開始');
+      var titleEl2 = $('hall-' + cfg[0] + '-rooms-title');
+      if (titleEl2) titleEl2.textContent = '目前已開的房間' + (count ? '（' + count + ' 間）' : '');
+      if (window.Big2) Big2.renderRooms(list, $('hall-' + cfg[0] + '-rooms'), cfg[2]);
+    });
     if (!rooms.length) {
       roomsEl.innerHTML = '<p class="waiting-note">還沒有房間，開一間邀大家進來吧。</p>';
     } else {
@@ -8267,6 +8462,9 @@
     $('btn-enter-big2').addEventListener('click', function () {
       ensureAudio(); sfx('click'); setHallView('big2');
     });
+    $('btn-enter-idiot2').addEventListener('click', function () {
+      ensureAudio(); sfx('click'); setHallView('idiot2');
+    });
     $('btn-hall-back').addEventListener('click', function () {
       ensureAudio(); sfx('click'); setHallView('games');
     });
@@ -8534,7 +8732,7 @@
     document.addEventListener('pointerdown', function (e) {
       if (!state.chatOpen) return;
       var t = e.target;
-      if (t.closest && (t.closest('#chat-panel') || t.closest('#btn-float-chat') || t.closest('#btn-menu-chat') || t.closest('#btn-lobby-chat') || t.closest('#btn-hall-chat') || t.closest('#btn-hall-chat-mahjong') || t.closest('#btn-hall-chat-big2'))) return;
+      if (t.closest && (t.closest('#chat-panel') || t.closest('#btn-float-chat') || t.closest('#btn-menu-chat') || t.closest('#btn-lobby-chat') || t.closest('#btn-hall-chat') || t.closest('#btn-hall-chat-mahjong') || t.closest('#btn-hall-chat-big2') || t.closest('#btn-hall-chat-idiot2'))) return;
       closeChat();
     });
     document.addEventListener('keydown', function (e) {
@@ -8550,6 +8748,7 @@
     $('btn-hall-chat').addEventListener('click', openChat);
     $('btn-hall-chat-mahjong').addEventListener('click', openChat);
     $('btn-hall-chat-big2').addEventListener('click', openChat);
+    $('btn-hall-chat-idiot2').addEventListener('click', openChat);
     $('btn-close-chat').addEventListener('click', closeChat);
     // 點玩家頭像/名牌/門前牌/棄牌池 -> 該家資訊；點中央牌池空白/中央風向徽章 -> 四家總覽
     $('game').addEventListener('click', function (e) {
@@ -8980,6 +9179,36 @@
       g.current = 0; g.phase = 'discard'; g.drawnTile = null;
       state.view = g.viewFor(0); state.view.matchId = state.matchId;
       render();
+      window.__demoReady = true;
+      return;
+    }
+    if (demo === 'tingdiscard' || demo === 'tingdiscardsel' || demo === 'tingclaim' || demo === 'tingclaim2') {
+      // 聽牌預覽示意（20261222-78）：tingdiscard＝打牌紅圈；tingdiscardsel＝選牌後狀態列；
+      // tingclaim＝別人打七筒可吃可碰，按鈕「可聽 N 洞」＋細節；tingclaim2＝兩種吃法的選擇框
+      g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0; g.roundStartDealer = 1;
+      g.players[0].melds = []; g.players[0].flowers = [];
+      g.players[1].discards = [19, 4, 28];
+      g.players[2].discards = [22, 13];
+      g.players[3].discards = [30, 16];
+      if (demo === 'tingclaim' || demo === 'tingclaim2') {
+        g.players[0].hand = demo === 'tingclaim2' ? [0,1,2,3,4,5,9,10,11,27,27,13,14,16,17,31]
+          : [0,1,2,3,4,5,9,10,11,27,27,15,15,16,17,31];
+        g.players[3].discards.push(15);
+        g.lastDiscard = { tile: 15, from: 3, houtei: false };
+        g.current = 3; g.phase = 'claim'; g.drawnTile = null;
+        g.claimOptions = { 0: demo === 'tingclaim2' ? { chi: [[13, 14], [16, 17]] }
+          : { chi: [[16, 17]], pong: true } }; g.claimResponses = {};
+      } else {
+        g.players[0].hand = [0,1,2,3,4,5,9,10,11,13,14,15,27,27,24,25,28];
+        g.current = 0; g.phase = 'discard'; g.drawnTile = 24; // 摸牌前未聽，不觸發瞇牌
+      }
+      state.view = g.viewFor(0); state.view.matchId = state.matchId;
+      state.selectedTileIdx = -1;
+      render();
+      if (demo === 'tingdiscardsel') {
+        state.selectedTileIdx = state.renderedHand.indexOf(28);
+        render();
+      }
       window.__demoReady = true;
       return;
     }
@@ -9546,7 +9775,9 @@
     topicHallRooms: topicHallRooms, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
     lbSubmit: lbSubmit, lbFetch: lbFetch,
     lbSubmitLeave: lbSubmitLeave, confirmLeavePenalty: confirmLeavePenalty,
-    lbMyName: lbMyName
+    lbMyName: lbMyName,
+    // 白癡大老二喊接牌（跟麻將喊牌同一個「喊話打牌播報」開關）
+    speak: function (text) { speak(String(text || ''), 'shout'); }
   };
 
   /* ---------- PWA：service worker 註冊＋加到主畫面 ---------- */

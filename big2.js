@@ -13,8 +13,19 @@
     aiTimer: null, pingTimer: null, joinTimer: null, watchdog: null,
     guestLastSeen: {}, lastHostSeen: 0, chat: [], chatUnread: 0,
     amounts: [50, 30, 20], pendingAmounts: [50, 30, 20], draftAmounts: [50, 30, 20],
-    lastTurnSeat: -1, lastSfxKey: ''
+    lastTurnSeat: -1, lastSfxKey: '',
+    variant: 'big2' // big2 一般大老二 | idiot 白癡大老二（可以接上一家的牌）
   };
+  function isIdiot(v) { return (v || B2.variant) === 'idiot'; }
+  function normVariant(x) { return x === 'idiot' ? 'idiot' : 'big2'; }
+  function gameName(v) { return isIdiot(v) ? '白癡大老二' : '大老二'; }
+  function lbGameKey(v) { return isIdiot(v) ? 'idiot2' : 'big2'; } // 排行榜分開算
+  function hallViewOf(v) { return isIdiot(v) ? 'idiot2' : 'big2'; }
+  /* 白癡大老二：現在輪到的人能不能接桌上的牌（只能接上一家剛出的） */
+  function viewCanConnect(v) {
+    return !!v && isIdiot(v.variant) && v.phase === 'playing' && !!v.current &&
+      B.connectAllowed({ count: v.current.cards.length }, v.currentSeat, v.turn);
+  }
   var SORT_LABEL = { size: '照大小排', combo: '組合排', suit: '照花色排' };
   function $(id) { return document.getElementById(id); }
   function esc(s) { return BR.esc(s); }
@@ -82,16 +93,16 @@
     });
   }
   function renderDraftAmounts() {
-    var box = $('hall-big2-amounts');
-    if (!box) return;
-    box.innerHTML = amountsRowsHTML(B2.draftAmounts, true);
-    bindAmountSteppers(box, function (idx, delta) {
-      B2.draftAmounts = stepAmounts(B2.draftAmounts, idx, delta);
-      saveAmounts(B2.draftAmounts);
-      renderDraftAmounts();
-    // 大老二畫面任何點按都在手勢內解鎖音訊（iOS context 卡住時重建），
-    // 避免進大老二後完全沒聲；語音通話中 ensureAudio 內部只 resume 不重建。
-    $('big2').addEventListener('pointerdown', function () { BR.ensureAudio(true); }, true);
+    // 大老二館與白癡大老二館各一個金額框，共用同一份設定
+    ['hall-big2-amounts', 'hall-idiot2-amounts'].forEach(function (id) {
+      var box = $(id);
+      if (!box) return;
+      box.innerHTML = amountsRowsHTML(B2.draftAmounts, true);
+      bindAmountSteppers(box, function (idx, delta) {
+        B2.draftAmounts = stepAmounts(B2.draftAmounts, idx, delta);
+        saveAmounts(B2.draftAmounts);
+        renderDraftAmounts();
+      });
     });
   }
   /* 房主/單人改金額：等待房間立刻生效；打到一半下一局生效並同步客人 */
@@ -131,17 +142,24 @@
     });
     return {
       phase: B2.phase, round: B2.round, roomName: B2.roomName, mySeat: seatIdx,
+      variant: B2.variant,
       amounts: B2.amounts.slice(), pendingAmounts: B2.pendingAmounts.slice(),
       seats: seats,
       hand: g ? g.hands[seatIdx].slice() : [],
       turn: g ? g.turn : -1, leader: g ? g.leader : -1,
       currentSeat: g ? g.currentSeat : -1,
       current: g && g.current ? { cards: g.current.cards.slice(), label: g.current.label,
-        detail: g.current.detail } : null,
+        detail: g.current.detail,
+        connect: g.current.connect ? { fromSeat: g.current.connect.fromSeat,
+          base: g.current.connect.base.slice(), added: g.current.connect.added.slice() } : null
+      } : null,
       firstPlay: g ? g.firstPlay : false,
       history: g ? g.history.map(function (h) {
         return h.map(function (e) {
-          return e.pass ? { pass: true } : { cards: e.cards.slice(), label: e.label };
+          return e.pass ? { pass: true } : e.connect
+            ? { cards: e.cards.slice(), label: e.label, connect: true,
+                combined: (e.combined || e.cards).slice(), fromSeat: e.fromSeat }
+            : { cards: e.cards.slice(), label: e.label };
         });
       }) : [[], [], [], []],
       winner: g ? g.winner : -1,
@@ -152,15 +170,18 @@
 
   /* 單人續玩（-70）：每一步自動存 localStorage，回大廳可繼續上一局。
      版本不符/壞掉就丟掉。結算已計分，續玩只顯示結算不重複計分。 */
-  var SOLO_SAVE_KEY = 'catmj-big2-solo-save-v70';
-  function soloSaveClear() { try { localStorage.removeItem(SOLO_SAVE_KEY); } catch (e) {} }
+  // 大老二與白癡大老二各存一份，互不覆蓋
+  function soloKey(variant) {
+    return isIdiot(variant || B2.variant) ? 'catmj-idiot2-solo-save-v1' : 'catmj-big2-solo-save-v70';
+  }
+  function soloSaveClear(variant) { try { localStorage.removeItem(soloKey(variant)); } catch (e) {} }
   function soloSaveWrite() {
     if (B2.mode !== 'single' || !B2.game) return;
     if (/[?&]demo=/.test(location.search)) return;
     if (B2.phase !== 'playing' && B2.phase !== 'settled') return;
     try {
-      localStorage.setItem(SOLO_SAVE_KEY, JSON.stringify({
-        v: 'v70-1', savedAt: Date.now(),
+      localStorage.setItem(soloKey(), JSON.stringify({
+        v: 'v70-1', savedAt: Date.now(), variant: B2.variant,
         summary: '第' + B2.round + '局・' + (B2.phase === 'settled' ? '已結算' :
           '你剩 ' + B2.game.hands[B2.mySeat].length + ' 張'),
         seats: B2.seats, game: B2.game, phase: B2.phase, round: B2.round,
@@ -171,35 +192,41 @@
       }));
     } catch (e) {}
   }
-  function soloSaveLoad() {
+  function soloSaveLoad(variant) {
     try {
-      var raw = localStorage.getItem(SOLO_SAVE_KEY);
+      var raw = localStorage.getItem(soloKey(variant));
       if (!raw) return null;
       var data = JSON.parse(raw);
       if (!data || data.v !== 'v70-1' || !data.game ||
           !Array.isArray(data.game.hands) || data.game.hands.length !== 4 ||
           !Array.isArray(data.seats) || data.seats.length !== 4 ||
           ['playing', 'settled'].indexOf(data.phase) < 0) {
-        soloSaveClear(); return null;
+        soloSaveClear(variant); return null;
       }
       return data;
-    } catch (e) { soloSaveClear(); return null; }
+    } catch (e) { soloSaveClear(variant); return null; }
   }
   function refreshResumeUI() {
-    var btn = $('btn-hall-big2-resume'), note = $('hall-big2-resume-note');
-    if (!btn || !note) return;
-    var data = soloSaveLoad();
-    btn.classList.toggle('hidden', !data);
-    note.classList.toggle('hidden', !data);
-    if (data) {
-      btn.textContent = '▶ 繼續上一局（' + data.summary + '）';
-      note.textContent = '按下面「單人遊玩」會開始新的一場，上一局就不見了喔。';
-    }
+    ['big2', 'idiot'].forEach(function (variant) {
+      var btn = $('btn-hall-' + hallViewOf(variant) + '-resume');
+      var note = $('hall-' + hallViewOf(variant) + '-resume-note');
+      if (!btn || !note) return;
+      var data = soloSaveLoad(variant);
+      btn.classList.toggle('hidden', !data);
+      note.classList.toggle('hidden', !data);
+      if (data) {
+        btn.textContent = '▶ 繼續上一局（' + data.summary + '）';
+        note.textContent = '按下面「單人遊玩」會開始新的一場，上一局就不見了喔。';
+      }
+    });
   }
-  function resumeSingle() {
-    var data = soloSaveLoad();
+  function resumeSingle(variant) {
+    variant = normVariant(variant);
+    var data = soloSaveLoad(variant);
     if (!data) { toast('上一局的紀錄不見了，開始新的一場吧'); refreshResumeUI(); return; }
     BR.ensureAudio(true); BR.sfx('click');
+    B2.variant = variant;
+    if (isIdiot(variant)) data.game.variant = 'idiot';
     B2.mode = 'single'; B2.token = null; B2.roomName = '單人遊玩';
     B2.mySeat = data.mySeat || 0;
     B2.seats = data.seats; B2.game = data.game; B2.phase = data.phase;
@@ -227,11 +254,12 @@
     });
     publishRoomAd();
   }
+  // 房間廣告 game 一律 big2（訊息走同一條路），白癡大老二多帶 variant: 'idiot'
   function publishRoomAd() {
     if (B2.mode !== 'host') return;
     var humans = B2.seats.filter(function (s) { return s && !s.ai; }).length;
     BR.mqttPublish(BR.topicHallRooms(), {
-      type: 'room', roomId: B2.token, game: 'big2', roomCode: '',
+      type: 'room', roomId: B2.token, game: 'big2', variant: B2.variant, roomCode: '',
       name: B2.roomName, hostName: BR.currentName('家人'),
       hostClientId: BR.state.clientId, humans: humans, spectators: 0,
       status: B2.phase === 'lobby' ? 'waiting' : 'playing',
@@ -243,7 +271,7 @@
   function ownRoomAd() {
     if (B2.mode !== 'host') return null;
     var humans = B2.seats.filter(function (s) { return s && !s.ai; }).length;
-    return { roomId: B2.token, game: 'big2', roomCode: '', name: B2.roomName,
+    return { roomId: B2.token, game: 'big2', variant: B2.variant, roomCode: '', name: B2.roomName,
       hostName: BR.currentName('家人'), hostClientId: BR.state.clientId,
       humans: humans, spectators: 0,
       status: B2.phase === 'lobby' ? 'waiting' : 'playing',
@@ -271,10 +299,10 @@
     B2.lbSeats = B2.seats.map(function (s) {
       return { name: s.name, ai: !!s.ai, avatar: s.avatar };
     });
-    B2.lbRoundId = 'b2-' + (B2.mode === 'host' && B2.token
+    B2.lbRoundId = (isIdiot() ? 'i2-' : 'b2-') + (B2.mode === 'host' && B2.token
       ? B2.token + '-r' + B2.round
       : 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
-    B2.game = B.createGame(B.deal());
+    B2.game = B.createGame(B.deal(), { variant: isIdiot() ? 'idiot' : 'normal' });
     B2.phase = 'playing'; B2.settle = null;
     B2.selected = {}; B2.hintIdx = -1; B2.lastTurnSeat = -1;
     refreshView(); render(); broadcast();
@@ -316,7 +344,7 @@
     st.losers.forEach(function (l) { moneys[l.seat] = -l.pay; });
     var humans = B2.lbSeats.filter(function (s) { return !s.ai; }).length;
     BR.lbSubmit(B2.lbRoundId, {
-      ts: Date.now(), game: 'big2', type: humans >= 2 ? 'human' : 'solo',
+      ts: Date.now(), game: lbGameKey(), type: humans >= 2 ? 'human' : 'solo',
       difficulty: null,
       players: B2.lbSeats.map(function (s, seat) {
         return {
@@ -347,13 +375,27 @@
       if (n > 1) delete B2.warnedOne[seat];
     });
   }
-  function doPlay(seat, cards) {
-    var r = B.applyPlay(B2.game, seat, cards);
+  function doPlay(seat, cards, connect) {
+    var r = B.applyPlay(B2.game, seat, cards, connect ? { connect: true } : null);
     if (!r.ok) return r;
-    playSfx(cards);
+    playSfx(B2.game.current ? B2.game.current.cards : cards);
+    if (connect) showConnectCallout(B2.seats[seat].name, r.combo.detail);
     warnOneSfx(B2.game.hands.map(function (h) { return h.length; }));
     afterAction();
     return r;
+  }
+  /* 白癡大老二接牌：桌子中間跳大字「3-7 順子！」，開播報的話唸出來 */
+  function showConnectCallout(name, detail) {
+    var el = $('b2-callout');
+    if (el) {
+      el.innerHTML = '<small>' + esc(name) + ' 接成</small>' + esc(detail) + '！';
+      el.classList.remove('hidden', 'pop');
+      void el.offsetWidth; // 重播動畫
+      el.classList.add('pop');
+      clearTimeout(B2.calloutTimer);
+      B2.calloutTimer = setTimeout(function () { el.classList.add('hidden'); }, 1800);
+    }
+    if (BR.speak) BR.speak(name + '，接成' + detail.replace(/-/g, '到'));
   }
   function doPass(seat) {
     var r = B.applyPass(B2.game, seat);
@@ -378,8 +420,10 @@
       var oppMin = Math.min.apply(null, g.hands.filter(function (_, i) { return i !== seat; })
         .map(function (h) { return h.length; }));
       var choice = B.aiChoose(g.hands[seat], g.current, g.firstPlay,
-        { oppMinRemaining: oppMin, nextRemaining: g.hands[(seat + 1) % 4].length });
-      if (choice) doPlay(seat, choice.cards); else doPass(seat);
+        { oppMinRemaining: oppMin, nextRemaining: g.hands[(seat + 1) % 4].length,
+          canConnect: g.variant === 'idiot' && B.connectAllowed(g.current, g.currentSeat, seat) });
+      if (choice && choice.connect) doPlay(seat, choice.connect.added, true);
+      else if (choice) doPlay(seat, choice.cards); else doPass(seat);
     }, 900 + Math.random() * 500);
   }
 
@@ -391,7 +435,8 @@
     BR.updateVoiceUI();
     render();
   }
-  function startSingle() {
+  function startSingle(variant) {
+    B2.variant = normVariant(variant);
     // 有未打完的續玩存檔卻開新場＝放棄上一局（-73）：警告後扣 2 分
     var save = soloSaveLoad();
     if (save && save.phase === 'playing' && save.lbSeats &&
@@ -401,8 +446,8 @@
         function (yes) {
           if (!yes) return;
           if (BR.lbSubmitLeave) BR.lbSubmitLeave({
-            game: 'big2', difficulty: null, myIndex: save.mySeat || 0,
-            id: 'b2-leave-' + (save.lbRoundId || 'save') + '-' +
+            game: lbGameKey(), difficulty: null, myIndex: save.mySeat || 0,
+            id: (isIdiot() ? 'i2' : 'b2') + '-leave-' + (save.lbRoundId || 'save') + '-' +
               (save.mySeat || 0) + '-' + Date.now().toString(36),
             players: save.lbSeats.map(function (s, i) {
               return i === (save.mySeat || 0)
@@ -432,9 +477,10 @@
     startRound();
     BR.publishHallPresence();
   }
-  function createRoom(roomName, amounts) {
+  function createRoom(roomName, amounts, variant) {
     BR.ensureAudio(true); BR.sfx('click');
     var m = me();
+    B2.variant = normVariant(variant);
     B2.mode = 'host'; B2.token = BR.randomToken();
     B2.roomName = roomName || (m.name + '的房間'); B2.mySeat = 0;
     B2.seats = [{ clientId: m.clientId, name: m.name, avatar: m.avatar, ai: false, connected: true, money: 0 },
@@ -453,14 +499,16 @@
     publishRoomAd();
     BR.publishHallPresence();
     startWatchdog();
-    toast('房間開好了，家人點大老二房間清單就能加入');
+    toast('房間開好了，家人點' + gameName() + '房間清單就能加入');
   }
   function joinRoom(room) {
     BR.ensureAudio(true); BR.sfx('click');
-    B2.mode = 'guest'; B2.token = room.roomId; B2.roomName = room.name || '大老二房間';
+    B2.variant = normVariant(room.variant);
+    B2.mode = 'guest'; B2.token = room.roomId; B2.roomName = room.name || (gameName() + '房間');
     B2.amounts = B.sanitizeAmounts(room.amounts);
     B2.pendingAmounts = B2.amounts.slice();
     B2.mySeat = -1; B2.phase = 'lobby'; B2.game = null; B2.view = null;
+    B2.lastCurrentSig = undefined; // 剛加入/回座位不重播別人之前的接牌大字
     B2.chat = []; B2.chatUnread = 0; B2.lastHostSeen = Date.now();
     BR.state.token = B2.token; BR.state.roomName = B2.roomName;
     enterScreen();
@@ -507,8 +555,8 @@
       name: (BR.lbMyName && BR.lbMyName()) || seats[B2.mySeat].name,
       human: true, avatar: seats[B2.mySeat].avatar
     };
-    return { game: 'big2', difficulty: null, players: seats, myIndex: B2.mySeat,
-      id: 'b2-leave-' + (B2.lbRoundId || B2.token || 'x') + '-' + B2.mySeat +
+    return { game: lbGameKey(), difficulty: null, players: seats, myIndex: B2.mySeat,
+      id: (isIdiot() ? 'i2' : 'b2') + '-leave-' + (B2.lbRoundId || B2.token || 'x') + '-' + B2.mySeat +
         '-' + Date.now().toString(36) };
   }
   function requestLeaveBig2() {
@@ -542,7 +590,7 @@
     BR.state.token = null; BR.state.roomName = '';
     hideOverlays();
     BR.ensureSubscriptions();
-    BR.setHallView('big2');
+    BR.setHallView(hallViewOf());
     BR.showScreen('hall');
     BR.renderHall();
     BR.publishHallPresence();
@@ -630,6 +678,11 @@
       if (B2.phase === 'playing' && B2.game.turn === seat) doPlay(seat, msg.cards || []);
       else BR.mqttPublish(BR.topicGuest(msg.clientId),
         { game: 'big2', type: 'b2-view', view: viewFor(seat) });
+    } else if (msg.type === 'b2-connect') { // 白癡大老二：客人接牌
+      var cr = B2.phase === 'playing' && B2.game.turn === seat
+        ? doPlay(seat, msg.cards || [], true) : null;
+      if (!cr || !cr.ok) BR.mqttPublish(BR.topicGuest(msg.clientId),
+        { game: 'big2', type: 'b2-view', view: viewFor(seat) });
     } else if (msg.type === 'b2-pass') {
       if (B2.phase === 'playing' && B2.game.turn === seat) doPass(seat);
     } else if (msg.type === 'b2-chat') {
@@ -650,6 +703,7 @@
     if (msg.type === 'b2-view' && msg.view) {
       var wasPhase = B2.phase;
       B2.view = msg.view;
+      B2.variant = normVariant(msg.view.variant || B2.variant);
       var newAmounts = B.sanitizeAmounts(msg.view.amounts);
       var newPending = B.sanitizeAmounts(msg.view.pendingAmounts || msg.view.amounts);
       var pendingChanged = !sameAmounts(newPending, B2.pendingAmounts);
@@ -667,6 +721,9 @@
       if (B2.phase === 'playing' && wasPhase !== 'playing') { B2.warnedOne = {}; BR.sfx('b2-deal'); }
       else if (curSig && curSig !== B2.lastCurrentSig && msg.view.currentSeat !== B2.mySeat)
         playSfx(msg.view.current.cards);
+      if (curSig && curSig !== B2.lastCurrentSig && msg.view.current.connect &&
+          B2.lastCurrentSig !== undefined)
+        showConnectCallout(msg.view.seats[msg.view.currentSeat].name, msg.view.current.detail);
       B2.lastCurrentSig = curSig;
       if (B2.phase === 'playing')
         warnOneSfx(msg.view.seats.map(function (s) { return s.count; }));
@@ -750,6 +807,9 @@
     }
     var who = v.seats[v.currentSeat].name;
     var combo = v.current.detail || v.current.label;
+    if (v.turn === v.mySeat && viewCanConnect(v))
+      return '輪到<b>你</b>！可以<b>接</b>' + esc(who) + '的<b>' + esc(combo) +
+        '</b>（選牌按「接牌」），或壓過它，或按不要';
     if (v.turn === v.mySeat)
       return '輪到<b>你</b>！要大過' + esc(who) + '的<b>' + esc(combo) + '</b>，或按不要';
     return '輪到<b>' + esc(turnName) + '</b>，要大過' + esc(who) + '的<b>' + esc(combo) + '</b>';
@@ -766,8 +826,11 @@
   function render() {
     if (!B2.active) return;
     var v = B2.view;
+    var titleEl = $('b2-title');
+    if (titleEl) titleEl.textContent = isIdiot() ? '🤪 白癡大老二' : '♠ 歡樂大老二';
+    $('big2').classList.toggle('b2-idiot', isIdiot());
     $('b2-round').textContent = B2.mode === 'single' ? '單人遊玩' :
-      (B2.roomName || '大老二房間') + (B2.round ? '・第' + B2.round + '局' : '');
+      (B2.roomName || (gameName() + '房間')) + (B2.round ? '・第' + B2.round + '局' : '');
     var chip = $('b2-amounts-chip');
     if (chip) {
       var cur = v && v.amounts ? v.amounts : B2.amounts;
@@ -795,7 +858,17 @@
     });
     // 中央最後一手
     var center = $('b2-center');
-    if (v.current) {
+    if (v.current && v.current.connect) {
+      // 接牌：整組都放中間，原本桌上的牌淡一點，接上去的牌金框
+      var cn = v.current.connect, fromName = v.seats[cn.fromSeat] ? v.seats[cn.fromSeat].name : '';
+      center.innerHTML = '<div class="who">' + esc(v.seats[v.currentSeat].name) + ' 接' +
+        esc(fromName) + '的牌，接成 <b>' + esc(v.current.detail) + '</b>' +
+        ' <small>（點這裡看打過的牌）</small></div>' +
+        '<div class="cards">' + v.current.cards.map(function (id) {
+          return cardHTML(id, 'b2-center-card' + (cn.added.indexOf(id) >= 0 ? ' b2-added' : ' b2-base'));
+        }).join('') + '</div>' +
+        '<div class="b2-sellabel">' + esc(v.current.detail) + '</div>';
+    } else if (v.current) {
       center.innerHTML = '<div class="who">' + esc(v.seats[v.currentSeat].name) + ' 出了 ' +
         esc(v.current.detail || v.current.label) + ' <small>（點這裡看打過的牌）</small></div>' +
         '<div class="cards">' + v.current.cards.map(function (id) {
@@ -861,13 +934,22 @@
     var v = B2.view;
     var myTurn = v && v.phase === 'playing' && v.turn === v.mySeat;
     $('b2-btn-play').disabled = !myTurn || !selectedIds().length;
+    // 白癡大老二「接牌」：只有白癡模式顯示；能接時才能按，選的牌接得起來就發亮
+    var cbtn = $('b2-btn-connect');
+    if (cbtn) {
+      var canConn = myTurn && viewCanConnect(v);
+      cbtn.classList.toggle('hidden', !isIdiot());
+      cbtn.disabled = !canConn || !selectedIds().length;
+      cbtn.classList.toggle('ready', canConn && !!selectedIds().length &&
+        B.validateConnect(v.hand, selectedIds(), B.classify(v.current.cards)).ok);
+    }
     $('b2-btn-pass').disabled = !myTurn || !v.current;
     $('b2-btn-hint').disabled = !myTurn;
     $('b2-btn-sort').disabled = !v || v.phase === 'lobby';
   }
   function renderLobby() {
     var title = $('b2-lobby-title'), list = $('b2-lobby-seats'), note = $('b2-lobby-note');
-    title.textContent = B2.roomName || '大老二房間';
+    title.textContent = B2.roomName || (gameName() + '房間');
     $('b2-lobby-amounts').textContent = '輸家付：' + amountsText(B2.pendingAmounts);
     var seats;
     if (B2.mode === 'host') {
@@ -878,7 +960,7 @@
         var a = aiSeat(aiIdx++);
         return { name: a.name, avatar: a.avatar, st: '沒人坐就由電腦打' };
       });
-      note.textContent = '家人從大廳點「大老二」就能看到這個房間，點一下就加入。';
+      note.textContent = '家人從大廳點「' + gameName() + '」就能看到這個房間，點一下就加入。';
       $('b2-btn-start').classList.remove('hidden');
     } else {
       seats = (B2.view ? B2.view.seats : []).map(function (s, i) {
@@ -908,8 +990,14 @@
         if (e.pass) return '<div class="b2-passchip">不要</div>';
         var latest = seat === latestSeat && v.current &&
           idx === v.history[seat].length - 1;
-        return '<div class="b2-play' + (latest ? ' latest' : '') + '"><div class="cards">' +
-          e.cards.map(function (id) { return cardHTML(id, 'b2-mini'); }).join('') +
+        // 接牌：整組都列出來，自己接上去的金框、別人的牌淡一點
+        var shown = e.connect && e.combined ? e.combined : e.cards;
+        return '<div class="b2-play' + (latest ? ' latest' : '') + (e.connect ? ' connect' : '') +
+          '"><div class="cards">' +
+          shown.map(function (id) {
+            return cardHTML(id, 'b2-mini' + (e.connect
+              ? (e.cards.indexOf(id) >= 0 ? ' b2-added' : ' b2-base') : ''));
+          }).join('') +
           '</div><div class="lbl">' + esc(e.label) + '</div></div>';
       }).join('');
       return '<div class="b2-hist-sec"><div class="b2-hist-head"><span class="b2-rel">' +
@@ -965,6 +1053,10 @@
     var current = v.current ? B.classify(v.current.cards) : null;
     var check = B.validateSelection(v.hand, ids, current, v.firstPlay,
       v.current ? v.seats[v.currentSeat].name : '');
+    // 白癡大老二：選的牌壓不過、但接得起來，按「出牌」也直接幫你接（不讓老人家卡住）
+    if (!check.ok && viewCanConnect(v) && B.validateConnect(v.hand, ids, current).ok) {
+      onConnect(); return;
+    }
     if (!check.ok) { setStatus(check.reason, true); BR.sfx('click'); return; }
     B2.selected = {}; B2.hintIdx = -1;
     if (B2.mode === 'guest') {
@@ -974,6 +1066,27 @@
       playSfx(ids);
       renderHand(); updateButtons();
     } else doPlay(B2.mySeat, ids);
+  }
+  function onConnect() {
+    var v = B2.view;
+    if (!v || v.turn !== v.mySeat) return;
+    if (!viewCanConnect(v)) {
+      setStatus(!v.current ? '現在是領出，沒有牌可以接'
+        : v.current.cards.length >= 5 ? '桌上已經 5 張，不能再接了'
+        : '只能接上一家剛出的牌', true);
+      return;
+    }
+    var ids = selectedIds();
+    var check = B.validateConnect(v.hand, ids, B.classify(v.current.cards));
+    if (!check.ok) { setStatus(check.reason, true); BR.sfx('click'); return; }
+    B2.selected = {}; B2.hintIdx = -1;
+    if (B2.mode === 'guest') {
+      BR.ensureAudio(true);
+      BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-connect',
+        clientId: BR.state.clientId, cards: ids });
+      playSfx(check.combo.cards);
+      renderHand(); updateButtons();
+    } else doPlay(B2.mySeat, ids, true);
   }
   function onPass() {
     var v = B2.view;
@@ -990,15 +1103,19 @@
     if (!v || v.turn !== v.mySeat) return;
     var current = v.current ? B.classify(v.current.cards) : null;
     var opts = B.hintOptions(v.hand, current, v.firstPlay);
+    // 白癡大老二：能接的話先提示接牌，再提示壓牌
+    if (viewCanConnect(v)) opts = B.connectHintOptions(v.hand, current).concat(opts);
     if (!opts.length) { setStatus('沒有能出的牌，可以按「不要」', true); return; }
     var sig = v.hand.join(',') + '|' + (v.current ? v.current.cards.join(',') : '');
     if (sig !== B2.hintSig) { B2.hintSig = sig; B2.hintIdx = -1; }
     B2.hintIdx = (B2.hintIdx + 1) % opts.length;
     var pick = opts[B2.hintIdx];
     B2.selected = {};
-    pick.cards.forEach(function (id) { B2.selected[id] = true; });
+    (pick.connect ? pick.connect.added : pick.cards).forEach(function (id) { B2.selected[id] = true; });
     BR.ensureAudio(true); BR.sfx('b2-select');
-    setStatus('提示：出' + pick.detail + '（再按提示換一組）');
+    setStatus(pick.connect
+      ? '提示：按「接牌」接成' + pick.detail + '（再按提示換一組）'
+      : '提示：出' + pick.detail + '（再按提示換一組）');
     renderHand(); updateButtons();
   }
   function onSort() {
@@ -1044,18 +1161,22 @@
       ? '客人不能改金額，照房主設定的算'
       : (B2.phase === 'lobby' ? '改完立刻生效，全房照這個算'
         : '現在改，下一局生效（這一局照 ' + amountsText(B2.amounts) + ' 算）');
+    $('b2-menu-rules').textContent = gameName() + '規則';
     $('b2-menu-music').textContent = '音樂：' + (BR.state.musicOn ? '開' : '關');
     $('b2-menu-sfx').textContent = '音效：' + (BR.state.sfxOn ? '開' : '關');
   }
 
   /* ---------- 大廳房間清單 ---------- */
-  function renderRooms(rooms, el) {
+  function renderRooms(rooms, el, variant) {
+    variant = normVariant(variant);
     refreshResumeUI();
     var own = ownRoomAd();
+    if (own && normVariant(own.variant) !== variant) own = null;
     var list = rooms.slice();
     if (own && !list.some(function (r) { return r.roomId === own.roomId; })) list.unshift(own);
     if (!list.length) {
-      el.innerHTML = '<div class="waiting-note">目前沒有大老二房間，按下面「開新房間」開一間吧！</div>';
+      el.innerHTML = '<div class="waiting-note">目前沒有' + gameName(variant) +
+        '房間，按下面「開新房間」開一間吧！</div>';
       return;
     }
     el.innerHTML = list.map(function (r) {
@@ -1103,7 +1224,21 @@
     ];
     B2.chat = []; B2.selected = {}; B2.sortMode = 'size';
     B2.amounts = [50, 30, 20]; B2.pendingAmounts = [50, 30, 20];
-    if (kind === 'big2-open') {
+    B2.variant = kind.indexOf('idiot') >= 0 ? 'idiot' : 'big2';
+    if (kind === 'big2-idiot') {
+      // 白癡大老二示範：上家（弟弟）剛出梅花3，自己有 4567 可以接成 3-7 順子
+      var myI = [C(4,1),C(5,2),C(6,3),C(7,1),C(9,0),C(9,2),C(11,0),C(12,1),C(13,2),C(14,3),C(15,2),C(10,0)];
+      var usedI = { }; myI.concat([C(3,0)]).forEach(function (id) { usedI[id] = 1; });
+      var restI = B.buildDeck().filter(function (id) { return !usedI[id]; });
+      B2.game = B.createGame([myI, restI.slice(0,13), restI.slice(13,26), restI.slice(26,38)],
+        { variant: 'idiot' });
+      B2.game.firstPlay = false;
+      B2.game.current = B.classify([C(3,0)]);
+      B2.game.currentSeat = 3; B2.game.leader = 3; B2.game.turn = 0; B2.game.passCount = 0;
+      B2.game.history = [[], [], [], [{ cards: [C(3,0)], label: '單張', detail: '♣3' }]];
+      B2.phase = 'playing'; B2.settle = null;
+      B2.lbSeats = null; B2.lbRoundId = null;
+    } else if (kind === 'big2-open') {
       var my = [C(3,0),C(4,1),C(5,2),C(6,3),C(7,1),C(8,0),C(9,2),C(10,3),C(11,0),C(12,1),C(13,2),C(14,3),C(15,2)];
       var used = {}; my.forEach(function (id) { used[id] = 1; });
       var rest = B.buildDeck().filter(function (id) { return !used[id]; });
@@ -1160,21 +1295,28 @@
     // 大老二畫面任何點按都在手勢內解鎖音訊（iOS context 卡住時重建），
     // 避免進大老二後完全沒聲；語音通話中 ensureAudio 內部只 resume 不重建。
     $('big2').addEventListener('pointerdown', function () { BR.ensureAudio(true); }, true);
-    $('btn-hall-big2-single').addEventListener('click', startSingle);
-    $('btn-hall-big2-resume').addEventListener('click', resumeSingle);
-    refreshResumeUI();
-    $('btn-hall-big2-create').addEventListener('click', function () {
-      var input = $('hall-big2-room-name');
-      var name = BR.MJ.normalizeRoomName(input.value, BR.currentName('家人'));
-      input.value = name;
-      createRoom(name, B2.draftAmounts);
+    // 大老二館（big2）與白癡大老二館（idiot2）各一組按鈕，共用同一套程式
+    ['big2', 'idiot'].forEach(function (variant) {
+      var hv = hallViewOf(variant);
+      var single = $('btn-hall-' + hv + '-single');
+      if (!single) return;
+      single.addEventListener('click', function () { startSingle(variant); });
+      $('btn-hall-' + hv + '-resume').addEventListener('click', function () { resumeSingle(variant); });
+      $('btn-hall-' + hv + '-create').addEventListener('click', function () {
+        var input = $('hall-' + hv + '-room-name');
+        var name = BR.MJ.normalizeRoomName(input.value, BR.currentName('家人'));
+        input.value = name;
+        createRoom(name, B2.draftAmounts, variant);
+      });
+      $('hall-' + hv + '-room-name').addEventListener('input', function () { this.dataset.edited = '1'; });
     });
-    $('hall-big2-room-name').addEventListener('input', function () { this.dataset.edited = '1'; });
+    refreshResumeUI();
     $('b2-btn-start').addEventListener('click', function () {
       if (B2.mode === 'host' && B2.phase === 'lobby') { BR.ensureAudio(true); startRound(); }
     });
     $('b2-btn-lobby-leave').addEventListener('click', function () { leaveToHall(); });
     $('b2-btn-play').addEventListener('click', onPlay);
+    $('b2-btn-connect').addEventListener('click', onConnect);
     $('b2-btn-pass').addEventListener('click', onPass);
     $('b2-btn-hint').addEventListener('click', onHint);
     $('b2-btn-sort').addEventListener('click', onSort);
@@ -1205,6 +1347,8 @@
     $('b2-menu-sfx').addEventListener('click', function () { BR.toggleSfx(); refreshMenu(); });
     $('b2-menu-rules').addEventListener('click', function () {
       $('b2-menu').classList.add('hidden');
+      $('b2-rules-title').textContent = gameName() + '規則';
+      $('b2-rules-idiot').classList.toggle('hidden', !isIdiot());
       $('b2-rules').classList.remove('hidden');
     });
     $('b2-rules-close').addEventListener('click', function () { $('b2-rules').classList.add('hidden'); });
@@ -1219,6 +1363,7 @@
   window.Big2 = {
     isActive: function () { return B2.active; },
     isHost: function () { return B2.active && B2.mode === 'host'; },
+    variant: function () { return B2.variant; },
     // 背景省電（-71）：單人 AI 暫停/恢復；連線房主 AI 照常（客人還在打）
     powerSave: function (on) {
       if (!B2.active) return;

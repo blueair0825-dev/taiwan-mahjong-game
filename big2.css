@@ -277,3 +277,55 @@
 .b2-menu-card::-webkit-scrollbar{width:10px}
 .b2-menu-card::-webkit-scrollbar-track{background:rgba(185,127,22,.15);border-radius:6px}
 .b2-menu-card::-webkit-scrollbar-thumb{background:#b97f16;border-radius:6px;border:2px solid #fff3d6}
+
+/* ---------- 白癡大老二（-79）：接牌按鈕、接牌大字、接上去的牌金框 ---------- */
+#b2-btn-connect{flex:1.25;background:linear-gradient(180deg,#9be7a8,#3fae5a);color:#063a17}
+#b2-btn-connect.ready{box-shadow:0 0 0 3px #ffe066,0 4px 0 rgba(0,0,0,.35);
+  animation:b2ConnectGlow 1s ease-in-out infinite alternate}
+@keyframes b2ConnectGlow{from{filter:brightness(1)}to{filter:brightness(1.18)}}
+/* 白癡模式多一顆按鈕：其他按鈕縮一點，五顆排得下 */
+.b2-idiot .b2-actions{gap:6px}
+.b2-idiot .b2-abtn{font-size:20px}
+.b2-idiot #b2-btn-play{flex:1.45;font-size:23px}
+.b2-idiot #b2-btn-hint,.b2-idiot #b2-btn-sort{flex:.85}
+/* 中間整組：原本桌上的牌淡一點，接上去的牌金框 */
+.b2-card.b2-base{filter:saturate(.55) brightness(.9)}
+.b2-card.b2-added{border:3px solid #ffc400;box-shadow:0 0 0 2px #c81e2b,0 3px 7px rgba(0,0,0,.45)}
+.b2-play.connect .lbl{color:#7a1d00}
+/* 接牌大字：桌子正中間跳出來，約 1.8 秒消失，不擋按鈕 */
+.b2-callout{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);z-index:8;
+  pointer-events:none;text-align:center;white-space:nowrap;
+  font-size:46px;font-weight:900;color:#ffe066;line-height:1.1;
+  -webkit-text-stroke:2px #6a2b00;text-shadow:0 4px 0 #6a2b00,0 0 18px rgba(255,200,40,.75);
+  background:rgba(6,42,25,.82);border:3px solid #d9a441;border-radius:22px;padding:10px 22px}
+.b2-callout small{display:block;font-size:20px;-webkit-text-stroke:0;color:#fff3cf;text-shadow:none}
+.b2-callout.pop{animation:b2CalloutPop 1.8s ease-out forwards}
+@keyframes b2CalloutPop{0%{transform:translate(-50%,-50%) scale(.4);opacity:0}
+  14%{transform:translate(-50%,-50%) scale(1.12);opacity:1}
+  24%{transform:translate(-50%,-50%) scale(1)}
+  80%{opacity:1}100%{opacity:0}}
+@media (orientation:portrait) and (max-width:700px){
+  .b2-idiot .b2-abtn{font-size:18px;border-radius:13px}
+  .b2-idiot #b2-btn-play{font-size:21px}
+  .b2-callout{font-size:36px;padding:8px 16px}
+  .b2-callout small{font-size:17px}
+}
+@media (orientation:landscape) and (max-height:560px){
+  .b2-idiot .b2-abtn{font-size:17px}
+  .b2-idiot #b2-btn-play{font-size:20px}
+  .b2-callout{font-size:34px;top:40%}
+}
+/* 大廳白癡大老二卡片與房名框（同大老二款） */
+.hall-game-tile-idiot{border-bottom-color:#f5a623}
+.hall-game-tile-idiot .hall-game-tile-bottom{font-size:1.45rem}
+#hall-idiot2 .b2-amt-row{padding:4px 10px}
+#hall-idiot2 .b2-amt-btn{height:42px}
+#hall-idiot2 .b2-amt-title{margin-top:8px}
+#hall-idiot2-room-name{width:100%;padding:12px 14px;border-radius:16px;border:2px solid #d9b26a;font-size:1.1rem;background:#fffdf4;color:#4a2c14;box-sizing:border-box}
+@media (orientation:portrait) and (max-width:700px){
+  #hall-idiot2-room-name{padding:10px 12px;height:52px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #hall-idiot2-room-name{padding:7px 12px;font-size:1.02rem;min-width:0}
+}
+.b2-rules-idiot{background:#fff6d8;border:2px solid #f5a623;border-radius:14px;padding:4px 12px;margin-bottom:8px}

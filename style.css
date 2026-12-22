@@ -4772,46 +4772,46 @@ html,body{height:var(--app-h)}
 /* ===== -75 續：房間清單一行一間（麻將館／大老二館）=====
    主人指定不要兩欄格線：房名＋狀態在左、進入/觀戰/接管按鈕在右，
    一列一間全寬；房間多時清單自己捲，不壓開新房間與聊天列。 */
-#hall-mahjong .hall-rooms,#hall-big2 .hall-rooms{
+#hall-mahjong .hall-rooms,#hall-big2 .hall-rooms,#hall-idiot2 .hall-rooms{
   display:flex;flex-direction:column;gap:8px;width:100%;box-sizing:border-box;
   overflow-y:auto;overflow-x:hidden;min-height:0;max-height:min(38dvh,340px);
   touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   scrollbar-width:thin;scrollbar-color:#b97f16 rgba(185,127,22,.18);padding-right:2px}
-#hall-mahjong .hall-rooms::-webkit-scrollbar,#hall-big2 .hall-rooms::-webkit-scrollbar{width:8px}
-#hall-mahjong .hall-rooms::-webkit-scrollbar-thumb,#hall-big2 .hall-rooms::-webkit-scrollbar-thumb{
+#hall-mahjong .hall-rooms::-webkit-scrollbar,#hall-big2 .hall-rooms::-webkit-scrollbar,#hall-idiot2 .hall-rooms::-webkit-scrollbar{width:8px}
+#hall-mahjong .hall-rooms::-webkit-scrollbar-thumb,#hall-big2 .hall-rooms::-webkit-scrollbar-thumb,#hall-idiot2 .hall-rooms::-webkit-scrollbar-thumb{
   background:#b97f16;border-radius:6px}
-#hall-mahjong .hall-room,#hall-big2 .hall-room{
+#hall-mahjong .hall-room,#hall-big2 .hall-room,#hall-idiot2 .hall-room{
   display:flex;flex-direction:row;align-items:center;justify-content:space-between;
   width:100%;box-sizing:border-box;flex:none;min-height:0!important;
   padding:9px 12px;gap:10px}
-#hall-mahjong .hall-room-main,#hall-big2 .hall-room-main{flex:1 1 auto;min-width:0}
-#hall-mahjong .hall-room-name,#hall-big2 .hall-room-name{
+#hall-mahjong .hall-room-main,#hall-big2 .hall-room-main,#hall-idiot2 .hall-room-main{flex:1 1 auto;min-width:0}
+#hall-mahjong .hall-room-name,#hall-big2 .hall-room-name,#hall-idiot2 .hall-room-name{
   font-size:1.12rem;line-height:1.25;word-break:break-word}
-#hall-mahjong .hall-room-meta,#hall-big2 .hall-room-sub{
+#hall-mahjong .hall-room-meta,#hall-big2 .hall-room-sub,#hall-idiot2 .hall-room-sub{
   font-size:.92rem;line-height:1.35;font-weight:900;color:#8a5a1e;word-break:break-word}
 #hall-mahjong .hall-room-meta.playing{color:#b71c1c}
 #hall-mahjong .hall-room-meta.waiting{color:#1b5e20}
-#hall-mahjong .hall-room>.btn,#hall-big2 .hall-room>.btn{
+#hall-mahjong .hall-room>.btn,#hall-big2 .hall-room>.btn,#hall-idiot2 .hall-room>.btn{
   width:auto;flex:none;padding:11px 18px;font-size:1.02rem;white-space:nowrap}
 #hall-mahjong .hall-room-btns{flex-direction:row;width:auto;flex:none;gap:7px}
 #hall-mahjong .hall-room-btns .btn{flex:none;width:auto;padding:11px 14px;font-size:1rem;white-space:nowrap}
 @media (orientation:landscape) and (max-height:520px),
        (min-width:900px) and (min-height:521px){
-  #hall-mahjong .hall-rooms,#hall-big2 .hall-rooms{max-height:min(36dvh,190px);gap:6px}
-  #hall-mahjong .hall-room,#hall-big2 .hall-room{padding:7px 12px}
-  #hall-mahjong .hall-room-name,#hall-big2 .hall-room-name{font-size:1.05rem}
-  #hall-mahjong .hall-room-meta,#hall-big2 .hall-room-sub{font-size:.88rem}
-  #hall-mahjong .hall-room>.btn,#hall-big2 .hall-room>.btn{padding:9px 16px;font-size:.98rem}
+  #hall-mahjong .hall-rooms,#hall-big2 .hall-rooms,#hall-idiot2 .hall-rooms{max-height:min(36dvh,190px);gap:6px}
+  #hall-mahjong .hall-room,#hall-big2 .hall-room,#hall-idiot2 .hall-room{padding:7px 12px}
+  #hall-mahjong .hall-room-name,#hall-big2 .hall-room-name,#hall-idiot2 .hall-room-name{font-size:1.05rem}
+  #hall-mahjong .hall-room-meta,#hall-big2 .hall-room-sub,#hall-idiot2 .hall-room-sub{font-size:.88rem}
+  #hall-mahjong .hall-room>.btn,#hall-big2 .hall-room>.btn,#hall-idiot2 .hall-room>.btn{padding:9px 16px;font-size:.98rem}
   #hall-mahjong .hall-room-btns .btn{padding:9px 13px;font-size:.95rem}
 }
 @media (orientation:portrait) and (max-width:380px){
-  #hall-mahjong .hall-room,#hall-big2 .hall-room{padding:8px 10px;gap:8px}
-  #hall-mahjong .hall-room>.btn,#hall-big2 .hall-room>.btn{padding:10px 13px;font-size:.98rem}
+  #hall-mahjong .hall-room,#hall-big2 .hall-room,#hall-idiot2 .hall-room{padding:8px 10px;gap:8px}
+  #hall-mahjong .hall-room>.btn,#hall-big2 .hall-room>.btn,#hall-idiot2 .hall-room>.btn{padding:10px 13px;font-size:.98rem}
   #hall-mahjong .hall-room-btns .btn{padding:10px 10px;font-size:.94rem}
 }
 /* -75 續修正：橫向清單不橫排換行；大老二館面板排進全寬列；
    大廳的人一列排好不壓單人遊玩按鈕 */
-#hall-mahjong .hall-rooms,#hall-big2 .hall-rooms{flex-wrap:nowrap}
+#hall-mahjong .hall-rooms,#hall-big2 .hall-rooms,#hall-idiot2 .hall-rooms{flex-wrap:nowrap}
 @media (orientation:landscape) and (max-height:520px),
        (min-width:900px) and (min-height:521px){
   .hall-card[data-view="mahjong"]{grid-template-rows:auto auto auto;align-content:start}
@@ -4822,8 +4822,8 @@ html,body{height:var(--app-h)}
   .hall-card[data-view="mahjong"] .hall-person .avatar{width:26px;height:26px;flex:none}
   .hall-card[data-view="mahjong"] .hall-person-name{white-space:nowrap;font-size:.92rem}
   .hall-card[data-view="mahjong"] .hall-person-status{white-space:nowrap;font-size:.8rem}
-  #hall-big2{grid-column:1/-1;grid-row:3;min-height:0;width:100%}
-  #hall-mahjong .hall-rooms,#hall-big2 .hall-rooms{max-height:min(34dvh,150px)}
+  #hall-big2,#hall-idiot2{grid-column:1/-1;grid-row:3;min-height:0;width:100%}
+  #hall-mahjong .hall-rooms,#hall-big2 .hall-rooms,#hall-idiot2 .hall-rooms{max-height:min(34dvh,150px)}
 }
 @media (orientation:landscape) and (max-height:520px),
        (min-width:900px) and (min-height:521px){
@@ -4975,3 +4975,38 @@ html,body{height:var(--app-h)}
   #game[data-action-placement] #action-bar[data-count="7"] .act-discard,
   #game[data-action-placement] #action-bar[data-count="8"] .act-discard{font-size:var(--discard-font,1rem)}
 }
+
+/* ===== 聽牌預覽（20261222-78）：打哪張聽幾洞、吃碰槓後能不能聽 ===== */
+/* 手牌：牌頂中間紅圈＝打這張聽幾洞，只壓牌的上緣不蓋牌面字 */
+#hand .tile.has-ting{overflow:visible}
+.ting-badge{position:absolute;top:-8px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:none;
+  min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:#e53935;color:#fff;
+  font:900 11px/16px sans-serif;text-align:center;text-shadow:none;box-shadow:0 0 0 1.5px #fff}
+.ting-legend{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.ting-badge-demo{display:inline-block;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:#e53935;
+  color:#fff;font:900 10px/15px sans-serif;text-align:center;box-shadow:0 0 0 1.5px #fff}
+/* 狀態列／提示列裡的小牌 */
+.tile.ting-mini,#wait-hint .tile.ting-mini,#status-line .tile.ting-mini{width:15px!important;height:21px!important;
+  display:inline-block;vertical-align:middle;margin:0 1px;flex:none;transform:none}
+.ting-left{color:#ffe082;font-size:.82em;font-weight:900;margin:0 5px 0 1px;white-space:nowrap}
+.ting-detail{white-space:nowrap}
+.ting-arrow{margin:0 1px}
+/* 直向：吃碰槓細節寫在狀態列下面 */
+.ting-claim-status{display:block;font-size:.8em;line-height:1.45;margin-top:2px}
+.ting-claim-status .ting-line{display:block;white-space:nowrap}
+/* 橫向手機：吃碰槓細節放在自己名牌右邊 */
+#wait-hint .ting-claim{display:flex;flex-direction:column;font-size:13px;line-height:1.35;white-space:nowrap}
+#wait-hint .ting-claim .tile.ting-mini{width:14px!important;height:19px!important}
+/* 吃碰槓按鈕裡的「可聽 N 洞」 */
+.ting-sub{display:block;margin:2px auto 0;width:fit-content;font-size:11px;line-height:1.2;font-weight:900;color:#fff;
+  background:#c62828;border-radius:8px;padding:1px 6px;text-shadow:none;white-space:nowrap}
+/* 吃牌選擇框：「打X聽N洞」做成框頂小標籤，不撐高選擇框 */
+.chi-opt{position:relative}
+.chi-opt .ting-sub{position:absolute;top:-10px;left:50%;transform:translateX(-50%);margin:0;font-size:10.5px;padding:0 6px}
+#wait-hint.ting-under-chi .ting-claim{visibility:hidden}
+
+/* -79 白癡大老二：排行榜遊戲分頁變三個，字縮一點、不換行 */
+.lb-tabs button{padding-left:2px;padding-right:2px;white-space:nowrap;min-width:0}
+@media (max-width:520px){.lb-tabs button{font-size:1.02rem}}
+@media (max-width:380px){.lb-tabs button{font-size:.95rem}}
+.lb-tabs button[data-lb-game="idiot2"]{flex:1.45}

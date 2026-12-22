@@ -206,6 +206,77 @@
     }
     return plays;
   }
+  /* ---------- 白癡大老二：接牌（2026-12-22 使用者定版） ----------
+     只能接「上一家」剛出的牌（上一家喊不要就不能接）；自己的牌加上桌上那組
+     要湊成大老二本來就有的牌型，最多 5 張：單張→對子或 5 張、對子→葫蘆/鐵支等。
+     接完那一整組就是桌上的牌，不用比大小；下一家照樣可以壓、再接（湊到 5 張為止）或不要。 */
+  function comboCallName(combo) { // 喊出來的名字：3-7 順子、對 3、葫蘆 3 帶 4…
+    if (!combo) return '';
+    if (combo.type === 'straight' || combo.type === 'straightflush') {
+      var cs = combo.cards;
+      return rankLabel(rankOf(cs[0])) + '-' + rankLabel(rankOf(cs[cs.length - 1])) +
+        (combo.type === 'straight' ? ' 順子' : ' 同花順');
+    }
+    if (combo.type === 'pair') return '對' + rankLabel(rankOf(combo.cards[0]));
+    if (combo.type === 'single') return cardName(combo.cards[0]);
+    return combo.detail;
+  }
+  function connectAllowed(current, currentSeat, seat) {
+    return !!current && current.count < 5 && currentSeat >= 0 &&
+      currentSeat === (seat + 3) % 4;
+  }
+  function validateConnect(hand, selected, current) {
+    if (!current || current.count >= 5)
+      return { ok: false, reason: '現在沒有可以接的牌' };
+    if (!selected || !selected.length)
+      return { ok: false, reason: '先點選要接上去的牌' };
+    if (new Set(selected).size !== selected.length)
+      return { ok: false, reason: '選的牌重複了' };
+    var inHand = selected.every(function (c) { return hand.indexOf(c) >= 0; });
+    if (!inHand) return { ok: false, reason: '選的牌不在手牌裡' };
+    var total = current.count + selected.length;
+    if (total > 5)
+      return { ok: false, reason: '接完最多 5 張，桌上已經 ' + current.count +
+        ' 張，你最多只能接 ' + (5 - current.count) + ' 張' };
+    var combo = classify(current.cards.concat(selected));
+    if (!combo)
+      return { ok: false, reason: total === 2
+        ? '這張跟桌上的牌接不成一對'
+        : total === 5 ? '接完這 5 張不是順子、同花、葫蘆、鐵支或同花順'
+        : '接完是 ' + total + ' 張，大老二沒有這種牌型（要接成對子或 5 張）' };
+    combo.connect = { base: current.cards.slice(),
+      added: selected.slice().sort(cmpCardAsc) };
+    combo.detail = comboCallName(combo);
+    return { ok: true, combo: combo };
+  }
+  function legalConnects(hand, current) {
+    if (!current || current.count >= 5) return [];
+    var needs = current.count === 1 ? [1, 4] : [5 - current.count];
+    var out = [], seen = {};
+    needs.forEach(function (n) {
+      if (n > hand.length) return;
+      combinations(hand, n).forEach(function (cards) {
+        var v = validateConnect(hand, cards, current);
+        if (!v.ok) return;
+        var sig = v.combo.connect.added.join(',');
+        if (seen[sig]) return;
+        seen[sig] = 1; out.push(v.combo);
+      });
+    });
+    return out;
+  }
+  function maxRankOf(cards) {
+    return cards.reduce(function (m, c) { return Math.max(m, rankOf(c)); }, 0);
+  }
+  /* 提示用：接最多張、用的牌越小越先建議 */
+  function connectHintOptions(hand, current) {
+    return legalConnects(hand, current).sort(function (a, b) {
+      var aa = a.connect.added, bb = b.connect.added;
+      return bb.length - aa.length || maxRankOf(aa) - maxRankOf(bb) ||
+        compareCombo(a, b);
+    });
+  }
+
   function validateSelection(hand, selected, current, first, currentName) {
     if (!selected || !selected.length)
       return { ok: false, reason: '先點選要出的牌' };
@@ -228,28 +299,47 @@
   }
 
   /* ---------- 牌局狀態（房主裁判用；客人只收到自己的 view） ---------- */
-  function createGame(hands) {
+  function createGame(hands, opts) {
     var first = 0;
     hands.forEach(function (h, i) { if (h.indexOf(CLUB3) >= 0) first = i; });
     return {
+      variant: opts && opts.variant === 'idiot' ? 'idiot' : 'normal',
       hands: hands.map(function (h) { return h.slice().sort(cmpCardAsc); }),
       turn: first, leader: first, current: null, currentSeat: -1,
       passCount: 0, firstPlay: true, history: [[], [], [], []],
       lastAction: null, winner: -1, finished: false
     };
   }
-  function applyPlay(game, seat, cards) {
+  /* opts.connect=true：白癡大老二接牌，cards 只放自己出的那幾張 */
+  function applyPlay(game, seat, cards, opts) {
     if (game.finished) return { ok: false, reason: '這一局已經結束了' };
     if (seat !== game.turn) return { ok: false, reason: '還沒輪到你' };
-    var v = validateSelection(game.hands[seat], cards, game.current,
-      game.firstPlay, null);
+    var isConnect = !!(opts && opts.connect);
+    var v;
+    if (isConnect) {
+      if (game.variant !== 'idiot') return { ok: false, reason: '這個遊戲不能接牌' };
+      if (game.current && game.current.count >= 5)
+        return { ok: false, reason: '桌上已經是 5 張，不能再接了' };
+      if (!connectAllowed(game.current, game.currentSeat, seat))
+        return { ok: false, reason: '只能接上一家剛出的牌' };
+      v = validateConnect(game.hands[seat], cards, game.current);
+    } else {
+      v = validateSelection(game.hands[seat], cards, game.current,
+        game.firstPlay, null);
+    }
     if (!v.ok) return v;
     var combo = v.combo;
+    var mine = isConnect ? combo.connect.added : combo.cards;
+    if (isConnect) combo.connect.fromSeat = game.currentSeat;
     game.hands[seat] = game.hands[seat].filter(function (c) {
-      return combo.cards.indexOf(c) < 0;
+      return mine.indexOf(c) < 0;
     });
-    game.history[seat].push({ cards: combo.cards.slice(), label: combo.label,
-      detail: combo.detail, pass: false });
+    game.history[seat].push(isConnect
+      ? { cards: mine.slice(), label: '接成' + combo.detail, detail: combo.detail,
+          pass: false, connect: true, combined: combo.cards.slice(),
+          fromSeat: combo.connect.fromSeat }
+      : { cards: combo.cards.slice(), label: combo.label,
+          detail: combo.detail, pass: false });
     game.current = combo; game.currentSeat = seat; game.leader = seat;
     game.passCount = 0; game.firstPlay = false;
     game.lastAction = { seat: seat, pass: false, combo: combo };
@@ -334,8 +424,45 @@
   }
 
   /* ---------- AI ---------- */
+  /* opts.canConnect=true（白癡大老二、桌上是上一家剛出的牌）：電腦也會接牌。
+     回傳的組合帶 connect 就是接牌（connect.added 是要出的牌）。 */
   function aiChoose(hand, current, first, opts) {
     opts = opts || {};
+    var normal = aiChooseNormal(hand, current, first, opts);
+    if (!opts.canConnect || !current) return normal;
+    var connects = legalConnects(hand, current);
+    if (!connects.length) return normal;
+    var finish = connects.filter(function (c) { return c.connect.added.length === hand.length; });
+    if (finish.length) return finish[0];
+    if (normal && normal.cards.length === hand.length) return normal;
+    var oppMin = opts.oppMinRemaining == null ? 13 : opts.oppMinRemaining;
+    var nextRemaining = opts.nextRemaining == null ? 13 : opts.nextRemaining;
+    var danger = oppMin <= 2 || nextRemaining <= 2;
+    // 手上的鐵支不拆來接；早盤不拿老二來接
+    var counts = {};
+    hand.forEach(function (c) { counts[rankOf(c)] = (counts[rankOf(c)] || 0) + 1; });
+    var ok = connects.filter(function (c) {
+      var added = c.connect.added;
+      if (c.type !== 'four' && added.some(function (x) { return counts[rankOf(x)] === 4; }))
+        return false;
+      var twos = added.filter(function (x) { return rankOf(x) === 15; }).length;
+      return !twos || danger || hand.length <= 5;
+    });
+    if (!ok.length) return normal;
+    ok.sort(function (a, b) {
+      var aa = a.connect.added, bb = b.connect.added;
+      if (danger) return compareCombo(b, a) || bb.length - aa.length;
+      return bb.length - aa.length || maxRankOf(aa) - maxRankOf(bb);
+    });
+    var best = ok[0], added = best.connect.added;
+    if (!normal) return best;
+    // 接牌出的張數比較多就接；一樣多就看哪個用的牌比較小
+    if (added.length > normal.cards.length) return best;
+    if (added.length === normal.cards.length &&
+        maxRankOf(added) <= maxRankOf(normal.cards)) return best;
+    return normal;
+  }
+  function aiChooseNormal(hand, current, first, opts) {
     var plays = legalPlays(hand, current, first);
     if (!plays.length) return null; // 只能不要
     var finish = plays.filter(function (p) { return p.cards.length === hand.length; });
@@ -399,6 +526,9 @@
     applyPlay: applyPlay, applyPass: applyPass,
     scoreHand: scoreHand, settle: settle, sanitizeAmounts: sanitizeAmounts,
     TIER_AMOUNTS: TIER_AMOUNTS, aiChoose: aiChoose,
+    comboCallName: comboCallName, connectAllowed: connectAllowed,
+    validateConnect: validateConnect, legalConnects: legalConnects,
+    connectHintOptions: connectHintOptions,
     sortHand: sortHand
   };
 });
