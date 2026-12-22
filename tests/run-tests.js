@@ -869,6 +869,162 @@ test('新版提示：不貼在螢幕下面擋手牌，會自己消失', function
 });
 
 /* ============================================================
+   語音連線圖（voice-map.js）與單一條線的修復判斷
+   ============================================================ */
+section('語音連線圖');
+var VMAP = require('../voice-map.js');
+function vp(id, links, over) { // links: { 對方: [st, rx] }
+  var o = {}; Object.keys(links || {}).forEach(function (k) { o[k] = { st: links[k][0], rx: links[k][1], cl: '中繼' }; });
+  return Object.assign({ id: id, name: id, voiceOn: true, mic: 'ok', links: o }, over || {});
+}
+var UP = ['connected', 'ok'];
+test('連線圖：A 通 B、C，B 和 C 不通，三支手機都指得出是哪一條', function () {
+  ['A', 'B', 'C'].forEach(function (who) {
+    var P = [vp('A', { B: UP, C: UP }), vp('B', { A: UP, C: ['failed', ''] }), vp('C', { A: UP, B: ['connecting', ''] })];
+    P.forEach(function (p) { p.me = p.id === who; });
+    var m = VMAP.build(P), bad = m.links.filter(function (l) { return l.state !== 'ok'; });
+    eq(bad.length, 1); eq(bad[0].state, 'bad');
+    eq([bad[0].a, bad[0].b].sort(), ['B', 'C']);
+    var fix = VMAP.listHTML(m).match(/data-voice-fix="(.)"/);
+    eq(fix ? fix[1] : '', who === 'A' ? '' : who === 'B' ? 'C' : 'B', '只有當事的兩個人有按鈕');
+  });
+});
+test('連線圖：有接通但沒聲音不能畫綠線；單邊、沒更新、靜音分開說', function () {
+  function s(ra, rb, ma, mb) { return VMAP.pairState({ name: 'B', mic: ma === undefined ? 'ok' : ma }, { name: 'C', mic: mb === undefined ? 'ok' : mb },
+    { st: 'connected', rx: ra }, { st: 'connected', rx: rb }); }
+  eq(s('ok', 'ok').state, 'ok');
+  eq(s('none', 'none').state, 'bad');
+  eq(s('ok', 'none').text, 'C 收不到 B 的聲音');
+  eq(s('blocked', 'ok').kind, 'blocked');
+  eq(s('ok', '', 'ok', '').state, 'warn', '舊版沒回報不能當成通');
+  eq(s('', 'ok', 'ok', 'muted').state, 'ok', '對方靜音沒資料是正常的');
+});
+test('連線圖：六個人 15 條線；某人跟大家都不通要點名他', function () {
+  var ids = ['A', 'B', 'C', 'D', 'E', 'F'];
+  function room(dead) {
+    return ids.map(function (a) {
+      var l = {}; ids.forEach(function (b) { if (a !== b) l[b] = a === dead || b === dead ? ['failed', ''] : UP; });
+      return vp(a, l, { me: a === 'A' });
+    });
+  }
+  eq(VMAP.build(room()).links.length, 15);
+  eq(VMAP.build(room()).summary.text, '6 個人都互相連通');
+  assert(VMAP.build(room('D')).summary.text.indexOf('D 跟大家都還沒通') === 0);
+});
+test('連線圖：名字要防呆，沒開語音的人不算不通', function () {
+  var m = VMAP.build([vp('A', {}, { me: true }), vp('B', {}, { voiceOn: false, name: '<b>x</b>' })]);
+  eq(m.links.length, 0);
+  var h = VMAP.graphHTML(m, function () { return ''; });
+  assert(h.indexOf('<b>x</b>') < 0); assert(h.indexOf('沒開語音') > 0);
+});
+test('語音修復：路通了但交握卡住，8 秒後要重接，不能顯示已連通', function () {
+  var o = { connectionState: 'connecting', iceState: 'connected', halfOpenMs: 3000 };
+  eq(MJ.voicePairRepairAction(o), 'none'); eq(MJ.voiceStatusLabel(o), '連線中');
+  o.halfOpenMs = 9000; eq(MJ.voicePairRepairAction(o), 'recreate');
+  o.recreations = 1; eq(MJ.voicePairRepairAction(o), 'recreate-relay');
+  eq(MJ.voicePairRepairAction({ connectionState: 'connected', iceState: 'connected' }), 'none');
+  assert(!/iceCandidatePoolSize:/.test(read('app.js')), '預先收集路徑會讓重接卡住，不要加回來');
+});
+
+/* ============================================================
+   喊牌播報（announcer.js）：假的語音與假的時鐘，唸了什麼都記下來
+   ============================================================ */
+function loadAnnouncer(over) {
+  var now = 1000, timers = [], tid = 0, said = [], cur = null, changes = 0, store = {};
+  function add(fn, ms, every) { timers.push({ id: ++tid, at: now + (ms || 0), fn: fn, every: every }); return tid; }
+  function clear(id) { timers = timers.filter(function (t) { return t.id !== id; }); }
+  function U(text) { this.text = text; }
+  var synth = { paused: false, speaking: false, pending: false,
+    getVoices: function () { return [{ lang: 'en-US', name: 'e' }, { lang: 'zh-TW', name: 't' }]; },
+    resume: function () {}, cancel: function () { cur = null; synth.speaking = false; },
+    speak: function (u) { cur = u; synth.speaking = true; if (u.volume !== 0) said.push(u.text); } };
+  var win = { speechSynthesis: synth, SpeechSynthesisUtterance: U, MJ: MJ,
+    MJSound: { ensureAudio: function () {} } };
+  function D() {} D.now = function () { return now; };
+  var state = Object.assign({ announceOn: true, turnAnnounceOn: true, announceStyle: 'name',
+    announceSpeed: 'medium', peek: { active: false } }, over);
+  vm.runInNewContext(read('announcer.js'), { window: win, Date: D, Object: Object,
+    localStorage: { setItem: function (k, v) { store[k] = v; } },
+    document: { getElementById: function () { return null; } },
+    setTimeout: function (f, ms) { return add(f, ms); }, clearTimeout: clear,
+    setInterval: function (f, ms) { return add(f, ms, ms); }, clearInterval: clear });
+  var A = win.MJAnnouncer;
+  A.init(state, { refreshToggles: function () {}, onChange: function () { changes++; } });
+  function tick(ms) {
+    var end = now + ms;
+    for (;;) {
+      var t = timers.filter(function (x) { return x.at <= end; }).sort(function (x, y) { return x.at - y.at; })[0];
+      if (!t) break;
+      now = t.at; if (t.every) t.at += t.every; else clear(t.id);
+      t.fn();
+    }
+    now = end;
+  }
+  return { A: A, state: state, said: said, store: store, tick: tick, changes: function () { return changes; },
+    end: function () { var u = cur; cur = null; synth.speaking = false; if (u && u.onend) u.onend(); } };
+}
+function finishAll(a) { for (var i = 0; i < 40; i++) { a.end(); a.tick(400); } }
+
+test('播報：名稱加動作分兩段唸，排隊依序唸完才算不忙', function () {
+  var a = loadAnnouncer(); a.A.unlockSpeech();
+  a.A.speakAction('媽媽', '打', 20, 1);
+  a.A.speakAction('弟弟', '碰', 0, 2);
+  assert(a.A.announcerBusy(), '唸到一半要算忙');
+  finishAll(a);
+  eq(a.said, ['媽媽', '打三條', '弟弟', '碰一萬']);
+  assert(!a.A.announcerBusy() && a.A.announcerBehind() === 0, '唸完要放行');
+  assert(a.changes() > 0, '狀態改變要通知主程式');
+});
+
+test('播報：只喊牌名、字牌花牌唸法', function () {
+  var a = loadAnnouncer({ announceStyle: 'tile' }); a.A.unlockSpeech();
+  a.A.speakAction('媽媽', '打', 20, 1); finishAll(a);
+  eq(a.said, ['三條']);
+  eq([27, 31, 32, 33, 34].map(a.A.spokenTileName), ['東風', '紅中', '青發', '白板', MJ.tileName(34) + '花']);
+});
+
+test('播報：兩個開關各管各的，關掉就不唸也不卡牌局', function () {
+  var a = loadAnnouncer({ announceOn: false }); a.A.unlockSpeech();
+  a.A.speakAction('媽媽', '打', 20, 1); assert(!a.A.announcerBusy());
+  a.A.speak('換你打牌', 'turn'); finishAll(a);
+  eq(a.said, ['換你打牌']);
+  a.A.toggleTurnAnnounce(); eq([a.state.turnAnnounceOn, a.store['catmj-announce-turn']], [false, '0']);
+  a.A.speak('換你打牌', 'turn'); finishAll(a);
+  eq(a.said.length, 1);
+});
+
+test('播報：瞇牌開始就停，瞇牌中新的不唸、之後也不補唸', function () {
+  var a = loadAnnouncer(); a.A.unlockSpeech();
+  a.A.speakAction('媽媽', '打', 20, 1); a.A.speakAction('弟弟', '打', 21, 2);
+  var n = a.said.length;
+  a.state.peek.active = true; a.A.suppressAnnounceForPeek();
+  a.A.speakAction('妹妹', '打', 22, 3); finishAll(a);
+  a.state.peek.active = false; finishAll(a);
+  eq(a.said.length, n); assert(!a.A.announcerBusy());
+});
+
+test('播報：手機沒回報唸完時重唸一次就放行，不會卡死', function () {
+  var a = loadAnnouncer({ announceStyle: 'tile' }); a.A.unlockSpeech();
+  a.A.speakAction('媽媽', '打', 20, 1);
+  a.tick(60000); // 一直收不到 onend
+  assert(!a.A.announcerBusy(), '不能永遠算忙'); assert(a.said.length <= 2, '最多重唸一次');
+});
+
+test('播報：還沒點螢幕先記著，點了才唸；擲骰、結算、縮到背景', function () {
+  var a = loadAnnouncer();
+  a.A.speak('換媽媽打牌', 'turn'); eq(a.said, []); assert(!a.A.announcerBusy());
+  a.A.unlockSpeech(); finishAll(a); eq(a.said, ['換媽媽打牌']);
+  a.A.scheduleDice(function () { a.A.speak('擲骰', 'turn'); }, 950);
+  assert(a.A.announcerBusy()); a.tick(950); finishAll(a); eq(a.said[1], '擲骰');
+  a.A.speakAction('媽媽', '打', 20, 1); a.A.speak('換弟弟打牌', 'turn');
+  a.A.dropTurnQueue(); finishAll(a);
+  assert(a.said.indexOf('換弟弟打牌') < 0, '結算後不唸換人');
+  assert(a.A.keepAliveOn()); a.A.speakAction('媽媽', '打', 20, 1);
+  a.A.stopKeepAlive(); a.A.clearForBackground();
+  assert(!a.A.keepAliveOn() && !a.A.announcerBusy(), '背景要停');
+});
+
+/* ============================================================
    排行榜（leaderboard.js）：假的雲端與假的手機儲存，不碰真資料
    ============================================================ */
 section('排行榜');

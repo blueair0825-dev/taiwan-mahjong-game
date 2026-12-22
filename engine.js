@@ -672,6 +672,12 @@
   function voicePairRepairAction(opts) {
     opts = opts || {};
     var st = opts.connectionState, ice = opts.iceState;
+    // 路通了（ice）但還沒完成加密交握（st 停在 connecting）：聲音其實過不來。
+    // 舊版當成已連通永遠不修；等 8 秒還沒好就整條重接。
+    if (st === 'connecting' && (ice === 'connected' || ice === 'completed')) {
+      if (opts.gaveUp || (opts.halfOpenMs || 0) < 8000) return 'none';
+      return (opts.recreations || 0) < 1 ? 'recreate' : !opts.relayOnly ? 'recreate-relay' : 'restart';
+    }
     var connected = st === 'connected' || ice === 'connected' || ice === 'completed';
     if (connected && !opts.trackMuted) return 'none';
     if (connected && opts.trackMuted)
@@ -710,9 +716,11 @@
     opts = opts || {};
     var st = opts.connectionState, ice = opts.iceState;
     if (opts.gaveUp) return '連不上，請檢查網路';
+    if (st === 'connecting') return opts.restarting ? '重新連線中' : '連線中';
     if (st === 'connected' || ice === 'connected' || ice === 'completed') {
       if (opts.audioBlocked) return '已連通，聲音被擋，請點開啟聲音';
       if (opts.trackMuted) return '聲音中斷，重新連線中';
+      if (opts.silent) return '已接通，但沒收到聲音';
       return '已連通';
     }
     if (opts.restarting || st === 'disconnected' || ice === 'disconnected' ||

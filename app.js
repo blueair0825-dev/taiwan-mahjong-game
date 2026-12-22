@@ -172,6 +172,8 @@
       // 預設自由聊天；舊版記住的按住說話不沿用（新版記憶 key）
       mode: localStorage.getItem('catmj-voice-mode-v2') === 'ptt' ? 'ptt' : 'free',
       pttHeld: false,
+      // 連線圖：大家回報的狀態、剛重接過的時間、收不到聲音自動重接的次數
+      reports: {}, rebuildAt: {}, silentFix: {},
       // 回授保護：偵測尖叫自動降遠端音量/麥克風增益並短暫不收音
       micGainNode: null, micGain: 0.75, remoteVolume: 1,
       feedbackStreak: 0, feedbackGuardUntil: 0,
@@ -541,6 +543,29 @@
     makeAnalyser = SND.makeAnalyser;
   window.__audioDebug = SND.debug;
 
+  /* ---------------- 喊牌播報都在 announcer.js ----------------
+     這裡只對接；要改怎麼唸、開關、喊話方式或速度請改 announcer.js。
+     「每家打完停頓」跟連線有關，留在本檔。 */
+  var ANN = window.MJAnnouncer;
+  ANN.init(state, { refreshToggles: refreshToggles, onChange: notifyAnnouncerChanged });
+  var spokenTileName = ANN.spokenTileName,
+    speechSupported = ANN.speechSupported,
+    startSpeechKeepAlive = ANN.startSpeechKeepAlive,
+    announcerBusy = ANN.announcerBusy,
+    announcerBehind = ANN.announcerBehind,
+    announcerRemainingMs = ANN.announcerRemainingMs,
+    speak = ANN.speak,
+    speakAction = ANN.speakAction,
+    stopSpeech = ANN.stopSpeech,
+    unlockSpeech = ANN.unlockSpeech,
+    suppressAnnounceForPeek = ANN.suppressAnnounceForPeek,
+    toggleAnnounce = ANN.toggleAnnounce,
+    toggleTurnAnnounce = ANN.toggleTurnAnnounce,
+    refreshAnnounceStyle = ANN.refreshAnnounceStyle,
+    setAnnounceStyle = ANN.setAnnounceStyle,
+    refreshAnnounceSpeed = ANN.refreshAnnounceSpeed,
+    setAnnounceSpeed = ANN.setAnnounceSpeed;
+
   /* ---------------- 排行榜、戰績、中途離開扣分都在 leaderboard.js ----------------
      這裡只對接；要改積分、頭銜或榜單畫面請改 leaderboard.js（計分公式在 engine.js）。 */
   var LB = window.MJLeaderboard;
@@ -581,9 +606,7 @@
     if (powerSaveOn) return;
     powerSaveOn = true;
     SND.pause();
-    if (typeof ann !== 'undefined' && ann.resumeTimer) {
-      clearInterval(ann.resumeTimer); ann.resumeTimer = null;
-    }
+    ANN.stopKeepAlive();
     LB.pausePromo(); // 慶祝佇列保留，回前景再跳
     var isHost = state.mode === 'host' || (window.Big2 && window.Big2.isHost && window.Big2.isHost());
     if (!isHost && state.hallTimer) { clearInterval(state.hallTimer); state.hallTimer = null; }
@@ -592,10 +615,7 @@
     // 播報不要在背景繼續唸：停掉正在唸的、清掉排隊（回來唸舊的沒意義）
     try {
       if (speechSupported()) window.speechSynthesis.cancel();
-      if (typeof ann !== 'undefined') {
-        ann.queue = []; ann.speaking = false; ann.currentItem = null;
-        clearTimeout(ann.watchdogTimer);
-      }
+      ANN.clearForBackground();
     } catch (e) {}
     SND.suspendIfNoVoice();
   }
@@ -628,7 +648,7 @@
   window.__powerSaveDebug = function () {
     var snd = SND.debug();
     return { on: powerSaveOn, bgm: snd.bgmTimer, audioWatchdog: snd.watchdog,
-      annResume: !!(typeof ann !== 'undefined' && ann.resumeTimer),
+      annResume: ANN.keepAliveOn(),
       hall: !!state.hallTimer, acState: snd.state,
       voiceOn: !!(state.voice && state.voice.on) };
   };
@@ -749,219 +769,6 @@
     if (state.game && state.mode !== 'guest') pumpAI(); // 關閉後 AI 不必再等特寫
   }
 
-
-  /* ---------------- 語音播報：喊牌＋換人提示 (speechSynthesis) ---------------- */
-  var ann = {
-    unlocked: false, speaking: false, speakStartedAt: 0, queue: [], pending: [],
-    prevDiscards: null, prevMeldCount: 0, discardSeq: 0, meldSeq: 0,
-    lastTurnKey: null, lastHandKey: null, voice: null,
-    utteranceSeq: 0, currentId: 0, watchdogTimer: null, resumeTimer: null, resumeCount: 0,
-    partTimer: null, lastEventKey: null, currentItem: null, itemStartedAt: 0,
-    diceScheduled: false, diceTimer: null
-  };
-  function spokenTileName(t) {
-    if (t < 27) return MJ.tileName(t); // 一萬..九萬 / 一筒..九筒 / 一條..九條
-    if (t < 31) return MJ.WINDS[t - 27] + '風';
-    if (t === 31) return '紅中';
-    if (t === 32) return '青發';
-    if (t === 33) return '白板';
-    return MJ.tileName(t) + '花'; // 春花 夏花 … 梅花 蘭花 菊花 竹花
-  }
-  function pickZhVoice() {
-    try {
-      var voices = window.speechSynthesis.getVoices() || [];
-      if (!voices.length) return; // 語音清單還沒載入，等 voiceschanged 再選
-      // 每次都重選最好的：清單晚到時 zh-TW 可能後來才出現，要換過去
-      ann.voice = voices.filter(function (v) { return /^zh[-_]TW/i.test(v.lang); })[0] ||
-        voices.filter(function (v) { return /^zh[-_](Hant|HK)/i.test(v.lang); })[0] ||
-        voices.filter(function (v) { return /^zh/i.test(v.lang); })[0] || null;
-    } catch (e) { ann.voice = null; }
-  }
-  function announceEnabled(kind) {
-    return kind === 'turn' ? state.turnAnnounceOn : state.announceOn;
-  }
-  function anyAnnounceOn() { return state.announceOn || state.turnAnnounceOn; }
-  function speechSupported() {
-    return typeof window !== 'undefined' && 'speechSynthesis' in window &&
-      typeof window.SpeechSynthesisUtterance === 'function';
-  }
-  function resumeSpeech() {
-    if (!speechSupported()) return;
-    try {
-      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-    } catch (e) {}
-  }
-  // Chrome 已知 bug：speechSynthesis 會自己進入 paused 或無聲卡住，
-  // 定期 resume 喚醒；同時偵測「我們以為在唸、瀏覽器卻沒在唸」的卡死。
-  function startSpeechKeepAlive() {
-    if (ann.resumeTimer || !speechSupported()) return;
-    ann.resumeTimer = setInterval(function () {
-      if (!announcerBusy()) return;
-      ann.resumeCount++;
-      resumeSpeech();
-      var synth = window.speechSynthesis;
-      if (ann.speaking && !synth.speaking && !synth.pending &&
-          Date.now() - ann.speakStartedAt > 1200) {
-        // onend 遺失：當作唸完了，播下一句，不要卡死佇列
-        ann.currentId = ++ann.utteranceSeq;
-        ann.speaking = false; ann.currentItem = null;
-        clearTimeout(ann.watchdogTimer);
-        var next = nextAnnounceItem();
-        if (next) speakNow(next); else notifyAnnouncerChanged();
-      }
-    }, 4000);
-  }
-  // 取下一句來唸：塞車時自動換成短句（弟弟五萬），每一張都還是會唸到
-  function nextAnnounceItem() {
-    var item = ann.queue.shift();
-    return item ? MJ.announceForPlay(item, ann.queue, Date.now()) : null;
-  }
-  // 這支手機還有幾句喊牌沒唸完；沒開語音／未解鎖算 0，不會讓大家等
-  function announcerBehind() {
-    if (!ann.unlocked || !speechSupported() || !state.announceOn) return 0;
-    return MJ.announceBehind(ann.currentItem, ann.queue);
-  }
-  function speakNow(item, isRetry, partIdx) {
-    // 瞇牌心跳期間所有播報都不開口（-70）：排隊下一句、失敗重播、
-    // 名稱與動作間隔等任何路徑走到這裡都直接丟掉，不排隊等瞇完再唸
-    // 過期內容；播報一開口 iPhone 就把遊戲音效壓下去，心跳會聽不到。
-    if (state.peek.active) {
-      ann.speaking = false; ann.currentItem = null;
-      clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
-      notifyAnnouncerChanged();
-      return;
-    }
-    partIdx = partIdx || 0;
-    var part = item.parts ? item.parts[partIdx] : null;
-    if (item.parts && !part) { ann.speaking = false; ann.currentItem = null; var nx = nextAnnounceItem(); if (nx) speakNow(nx); else notifyAnnouncerChanged(); return; }
-    var id = ++ann.utteranceSeq;
-    ann.currentId = id;
-    ann.speaking = true; ann.speakStartedAt = Date.now();
-    ann.currentItem = item;
-    if (partIdx === 0 && !isRetry) ann.itemStartedAt = Date.now();
-    var u;
-    try { u = new window.SpeechSynthesisUtterance(part ? part.text : item.text); }
-    catch (e) { ann.speaking = false; ann.currentItem = null; notifyAnnouncerChanged(); return; }
-    u.lang = 'zh-TW'; u.rate = (part && part.rate) || item.rate || 1.15; u.pitch = 1; u.volume = 1;
-    pickZhVoice();
-    if (ann.voice) { try { u.voice = ann.voice; } catch (e) { ann.voice = null; } }
-    var finish = function () {
-      if (ann.currentId !== id) return; // 已被取消/取代，舊事件不理
-      clearTimeout(ann.watchdogTimer);
-      // 名稱加動作：唸完名字間隔 0.3 秒再唸動作（delayBeforeMs）
-      if (item.parts && partIdx + 1 < item.parts.length) {
-        var delay = item.parts[partIdx + 1].delayBeforeMs || 0;
-        ann.speaking = true; ann.speakStartedAt = Date.now();
-        clearTimeout(ann.partTimer);
-        ann.partTimer = setTimeout(function () {
-          if (ann.currentId === id) speakNow(item, false, partIdx + 1);
-        }, delay);
-        return;
-      }
-      ann.speaking = false; ann.currentItem = null;
-      var next = nextAnnounceItem();
-      if (next) speakNow(next); else notifyAnnouncerChanged();
-    };
-    var retryOrFinish = function () {
-      if (ann.currentId !== id) return;
-      clearTimeout(ann.watchdogTimer);
-      ann.speaking = false;
-      try { window.speechSynthesis.cancel(); } catch (e) {}
-      resumeSpeech();
-      if (!isRetry && (item.forcePreview || announceEnabled(item.kind))) {
-        setTimeout(function () {
-          if (state.peek.active) { ann.currentItem = null; notifyAnnouncerChanged(); return; } // 瞇牌中重播也丟掉
-          if ((item.forcePreview || announceEnabled(item.kind)) && !ann.speaking) speakNow(item, true, partIdx);
-          else if (item.forcePreview || announceEnabled(item.kind)) ann.queue.unshift(item); // 重播排最前，不可覆寫佇列把其他播報弄丟
-        }, 150);
-      } else {
-        ann.currentItem = null;
-        var next = nextAnnounceItem();
-        if (next) speakNow(next); else notifyAnnouncerChanged();
-      }
-      notifyAnnouncerChanged();
-    };
-    u.onend = finish;
-    u.onerror = function (ev) {
-      var err = ev && ev.error;
-      if (MJ.speechShouldRetry(err, isRetry)) retryOrFinish();
-      else finish();
-    };
-    // 看門狗：超過預估時間還沒唸完 = 卡住，cancel 後重播一次
-    clearTimeout(ann.watchdogTimer);
-    ann.watchdogTimer = setTimeout(function () {
-      if (ann.currentId === id && ann.speaking) retryOrFinish();
-    }, MJ.speechWatchdogMs(part ? part.text : item.text, (part && part.rate) || item.rate));
-    resumeSpeech();
-    try { window.speechSynthesis.speak(u); } catch (e) { retryOrFinish(); }
-    notifyAnnouncerChanged();
-  }
-  // 播報依序排隊唸完：不打斷正在唸的，唸完一句才唸下一句。
-  // 智慧合併（20261219-60）：換人提示還排隊未唸、同一個人已打牌，
-  // 喊牌取代換人提示只唸一句；喊牌永遠不丟，只丟過期換人提示。
-  // meta 帶座位/名字讓佇列認得出同一個人（換你打牌也算自己）。
-  function speak(text, kind, parts, forcePreview, meta) {
-    // 瞇牌心跳 2.5 秒期間所有播報都不唸（-70，取代 -66 只擋換你打牌）：
-    // 播報一開口 iPhone 就把遊戲音效壓下去蓋掉心跳（沒開播報的家人
-    // 聽得到、開播報的聽不到）。換人/喊牌/打牌全部直接丟掉不排隊，
-    // 瞇完也不補唸過期內容。語音通話不受影響。
-    if (state.peek.active) return;
-    if ((!forcePreview && !announceEnabled(kind)) || !speechSupported()) return;
-    var item = { text: text, kind: kind,
-      rate: MJ.announceRate(kind === 'tile' ? 1.5 : 1.25, state.announceSpeed),
-      parts: parts || null, forcePreview: !!forcePreview, queuedAt: Date.now(),
-      seat: meta && meta.seat != null ? meta.seat : null,
-      name: meta && meta.name ? meta.name : null,
-      action: meta && meta.action ? meta.action : null };
-    if (!ann.unlocked) { ann.pending = MJ.announceQueuePush(ann.pending, item); return; }
-    startSpeechKeepAlive();
-    if (!ann.speaking && !ann.queue.length && !ann.currentItem) { speakNow(item); return; }
-    ann.queue = MJ.announceQueuePush(ann.queue, item);
-    notifyAnnouncerChanged();
-  }
-  // 本機播報是否還沒講完：正在唸、名稱與動作間隔、重播等待、佇列與
-  // 已排定的擲骰播報都算忙；未解鎖 pending 不算（不會播，不能卡住牌局）。
-  function announcerBusy() {
-    return !!(ann.unlocked && speechSupported() &&
-      (ann.speaking || ann.currentItem || ann.queue.length || ann.diceScheduled));
-  }
-  // 播報還要多久唸完（估計）：只供除錯顯示，不再拿來擋下一個動作；
-  // 是否放行只看房主設定的打完停頓秒數（20261219-57）。
-  function announcerRemainingMs() {
-    if (!announcerBusy()) return 0;
-    var total = 0;
-    if (ann.diceScheduled) total += 1800;
-    if (ann.currentItem) {
-      var est = MJ.announceEstimateMs(ann.currentItem);
-      var elapsed = Date.now() - (ann.itemStartedAt || ann.speakStartedAt);
-      total += Math.max(0, est - elapsed);
-      if (total === 0) total += 300; // 估計到了但還在唸，繼續等真正結束
-    }
-    ann.queue.forEach(function (q) { total += MJ.announceEstimateMs(q); });
-    return total;
-  }
-  function stopSpeech() {
-    ann.queue = []; ann.pending = []; ann.speaking = false; ann.currentItem = null;
-    ann.diceScheduled = false; clearTimeout(ann.diceTimer); ann.diceTimer = null;
-    ann.currentId = ++ann.utteranceSeq;
-    clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
-    if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
-    notifyAnnouncerChanged();
-  }
-  function stopSpeechKind(kind) {
-    if (kind === 'turn') { ann.diceScheduled = false; clearTimeout(ann.diceTimer); ann.diceTimer = null; }
-    ann.queue = ann.queue.filter(function (q) { return q.kind !== kind; });
-    ann.pending = ann.pending.filter(function (q) { return q.kind !== kind; });
-    if (ann.currentItem && ann.currentItem.kind === kind) {
-      ann.speaking = false; ann.currentItem = null;
-      ann.currentId = ++ann.utteranceSeq;
-      clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
-      if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
-      var next = nextAnnounceItem();
-      if (next) speakNow(next);
-    }
-    notifyAnnouncerChanged();
-  }
 
   /* ---------- 每家打完停頓 gate（20261219-57） ----------
      平常不等播報講完；只有某支手機的喊牌落後超過一句時，下一個動作
@@ -1186,6 +993,8 @@
       }, Number(info.pauseRemainingMs) + 60);
     }
   }
+  // 播報狀態有變（announcer.js 會呼叫）：客人回報房主，房主／單人重算停頓
+  var annLagging = false;
   function notifyAnnouncerChanged() {
     var busy = announcerBusy();
     if (state.mode === 'guest') {
@@ -1206,135 +1015,25 @@
     // 用 setTimeout 避開正在 render 的流程。
     if (state.mode !== 'guest') {
       var lagNow = announcerBehind() >= 2;
-      if (lagNow !== !!ann.lagging) {
-        ann.lagging = lagNow;
+      if (lagNow !== annLagging) {
+        annLagging = lagNow;
         setTimeout(function () { if (state.annGate) evaluateAnnGate(); }, 0);
       }
     }
   }
-  function unlockSpeech() {
-    pickZhVoice();
-    startSpeechKeepAlive();
-    if (ann.unlocked) { resumeSpeech(); return; }
-    ann.unlocked = true;
-    // 在使用者手勢當下真的唸一句（靜音）解鎖，iOS/Chrome 之後才肯播；
-    // 只設旗標不唸，第一次播報常被擋或無聲卡住。
-    // 使用者關閉播報就不播（連靜音解鎖也不做），開關由使用者決定。
-    if (speechSupported() && anyAnnounceOn()) {
-      try {
-        var u = new window.SpeechSynthesisUtterance(' ');
-        u.volume = 0; u.rate = 2;
-        window.speechSynthesis.speak(u);
-        resumeSpeech();
-      } catch (e) {}
-    }
-    var p = ann.pending; ann.pending = [];
-    p.forEach(function (item) { speak(item.text, item.kind, item.parts, item.forcePreview); });
-    notifyAnnouncerChanged();
-  }
   // 測試/除錯用：播報狀態與手動觸發一句（不含牌局資訊）
   window.__speechDebug = function () {
-    return {
-      unlocked: ann.unlocked, speaking: ann.speaking, queue: ann.queue.length,
-      currentText: ann.currentItem ? ann.currentItem.text : null,
-      queueTexts: ann.queue.map(function (q) { return q.text; }),
-      remainingMs: announcerRemainingMs(), busy: announcerBusy(),
+    return Object.assign(ANN.debug(), {
       discardPauseMs: state.discardPauseMs,
       hostDiscardPauseMs: state.hostDiscardPauseMs,
       canChangeDiscardPause: state.mode !== 'guest',
       gate: state.mode === 'guest' ? state.clientAnnGate : annGateInfo(),
-      gateOpenForAction: annGateOpenForAction(),
-      voice: ann.voice ? (ann.voice.lang + ' ' + ann.voice.name) : null,
-      resumeCount: ann.resumeCount, style: state.announceStyle, speed: state.announceSpeed,
-      turnOn: state.turnAnnounceOn, shoutOn: state.announceOn,
-      synthSpeaking: speechSupported() ? !!window.speechSynthesis.speaking : null,
-      synthPaused: speechSupported() ? !!window.speechSynthesis.paused : null
-    };
-  };
-  window.__speechTest = function (text) { unlockSpeech(); speak(text || '三萬', 'tile'); };
-  // 測試掛鉤：模擬換人播報進佇列、看佇列內容（驗證瞇牌全播報抑制與合併不壞）
-  window.__turnAnnounceTest = function (seat, name) {
-    unlockSpeech();
-    speak(seat === state.mySeat ? '換你打牌' : '換' + (name || '媽媽') + '打牌',
-      'turn', null, false, { seat: seat, name: name || null });
-  };
-  window.__announceQueueDebug = function () {
-    return { current: ann.currentItem ? ann.currentItem.text : null,
-      queue: ann.queue.map(function (q) { return q.text; }),
-      pending: ann.pending.map(function (q) { return q.text; }) };
-  };
-  window.__speechActionTest = function (name, action, tileId) {
-    unlockSpeech(); speakAction(name, action, tileId);
+      gateOpenForAction: annGateOpenForAction()
+    });
   };
   // 流暢度量測/截圖用除錯掛鉤（只暴露自己這台的狀態與操作）
   window.__mjPerf = { state: state, sendAction: sendAction, render: render,
     showConnecting: showConnecting, hideConnecting: hideConnecting };
-  function toggleAnnounce() {
-    state.announceOn = !state.announceOn;
-    localStorage.setItem('catmj-announce', state.announceOn ? '1' : '0');
-    ensureAudio(); unlockSpeech(); refreshToggles();
-    if (state.announceOn) {
-      stopSpeechKind('tile'); resumeSpeech();
-      speak('喊話打牌播報開啟', 'tile');
-    } else stopSpeechKind('tile');
-  }
-  function toggleTurnAnnounce() {
-    state.turnAnnounceOn = !state.turnAnnounceOn;
-    localStorage.setItem('catmj-announce-turn', state.turnAnnounceOn ? '1' : '0');
-    ensureAudio(); unlockSpeech(); refreshToggles();
-    if (state.turnAnnounceOn) {
-      stopSpeechKind('turn'); resumeSpeech();
-      speak('換誰打牌播報開啟', 'turn');
-    } else stopSpeechKind('turn');
-  }
-  // 依播報方式播報一個動作：name 名稱加動作（名字…間隔0.3秒…動作）/ tile 只喊牌名
-  function speakAction(name, action, tileId, seat) {
-    var tileName = tileId != null ? spokenTileName(tileId) : '';
-    var parts = MJ.announceParts(state.announceStyle, name, action, tileName, state.announceSpeed);
-    speak(parts.map(function (p) { return p.text; }).join(' '), 'tile', parts, false,
-      { seat: seat, name: name, action: action });
-  }
-  function refreshAnnounceStyle() {
-    [['announce-style-name', 'name'], ['announce-style-tile', 'tile'],
-     ['announce-style-name-hall', 'name'], ['announce-style-tile-hall', 'tile']].forEach(function (x) {
-      var el = $(x[0]); if (!el) return;
-      var on = state.announceStyle === x[1];
-      el.classList.toggle('selected', on);
-      el.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-  }
-  function setAnnounceStyle(style) {
-    state.announceStyle = MJ.normalizeAnnounceStyle(style);
-    localStorage.setItem('catmj-announce-style', state.announceStyle);
-    refreshAnnounceStyle();
-    ensureAudio(); unlockSpeech();
-    if (state.announceOn) { stopSpeech(); speakAction('老媽', '打', 20); } // 試聽：老媽…打三條 / 三條
-  }
-  function refreshAnnounceSpeed() {
-    [['announce-speed-xslow', 'xslow'], ['announce-speed-slow', 'slow'], ['announce-speed-medium', 'medium'],
-     ['announce-speed-fast', 'fast'], ['announce-speed-xfast', 'xfast'],
-     ['announce-speed-xslow-hall', 'xslow'], ['announce-speed-slow-hall', 'slow'],
-     ['announce-speed-medium-hall', 'medium'], ['announce-speed-fast-hall', 'fast'],
-     ['announce-speed-xfast-hall', 'xfast']]
-      .forEach(function (x) {
-        var el = $(x[0]); if (!el) return;
-        var on = state.announceSpeed === x[1];
-        el.classList.toggle('selected', on);
-        el.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-  }
-  function setAnnounceSpeed(speed) {
-    state.announceSpeed = MJ.normalizeAnnounceSpeed(speed);
-    localStorage.setItem('catmj-announce-speed', state.announceSpeed);
-    refreshAnnounceSpeed();
-    ensureAudio(); unlockSpeech();
-    // 試聽兩句代表句（換人＋名稱加動作），點了就唸，不受兩個播報開關影響；
-    // 只喊牌名時第二句照該方式唸「三條」。
-    stopSpeech();
-    speak('換弟弟打牌', 'turn', null, true);
-    var parts = MJ.announceParts(state.announceStyle, '弟弟', '打', '三條', state.announceSpeed);
-    speak(parts.map(function (p) { return p.text; }).join(' '), 'tile', parts, true);
-  }
   function discardPauseLabel(ms) {
     return ms == null ? '房主設定' : ms === 0 ? '不停' : (ms / 1000) + ' 秒';
   }
@@ -1494,12 +1193,15 @@
       card.addEventListener('pointercancel', onCancel);
     });
   }
+  // 上次看到的牌局：用來比對誰打了牌、換誰了（要唸什麼在這裡決定，怎麼唸在 announcer.js）
+  var seenView = { prevDiscards: null, prevMeldCount: 0, discardSeq: 0, meldSeq: 0,
+    lastTurnKey: null, lastHandKey: null, lastEventKey: null };
   function resetAnnouncer() {
     hideDiscardZoom();
     cancelPeek(); state.peek.key = null;
-    ann.prevDiscards = null; ann.prevMeldCount = 0;
-    ann.discardSeq = 0; ann.meldSeq = 0;
-    ann.lastTurnKey = null; ann.lastHandKey = null; ann.lastEventKey = null;
+    seenView.prevDiscards = null; seenView.prevMeldCount = 0;
+    seenView.discardSeq = 0; seenView.meldSeq = 0;
+    seenView.lastTurnKey = null; seenView.lastHandKey = null; seenView.lastEventKey = null;
   }
   // 從 view 差異偵測「有人打牌」與「換人」，單人/房主/客人共用；同一 view 重複 render 不重複播報
   function observeView(v) {
@@ -1509,24 +1211,24 @@
     var discards = v.players.map(function (p) { return p.discards.slice(); });
     var meldCount = v.players.reduce(function (a, p) { return a + p.melds.length; }, 0);
     var totalDiscards = discards.reduce(function (a, d) { return a + d.length; }, 0);
-    if (ann.lastHandKey !== handKey) {
+    if (seenView.lastHandKey !== handKey) {
       hideDiscardZoom();
-      var firstViewMidGame = ann.lastHandKey === null && (totalDiscards > 0 || v.phase !== 'discard');
-      ann.lastHandKey = handKey;
-      ann.prevDiscards = discards; ann.prevMeldCount = meldCount;
-      ann.lastTurnKey = null;
+      var firstViewMidGame = seenView.lastHandKey === null && (totalDiscards > 0 || v.phase !== 'discard');
+      seenView.lastHandKey = handKey;
+      seenView.prevDiscards = discards; seenView.prevMeldCount = meldCount;
+      seenView.lastTurnKey = null;
       if (firstViewMidGame) { // 中途加入/重連：只建基準，不補唸歷史
         if (v.phase === 'discard')
-          ann.lastTurnKey = handKey + '|' + v.current + '|' + ann.discardSeq;
+          seenView.lastTurnKey = handKey + '|' + v.current + '|' + seenView.discardSeq;
         return;
       }
     } else {
       // 新打出的牌：某家棄牌池尾端新增
       for (var seat = 0; seat < 4; seat++) {
-        var prev = ann.prevDiscards[seat], now = discards[seat];
+        var prev = seenView.prevDiscards[seat], now = discards[seat];
         if (now.length > prev.length && prev.every(function (t, i) { return now[i] === t; })) {
           for (var i = prev.length; i < now.length; i++) {
-            ann.discardSeq++;
+            seenView.discardSeq++;
             var name = spokenTileName(now[i]);
             showBubble({ seat: seat, text: name }, { tile: true, tileId: now[i] });
             showDiscardZoom(seat, now[i], v.players[seat].name);
@@ -1539,8 +1241,8 @@
           }
         }
       }
-      if (meldCount > ann.prevMeldCount) {
-        ann.meldSeq += meldCount - ann.prevMeldCount;
+      if (meldCount > seenView.prevMeldCount) {
+        seenView.meldSeq += meldCount - seenView.prevMeldCount;
         hideDiscardZoom(); // 有人吃碰槓：特寫提前結束，讓動作進行
       }
       // 吃碰槓胡播報：用 lastEvent 判定，同一事件只唸一次（meldCount/discardSeq 防重）
@@ -1548,9 +1250,9 @@
       if (ev && ev.seat != null && v.players[ev.seat] &&
           ['chi', 'pong', 'kong', 'ankong', 'hu', 'flower'].indexOf(ev.type) >= 0) {
         var evKey = handKey + '|' + ev.type + '|' + ev.seat + '|' + ev.tile + '|' +
-          meldCount + '|' + ann.discardSeq;
-        if (evKey !== ann.lastEventKey) {
-          ann.lastEventKey = evKey;
+          meldCount + '|' + seenView.discardSeq;
+        if (evKey !== seenView.lastEventKey) {
+          seenView.lastEventKey = evKey;
           var evName = v.players[ev.seat].name;
           if (ev.type === 'chi') speakAction(evName, '吃', ev.tile, ev.seat);
           else if (ev.type === 'pong') speakAction(evName, '碰', ev.tile, ev.seat);
@@ -1562,18 +1264,17 @@
             speakAction(evName, /自摸/.test(ev.text || '') ? '自摸' : '胡了', null, ev.seat);
         }
       }
-      ann.prevDiscards = discards; ann.prevMeldCount = meldCount;
+      seenView.prevDiscards = discards; seenView.prevMeldCount = meldCount;
     }
     if (v.phase === 'over' || v.phase === 'matchOver') {
       hideDiscardZoom(); // 胡牌/結算：特寫結束，不擋結算畫面
-      ann.queue = ann.queue.filter(function (q) { return q.kind !== 'turn'; });
-      notifyAnnouncerChanged();
+      ANN.dropTurnQueue();
       return;
     }
     if (v.phase !== 'discard') return; // 吃碰槓等待中不報換人
-    var turnKey = handKey + '|' + v.current + '|' + ann.discardSeq;
-    if (turnKey === ann.lastTurnKey) return;
-    ann.lastTurnKey = turnKey;
+    var turnKey = handKey + '|' + v.current + '|' + seenView.discardSeq;
+    if (turnKey === seenView.lastTurnKey) return;
+    seenView.lastTurnKey = turnKey;
     var mine = v.current === state.mySeat && !state.spectator;
     // 代打中輪到自己：電腦會打，不用語音催自己
     if (mine && state.myAutoplay) return;
@@ -2335,15 +2036,6 @@
   // 排隊未唸的與未解鎖 pending 全清、已排定的擲骰播報也取消，
   // 心跳 2.5 秒內不讓任何播報開口蓋掉心跳；瞇牌中新進來的播報
   // 由 speak()/speakNow() 直接丟掉。語音通話不動。
-  function suppressAnnounceForPeek() {
-    ann.queue = []; ann.pending = [];
-    ann.diceScheduled = false; clearTimeout(ann.diceTimer); ann.diceTimer = null;
-    ann.speaking = false; ann.currentItem = null;
-    ann.currentId = ++ann.utteranceSeq;
-    clearTimeout(ann.watchdogTimer); clearTimeout(ann.partTimer);
-    if (speechSupported()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
-    notifyAnnouncerChanged();
-  }
   window.__suppressAnnounceForPeekTest = function () { suppressAnnounceForPeek(); };
   window.__dropOwnTurnAnnounceTest = window.__suppressAnnounceForPeekTest; // 舊測試掛鉤相容
   function maybeStartPeek(v) {
@@ -3759,10 +3451,11 @@
                 : '<button class="btn btn-pink" id="btn-spectest-next">下一局繼續觀戰</button>') +
               '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
     } else if (state.mode === 'guest') {
-      html += '<p class="waiting-note">' + (state.spectator
-        ? '👀 觀戰中，等房主開始下一局喔…'
-        : '等房主開始下一局喔…') + '</p>';
-      if (revealBtn) html += '<div class="settle-actions">' + revealBtn + '</div>';
+      var guestOver = v.phase === 'matchOver';
+      html += '<p class="waiting-note">' + (state.spectator ? '👀 觀戰中，' : '') +
+        (guestOver ? '等房主按「再來一場」就會一起開始，不玩了可以回大廳。' : '等房主開始下一局喔…') + '</p>';
+      html += '<div class="settle-actions">' + revealBtn +
+              '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
     } else if (v.phase === 'matchOver') {
       html += '<div class="settle-actions">' + revealBtn +
                '<button class="btn btn-pink" id="btn-rematch">' +
@@ -4121,19 +3814,14 @@
       }).join('');
     }, 90);
     // 擲骰播報在 0.95 秒後才唸；只標記播報忙碌，不再擋發牌
-    ann.diceScheduled = !!(state.turnAnnounceOn && speechSupported() && ann.unlocked);
-    clearTimeout(ann.diceTimer);
-    ann.diceTimer = setTimeout(function () {
-      ann.diceScheduled = false; ann.diceTimer = null;
+    ANN.scheduleDice(function () {
       clearInterval(state.diceRollTimer); state.diceRollTimer = null;
       var row = $('dice-row'), res = $('dice-result');
       if (row) row.innerHTML = dice.dice.map(function (n) { return dieHTML(n, false); }).join('');
       if (res) res.textContent = '共 ' + dice.total + ' 點，由「' + dealerName + '」當莊家';
       sfx('hu');
       speak('擲骰共' + dice.total + '點，由' + dealerName + '當莊家', 'turn');
-      notifyAnnouncerChanged();
     }, 950);
-    notifyAnnouncerChanged();
     if (opts.canStart) {
       // 停留約 2.5 秒自動發牌開打（點一下可提前）
       state.diceTimer = setTimeout(function () { startFirstHand(); }, 2500);
@@ -5042,6 +4730,7 @@
       Object.keys(v.peers).slice().forEach(closeVoicePeer);
       v.sid = 'v' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     }
+    v.reports = {}; v.rebuildAt = {}; v.silentFix = {};
     v.scope = scope;
     ensureSubscriptions();
     // 觀戰預設按住說話；回大廳/上場恢復自己記住的模式。
@@ -5799,7 +5488,13 @@
       var s5 = seatOfClient(msg.clientId);
       if (s5 > 0) {
         if (!state.game) { state.lobbySeats[s5] = null; broadcastLobby(); }
-        else {
+        else if (state.game.phase === 'over' || state.game.phase === 'matchOver') {
+          // 結算時離開：座位直接換電腦，下一局才不會停在他那邊等；
+          // 位置空出來，他或別人之後可以再進來接管電腦上場。
+          convertSeatToAI(gameSeatOfIdentity(s5));
+          state.lobbySeats[s5] = null;
+          broadcastLobby(); publishHallRoomAd();
+        } else {
           state.lobbySeats[s5].connected = false;
           state.game.players[gameSeatOfIdentity(s5)].connected = false;
           afterStateChange();
@@ -6402,12 +6097,8 @@
     var rows = [['麥克風'], ['遊戲連線'], ['直連'], ['中繼（備援）']];
     function draw() {
       if (run !== voiceCheckRun) return;
-      var peers = Object.keys(state.voice.peers).map(function (id) {
-        var p = state.voice.peers[id], st = peerVoiceStatus(p);
-        return [peerDisplayName(p), [st === '已連通' ? 'ok' : st.indexOf('連不上') === 0 ? 'bad' : 'warn',
-          st + (p.connLabel ? '（' + p.connLabel + '）' : '')]];
-      });
-      box.innerHTML = rows.concat(peers).map(function (r) {
+      drawVoiceMap();
+      box.innerHTML = rows.map(function (r) {
         var res = r[1] || ['wait', '檢測中…'];
         var icon = { ok: '✅', bad: '❌', warn: '⚠️', wait: '⏳' }[res[0]];
         return '<div class="voice-check-row voice-check-' + res[0] + '"><b>' + icon + ' ' + esc(r[0]) +
@@ -6417,6 +6108,11 @@
     function put(i, p) {
       return p.catch(function () { return ['bad', '檢測失敗']; }).then(function (res) { rows[i][1] = res; draw(); });
     }
+    var live = setInterval(function () {
+      if (run !== voiceCheckRun) { clearInterval(live); return; }
+      draw();
+    }, 1000);
+    state.voice.mapHTML = '';
     $('btn-voice-check-again').disabled = true;
     $('voice-check-overlay').classList.remove('hidden');
     $('voice-check-summary').textContent = '檢測中，請等一下下…';
@@ -6444,10 +6140,7 @@
       : '直連和備援都有問題，換個網路（例如改用 WiFi）再試。';
     $('btn-voice-check-again').disabled = false;
     // 開著視窗時每秒更新每個人的狀態，關閉或重測就停
-    var live = setInterval(function () {
-      if (run !== voiceCheckRun) { clearInterval(live); return; }
-      draw();
-    }, 1000);
+    // （連線圖打開就每秒更新，見 runVoiceCheck 開頭）
   }
   function closeVoiceCheck() {
     voiceCheckRun++;
@@ -6477,12 +6170,161 @@
     Object.keys(state.voice.peers).forEach(function (id) {
       msg.pcStates[id] = state.voice.peers[id].pc.connectionState;
     });
+    // 連線圖用：我的麥克風、每條線有沒有收到聲音、走直連還是中繼
+    msg.mic = myMicState(); msg.rx = {}; msg.cl = {};
+    Object.keys(state.voice.peers).forEach(function (id) {
+      msg.rx[id] = peerRxState(state.voice.peers[id]);
+      msg.cl[id] = state.voice.peers[id].connLabel || '';
+    });
     if (to) {
       msg.to = to;
       var peer = state.voice.peers[to];
       if (peer) msg.pc = peer.pc.connectionState;
     }
     publishVoice(msg);
+  }
+  /* ---------- 連線圖（畫圖與判斷在 voice-map.js） ---------- */
+  function myMicState() {
+    var v = state.voice, tracks = v.stream ? v.stream.getAudioTracks() : [];
+    if (!tracks.some(function (t) { return t.readyState === 'live' && !t.muted; })) return 'dead';
+    if (v.muted) return 'muted';
+    return v.mode === 'ptt' && !v.pttHeld ? 'ptt' : 'ok';
+  }
+  // 我有沒有真的收到這個人的聲音資料（不是只看線有沒有接上）
+  function peerRxState(peer) {
+    if (peer.gaveUp) return 'giveup';
+    if (peer.pc.connectionState !== 'connected') return '';
+    if (peer.audioBlocked) return 'blocked';
+    var now = Date.now(), last = peer.rxAt || 0;
+    if (last && now - last < 7000) return 'ok';
+    // 對方說他麥克風開著、線也接通一陣子了，卻一個封包都沒來，才算收不到；
+    // 對方靜音、沒按住說話、舊版沒回報，都不亂判斷。
+    var rep = state.voice.reports[peer.id];
+    if (rep && rep.mic === 'ok' && now - rep.ts < 12000 && now - rep.micOkSince > 7000 &&
+        peer.connectedAt && now - peer.connectedAt > 8000 && peer.statsOk) return 'none';
+    return '';
+  }
+  // 線剛接通或剛收到聲音：1 秒後報告一次，大家的圖才不用等 5 秒（多條一起通只報一次）
+  function voiceHelloSoon() {
+    var v = state.voice;
+    if (v.soonTimer) return;
+    v.soonTimer = setTimeout(function () { v.soonTimer = null; if (v.on) publishVoiceHello(); }, 1000);
+  }
+  function recordVoiceReport(msg) {
+    var old = state.voice.reports[msg.from], now = Date.now();
+    var mic = typeof msg.mic === 'string' ? msg.mic : '';
+    state.voice.reports[msg.from] = {
+      ts: now, name: String(msg.name || '').slice(0, 20), sid: msg.sid, mic: mic,
+      micOkSince: mic === 'ok' ? (old && old.mic === 'ok' && old.sid === msg.sid ? old.micOkSince : now) : 0,
+      pcStates: msg.pcStates || {}, rx: msg.rx || {}, cl: msg.cl || {}
+    };
+  }
+  // 開著語音的人＋同房間（大廳）還沒開語音的人
+  function voiceMapPeople() {
+    var v = state.voice, now = Date.now(), people = [], seen = {};
+    function linksOfReport(r) {
+      var o = {};
+      Object.keys(r.pcStates).forEach(function (id) {
+        o[id] = { st: r.pcStates[id], rx: r.rx[id] || '', cl: r.cl[id] || '' };
+      });
+      return o;
+    }
+    var mine = {};
+    Object.keys(v.peers).forEach(function (id) {
+      var p = v.peers[id];
+      mine[id] = { st: p.pc.connectionState, rx: peerRxState(p), cl: p.connLabel || '' };
+    });
+    people.push({ id: state.clientId, name: state.nickname || '你', avatar: state.avatarId, me: true,
+      voiceOn: v.on, mic: v.on ? myMicState() : '', links: mine });
+    seen[state.clientId] = 1;
+    var hall = v.scope === 'hall', roster = {};
+    if (hall) Object.keys(state.hallPeople).forEach(function (id) {
+      var x = state.hallPeople[id];
+      if (x.status === 'hall' && now - x.ts <= 15000) roster[id] = x;
+    });
+    else if (!state.big2Active) state.lobbySeats.concat(state.spectators).forEach(function (s) {
+      if (s && s.clientId && s.connected !== false && !s.converted) roster[s.clientId] = s;
+    });
+    Object.keys(v.reports).forEach(function (id) {
+      var r = v.reports[id];
+      if (now - r.ts > 20000) { delete v.reports[id]; return; }
+      if (seen[id]) return;
+      seen[id] = 1;
+      people.push({ id: id, name: r.name || '家人', avatar: roster[id] && roster[id].avatar,
+        voiceOn: true, mic: r.mic, links: linksOfReport(r) });
+    });
+    Object.keys(roster).forEach(function (id) {
+      if (seen[id]) return;
+      people.push({ id: id, name: roster[id].name || '家人', avatar: roster[id].avatar, voiceOn: false, mic: '', links: {} });
+    });
+    return people;
+  }
+  function drawVoiceMap() {
+    var box = $('voice-map-box');
+    if (!box) return;
+    var model = window.MJVoiceMap.build(voiceMapPeople()), waiting = {}, now = Date.now();
+    Object.keys(state.voice.rebuildAt).forEach(function (id) {
+      var left = Math.ceil((state.voice.rebuildAt[id] + 10000 - now) / 1000);
+      if (left > 0) waiting[id] = left;
+    });
+    var html = '<p class="vmap-summary vmap-sum-' + model.summary.state + '">' + esc(model.summary.text) + '</p>' +
+      window.MJVoiceMap.listHTML(model, waiting, 'mine') +
+      '<div class="vmap-wrap"><div>' + window.MJVoiceMap.graphHTML(model, function (p) {
+        return avatarSVG(p.avatar || MJ.defaultAvatarForName(p.name), 48, p.name);
+      }) + '</div><div class="vmap-list">' + window.MJVoiceMap.listHTML(model, waiting, 'rest') + '</div></div>';
+    if (state.voice.mapHTML === html && box.firstChild) return; // 沒變就不重畫，按鈕才不會按到一半被換掉
+    state.voice.mapHTML = html; box.innerHTML = html;
+  }
+  /* 只重接一條線：請對方一起把這條整個換新，再重新配對；其他人完全不動。
+     對方是舊版不認得這個通知也沒關係，會照原本的修復流程接回來。 */
+  function rebuildVoicePair(id, manual) {
+    var v = state.voice, now = Date.now(), last = v.rebuildAt[id] || 0;
+    if (!v.on || now - last < (manual ? 5000 : 10000)) return false;
+    if (!v.peers[id]) {
+      if (!v.reports[id]) return false;
+      ensureVoicePeer(id, v.reports[id].sid);
+    }
+    // 一分鐘內又按一次＝上次沒救回來，這次改走中繼試試
+    var relay = !!(manual && last && now - last < 60000 && !v.peers[id].relayOnly && turnInfo.servers.length);
+    v.rebuildAt[id] = now;
+    publishVoice({ kind: 'rebuild', to: id });
+    // 新版對方收到通知會自己配合；舊版不認得，才另外請他重新配對
+    freshVoicePeer(id, relay, !!(v.reports[id] && v.reports[id].mic));
+    return true;
+  }
+  function freshVoicePeer(id, relay, quiet) {
+    var old = state.voice.peers[id];
+    if (!old) return;
+    old.recreations = -1; old.relayOnly = false; old.firstSeenAt = Date.now();
+    recreateVoicePeer(id, { relayOnly: !!relay, quiet: !!quiet });
+  }
+  function onVoiceFixClick(e) {
+    var btn = e.target.closest ? e.target.closest('[data-voice-fix]') : null;
+    if (!btn) return;
+    var id = btn.getAttribute('data-voice-fix');
+    unlockAudioPlayback();
+    if (rebuildVoicePair(id, true)) toast('正在重接你們兩個的語音，大約等 10 秒');
+    else toast('剛剛才重接過，請等幾秒再按');
+    drawVoiceMap();
+  }
+  // 出問題時貼給開發的人看：只有名字與連線狀態，沒有網路位址、沒有牌局
+  function voiceDiagText() {
+    var v = state.voice;
+    return JSON.stringify({
+      ver: String((document.querySelector('script[src*="app.js"]') || {}).src || '').split('v=')[1] || '',
+      time: new Date().toString().slice(0, 24), scope: v.scope, on: v.on, mode: v.mode, mic: v.on ? myMicState() : '',
+      relay: { ready: turnInfo.servers.length, error: turnInfo.error },
+      device: (navigator.userAgent.match(/iPhone OS [\d_]+|iPad|Android [\d.]+|Windows|Mac OS X/) || [''])[0],
+      mine: Object.keys(v.peers).map(function (id) {
+        var p = v.peers[id];
+        return { name: peerDisplayName(p), pc: p.pc.connectionState, ice: p.pc.iceConnectionState, sig: p.pc.signalingState,
+          rx: peerRxState(p), way: p.connLabel, blocked: !!p.audioBlocked, muted: !!p.trackMuted, restarts: p.restartAttempts,
+          rebuilt: p.recreations, relayOnly: p.relayOnly, silentFix: (v.silentFix[id] || {}).n || 0, iceError: p.lastIceError };
+      }),
+      others: window.MJVoiceMap.build(voiceMapPeople()).links.map(function (l) {
+        return l.aName + '-' + l.bName + '：' + l.text + (l.cl ? '（' + l.cl + '）' : '');
+      })
+    }, null, 1);
   }
   function peerDisplayName(peer) {
     if (peer.name) return peer.name;
@@ -6497,7 +6339,8 @@
       audioBlocked: !!peer.audioBlocked,
       trackMuted: !!peer.trackMuted,
       restarting: !!peer.restarting,
-      gaveUp: !!peer.gaveUp
+      gaveUp: !!peer.gaveUp,
+      silent: peerRxState(peer) === 'none'
     });
   }
   function voiceCounts() {
@@ -6571,6 +6414,7 @@
           buttonsHtml += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
         }
         html += buttonsHtml;
+        if (v.on) buttonsHtml += '<button class="voice-btn voice-map-btn" data-voice-act="map">連線圖</button>';
         // 對局中改顯示總覽（幾人連通/重連/連不上）＋按鈕；
         // 每個人細節看名牌旁狀態牌，不再擠一排逐人小牌。
         var gameHtml = '<button type="button" class="voice-overview voice-toggle" ' +
@@ -6816,6 +6660,7 @@
         recreateVoicePeer(peer.id, { relayOnly: peer.recreations >= 1 });
         return;
       }
+      if (peer.gaveUp) return; // 已經在等 30 秒重試；對方每 5 秒報到一次，不能一直重新算
       peer.gaveUp = true;
       peer.gaveUpUntil = Date.now() + 30000;
       peer.restarting = false;
@@ -6872,12 +6717,21 @@
     peer.recreations = keep.recreations; peer.lastHelloAt = keep.lastHelloAt;
     peer.restarting = true;
     if (isVoiceOfferer(remoteId)) makeVoiceOffer(peer);
-    else requestVoiceRestart(peer, keep.relayOnly);
+    else if (!opts.quiet) requestVoiceRestart(peer, keep.relayOnly);
     v.uiSig = ''; updateVoiceUI();
   }
   function handleVoiceStateChange(peer) {
     var v = state.voice, pc = peer.pc;
     var st = pc.connectionState, ice = pc.iceConnectionState;
+    // 路通了但加密交握還沒好：不算接通，記下時間讓看門狗判斷要不要重接
+    if (st === 'connecting' && (ice === 'connected' || ice === 'completed')) {
+      if (!peer.halfOpenSince) peer.halfOpenSince = Date.now();
+      v.uiSig = ''; updateVoiceUI();
+      return;
+    }
+    peer.halfOpenSince = null;
+    if (st === 'connected' && !peer.connectedAt) { peer.connectedAt = Date.now(); peer.statsAt = 0; voiceHelloSoon(); }
+    else if (st !== 'connected') peer.connectedAt = 0;
     if (st === 'connected' || ice === 'connected' || ice === 'completed') {
       peer.restartAttempts = 0; peer.recreations = 0;
       peer.gaveUp = false; peer.restarting = false; peer.disconnectSince = null;
@@ -6923,12 +6777,14 @@
         playRemoteAudio(peer);
       if (peer.gaveUp) {
         if (now >= (peer.gaveUpUntil || 0)) {
-          peer.gaveUp = false; peer.restartAttempts = 0; peer.recreations = 0;
-          peer.relayOnly = false; peer.firstSeenAt = now; peer.createdAt = now;
-          scheduleVoiceRestart(peer, true);
+          // 真的再試一輪：兩邊一起換新的線，不沿用壞掉的
+          peer.gaveUpUntil = now + 30000;
+          rebuildVoicePair(id);
         }
         return;
       }
+      // 線確定壞了：先直接兩邊一起換新（一分鐘最多一次），救不回來再走下面的逐步修復
+      if ((st === 'failed' || st === 'closed') && now - (v.rebuildAt[id] || 0) > 60000 && rebuildVoicePair(id)) return;
       if (st === 'failed' || ice === 'failed') { scheduleVoiceRestart(peer); return; }
       if ((st === 'disconnected' || ice === 'disconnected') &&
           peer.disconnectSince && now - peer.disconnectSince > 3000) {
@@ -6949,6 +6805,7 @@
       // 依序 ICE restart -> 整條重建 -> 強制 TURN 中繼重建。
       var repair = MJ.voicePairRepairAction({
         connectionState: st, iceState: ice, trackMuted: !!peer.trackMuted, trackMutedMs: peer.trackMutedSince ? Date.now() - peer.trackMutedSince : 0,
+        halfOpenMs: peer.halfOpenSince ? now - peer.halfOpenSince : 0,
         ageMs: now - (peer.createdAt || now),
         totalAgeMs: now - (peer.firstSeenAt || peer.createdAt || now),
         restartAttempts: peer.restartAttempts, recreations: peer.recreations,
@@ -6976,15 +6833,24 @@
         } else if (now - (peer.createdAt || now) > 12000) requestVoiceRestart(peer);
       }
       // 連線方式（直連/中繼）顯示：同 WiFi 應該直連，走中繼會比較慢
-      if (st === 'connected' && pc.getStats && now - (peer.statsAt || 0) > 5000) {
+      if (st === 'connected' && pc.getStats && now - (peer.statsAt || 0) > 3500) {
         peer.statsAt = now;
         pc.getStats().then(function (stats) {
-          var pair = null, cands = {};
+          var pair = null, cands = {}, packets = 0;
           stats.forEach(function (r) {
+            if (r.type === 'inbound-rtp' && (r.kind || r.mediaType) === 'audio') packets += r.packetsReceived || 0;
             if (r.type === 'candidate-pair' && (r.selected || r.state === 'succeeded') &&
                 (!pair || r.selected)) pair = r;
             if (r.type === 'local-candidate' || r.type === 'remote-candidate') cands[r.id] = r;
           });
+          // 收到的封包有增加＝聲音資料真的有送到
+          peer.statsOk = true;
+          if (packets > (peer.rxPackets || 0)) {
+            if (!peer.rxAt) voiceHelloSoon();
+            peer.rxAt = Date.now();
+            if (peer.connectedAt && Date.now() - peer.connectedAt > 15000) delete v.silentFix[id];
+          }
+          peer.rxPackets = packets;
           if (pair) {
             var label = MJ.voiceConnLabel(
               cands[pair.localCandidateId] && cands[pair.localCandidateId].candidateType,
@@ -6996,6 +6862,15 @@
           }
         }).catch(function () {});
       }
+      // 顯示已連通、對方麥克風也開著，卻收不到聲音資料：只重接這一條
+      if (peerRxState(peer) === 'none') {
+        var fix = v.silentFix[id] || (v.silentFix[id] = { n: 0, since: now });
+        if (!fix.since) fix.since = now;
+        if (now - fix.since > window.MJVoiceMap.silentRepairWaitMs(fix.n) && rebuildVoicePair(id)) {
+          fix.n++; fix.since = now;
+          return;
+        }
+      } else if (v.silentFix[id] && !v.silentFix[id].n) delete v.silentFix[id];
       // 對方很久沒 hello 又沒連通，多半已離開語音，清掉避免假狀態
       if (st !== 'connected' && peer.lastHelloAt && now - peer.lastHelloAt > 20000)
         closeVoicePeer(id);
@@ -7007,11 +6882,12 @@
     var peer = v.peers[remoteId];
     if (peer && sid && peer.sid && sid !== peer.sid) { closeVoicePeer(remoteId); peer = null; }
     if (peer) return peer;
-    // TURN 備援由 loadTurnServers 取得（Metered）；iceCandidatePoolSize
-    // 讓瀏覽器提早收集候選（含 relay），重連時不用從零等收集。
+    // TURN 備援由 loadTurnServers 取得（Metered）。
+    // 不要設 iceCandidatePoolSize（預先收集路徑）：重接時約一半機率會卡成
+    // 「一邊說接通、另一邊還在找路」，兩個人互相聽不到；不設就每次都接得起來。
     // relayOnly：這一對直連修不回來時強制走 TURN 中繼（只影響這一對）。
     var pcConfig = {
-      iceServers: voiceIceServers(), iceCandidatePoolSize: 4,
+      iceServers: voiceIceServers(),
       bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require'
     };
     // 沒有可用的中繼站時不能強制 relay，否則這一對一定連不上
@@ -7119,7 +6995,8 @@
       offer = { type: offer.type, sdp: MJ.voiceLowLatencySdp(offer.sdp, state.roomVoiceQuality) };
       await peer.pc.setLocalDescription(offer);
       peer.lastOfferAt = Date.now();
-      publishVoice({ kind: 'offer', to: peer.id, sdp: peer.pc.localDescription });
+      peer.offerId = Math.random().toString(36).slice(2, 9);
+      publishVoice({ kind: 'offer', to: peer.id, oid: peer.offerId, sdp: peer.pc.localDescription });
     } catch (e) { /* 連線狀態會反映在 UI，看門狗會再試 */ }
     peer.makingOffer = false;
   }
@@ -7136,6 +7013,7 @@
     if (msg.kind === 'hello') {
       var isNewPeer = !state.voice.peers[msg.from];
       var peer = ensureVoicePeer(msg.from, msg.sid);
+      recordVoiceReport(msg);
       peer.lastHelloAt = Date.now();
       if (msg.name) peer.name = String(msg.name).slice(0, 20);
       if (msg.seat != null) peer.seat = msg.seat;
@@ -7187,6 +7065,7 @@
         scheduleVoiceRestart(peer);
       } else if (MJ.voicePairRepairAction({
         connectionState: st, iceState: ice, trackMuted: !!peer.trackMuted, trackMutedMs: peer.trackMutedSince ? Date.now() - peer.trackMutedSince : 0,
+        halfOpenMs: peer.halfOpenSince ? Date.now() - peer.halfOpenSince : 0,
         ageMs: Date.now() - (peer.createdAt || Date.now()),
         totalAgeMs: Date.now() - (peer.firstSeenAt || peer.createdAt || Date.now()),
         restartAttempts: peer.restartAttempts, recreations: peer.recreations,
@@ -7195,6 +7074,7 @@
         // 卡在 connecting 太久：看門狗也會處理，hello 先觸發一輪
         var act = MJ.voicePairRepairAction({
           connectionState: st, iceState: ice, trackMuted: !!peer.trackMuted, trackMutedMs: peer.trackMutedSince ? Date.now() - peer.trackMutedSince : 0,
+          halfOpenMs: peer.halfOpenSince ? Date.now() - peer.halfOpenSince : 0,
           ageMs: Date.now() - (peer.createdAt || Date.now()),
           totalAgeMs: Date.now() - (peer.firstSeenAt || peer.createdAt || Date.now()),
           restartAttempts: peer.restartAttempts, recreations: peer.recreations,
@@ -7215,6 +7095,12 @@
         requestVoiceRestart(peer); // 等不到 offer，請發起方重新發
       }
       v.uiSig = ''; updateVoiceUI();
+    } else if (msg.kind === 'rebuild') {
+      // 對方請我一起把這條線換新。兩邊同時按的話，剛換過的就不再換，避免互相拆掉
+      if (Date.now() - (v.rebuildAt[msg.from] || 0) < 4000) return;
+      v.rebuildAt[msg.from] = Date.now();
+      ensureVoicePeer(msg.from, msg.sid).lastHelloAt = Date.now();
+      freshVoicePeer(msg.from, false, true);
     } else if (msg.kind === 'restart-request') {
       var pr = ensureVoicePeer(msg.from, msg.sid);
       pr.lastHelloAt = Date.now();
@@ -7233,6 +7119,7 @@
       // 舊 session 的 bye 不要誤殺新 session 的連線
       var pb = v.peers[msg.from];
       if (pb && msg.sid && pb.sid && msg.sid !== pb.sid) return;
+      delete v.reports[msg.from];
       closeVoicePeer(msg.from);
     } else if (msg.kind === 'offer' && msg.sdp) {
       // 舊 session 遲到的 offer/ice 不要誤殺新連線（ensureVoicePeer 會因
@@ -7253,12 +7140,13 @@
         var answer = await p2.pc.createAnswer();
         answer = { type: answer.type, sdp: MJ.voiceLowLatencySdp(answer.sdp, state.roomVoiceQuality) };
         await p2.pc.setLocalDescription(answer);
-        publishVoice({ kind: 'answer', to: msg.from, sdp: p2.pc.localDescription });
+        publishVoice({ kind: 'answer', to: msg.from, oid: msg.oid, sdp: p2.pc.localDescription });
       } catch (e) { scheduleVoiceRestart(p2); }
     } else if (msg.kind === 'answer' && msg.sdp) {
       var p3 = v.peers[msg.from];
       if (!p3) return;
       if (msg.sid && p3.sid && msg.sid !== p3.sid) return; // 舊 session 忽略
+      if (msg.oid && p3.offerId && msg.oid !== p3.offerId) return; // 上一條線的回覆晚到
       p3.lastHelloAt = Date.now();
       try {
         if (p3.pc.signalingState === 'have-local-offer') {
@@ -7454,6 +7342,7 @@
     v.on = false; v.muted = false; v.pttHeld = false; v.speakingSelf = false;
     v.feedbackStreak = 0; v.feedbackGuardUntil = 0;
     v.sid = null; v.note = ''; v.audioBlocked = false;
+    v.reports = {}; v.rebuildAt = {}; v.silentFix = {};
     duckBGM(false);
     v.uiSig = ''; updateVoiceUI();
     publishHallPresence(); if (state.screen === 'hall') renderHall();
@@ -7530,10 +7419,7 @@
     if ($('btn-test-sound')) $('btn-test-sound').addEventListener('click', testSound);
     updateAudioStatus();
     if (speechSupported()) {
-      pickZhVoice();
-      if (window.speechSynthesis.addEventListener)
-        window.speechSynthesis.addEventListener('voiceschanged', pickZhVoice);
-      else window.speechSynthesis.onvoiceschanged = pickZhVoice;
+      ANN.watchVoices();
     }
     ['money-base', 'money-per-tai'].forEach(function (id) {
       $(id).addEventListener('input', function () { onMoneyInput(''); });
@@ -7799,6 +7685,14 @@
     $('btn-voice-check').addEventListener('click', function () { closeGameMenu(); runVoiceCheck(); });
     $('btn-voice-check-hall').addEventListener('click', function () { closeHallMenu(); runVoiceCheck(); });
     $('btn-voice-check-again').addEventListener('click', runVoiceCheck);
+    $('voice-map-box').addEventListener('click', onVoiceFixClick);
+    $('btn-voice-copy').addEventListener('click', function () {
+      var text = voiceDiagText();
+      (navigator.clipboard && navigator.clipboard.writeText
+        ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
+        toast('診斷資料複製好了，可以貼上傳給我');
+      }).catch(function () { window.prompt('請長按全選後複製', text); });
+    });
     $('btn-voice-check-close').addEventListener('click', closeVoiceCheck);
     $('btn-rules').addEventListener('click', openRules);
     $('btn-rules-home').addEventListener('click', openRules);
@@ -7929,7 +7823,10 @@
     ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;
-        if (!btn) return;
+        if (!btn) {
+          if (e.target.closest && e.target.closest('.voice-peers')) runVoiceCheck(); // 點每個人的狀態也能打開連線圖
+          return;
+        }
         ensureAudio();
         var act = btn.getAttribute('data-voice-act');
         if (act === 'toggle') {
@@ -7941,6 +7838,7 @@
           return;
         }
         if (act === 'enable') enableVoice();
+        else if (act === 'map') runVoiceCheck();
         else if (act === 'unblock') { unlockAudioPlayback(); toast('聲音開啟了，應該聽得到了'); }
         else if (act === 'mute') toggleVoiceMute();
         else if (act === 'mode')
@@ -8891,7 +8789,7 @@
     renderHall: renderHall, setHallView: setHallView,
     publishHallPresence: publishHallPresence,
     publishHallRoomClosed: publishHallRoomClosed,
-    maybeAutoEnableHallVoice: maybeAutoEnableHallVoice,
+    maybeAutoEnableHallVoice: maybeAutoEnableHallVoice, openVoiceMap: runVoiceCheck,
     updateVoiceUI: updateVoiceUI, stopVoice: stopVoice,
     toggleMusic: toggleMusic, toggleSfx: toggleSfx,
     randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,

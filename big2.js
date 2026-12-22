@@ -1345,6 +1345,9 @@
     });
     $('b2-menu-music').addEventListener('click', function () { BR.toggleMusic(); refreshMenu(); });
     $('b2-menu-sfx').addEventListener('click', function () { BR.toggleSfx(); refreshMenu(); });
+    $('b2-menu-voice').addEventListener('click', function () {
+      $('b2-menu').classList.add('hidden'); BR.openVoiceMap();
+    });
     $('b2-menu-rules').addEventListener('click', function () {
       $('b2-menu').classList.add('hidden');
       $('b2-rules-title').textContent = gameName() + '規則';
