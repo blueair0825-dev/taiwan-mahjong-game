@@ -4235,9 +4235,9 @@ html,body{height:var(--app-h)}
   #voice-bar-game .voice-toggle{flex:none;white-space:nowrap}
   #game:has(#voice-bar-game.voice-collapsed) .opp-bar,
   #game:has(#voice-bar-game.voice-expanded) .opp-bar{padding-left:118px}
-  #game:has(#voice-bar-game.voice-collapsed) .opp-bar .tile.sz-meld{
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar .tile.sz-meld{
     width:19px;height:27px}
-  #game:has(#voice-bar-game.voice-collapsed) .opp-bar .tile-back{
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar .tile-back{
     width:9px;height:13px}
   #topbar #kick-spectator-bar.has-kick{top:50px;left:12px}
   #spectator-bar{top:50px;left:12px}
@@ -4246,9 +4246,9 @@ html,body{height:var(--app-h)}
   #voice-bar-game{top:10px;left:10px}
   #game:has(#voice-bar-game.voice-collapsed) .opp-bar,
   #game:has(#voice-bar-game.voice-expanded) .opp-bar{padding-left:104px}
-  #game:has(#voice-bar-game.voice-collapsed) .opp-bar .tile.sz-meld{
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar .tile.sz-meld{
     width:15px;height:21px}
-  #game:has(#voice-bar-game.voice-collapsed) .opp-bar .tile-back{
+  #game:has(#voice-bar-game:not(:empty)) .opp-bar .tile-back{
     width:7px;height:10px}
   #topbar #kick-spectator-bar.has-kick{top:44px;left:10px}
   #spectator-bar{top:44px;left:10px}
@@ -4830,4 +4830,148 @@ html,body{height:var(--app-h)}
   /* 房間一行一間後面板變高：卡片不再封頂擠壓格線，改由 #hall 整頁捲 */
   .hall-card[data-view="mahjong"]{max-height:none;align-self:flex-start}
   #hall{align-items:center}
+}
+
+/* 選起來的牌浮在自己名牌列上層（直向、橫向都一樣）：牌頭不被名牌蓋住；
+   只有選牌時才提高，沒選牌時維持原本層級。打出／取消按鈕仍在最上層。 */
+#hand:has(.tile.selected){z-index:7}
+
+/* 橫向「自動摸牌」按鈕放進自己列高度，下緣不被切；門前牌放不下時縮短文字 */
+@media (orientation:landscape) and (max-height:520px){
+  #btn-autodraw{box-sizing:border-box;height:38px;min-height:0;margin-top:0;
+    padding:2px 12px;font-size:.95rem;gap:4px}
+  #btn-autodraw.on{padding-right:6px}
+  #own-bar.autodraw-short #btn-autodraw{padding:2px 8px;font-size:.88rem}
+  #own-bar.autodraw-short .autodraw-extra,#own-bar.autodraw-tiny .autodraw-word{display:none}
+}
+/* 直向對家牌背：16 張在 46vw 內完整顯示 */
+@media (orientation:portrait) and (max-width:600px){
+  #opp-top .opp-stack .backs .tile-back,#opp-top .backs .tile-back{
+    width:min(11px,calc((46vw - 16px)/16));flex:none}
+}
+@media (orientation:landscape) and (max-height:520px) and (max-width:600px){
+  #own-bar.autodraw-tiny .tenpai-badge,#own-bar.autodraw-tiny #own-plate .score{display:none}
+}
+
+/* ===== 麻將語音列：平常一顆狀態小牌，展開時按鈕浮在最上層、牌桌不動 ===== */
+#game #voice-bar-game{overflow:visible;flex-wrap:nowrap;gap:5px;z-index:68}
+#game #voice-bar-game .voice-toggle{gap:5px;color:#fff;border-width:2px;white-space:nowrap;flex:none;margin:0}
+#voice-bar-game .voice-toggle::before{content:"";width:10px;height:10px;border-radius:50%;flex:none;background:var(--chip,#90a4ae)}
+#voice-bar-game .voice-chip-ok{--chip:#43e07a;border-color:#43a047;background:#0d4d2e}
+#voice-bar-game .voice-chip-warn{--chip:#ffd54f;border-color:#ffc107;background:#5a4300}
+#voice-bar-game .voice-chip-bad{--chip:#ff8a80;border-color:#ff5252;background:#8e1b1b}
+#voice-bar-game .voice-chip-off{--chip:#b0bec5;border-color:#90a4ae;background:#37474f}
+#voice-bar-game .chip-short{display:none}
+#game #voice-bar-game .voice-actions{display:none}
+#game #voice-bar-game.voice-expanded .voice-actions{
+  display:flex;flex-direction:column;align-items:stretch;gap:6px;position:absolute;
+  right:0;bottom:calc(100% + 6px);width:154px;box-sizing:border-box;padding:7px;
+  background:rgba(6,32,20,.96);border:2px solid #d4a017;border-radius:16px;
+  box-shadow:0 6px 18px rgba(0,0,0,.55)}
+#game #voice-bar-game.voice-expanded .voice-actions .voice-btn{
+  box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:4px 6px;
+  font-size:1rem;line-height:1.15;white-space:nowrap}
+#game #voice-bar-game>.voice-ptt{flex:none;min-width:112px;min-height:44px;
+  padding:4px 10px;font-size:.95rem;white-space:nowrap;transform:none}
+@media (orientation:portrait),(min-height:521px){
+  #game #voice-bar-game{position:relative}
+}
+@media (orientation:portrait) and (max-width:700px){
+  /* 放自己名牌右邊的空位；放不下時 app.js 加 voice-row 退回獨立一排 */
+  #game #voice-bar-game{grid-column:1/3;grid-row:3;justify-self:end;align-self:start;
+    flex-direction:column;align-items:flex-end;width:max-content;max-width:none;margin-right:2px}
+  #game #own-bar.voice-row #voice-bar-game{grid-row:1;flex-direction:row;align-items:center}
+  #game #voice-bar-game .voice-toggle{font-size:.8rem;padding:4px 9px}
+  /* 自己的語音狀態看小牌就好，名牌不重複顯示 */
+  #own-plate .voice-seat-badge{display:none}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #game:has(#voice-bar-game.voice-expanded) #own-bar{z-index:68}
+  #game #voice-bar-game .voice-toggle{font-size:.76rem;padding:3px 7px}
+  #game #voice-bar-game.voice-expanded .voice-actions{
+    right:auto;left:0;bottom:auto;top:calc(100% + 5px)}
+  #game #voice-bar-game.voice-expanded .voice-actions .voice-btn{min-height:40px}
+  /* 按住說話模式：小牌用短字，旁邊留說話按鈕，對家往右讓一點 */
+  #game #voice-bar-game.voice-has-ptt .chip-full{display:none}
+  #game #voice-bar-game.voice-has-ptt .chip-short{display:inline}
+  #game #voice-bar-game>.voice-ptt{min-width:86px;min-height:34px;padding:2px 6px;font-size:.78rem}
+  #game:has(#voice-bar-game.voice-has-ptt) .opp-bar{padding-left:172px}
+  #game:has(#voice-bar-game.voice-has-ptt) .opp-bar .tile.sz-meld{width:15px;height:21px}
+  #game:has(#voice-bar-game.voice-has-ptt) .opp-bar .tile-back{width:7px;height:10px}
+}
+
+/* ===== 直向手機：行動按鈕浮在自己頭像名牌上，牌桌大小不變（位置由 app.js 算）===== */
+@media (orientation:portrait) and (max-width:700px){
+  #game[data-action-placement="float"] #action-bar{position:absolute;left:6px;right:6px;z-index:62;
+    width:auto;height:auto;min-height:0;margin:0;padding:0;gap:var(--float-gap,5px);flex-wrap:nowrap}
+  #game[data-action-placement="float"] #action-bar.collapsed{display:none}
+  #game[data-action-placement="float"] #action-bar[data-count] .act-btn{
+    box-sizing:border-box;flex:1 1 0;width:auto;min-width:0;max-width:none;
+    height:var(--float-h,48px);min-height:0;padding:0;font-size:var(--float-font,20px);
+    letter-spacing:0;line-height:1;white-space:nowrap}
+  #game[data-action-placement="float"] #action-bar[data-count] .act-discard{flex:2 1 0;font-size:var(--float-font-wide,20px)}
+  /* 按住說話模式：說話按鈕被蓋到時補在最右邊的小麥克風 */
+  /* 行動按鈕出現時，語音小牌退到下層，不能擋住「取消」；展開語音列時照樣在最上層 */
+  #game[data-action-placement="float"] #voice-bar-game:not(.voice-expanded){z-index:5}
+  #float-ptt{position:absolute;right:6px;z-index:62;box-sizing:border-box;padding:0;
+    border:2.5px solid rgba(255,226,150,.9);border-radius:14px;font-size:22px;line-height:1;
+    background:linear-gradient(180deg,#26a69a,#00695c);box-shadow:var(--shadow);
+    touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #float-ptt.held{background:linear-gradient(180deg,#ef5350,#b71c1c)}
+  #game[data-action-placement="float"] #chi-options{position:absolute;left:6px;right:6px;z-index:63;
+    padding:0;gap:6px;align-items:stretch;height:var(--chi-h,56px)}
+  #game[data-action-placement="float"] #chi-options .chi-opt{box-sizing:border-box;height:100%;
+    padding:2px 6px;gap:2px;border-width:3px;border-radius:12px;align-items:center}
+  #game[data-action-placement="float"] #chi-options .tile.sz-meld{
+    height:calc(var(--chi-h,56px) - 14px);width:calc((var(--chi-h,56px) - 14px)*.72)}
+}
+@media (orientation:portrait){
+  #last-discard .tile.sz-big{width:var(--ld-w,44px);height:calc(var(--ld-w,44px)*60/44)}
+  #last-discard .cap{white-space:nowrap}
+}
+/* 橫向手機：提示字有空位時浮在牌桌角落，不佔棄牌高度 */
+@media (orientation:landscape) and (max-height:520px){
+  #table #status-line.status-float{position:absolute!important;left:14px;right:auto;bottom:6px;
+    margin:0!important;width:max-content;max-width:38vw;z-index:4}
+  #table #status-line.status-float-right{left:auto;right:14px}
+}
+/* 矮的直向手機：手牌上方多留一點，「打出這張」才不會壓到門前牌 */
+@media (orientation:portrait) and (max-width:700px) and (max-height:700px){
+  #hand{padding-top:34px}
+}
+#float-ptt.hidden{display:none}
+@media (orientation:landscape),(min-width:701px){#float-ptt{display:none}}
+
+/* 直向：只有一顆行動按鈕（自摸）時不要撐滿整排，閃動放大才不會超出畫面 */
+@media (orientation:portrait) and (max-width:700px){
+  #game[data-action-placement="float"] #action-bar[data-count="1"] .act-btn{max-width:62%}
+  /* 聽牌提示被按鈕蓋到時，改顯示在提示字那一列 */
+  #wait-hint.wait-covered{visibility:hidden}
+  #status-line{position:relative}
+  #status-line .status-wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    overflow:hidden;border-radius:inherit;background:#0b3d22;z-index:2}
+  #status-line .status-wait-in{flex:none;display:flex;align-items:center;gap:5px;white-space:nowrap;
+    color:#ffe9b0;font-size:.9rem;line-height:1.05;text-align:left}
+  #status-line .tenpai-waits{display:flex;gap:7px;flex-wrap:nowrap}
+  #status-line .tenpai-wait{display:flex;align-items:center;gap:3px;background:none;border:0;padding:0;
+    color:#ffe9b0;font-size:.74rem;box-shadow:none}
+  #status-line .status-wait .tile.sz-wait{width:21px;height:29px;border-radius:4px;flex:none}
+  #status-line .tenpai-badge{font-size:.95rem;padding:1px 9px;animation:none}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #last-discard .tile.sz-big{width:var(--ld-w,44px);height:calc(var(--ld-w,44px)*60/44)}
+  #last-discard .cap{white-space:nowrap}
+  #last-discard.no-room{visibility:hidden}
+  #game #chi-options.chi-own{right:auto;bottom:auto;transform:none;z-index:46;height:var(--chi-h,44px);
+    padding:0;gap:6px;background:none;align-items:stretch}
+  #game #chi-options.chi-own .chi-opt{box-sizing:border-box;height:100%;padding:1px 5px;gap:2px;
+    border-width:3px;border-radius:10px;align-items:center}
+  #game #chi-options.chi-own .tile.sz-meld{width:var(--chi-w,24px);height:calc(var(--chi-w,24px)/.72)}
+  #game[data-action-placement] #action-bar[data-count="6"] .act-btn,
+  #game[data-action-placement] #action-bar[data-count="7"] .act-btn,
+  #game[data-action-placement] #action-bar[data-count="8"] .act-btn{
+    min-width:0;padding:0;letter-spacing:0;white-space:nowrap;font-size:var(--act-font,1rem)}
+  #game[data-action-placement] #action-bar[data-count="6"] .act-discard,
+  #game[data-action-placement] #action-bar[data-count="7"] .act-discard,
+  #game[data-action-placement] #action-bar[data-count="8"] .act-discard{font-size:var(--discard-font,1rem)}
 }

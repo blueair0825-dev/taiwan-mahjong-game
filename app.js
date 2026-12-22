@@ -2423,6 +2423,34 @@
     if (warn) return '🎙 重新連線中';
     return '🎙 語音開啟';
   }
+  /* 麻將對局語音小牌：平常只有一顆，用顏色＋文字看連線狀況。
+     ok 綠＝連上（人數含自己）、warn 黃＝等人/重連、bad 紅＝連不上/聲音被擋、off 灰＝未開。
+     short 給橫向「按住說話」模式用（小牌旁還要放說話按鈕）。 */
+  function voiceChip() {
+    var v = state.voice;
+    if (!v.on) return v.enabling ? { cat: 'warn', full: '語音開啟中', short: '開啟中' }
+      : { cat: 'off', full: '語音未開啟', short: '未開啟' };
+    if (v.audioBlocked) return { cat: 'bad', full: '聲音被擋', short: '被擋' };
+    var counts = voiceCounts(), bad = Object.keys(v.peers).some(function (id) {
+      return peerVoiceStatus(v.peers[id]).indexOf('連不上') === 0;
+    });
+    var chip = bad ? { cat: 'bad', full: '有人連不上', short: '連不上' }
+      : counts.connecting ? { cat: 'warn', full: '重新連線中', short: '重連中' }
+      : counts.connected ? { cat: 'ok', full: '已連線 ' + (counts.connected + 1) + ' 人',
+        short: (counts.connected + 1) + ' 人' }
+      : { cat: 'warn', full: '等待其他人', short: '等待中' };
+    if (v.muted && v.mode !== 'ptt')
+      chip.full = (chip.cat === 'ok' ? chip.short : chip.full) + '・已靜音';
+    return chip;
+  }
+  // 麻將語音按鈕展開/縮起：展開後點旁邊、點完按鈕或 5 秒沒按都會自動縮回
+  var voiceCollapseTimer = null;
+  function setVoiceExpanded(on) {
+    clearTimeout(voiceCollapseTimer);
+    state.voice.barExpanded = !!on;
+    state.voice.uiSig = ''; updateVoiceUI();
+    if (on) voiceCollapseTimer = setTimeout(function () { setVoiceExpanded(false); }, 5000);
+  }
   // 觀戰者小頭像標示：出現在被看玩家頭像旁邊，所有人看得到（名單經 view 同步）
   function spectatorBadgesHTML(seat) {
     if (!state.view || !state.inMatch || !state.spectators.length) return '';
@@ -2697,8 +2725,8 @@
     btn.classList.toggle('hidden', !show);
     btn.classList.toggle('on', state.autoDraw);
     btn.innerHTML = state.autoDraw
-      ? '🤖 自動摸牌中<span class="autodraw-cancel">✕ 取消</span>'
-      : '🤖 自動摸牌・開啟';
+      ? '<span><span class="autodraw-extra">🤖 </span>自動<span class="autodraw-extra">摸牌中</span></span><span class="autodraw-cancel">✕<span class="autodraw-word"> 取消</span></span>'
+      : '<span><span class="autodraw-extra">🤖 </span>自動摸牌<span class="autodraw-extra">・開啟</span></span>';
     if (!state.autoDraw || !show) return;
     // 可以胡就停：不自動不要、不自動打出，顯示胡/不要給玩家決定
     if (v.claimOptions && v.claimOptions.hu) return;
@@ -3400,6 +3428,7 @@
       });
     }
     var fr = field.getBoundingClientRect();
+    fr = { width: fr.width, height: fr.height - (parseFloat(field.style.paddingBottom) || 0) };
     var br = badge ? badge.getBoundingClientRect() : { width: 60, height: 60 };
     if (!landscape) { layoutPortraitPools(ids, counts, fr, br); return; }
     if (fr.width < 200 || fr.height < 70 || !isFinite(fr.width) || !isFinite(fr.height)) {
@@ -3503,19 +3532,41 @@
     var nL = counts['pool-left'] || 0, nR = counts['pool-right'] || 0;
     var nT = counts['pool-top'] || 0, nB = counts['pool-bottom'] || 0;
     var sideRows = Math.max(1, Math.min(8, Math.max(nL, nR)));
+    // 自己／對家照實際最多那家的張數留寬度（最多 8 張），棄牌少時不先空出 8 張的位置
+    var rowTiles = Math.max(1, Math.min(8, Math.max(nT, nB)));
     var badgeW = Math.max(br.width, 84);
     var fits = function (w) {
       var h = w * 41 / 30;
       var height = rowsOf(nT) * (h + gap) + sideRows * (h + gap) +
         rowsOf(nB) * (h + gap) + 10;
       var width = colsOf(nL) * (w + gap) + badgeW + colsOf(nR) * (w + gap) + 8;
-      var rowWidth = 4 + 8 * w + 7 * gap; // 自己／對家左靠固定起點 4px
+      var rowWidth = 4 + rowTiles * w + (rowTiles - 1) * gap; // 自己／對家左靠固定起點 4px
       return height <= fr.height && width + 4 <= fr.width && rowWidth + 8 <= fr.width;
     };
     var w = fr.width >= 420 ? 34 : 30;
     while (w > 13 && !fits(w)) w -= 0.5;
     ids.forEach(function (id) { set(id, w); });
     $('field').dataset.poolTileW = w.toFixed(1);
+  }
+  /* 直向語音小牌：平常放在自己名牌右邊的空位，不另外佔一排；
+     會碰到名牌、聽牌提示或自動摸牌按鈕時，才退回自己一排。 */
+  function layoutVoiceBar() {
+    var own = $('own-bar'), bar = $('voice-bar-game');
+    if (!own || !bar) return;
+    own.classList.remove('voice-row');
+    if (window.innerWidth > window.innerHeight || !bar.children.length) return;
+    var rects = [];
+    Array.prototype.forEach.call(bar.children, function (el) {
+      if (!el.classList.contains('voice-actions')) rects.push(el.getBoundingClientRect());
+    });
+    var hit = Array.prototype.some.call(
+      own.querySelectorAll('.nameplate, #wait-hint > *, #btn-autodraw'), function (el) {
+        var q = el.getBoundingClientRect();
+        return q.width > 1 && rects.some(function (r) {
+          return r.left < q.right + 4 && r.right > q.left - 4 && r.top < q.bottom + 2 && r.bottom > q.top - 2;
+        });
+      });
+    if (hit) own.classList.add('voice-row');
   }
   /* 左右兩家門前牌：吃碰槓和花牌多到會伸進狀態列（或超出牌桌）時才縮小排緊，
      牌少維持 style.css 原本大小。先縮牌，縮到 14px 還放不下才連頭像、名牌一起縮。 */
@@ -3557,6 +3608,7 @@
     if (!melds || !own) return;
     melds.removeAttribute('data-fit');
     melds.style.removeProperty('--own-tile-w');
+    own.classList.remove('autodraw-short', 'autodraw-tiny');
     var first = melds.querySelector('.tile');
     if (!first || window.innerWidth <= window.innerHeight || window.innerHeight > 520) return;
     var fits = function () {
@@ -3564,9 +3616,12 @@
         (parseFloat(window.getComputedStyle(own).paddingRight) || 0);
       return melds.lastElementChild.getBoundingClientRect().right <= limit + 1;
     };
+    // 先縮短「自動摸牌」文字讓位，還放不下才縮門前牌
+    if (!fits()) own.classList.add('autodraw-short');
     for (var w = Math.floor(first.offsetWidth) - 1; !fits() && w >= 10; w--) {
       melds.setAttribute('data-fit', '1');
       melds.style.setProperty('--own-tile-w', w + 'px');
+      if (w <= 14) own.classList.add('autodraw-tiny'); // 牌快太小了：取消只留 ✕
     }
   }
   /* 手機橫向觀戰提示：排在牌桌下緣、狀態列右邊的空位，不壓頭像、棄牌與門前牌。 */
@@ -3592,8 +3647,216 @@
     bar.style.setProperty('max-width', Math.max(0, Math.round(right - left)) + 'px');
     bar.style.setProperty('top', Math.round(mid - bar.offsetHeight / 2 - hr.top) + 'px');
   }
+  /* 直向手機的浮動按鈕：貼著手牌上緣排一排，高度剛好塞在門前牌下面，
+     不蓋門前牌、選起來的牌和棄牌。按鈕和字依手機寬度、按鈕數量一起縮放，一律一排。 */
+  function rectsHit(a, b, pad) {
+    return b.width > 1 && b.height > 1 && a.left < b.right + pad && a.right > b.left - pad &&
+      a.top < b.bottom + pad && a.bottom > b.top - pad;
+  }
+  /* 直向：聽牌提示被行動按鈕蓋到時，改顯示在牌桌下緣的提示字那一列（按鈕收起就還原）。 */
+  function layoutCoveredWait() {
+    var hint = $('wait-hint'), st = $('status-line'), old = st.querySelector('.status-wait');
+    if (old) old.remove();
+    hint.classList.remove('wait-covered');
+    if ($('game').dataset.actionPlacement !== 'float') return;
+    var br = $('action-bar').getBoundingClientRect();
+    var covered = Array.prototype.some.call(hint.querySelectorAll('.tile'), function (t) {
+      return rectsHit(br, t.getBoundingClientRect(), -1);
+    });
+    if (!covered) return;
+    var box = document.createElement('div'), inner = document.createElement('div');
+    box.className = 'status-wait'; inner.className = 'status-wait-in';
+    inner.innerHTML = hint.innerHTML;
+    box.appendChild(inner); st.appendChild(box);
+    var k = Math.min(1, (box.clientWidth - 8) / Math.max(1, inner.offsetWidth));
+    if (k < 1) inner.style.transform = 'scale(' + k.toFixed(3) + ')';
+    hint.classList.add('wait-covered');
+  }
+  /* 橫向手機：吃牌選項浮在自己頭像名牌上，不蓋棄牌、門前牌和按鈕。 */
+  function layoutLandscapeChi(chi) {
+    chi.classList.remove('chi-own');
+    if (window.innerWidth <= window.innerHeight || window.innerHeight > 520 ||
+        chi.classList.contains('hidden') || !chi.children.length) return;
+    var gr = $('game').getBoundingClientRect(), own = $('own-bar').getBoundingClientRect();
+    var right = own.right - 6, h = own.height - 2;
+    var meld = $('own-melds').querySelector('.tile');
+    if (meld) right = Math.min(right, meld.getBoundingClientRect().left - 8);
+    Array.prototype.forEach.call($('action-bar').querySelectorAll('button'), function (b) {
+      var r = b.getBoundingClientRect();
+      if (r.top < own.bottom && r.bottom > own.top) right = Math.min(right, r.left - 8);
+    });
+    var n = chi.children.length, each = (right - own.left - 4 - (n - 1) * 6) / n;
+    var tileW = Math.max(14, Math.min((h - 10) * 0.72, (each - 20) / 3));
+    chi.classList.add('chi-own');
+    chi.style.setProperty('--chi-w', tileW.toFixed(1) + 'px');
+    chi.style.setProperty('--chi-h', h + 'px');
+    chi.style.setProperty('top', Math.round(own.top - gr.top) + 'px');
+    chi.style.setProperty('left', Math.round(own.left + 4 - gr.left) + 'px');
+  }
+  function layoutFloatActions() {
+    var bar = $('action-bar'), game = $('game'), chi = $('chi-options'), hand = $('hand');
+    var mic = $('float-ptt');
+    if (mic) mic.classList.add('hidden');
+    ['top', 'right', '--float-h', '--float-gap', '--float-font', '--float-font-wide'].forEach(function (p) { bar.style.removeProperty(p); });
+    ['top', 'left', '--chi-h', '--chi-w'].forEach(function (p) { chi.style.removeProperty(p); });
+    layoutLandscapeChi(chi);
+    layoutCoveredWait();
+    if (game.dataset.actionPlacement !== 'float') return;
+    var first = hand.querySelector('.tile');
+    if (!first) return;
+    var gr = game.getBoundingClientRect();
+    // 用 offset 算，不受選牌跳起動畫影響，按鈕才不會在手指下移動
+    var limit = hand.getBoundingClientRect().top + (parseFloat(window.getComputedStyle(hand).paddingTop) || 0) - 5;
+    if (state.selectedTileIdx >= 0) limit -= Math.round(first.offsetHeight * 0.34) + 13;
+    var meldTile = $('own-melds').querySelector('.tile');
+    var from = meldTile ? $('own-melds').getBoundingClientRect().bottom + 3 :
+      $('table').getBoundingClientRect().bottom - 2;
+    // 有聽牌提示時，按鈕矮一點放得下就連提示也不蓋
+    var wait = $('wait-hint').getBoundingClientRect();
+    if (wait.height > 2 && limit - wait.bottom - 3 >= 40) from = Math.max(from, wait.bottom + 3);
+    var maxH = Math.max(50, Math.min(66, Math.round(gr.width * 0.155))); // 大手機按鈕也大
+    var h = Math.max(36, Math.min(maxH, Math.floor(limit - from)));
+    var top = limit - h;
+    // 按住說話模式：原本的說話按鈕被這排蓋到時，最右邊補一顆小麥克風
+    var ptt = document.querySelector('#voice-bar-game>.voice-ptt'), micW = 0;
+    if (ptt) {
+      var pr = ptt.getBoundingClientRect();
+      if (pr.height > 2 && pr.bottom > top + 2 && pr.top < limit - 2) {
+        if (!mic) {
+          mic = document.createElement('button');
+          mic.id = 'float-ptt'; mic.type = 'button'; mic.textContent = '🎤';
+          mic.setAttribute('data-voice-act', 'ptt');
+          mic.setAttribute('aria-label', '按住說話');
+          // 放開一樣由 document 的 pointerup／pointercancel 處理
+          mic.addEventListener('pointerdown', function (e) { e.preventDefault(); ensureAudio(); setPttHeld(true); });
+          mic.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+          game.appendChild(mic);
+        }
+        micW = Math.max(36, Math.min(h, Math.round(gr.width * 0.13)));
+        mic.style.width = micW + 'px'; mic.style.height = h + 'px';
+        mic.style.top = Math.round(top - gr.top) + 'px';
+        mic.classList.toggle('held', !!state.voice.pttHeld);
+        mic.setAttribute('aria-pressed', state.voice.pttHeld ? 'true' : 'false');
+        mic.classList.remove('hidden');
+      }
+    }
+    var btns = bar.querySelectorAll('button'), units = 0;
+    Array.prototype.forEach.call(btns, function (b) { units += b.classList.contains('act-discard') ? 2 : 1; });
+    var gap = btns.length > 5 ? 3 : 5;
+    var unit = (gr.width - 12 - (micW ? micW + 5 : 0) - (btns.length - 1) * gap) / Math.max(1, units);
+    var fontFor = function (width, chars) {
+      return Math.max(13, Math.min(30, h * 0.46, (width - 9) / chars)).toFixed(1) + 'px';
+    };
+    bar.style.setProperty('right', (micW ? micW + 11 : 6) + 'px');
+    bar.style.setProperty('--float-gap', gap + 'px');
+    bar.style.setProperty('--float-font', fontFor(unit, 2));
+    bar.style.setProperty('--float-font-wide', fontFor(unit * 2, 4));
+    bar.style.setProperty('--float-h', h + 'px');
+    bar.style.setProperty('top', Math.round(top - gr.top) + 'px');
+    // 吃牌有多種吃法時，選項浮在牌桌下緣的提示字上，不蓋棄牌
+    var bottom = $('table').getBoundingClientRect().bottom;
+    var sr = $('status-line').getBoundingClientRect();
+    var chiH = Math.max(38, Math.min(64, bottom - (sr.height > 2 ? sr.top : bottom - 56)));
+    chi.style.setProperty('--chi-h', Math.floor(chiH) + 'px');
+    chi.style.setProperty('top', Math.round(bottom - chiH - gr.top) + 'px');
+    layoutCoveredWait();
+  }
+  /* 橫向手機「誰打出」的大牌：在牌桌上找最靠近右下角的空位；真的沒空位就不顯示
+     （棄牌池有黃框、提示字也有寫），不蓋任何牌。 */
+  function layoutLandscapeLastDiscard(ld) {
+    var fr = $('field').getBoundingClientRect(), tr = $('table').getBoundingClientRect();
+    var block = Array.prototype.map.call(document.querySelectorAll(
+      '#field .pool .tile, #center-badge, #table .opp-bar .tile, #table .opp-bar .tile-back, #table .side-opp .tile, ' +
+      '#table .side-opp .tile-back, #table .nameplate, #table .avatar-wrap, #status-line, #spectator-bar, ' +
+      '#action-bar button, #btn-game-menu, #voice-bar-game > *'), function (el) { return el.getBoundingClientRect(); })
+      .filter(function (q) { return q.width > 1 && q.height > 3; });
+    var best = null;
+    ld.style.setProperty('right', 'auto'); ld.style.setProperty('bottom', 'auto');
+    [44, 38, 33].some(function (w) {
+      ld.style.setProperty('--ld-w', w + 'px');
+      var box = ld.getBoundingClientRect(), bw = box.width + 4, bh = box.height + 4;
+      for (var y = tr.bottom - 10 - bh; y >= tr.top + 8; y -= 8)
+        for (var x = tr.right - 12 - bw; x >= tr.left + 10; x -= 8) {
+          var d = Math.abs(x + bw - fr.right) + Math.abs(y + bh - fr.bottom);
+          if (best && d >= best.d) continue;
+          var a = { left: x, top: y, right: x + bw, bottom: y + bh };
+          if (!block.some(function (q) { return rectsHit(a, q, 0); })) best = { x: x + 2, y: y + 2, d: d };
+        }
+      return !!best;
+    });
+    ld.classList.toggle('no-room', !best);
+    if (!best) return;
+    ld.style.setProperty('left', Math.round(best.x - fr.left) + 'px');
+    ld.style.setProperty('top', Math.round(best.y - fr.top) + 'px');
+  }
+  /* 直向「誰打出」的大牌：放在中央徽章下方、左右棄牌中間，不蓋任何棄牌。 */
+  function layoutLastDiscard() {
+    var ld = $('last-discard'), field = $('field');
+    ['left', 'top', 'right', 'bottom', '--ld-w'].forEach(function (p) { ld.style.removeProperty(p); });
+    ld.classList.remove('no-room');
+    if (ld.classList.contains('hidden')) return;
+    if (window.innerWidth > window.innerHeight) {
+      if (window.innerHeight <= 520) layoutLandscapeLastDiscard(ld);
+      return;
+    }
+    var fr = field.getBoundingClientRect(), br = $('center-badge').getBoundingClientRect();
+    var own = $('pool-bottom').querySelector('.tile');
+    var end = own ? own.getBoundingClientRect().top - 3 : fr.bottom - 2;
+    // 徽章下面放不下就先縮小，再不夠才往上疊到徽章（徽章不是棄牌）
+    var w = Math.max(32, Math.min(44, Math.floor((end - br.bottom - 20) * 44 / 60)));
+    ld.style.setProperty('--ld-w', w + 'px');
+    ld.style.setProperty('right', 'auto');
+    ld.style.setProperty('bottom', 'auto');
+    var box = ld.getBoundingClientRect();
+    ld.style.setProperty('left', Math.round(br.left + br.width / 2 - box.width / 2 - fr.left) + 'px');
+    ld.style.setProperty('top', Math.round(Math.min(br.bottom + 3, end - box.height) - fr.top) + 'px');
+  }
+  /* 橫向手機的提示字：左下或右下有空位就浮著，棄牌不用縮；會碰到牌就照舊佔一行。 */
+  function layoutStatusFloat() {
+    $('field').style.removeProperty('padding-bottom');
+    placeStatusFloat();
+    if (window.innerWidth <= window.innerHeight || window.innerHeight > 520) return;
+    // 牌桌下緣的按鈕還是會碰到棄牌：棄牌往上讓、稍微縮小
+    layoutDiscardPools();
+    var field = $('field'), fb = field.getBoundingClientRect().bottom, need = 0;
+    var tiles = Array.prototype.map.call(field.querySelectorAll('.pool .tile'), function (t) { return t.getBoundingClientRect(); });
+    Array.prototype.forEach.call($('action-bar').querySelectorAll('button'), function (b) {
+      var r = b.getBoundingClientRect();
+      if (tiles.some(function (t) { return rectsHit(r, t, 1); })) need = Math.max(need, fb - r.top + 4);
+    });
+    if (need > 0) field.style.setProperty('padding-bottom', Math.min(60, Math.ceil(need)) + 'px');
+  }
+  function placeStatusFloat() {
+    var st = $('status-line');
+    st.classList.remove('status-float', 'status-float-right');
+    if (window.innerWidth <= window.innerHeight || window.innerHeight > 520 ||
+        state.spectator || st.getBoundingClientRect().height < 3) return;
+    var clear = function () {
+      layoutDiscardPools();
+      var hits = function (box, sel) {
+        var a = box.getBoundingClientRect();
+        return Array.prototype.some.call(document.querySelectorAll(sel), function (el) {
+          var b = el.getBoundingClientRect();
+          return b.width > 1 && a.left < b.right + 2 && a.right > b.left - 2 && a.top < b.bottom + 2 && a.bottom > b.top - 2;
+        });
+      };
+      // 棄牌放大後也不能伸到牌桌下緣的按鈕底下
+      if (Array.prototype.some.call($('action-bar').querySelectorAll('button'), function (btn) {
+        return hits(btn, '#field .pool .tile');
+      })) return false;
+      return !hits(st,
+        '#field .pool .tile, #center-badge, #last-discard, #table .side-opp .tile, #table .side-opp .tile-back, ' +
+        '#table .side-opp .nameplate, #table .side-opp .avatar, #action-bar button');
+    };
+    st.classList.add('status-float');
+    if (clear()) return;
+    st.classList.add('status-float-right');
+    if (clear()) return;
+    st.classList.remove('status-float', 'status-float-right');
+  }
   function layoutTable() {
-    layoutDiscardPools(); layoutSideMelds(); layoutOwnMelds(); layoutSpectatorBar();
+    layoutStatusFloat(); layoutVoiceBar(); layoutDiscardPools(); layoutSideMelds(); layoutOwnMelds();
+    layoutSpectatorBar(); layoutFloatActions(); layoutLastDiscard();
   }
   function render() {
     var v = state.view;
@@ -3750,6 +4013,7 @@
     if (!huShowing && (v.phase === 'over' || v.phase === 'matchOver') && v.settlement) showSettlement(v);
     else { $('settle-overlay').classList.add('hidden'); $('reveal-overlay').classList.add('hidden'); }
     updateVoiceUI();
+    layoutStatusFloat();
     // 版面定版後再量一次棄牌池（狀態列/操作列/語音列高度定下來後
     // 中央可用高寬才準），避免大牌面跟上下家棄牌重疊。
     layoutDiscardPools({
@@ -3761,6 +4025,8 @@
     layoutSideMelds();
     layoutOwnMelds();
     layoutSpectatorBar();
+    layoutFloatActions();
+    layoutLastDiscard();
     if (window.requestAnimationFrame && !state.poolLayoutQueued) {
       state.poolLayoutQueued = true;
       window.requestAnimationFrame(function () {
@@ -3812,7 +4078,11 @@
     var ownMelds = $('own-melds');
     if (ownMelds) ownMelds.style.marginLeft = '';
     if (window.innerWidth <= window.innerHeight || window.innerHeight > 520) {
-      game.dataset.actionPlacement = 'flow';
+      // 直向手機：打出／取消、吃碰槓胡浮在自己頭像名牌上，牌桌不被往上擠
+      var floating = window.innerWidth <= 700 && window.innerWidth <= window.innerHeight &&
+        !bar.querySelector('.rail-hint') && !!bar.querySelector('.act-btn');
+      game.dataset.actionPlacement = floating ? 'float' : 'flow';
+      layoutFloatActions();
       return;
     }
     if (!buttons.length && !hint) {
@@ -3845,7 +4115,14 @@
       if (state.selectedTileIdx === hand.children.length - 1) handRight += 30;
     }
     var availRight = gameRect.right - 8 - handRight - 12;
-    if (count >= 6 && availRight >= 210 && availRight < needW) {
+    var minFactor = count >= 6 ? 0.6 : 0.8; // 多顆時寧可縮小排一排，也不要兩排蓋到牌
+    bar.style.removeProperty('--act-font'); bar.style.removeProperty('--discard-font');
+    var setFonts = function (actW, discardW) {
+      if (count < 6) return;
+      bar.style.setProperty('--act-font', Math.max(12, Math.min(20, (actW - 9) / 2)).toFixed(1) + 'px');
+      bar.style.setProperty('--discard-font', Math.max(12, Math.min(22, (discardW - 10) / 4)).toFixed(1) + 'px');
+    };
+    if (count >= 6 && availRight >= 210 && availRight < needW * minFactor) {
       // 6～8 顆一排塞不進手牌右空位：兩排四欄排在手牌右邊，
       // 不蓋門前牌/選中牌/手牌（底部一排會蓋住自己那排）。
       game.dataset.actionPlacement = 'right2';
@@ -3855,14 +4132,7 @@
       bar.style.setProperty('--act-w', colW + 'px');
       bar.style.setProperty('--discard-w', colW + 'px');
       bar.style.setProperty('--cancel-w', colW + 'px');
-    } else if (count >= 6 && availRight < 210) {
-      // 手牌滿、右邊沒空位又多顆：兩排浮在牌桌下緣上方，
-      // 不蓋自己門前牌/聽牌提示/手牌。
-      game.dataset.actionPlacement = 'bottom2';
-      bar.style.setProperty('--act-w', '128px');
-      bar.style.setProperty('--discard-w', '128px');
-      bar.style.setProperty('--cancel-w', '128px');
-    } else if (count && availRight >= Math.max(200, needW * 0.8)) {
+    } else if (count && availRight >= Math.max(200, needW * minFactor)) {
       game.dataset.actionPlacement = 'right';
       bar.style.setProperty('--action-left',
         Math.round(handRight + 12 - gameRect.left) + 'px');
@@ -3877,15 +4147,20 @@
       bar.style.setProperty('--act-w', actW + 'px');
       bar.style.setProperty('--discard-w', Math.round(150 * factor) + 'px');
       bar.style.setProperty('--cancel-w', Math.round(110 * factor) + 'px');
+      setFonts(actW, 150 * factor);
     } else {
       game.dataset.actionPlacement = 'bottom';
       // 按鈕在牌桌下緣右邊：自己那排右邊預留同寬，門前牌靠右排在
       // 預留區左邊，聽牌提示在自己範圍內縮小，兩者都不被按鈕蓋住。
+      // 6 顆以上也排一排，依畫面寬縮小，左邊留給自己的頭像名牌
+      var gaps = Math.max(0, count - 1) * gap;
+      var fit = count >= 6 ? Math.min(1, (gameRect.width - 266 - gaps) / Math.max(1, needW - gaps)) : 1;
       game.style.setProperty('--action-reserve',
-        Math.round(needW + 16) + 'px');
-      bar.style.setProperty('--act-w', baseW + 'px');
-      bar.style.setProperty('--discard-w', '150px');
-      bar.style.setProperty('--cancel-w', '110px');
+        Math.round((needW - gaps) * fit + gaps + 16) + 'px');
+      bar.style.setProperty('--act-w', Math.floor(baseW * fit) + 'px');
+      bar.style.setProperty('--discard-w', Math.floor(150 * fit) + 'px');
+      bar.style.setProperty('--cancel-w', Math.floor(110 * fit) + 'px');
+      setFonts(baseW * fit, 150 * fit);
     }
   }
   // 暗槓／加槓按「取消」只對這一手有效：手牌或門前牌一變（下一輪摸牌）就會再問
@@ -4057,6 +4332,7 @@
             sendAction({ kind: 'chi', chiTiles: options[Number(el.getAttribute('data-i'))] });
           });
         });
+        layoutFloatActions();
       }
     }
     else if (act === 'pong' || act === 'kong' || act === 'hu' || act === 'pass')
@@ -6890,7 +7166,7 @@
     return { connected: connected, connecting: connecting };
   }
   function updateVoiceUI() {
-    var v = state.voice;
+    var v = state.voice, voiceChanged = false;
     var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2')].filter(Boolean);
     if (!bars.length) return;
     var inHall = state.screen === 'hall' && state.hallJoined && !state.mode;
@@ -6903,7 +7179,7 @@
     var sig = [state.mode, state.big2Active, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
       v.audioBlocked, v.barExpanded, peerSig].join('|');
     if (sig !== v.uiSig) {
-      v.uiSig = sig;
+      v.uiSig = sig; voiceChanged = true;
       var html = '';
       if (inRoom) {
         var status;
@@ -6958,8 +7234,19 @@
           '" aria-label="語音狀態，點一下展開或收起語音按鈕">' +
           esc(voiceOverviewText()) + '</button>' +
           '<span class="voice-actions">' + buttonsHtml + '</span>';
+        // 麻將：平常一顆狀態小牌；按住說話模式旁邊多留一顆說話按鈕，不用展開就能講
+        var chip = voiceChip(), pttOn = v.on && v.mode === 'ptt';
+        var mjHtml = '<button type="button" class="voice-overview voice-toggle voice-chip-' + chip.cat + '" ' +
+          'data-voice-act="toggle" aria-expanded="' + (v.barExpanded ? 'true' : 'false') +
+          '" aria-label="' + esc(chip.full) + '，點一下打開語音按鈕">' +
+          '<span class="chip-full">' + esc(chip.full) + '</span><span class="chip-short">' + esc(chip.short) + '</span></button>' +
+          (pttOn ? '<button type="button" class="voice-btn voice-ptt' + (v.pttHeld ? ' voice-ptt-held' : '') +
+            '" data-voice-act="ptt" aria-pressed="' + (v.pttHeld ? 'true' : 'false') + '">' +
+            (v.pttHeld ? '🎙 說話中' : '🎙 按住說話') + '</button>' : '') +
+          '<span class="voice-actions">' + (pttOn ? buttonsHtml.replace(/<button type="button" class="voice-btn voice-ptt.*?<\/button>/, '') : buttonsHtml) + '</span>';
         bars.forEach(function (bar) {
-          bar.innerHTML = (bar.id === 'voice-bar-game' || bar.id === 'voice-bar-big2') ? gameHtml : html;
+          bar.innerHTML = bar.id === 'voice-bar-game' ? mjHtml : bar.id === 'voice-bar-big2' ? gameHtml : html;
+          if (bar.id === 'voice-bar-game') bar.classList.toggle('voice-has-ptt', pttOn);
           if (bar.id === 'voice-bar-game' || bar.id === 'voice-bar-big2') {
             bar.classList.toggle('voice-expanded', !!v.barExpanded);
             bar.classList.toggle('voice-collapsed', !v.barExpanded);
@@ -6977,6 +7264,8 @@
     }
     refreshAvatarVoiceClasses();
     refreshVoiceSeatBadges();
+    // 語音小牌文字長短改變後重排（展開是浮在上層，不影響牌桌）
+    if (voiceChanged && state.view && !$('game').classList.contains('hidden')) layoutTable();
   }
   function refreshAvatarVoiceClasses() {
     Array.prototype.forEach.call(document.querySelectorAll('.avatar-wrap'), function (el) {
@@ -8268,7 +8557,7 @@
       var t = e.target;
       if (!t.closest) return;
       if (t.closest('#hand') || t.closest('#action-bar') || t.closest('#chi-options') ||
-          t.closest('#btn-float-chat') || t.closest('.voice-bar') || t.closest('#topbar') ||
+          t.closest('#btn-float-chat') || t.closest('#float-ptt') || t.closest('.voice-bar') || t.closest('#topbar') ||
           t.closest('#btn-game-menu') || t.closest('#game-menu') ||
           t.closest('#spectator-bar')) return;
       // 觀戰者點玩家頭像 = 切換觀看對象（點名牌/門前牌/棄牌池仍看資訊）
@@ -8321,9 +8610,8 @@
         ensureAudio();
         var act = btn.getAttribute('data-voice-act');
         if (act === 'toggle') {
-          // 收合只在手機橫向生效；直向/電腦維持按鈕全顯示，不改版面。
-          if (id === 'voice-bar-big2' || (window.matchMedia &&
-              window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches)) {
+          if (id === 'voice-bar-game') setVoiceExpanded(!state.voice.barExpanded);
+          else if (id === 'voice-bar-big2') {
             state.voice.barExpanded = !state.voice.barExpanded;
             state.voice.uiSig = ''; updateVoiceUI();
           }
@@ -8339,9 +8627,10 @@
           try { localStorage.setItem('catmj-voice-auto', '0'); } catch (e) {}
           stopVoice(true); toast('離開語音了');
         }
-        // 操作後自動收起不擋牌局；切換模式先保持展開，
-        // 讓玩家能接著按住說話或切回來，再點狀態小牌收起。
-        if ((id === 'voice-bar-game' || id === 'voice-bar-big2') && act !== 'mode' && act !== 'ptt') {
+        // 操作後自動收起不擋牌局。麻將切換模式也收起（說話按鈕一直都在）；
+        // 大老二切換模式先保持展開，讓玩家能接著按住說話。
+        if (id === 'voice-bar-game' && act !== 'ptt') setVoiceExpanded(false);
+        if (id === 'voice-bar-big2' && act !== 'mode' && act !== 'ptt') {
           state.voice.barExpanded = false;
           state.voice.uiSig = ''; updateVoiceUI();
         }
@@ -8359,6 +8648,11 @@
       $(id).addEventListener('contextmenu', function (e) {
         if (e.target.closest && e.target.closest('[data-voice-act="ptt"]')) e.preventDefault();
       });
+    });
+    document.addEventListener('pointerdown', function (e) {
+      if (!state.voice.barExpanded || state.big2Active) return;
+      if (e.target.closest && e.target.closest('#voice-bar-game')) return;
+      setVoiceExpanded(false);
     });
     ['pointerup', 'pointercancel'].forEach(function (evt) {
       document.addEventListener(evt, function () {
