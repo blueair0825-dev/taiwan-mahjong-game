@@ -14,20 +14,19 @@
      兩個高度來回切換、每格畫面都重排 → 瘋狂閃爍（真機錄影確認）。
      對策：合併到下一格才量、忽略 1px 抖動、偵測到 A→B→A→B 來回跳就
      鎖定較高的那個，直到下次轉向（或高度大變，例如鍵盤）才解鎖。 */
-  var appH = { cur: 0, lock: 0, orient: '', hist: [], raf: 0 };
-  /* iPhone 會短暫回報比螢幕還高的高度，被上面的防閃爍鎖住後，整個畫面會變成可以上下滑、
-     手牌掉到螢幕外（-82）。手機上高度一律不超過螢幕實際高度。 */
+  var appH = { cur: 0, lock: 0, orient: '', hist: [], raf: 0, baseScale: 0 };
+  /* iPhone 把網頁放大（例如 115%）時，visualViewport 換算出來會比網頁可用高度還高，
+     整個畫面變成可以上下滑、手牌掉到螢幕外（-79 起，-83 修正）。
+     body 固定貼齊螢幕（style.css 最後面），它的高度就是真正可用的高度，一律不超過它。 */
   function viewportHeightLimit() {
-    var sc = window.screen;
-    if (!navigator.maxTouchPoints || !sc || !(sc.width > 0 && sc.height > 0)) return Infinity;
-    // iPhone 轉橫後 screen 寬高不會對調，要自己依方向取
-    return window.innerWidth > window.innerHeight
-      ? Math.min(sc.width, sc.height) : Math.max(sc.width, sc.height);
+    return (document.body && document.body.clientHeight) || window.innerHeight || Infinity;
   }
   function applyAppViewportHeight() {
     appH.raf = 0;
     var vv = window.visualViewport;
-    var h = Math.round(vv ? vv.height * (vv.scale || 1) : window.innerHeight);
+    // 一開始的 scale 是手機設定的網頁縮放（不能乘進高度），之後變動的才是手指縮放
+    if (vv && !appH.baseScale) appH.baseScale = vv.scale || 1;
+    var h = Math.round(vv ? vv.height * (vv.scale || 1) / appH.baseScale : window.innerHeight);
     if (!(h > 0)) return;
     h = Math.min(h, viewportHeightLimit());
     var orient = window.innerWidth > window.innerHeight ? 'L' : 'P';

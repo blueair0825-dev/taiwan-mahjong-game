@@ -760,29 +760,49 @@ test('檔案清單：網頁用到的程式與樣式都在、離線清單有列�
   assert(n >= 8, '網頁引用檔案數不對');
 });
 
-/* 畫面高度：取 app.js 裡那一段，在假手機上執行 */
-function phoneHeight(w, h, screenW, screenH, touch) {
+/* 畫面高度：取 app.js 裡那一段，在假手機上執行。
+   h 是網頁真正可用的高度；zoom 是手機設定的網頁縮放（1.15＝115%） */
+function phoneHeight(w, h, zoom) {
   var src = read('app.js').replace(/\r\n/g, '\n');
   var from = src.indexOf('  var appH = {'), to = src.indexOf('  function syncAppViewportHeight()');
   assert(from > 0 && to > from, '找不到畫面高度程式');
-  var out = '', win = { innerWidth: w, innerHeight: h, visualViewport: { height: h, scale: 1 },
-    screen: { width: screenW, height: screenH } };
-  var ctx = { window: win, navigator: { maxTouchPoints: touch ? 5 : 0 },
-    document: { documentElement: { style: { setProperty: function (k, v) { out = v; } } } } };
+  var out = '', win = { innerWidth: w, innerHeight: h, visualViewport: { height: h, scale: zoom },
+    screen: { width: 430, height: 932 } };
+  var ctx = { window: win, navigator: { maxTouchPoints: 5 },
+    document: { body: { clientHeight: h },
+      documentElement: { style: { setProperty: function (k, v) { out = v; } } } } };
   vm.runInNewContext(src.slice(from, to) + '\nthis.run = applyAppViewportHeight;', ctx);
   return function (list) {
-    list.forEach(function (x) { win.visualViewport.height = x; ctx.run(); });
+    list.forEach(function (x) {
+      win.visualViewport.height = x[0] || x; win.visualViewport.scale = x[1] || zoom; ctx.run();
+    });
     return out;
   };
 }
 
-test('畫面高度：iPhone 回報過高也不超過螢幕，畫面不會變成可以滑', function () {
-  eq(phoneHeight(430, 932, 430, 932, true)([932, 1074, 932, 1074, 932, 932]), '932px', '直向');
-  eq(phoneHeight(932, 430, 430, 932, true)([430, 572, 430, 572, 430]), '430px', '橫向');
-  eq(phoneHeight(430, 932, 430, 932, true)([932, 600, 932]), '932px', '鍵盤收起要恢復');
-  eq(phoneHeight(430, 932, 430, 932, true)([932, 600]), '600px', '鍵盤打開要縮');
-  eq(phoneHeight(430, 932, 430, 932, true)([873, 932, 873, 932, 873, 873]), '932px', '防閃爍仍有效');
-  eq(phoneHeight(1600, 1200, 1280, 800, false)([1200]), '1200px', '電腦縮小網頁不受影響');
+test('畫面高度：手機把網頁放大或縮小（85%～150%）都剛好滿版，不能滑也不留白', function () {
+  [0.85, 1, 1.15, 1.25, 1.5].forEach(function (z) {
+    var h = Math.round(932 / z), l = Math.round(430 / z);
+    eq(phoneHeight(l, h, z)([h]), h + 'px', '直向 ' + z);
+    eq(phoneHeight(h, l, z)([l]), l + 'px', '橫向 ' + z);
+  });
+});
+
+test('畫面高度：回報過高、鍵盤、手指縮放、來回跳動都正常', function () {
+  eq(phoneHeight(430, 932, 1)([932, 1074, 932, 1074, 932, 932]), '932px', '回報過高');
+  eq(phoneHeight(374, 810, 1.15)([810, 932, 810, 932, 810]), '810px', '放大時回報過高');
+  eq(phoneHeight(374, 810, 1.15)([810, 520]), '520px', '鍵盤打開要縮');
+  eq(phoneHeight(374, 810, 1.15)([810, 520, 810]), '810px', '鍵盤收起要恢復');
+  eq(phoneHeight(430, 932, 1)([932, [466, 2]]), '932px', '手指放大不改版面');
+  eq(phoneHeight(430, 932, 1)([932, 873, 932, 873, 932, 873, 873]), '932px', '防閃爍仍有效');
+});
+
+test('新版提示：不貼在螢幕下面擋手牌，會自己消失', function () {
+  var html = read('index.html'), from = html.indexOf('function showBanner()'), to = html.indexOf('function showPrompt()');
+  assert(from > 0 && to > from, '找不到新版提示');
+  var src = html.slice(from, to);
+  assert(!/bottom:/.test(src), '不能貼在下面');
+  assert(/setTimeout\(function\(\)\{b\.remove\(\);\},4000\)/.test(src), '4 秒後要消失');
 });
 
 /* ============================================================
