@@ -1125,6 +1125,32 @@
     this.event('start', seat, null, '胡牌測試：大三元聽牌，兩輪內自摸');
     return this;
   };
+  /* 聽牌測試局：自己做莊先出牌，打掉南風就聽一、四、六、七條四個洞。
+     只安排起手牌，之後照一般規則進行（testMode 關閉，不會強制換牌或自摸）。 */
+  Game.prototype.startTingTestHand = function (seat) {
+    this.startHuTestHand(seat); // 借用開局欄位重設
+    seat = this.testSeat;
+    this.testMode = false;
+    var pool = [], rng = this.rng;
+    for (var t = 0; t < 34; t++) for (var i = 0; i < 4; i++) pool.push(t);
+    var mine = [0, 1, 2, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 22, 22, 23, 28];
+    mine.forEach(function (tile) { pool.splice(pool.indexOf(tile), 1); });
+    function shuffle(a) {
+      for (var j = a.length - 1; j > 0; j--) {
+        var k = Math.floor(rng() * (j + 1)), tmp = a[j]; a[j] = a[k]; a[k] = tmp;
+      }
+      return a;
+    }
+    shuffle(pool);
+    this.players.forEach(function (p, s) {
+      p.melds = []; p.flowers = []; p.discards = [];
+      p.hand = sortTiles(s === seat ? mine : pool.splice(0, 16)); // 花牌都留在牌牆，開局不用補花
+    });
+    for (var f = 34; f < 42; f++) pool.push(f);
+    this.wall = shuffle(pool);
+    this.event('start', seat, null, '聽牌測試：打南風聽四個洞');
+    return this;
+  };
   // 測試局摸牌安排：把想要的牌移到牌牆頂（陣列尾端，pop 會拿到）
   Game.prototype.arrangeTestDraw = function (seat) {
     if (!this.testMode || !this.wall.length) return;

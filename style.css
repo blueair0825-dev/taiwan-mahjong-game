@@ -5015,3 +5015,31 @@ html,body{height:var(--app-h)}
 html{height:100%;overflow:hidden;overscroll-behavior:none}
 body{position:fixed;top:0;right:0;bottom:0;left:0;height:auto;overflow:hidden;overscroll-behavior:none}
 #app{width:100%;height:min(100%,var(--app-h,100%))}
+
+/* 選牌後「打X聽幾洞」放大（-84）：牌和剩幾張要一眼看清；聽 4 種以上，字一排、牌一排 */
+.ting-wait{white-space:nowrap}
+#status-line .ting-detail{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px 8px;line-height:1.1}
+#status-line .ting-detail .ting-wait{display:inline-flex;align-items:center;gap:3px}
+#status-line .ting-detail .ting-left{font-size:1.15em;margin:0}
+#status-line .ting-detail .tile.ting-mini{width:28px!important;height:38px!important}
+@media (orientation:portrait){
+  #status-line .ting-detail.ting-many>span:first-child{flex:0 0 100%}
+  #status-line .ting-detail.ting-more{gap:3px 5px}
+  #status-line .ting-detail.ting-more .ting-left{font-size:.95em}
+  #status-line .ting-detail.ting-more .tile.ting-mini{width:21px!important;height:29px!important}
+}
+@media (orientation:portrait) and (max-width:350px){
+  #status-line .ting-detail.ting-many{gap:3px 5px}
+  #status-line .ting-detail.ting-many .ting-left{font-size:.95em}
+  #status-line .ting-detail.ting-many .tile.ting-mini{width:21px!important;height:29px!important}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #status-line .ting-detail{gap:2px 7px}
+  #status-line .ting-detail .tile.ting-mini{width:22px!important;height:30px!important}
+  #status-line .ting-detail.ting-many{gap:1px 4px}
+  #status-line .ting-detail.ting-many .ting-left{font-size:.82em}
+  #status-line .ting-detail.ting-many .tile.ting-mini{width:16px!important;height:22px!important}
+}
+@media (orientation:landscape) and (max-width:700px){
+  #status-line .ting-detail.ting-many{max-width:232px;gap:0 2px}
+}

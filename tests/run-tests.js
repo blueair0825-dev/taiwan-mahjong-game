@@ -760,6 +760,26 @@ test('檔案清單：網頁用到的程式與樣式都在、離線清單有列�
   assert(n >= 8, '網頁引用檔案數不對');
 });
 
+test('聽牌測試局：打南風剛好聽四個洞，144 張不多不少，能一路打完', function () {
+  var MJ = require('../engine.js');
+  for (var n = 0; n < 40; n++) {
+    var g = new MJ.Game({ players: [0, 1, 2, 3].map(function (i) { return { name: 'P' + i, isAI: true }; }),
+      roundsTotal: 1, startDealer: 0 });
+    g.startTingTestHand(0);
+    var all = g.wall.slice();
+    g.players.forEach(function (p) { all = all.concat(p.hand); });
+    var c = {}; all.forEach(function (t) { c[t] = (c[t] || 0) + 1; });
+    eq(all.length, 144);
+    for (var t = 0; t < 42; t++) eq(c[t], t < 34 ? 4 : 1, '牌 ' + t);
+    eq(g.players.map(function (p) { return p.hand.length; }), [17, 16, 16, 16]);
+    var h = g.players[0].hand.slice(); h.splice(h.indexOf(28), 1);
+    eq(MJ.waitingTiles(h, 0), [18, 21, 23, 24]);
+    g.discard(0, 28);
+    for (var k = 0; k < 2000 && g.phase !== 'over' && g.phase !== 'matchOver'; k++) MJ.stepAI(g);
+    assert(g.phase === 'over' || g.phase === 'matchOver', '沒打完：' + g.phase);
+  }
+});
+
 /* 畫面高度：取 app.js 裡那一段，在假手機上執行。
    h 是網頁真正可用的高度；zoom 是手機設定的網頁縮放（1.15＝115%） */
 function phoneHeight(w, h, zoom) {

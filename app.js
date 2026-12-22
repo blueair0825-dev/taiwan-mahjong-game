@@ -2484,7 +2484,8 @@
   function tingWaitsHTML(waits) {
     var shown = waits.slice(0, 5);
     return shown.map(function (w) {
-      return tileHTML(w.tile, 'sz-wait ting-mini') + '<span class="ting-left">剩' + w.remaining + '</span>';
+      return '<span class="ting-wait">' + tileHTML(w.tile, 'sz-wait ting-mini') +
+        '<span class="ting-left">剩' + w.remaining + '</span></span>';
     }).join('') + (waits.length > shown.length ? '<span class="ting-left">…</span>' : '');
   }
   function tingClaimLines(info) {
@@ -3251,8 +3252,10 @@
           var selTile = state.renderedHand[state.selectedTileIdx];
           var ting = (tingDiscardInfo(v) || {})[selTile];
           // 選的牌打出去會聽：狀態列直接寫聽幾洞、聽哪幾張、各剩幾張
-          if (ting) return '<span class="ting-detail">打 <span class="hl">' + MJ.tileName(selTile) +
-            '</span> 聽 ' + ting.waits.length + ' 洞：' + tingWaitsHTML(ting.waits) + '</span>';
+          if (ting) return '<span class="ting-detail' + (ting.waits.length > 3 ? ' ting-many' : '') +
+            (ting.waits.length > 4 ? ' ting-more' : '') +
+            '"><span>打 <span class="hl">' + MJ.tileName(selTile) +
+            '</span> 聽 ' + ting.waits.length + ' 洞：</span>' + tingWaitsHTML(ting.waits) + '</span>';
           return '選好 <span class="hl">' + MJ.tileName(selTile) +
             '</span>，按 <span class="status-discard-box">打出這張</span>';
         })()
@@ -3719,7 +3722,7 @@
     var revealBtn = s.reveal
       ? '<button class="btn btn-blue btn-reveal-hands" id="btn-reveal-hands">👀 看四家的牌</button>' : '';
     if (state.huTest) {
-      html += '<p class="waiting-note">這是胡牌測試局，不計入戰績喔。</p>' +
+      html += '<p class="waiting-note">這是測試局，不計入戰績喔。</p>' +
               '<div class="settle-actions">' + revealBtn +
               '<button class="btn btn-pink" id="btn-hutest-again">再測一次</button>' +
               '<button class="btn btn-cream" id="btn-settle-home">回首頁</button></div>';
@@ -3753,7 +3756,7 @@
     var rb = $('btn-rematch');
     if (rb) rb.addEventListener('click', function () { ensureAudio(); hostRematch(); });
     var tb = $('btn-hutest-again');
-    if (tb) tb.addEventListener('click', function () { ensureAudio(); startHuTest(); });
+    if (tb) tb.addEventListener('click', function () { ensureAudio(); startHuTest(state.huTestKind); });
     var snb = $('btn-spectest-next');
     if (snb) snb.addEventListener('click', function () { ensureAudio(); hostNextHand(); });
     var sab = $('btn-spectest-again');
@@ -4504,7 +4507,8 @@
   /* 胡牌測試：自己＋3 AI，自己做莊、門前中發白大三元聽東風，
      先打九條，第一輪摸五條瞇牌沒自摸（打掉續聽），第二輪摸東風必自摸。
      不擲骰不打亂座位、不計戰績，結算可再測一次或回首頁。 */
-  function startHuTest() {
+  function startHuTest(kind) { // kind='ting4'：聽牌測試，打南風聽四個洞
+    state.huTestKind = kind || '';
     var money = readMoneySettings('', true);
     if (!money.ok) { toast(money.error); return; }
     state.roomMoney = saveMoneySettings(money);
@@ -4529,12 +4533,12 @@
     state.game = new MJ.Game({
       players: [{ name: name, isAI: false, avatar: state.avatarId }].concat(
         AI_NAMES.map(function (n, i) { return { name: n, isAI: true, avatar: AI_AVATARS[i] }; })),
-      roundsTotal: 1, startDealer: 0, money: state.roomMoney, testMode: true, testSeat: 0
+      roundsTotal: 1, startDealer: 0, money: state.roomMoney, testMode: !kind, testSeat: 0
     });
-    state.game.startHuTestHand(0);
+    if (kind === 'ting4') state.game.startTingTestHand(0); else state.game.startHuTestHand(0);
     $('settle-overlay').classList.add('hidden');
     afterStateChange({ newAnnGate: true });
-    toast('胡牌測試：先打九條聽東風，兩輪內必自摸');
+    toast(kind === 'ting4' ? '聽牌測試：點南風，看聽哪 4 個洞' : '胡牌測試：先打九條聽東風，兩輪內必自摸');
   }
   /* 觀戰測試：不用連線，本機 4 個 AI 對局，自己以觀戰者身分看，
      點頭像或上方按鈕切換看四家，畫面跟該玩家一樣（含手牌、聽牌瞇牌），
@@ -7619,6 +7623,7 @@
     $('btn-single').addEventListener('click', function () { cancelJoinSearch(); openSingleSetup(); });
     $('btn-test-menu').addEventListener('click', function () { cancelJoinSearch(); openTestMenu(); });
     $('btn-test-hu').addEventListener('click', function () { closeTestMenu(); startHuTest(); });
+    $('btn-test-ting4').addEventListener('click', function () { closeTestMenu(); startHuTest('ting4'); });
     $('btn-test-spectator').addEventListener('click', function () { startSpectatorTest(); });
     $('btn-test-layout').addEventListener('click', openLayoutTest);
     $('btn-menu-layout-test').addEventListener('click', function () { window.__closeGameMenu(); openLayoutTest(); });
