@@ -1,0 +1,864 @@
+#!/usr/bin/env node
+/* 歡樂台灣麻將／大老二 — Node 回歸測試
+   用法：node tests/run-tests.js
+   不用安裝任何套件；直接 require 引擎（瀏覽器與 Node 共用同一份程式）。
+   目標：把台數、聽牌、吃碰槓胡優先權、結算、金額、房號、大老二規則固定住，
+   之後改版（例如拆檔、加 PWA）跑一次就知道有沒有壞。 */
+'use strict';
+
+var path = require('path');
+var MJ = require(path.join(__dirname, '..', 'engine.js'));
+var B2 = require(path.join(__dirname, '..', 'big2-engine.js'));
+
+var passed = 0, failed = 0;
+var failures = [];
+var currentSection = '';
+
+function section(name) { currentSection = name; console.log('\n■ ' + name); }
+function fail(msg) { throw new Error(msg); }
+function assert(cond, msg) { if (!cond) fail(msg || '條件不成立'); }
+function eq(actual, expected, msg) {
+  var a = JSON.stringify(actual), e = JSON.stringify(expected);
+  if (a !== e) fail((msg || '值不相等') + '：期望 ' + e + '，實際 ' + a);
+}
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log('  ✓ ' + name);
+  } catch (e) {
+    failed++;
+    failures.push('[' + currentSection + '] ' + name + '：' + (e && e.message || e));
+    console.log('  ✗ ' + name + ' — ' + (e && e.message || e));
+  }
+}
+
+/* 固定種子亂數（mulberry32），測試結果可重現 */
+function seeded(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function newGame(opts) {
+  opts = opts || {};
+  return new MJ.Game({
+    players: opts.players || [{ name: '媽媽' }, { name: '弟弟' }, { name: '妹妹' }, { name: '爸爸' }],
+    roundsTotal: opts.roundsTotal || 1,
+    startDealer: opts.startDealer || 0,
+    rng: seeded(opts.seed || 1),
+    money: opts.money || { base: 50, perTai: 20 },
+    aiLevel: opts.aiLevel
+  });
+}
+var SCORE_BASE = { melds: [], flowers: [], seatWind: 1, prevailingWind: 2, isDealer: false, dealerStreak: 0 };
+function score(opts) {
+  var o = {};
+  Object.keys(SCORE_BASE).forEach(function (k) { o[k] = SCORE_BASE[k]; });
+  Object.keys(opts || {}).forEach(function (k) { o[k] = opts[k]; });
+  return MJ.scoreHand(o);
+}
+function itemMap(result) {
+  var m = {};
+  (result ? result.items : []).forEach(function (it) { m[it.name] = it.tai; });
+  return m;
+}
+
+/* ============================================================
+   麻將引擎：牌、聽牌、台數
+   ============================================================ */
+section('麻將引擎：牌與聽牌');
+
+test('牌牆 144 張：34 種各 4 張＋8 張花', function () {
+  var wall = MJ.buildWall(seeded(7));
+  eq(wall.length, 144, '總張數');
+  var c = {};
+  wall.forEach(function (t) { c[t] = (c[t] || 0) + 1; });
+  for (var t = 0; t < 34; t++) eq(c[t], 4, '第 ' + t + ' 種牌張數');
+  for (var f = 34; f < 42; f++) eq(c[f], 1, '第 ' + f + ' 張花');
+  assert(MJ.isFlower(34) && !MJ.isFlower(33), '花牌判斷');
+});
+
+test('牌名：萬／筒／條／風／中發白／花', function () {
+  eq(MJ.tileName(0), '一萬');
+  eq(MJ.tileName(9), '一筒');
+  eq(MJ.tileName(17), '九筒');
+  eq(MJ.tileName(18), '一條');
+  eq(MJ.tileName(27), '東');
+  eq(MJ.tileName(31), '中');
+  eq(MJ.tileName(33), '白');
+  eq(MJ.tileName(34), '春');
+  eq(MJ.tileName(41), '竹');
+});
+
+test('胡牌判定：台灣 16 張（5 面子＋1 對）', function () {
+  var win17 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, 19];
+  assert(MJ.isWinningHand(win17, 0), '17 張完整手牌算胡');
+  assert(!MJ.isWinningHand(win17.slice(0, 16), 0), '少一張不算胡');
+  // 碰了 1 組（門前 14 張＝4 面子＋對）
+  assert(MJ.isWinningHand([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 19, 19], 1), '碰 1 組後門前 14 張算胡');
+  assert(!MJ.isWinningHand([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 19, 20], 1), '對子不成對不算胡');
+});
+
+test('聽牌：單吊、兩面聽', function () {
+  // 123m 456m 789m 123p 456p＋9p 單吊
+  eq(MJ.waitingTiles([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19], 0), [19]);
+  // 123m 456m 789m 123p 234p＋5p → 聽 2 筒、5 筒
+  eq(MJ.waitingTiles([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 10, 11, 12, 13], 0), [10, 13]);
+  // 已經 4 張的牌不會再等（自己手上有 4 張 19）
+  var waits = MJ.waitingTiles([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19], 0);
+  assert(waits.indexOf(19) === 0 && waits.length === 1, '單吊 9 筒');
+});
+
+test('向聽數：聽牌 0、胡牌 -1、離聽牌越遠越大', function () {
+  var win17 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, 19];
+  eq(MJ.shanten(win17, 0), -1, '胡牌 17 張');
+  eq(MJ.shanten(win17.slice(0, 16), 0), 0, '聽牌 16 張');
+  var far = [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 28, 29, 30, 31, 32, 33];
+  assert(MJ.shanten(far, 0) >= 3, '散牌向聽數較大');
+  var uk = MJ.ukeire(win17.slice(0, 16), 0);
+  eq(uk.kinds, 1, '聽牌進張種類');
+  assert(uk.count >= 1, '聽牌進張張數');
+});
+
+test('瞇牌判定：摸牌前已聽牌、摸進自摸', function () {
+  var tenpai = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19];
+  var hit = MJ.peekDrawInfo(tenpai.concat([19]), 19, 0);
+  assert(hit.tenpai && hit.tsumo, '摸到 9 筒自摸');
+  var miss = MJ.peekDrawInfo(tenpai.concat([5]), 5, 0);
+  assert(miss.tenpai && !miss.tsumo, '摸到 6 萬沒自摸');
+});
+
+/* ============================================================
+   麻將引擎：台數
+   ============================================================ */
+section('麻將引擎：台數');
+
+test('大三元：門清1＋混一色4＋大三元8＋三暗刻2＋單釣1＝16 台', function () {
+  var r = score({ handTiles: [31, 31, 31, 32, 32, 32, 33, 33, 33, 0, 1, 2, 3, 4, 5, 27, 27], winTile: 27 });
+  eq(r.total, 16);
+  eq(itemMap(r)['三暗刻'], 2);
+  var m = itemMap(r);
+  eq(m['大三元'], 8);
+  eq(m['混一色'], 4);
+  eq(m['門清'], 1);
+  eq(m['單釣'], 1);
+});
+
+test('清一色：門清1＋平胡2＋清一色8＝11 台', function () {
+  var r = score({ handTiles: [0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 1, 2, 3, 4, 5, 8, 8], winTile: 8 });
+  eq(r.total, 11);
+  var m = itemMap(r);
+  eq(m['清一色'], 8);
+  eq(m['平胡'], 2);
+  eq(m['門清'], 1);
+});
+
+test('碰碰胡：門清1＋碰碰胡4＋五暗刻8＋單釣1＝14 台', function () {
+  var r = score({ handTiles: [0, 0, 0, 9, 9, 9, 18, 18, 18, 27, 27, 27, 4, 4, 4, 31, 31], winTile: 31 });
+  eq(r.total, 14);
+  eq(itemMap(r)['五暗刻'], 8);
+  var m = itemMap(r);
+  eq(m['碰碰胡'], 4);
+  eq(m['三元刻'], undefined, '中只是對子不算三元刻');
+});
+
+test('門清自摸：門清自摸3＋單釣1＝4 台（不再另加自摸）', function () {
+  var r = score({ handTiles: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, 19], winTile: 19, selfDraw: true });
+  eq(r.total, 4);
+  var m = itemMap(r);
+  eq(m['門清自摸'], 3);
+  eq(m['自摸'], undefined);
+});
+
+test('風刻：東風東（座位風與圈風同為東）合併 2 台', function () {
+  var r = score({ handTiles: [27, 27, 27, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 13], winTile: 13, seatWind: 0, prevailingWind: 0 });
+  eq(r.total, 4);
+  var m = itemMap(r);
+  eq(m['東風東'], 2);
+});
+
+test('花牌：一花1＋花槓2 加上門清1＋單釣1＝5 台', function () {
+  var r = score({ handTiles: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, 19], winTile: 19, flowers: [34, 35, 36, 37], seatWind: 0 });
+  eq(r.total, 5);
+  var m = itemMap(r);
+  eq(m['一花'], 1);
+  eq(m['花槓'], 2);
+});
+
+test('莊家台：沒連莊 1 台、連一 3 台、連二 5 台；莊家連一自摸 7 台', function () {
+  eq(MJ.dealerTaiCount(0), 1);
+  eq(MJ.dealerTaiCount(1), 3);
+  eq(MJ.dealerTaiCount(2), 5);
+  eq(MJ.dealerTaiName(0), '莊家');
+  eq(MJ.dealerTaiName(1), '莊家連一');
+  var r = score({ handTiles: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, 19], winTile: 19, selfDraw: true, isDealer: true, dealerStreak: 1 });
+  eq(r.total, 7);
+  eq(itemMap(r)['莊家連一'], 3);
+});
+
+test('不是胡牌的手牌 scoreHand 回 null', function () {
+  // 123m 456m 789m 123p 456p＋7p 單張：不是 5 面子＋1 對
+  eq(score({ handTiles: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], winTile: 16 }), null);
+});
+
+/* ============================================================
+   麻將引擎：金額、房號、大廳、播報
+   ============================================================ */
+section('麻將引擎：金額、房號、大廳、播報');
+
+test('金額：底 50＋一台 20×4 台＝130；預設值與範圍檢查', function () {
+  eq(MJ.moneyAmount({ base: 50, perTai: 20 }, 4), 130);
+  eq(MJ.moneyAmount({ base: 50, perTai: 20 }, 0), 50);
+  var ok = MJ.normalizeMoneySettings({ base: 0, perTai: 1 });
+  assert(ok.ok && ok.base === 0 && ok.perTai === 1, '底 0、一台 1 可以');
+  assert(!MJ.normalizeMoneySettings({ base: 10001, perTai: 20 }).ok, '底超過 10000 不行');
+  assert(!MJ.normalizeMoneySettings({ base: 50, perTai: 0 }).ok, '一台 0 不行');
+  assert(!MJ.normalizeMoneySettings({ base: 50, perTai: 1001 }).ok, '一台超過 1000 不行');
+  assert(!MJ.normalizeMoneySettings({ base: 10.5, perTai: 20 }).ok, '底要整數');
+  eq(MJ.normalizeMoneySettings(null), { ok: true, base: 50, perTai: 20, startScore: 1000 });
+});
+
+test('房號：4 碼 1000–9999、忽略空白與 dash', function () {
+  eq(MJ.normalizeRoomCode('1234'), '1234');
+  eq(MJ.normalizeRoomCode(' 12-34 '), '1234');
+  eq(MJ.normalizeRoomCode('0123'), null);
+  eq(MJ.normalizeRoomCode('123'), null);
+  eq(MJ.normalizeRoomCode('abcd'), null);
+  var code = MJ.randomRoomCode(seeded(3));
+  assert(/^[1-9]\d{3}$/.test(code), '亂數房號格式');
+});
+
+test('房號紀錄狀態：新鮮、過期、已開局、已滿、老客人重連', function () {
+  var now = 1000000;
+  var rec = { token: 'tok', roomCode: '1234', humans: 2, started: false, ts: now - 1000 };
+  eq(MJ.roomRecordStatus(rec, now), 'ok');
+  eq(MJ.roomRecordStatus({ token: 'tok', roomCode: '1234', humans: 2, started: false, ts: now - 999999 }, now), 'stale');
+  eq(MJ.roomRecordStatus(Object.assign({}, rec, { started: true }), now), 'started');
+  eq(MJ.roomRecordStatus(Object.assign({}, rec, { humans: 4 }), now), 'full');
+  eq(MJ.roomRecordStatus(Object.assign({}, rec, { started: true }), now, 'tok'), 'ok', '自己上次加入的房間可重連');
+  eq(MJ.roomRecordStatus(null, now), 'missing');
+});
+
+test('房號加入判定：已開局/已滿擋新客人，觀戰不受限、只擋觀戰上限', function () {
+  eq(MJ.codeJoinStatus({ started: true }), 'started');
+  eq(MJ.codeJoinStatus({ humans: 4 }), 'full');
+  eq(MJ.codeJoinStatus({ started: true, spectator: true }), 'ok');
+  eq(MJ.codeJoinStatus({ spectator: true, spectators: MJ.MAX_SPECTATORS }), 'spectator-full');
+  eq(MJ.codeJoinStatus({ started: true, alreadySeated: true }), 'ok');
+});
+
+test('大廳房間：廣告過期消失、等待中排前面、加入動作判定', function () {
+  var now = 50000;
+  var rooms = [
+    { roomId: 'a', hostClientId: 'h1', name: '媽媽的房間', humans: 2, status: 'playing', ts: now - 1000 },
+    { roomId: 'b', hostClientId: 'h2', name: '爸爸的房間', humans: 2, status: 'waiting', ts: now - 3000 },
+    { roomId: 'c', hostClientId: 'h3', name: '舊房間', humans: 1, status: 'waiting', ts: now - 99999 }
+  ];
+  var list = MJ.sortHallRooms(rooms, now);
+  eq(list.length, 2, '過期廣告移除');
+  eq(list[0].roomId, 'b', '等待中的房間排前面');
+  eq(MJ.hallRoomJoinAction({ roomId: 'x', hostClientId: 'me', name: 'x' }, 'me'), 'mine');
+  eq(MJ.hallRoomJoinAction({ roomId: 'x', hostClientId: 'h', name: 'x', humans: 2, status: 'waiting' }, 'me'), 'join');
+  eq(MJ.hallRoomJoinAction({ roomId: 'x', hostClientId: 'h', name: 'x', humans: 4, status: 'waiting' }, 'me'), 'spectate');
+  eq(MJ.hallRoomJoinAction({ roomId: 'x', hostClientId: 'h', name: 'x', humans: 2, status: 'playing' }, 'me'), 'takeover');
+  eq(MJ.hallRoomJoinAction(null, 'me'), 'none');
+});
+
+test('排行榜：同名合併、依輸贏排序、場次累加', function () {
+  var lb = MJ.normalizeLeaderboard([
+    { name: '媽媽', net: 100, hu: 2, matches: 1 },
+    { name: '爸爸', net: -100, hu: 0, matches: 1 },
+    { name: '媽媽', net: 50, hu: 1, matches: 1 },
+    { name: '  ', net: 999, hu: 9, matches: 9 }
+  ]);
+  eq(lb.length, 2);
+  eq(lb[0], { name: '媽媽', net: 150, hu: 3, matches: 2 });
+  eq(lb[1], { name: '爸爸', net: -100, hu: 0, matches: 1 });
+  var next = MJ.leaderboardApply(lb, [{ name: '媽媽', net: -50, hu: 0 }, { name: '弟弟', net: 80, hu: 1 }]);
+  eq(next[0], { name: '媽媽', net: 100, hu: 3, matches: 3 });
+  eq(next[1], { name: '弟弟', net: 80, hu: 1, matches: 1 });
+  eq(next[2], { name: '爸爸', net: -100, hu: 0, matches: 1 });
+});
+
+test('播報：只喊牌名 vs 名字＋動作；塞車時縮成一句', function () {
+  var tileStyle = MJ.announceParts('tile', '媽媽', '打', '三萬');
+  eq(tileStyle.length, 1);
+  eq(tileStyle[0].text, '三萬');
+  var nameStyle = MJ.announceParts('name', '媽媽', '打', '三萬');
+  eq(nameStyle.length, 2);
+  eq(nameStyle[0].text, '媽媽');
+  eq(nameStyle[1].text, '打三萬');
+  assert(nameStyle[1].delayBeforeMs > 0, '名字與喊牌中間有停頓');
+  var item = { kind: 'tile', action: '打', parts: nameStyle, queuedAt: 0 };
+  var jam = MJ.announceForPlay(item, [{ kind: 'tile' }], 100);
+  assert(jam.shortened && jam.parts.length === 1 && jam.parts[0].text === '媽媽三萬', '塞車縮短成「媽媽三萬」');
+  var normal = MJ.announceForPlay(item, [], 100);
+  assert(!normal.shortened, '不塞車照原本兩段唸');
+});
+
+test('語音模式與品質：預設平衡 120ms、速度 60ms、音質 null', function () {
+  eq(MJ.normalizeVoiceQuality('speed'), 'speed');
+  eq(MJ.normalizeVoiceQuality('亂填'), 'balance');
+  eq(MJ.voiceBufferMs('speed'), 60);
+  eq(MJ.voiceBufferMs('balance'), 120);
+  eq(MJ.voiceBufferMs('quality'), null);
+  eq(MJ.voiceStatusLabel({ connectionState: 'connected' }), '已連通');
+  eq(MJ.voiceStatusLabel({ connectionState: 'connected', audioBlocked: true }), '已連通，聲音被擋，請點開啟聲音');
+  eq(MJ.voiceStatusLabel({ connectionState: 'failed' }), '重新連線中');
+  eq(MJ.voiceStatusLabel({ gaveUp: true }), '連不上，請檢查網路');
+});
+
+test('手牌排列：四類順序、拖拉、交換', function () {
+  eq(MJ.normalizeHandSortOrder('2,0,1,3'), [2, 0, 1, 3]);
+  eq(MJ.normalizeHandSortOrder('亂填'), [0, 1, 2, 3]);
+  eq(MJ.moveHandSortGroup([0, 1, 2, 3], 0, 2), [1, 2, 0, 3]);
+  eq(MJ.swapHandSortGroup([0, 1, 2, 3], 1, 1), [0, 2, 1, 3]);
+  eq(MJ.swapHandSortGroup([0, 1, 2, 3], 0, -1), [0, 1, 2, 3]);
+  eq(MJ.sortTilesByHandOrder([27, 9, 0, 18], [3, 2, 1, 0]), [27, 18, 9, 0]);
+});
+
+/* ============================================================
+   麻將引擎：Game 對局流程
+   ============================================================ */
+section('麻將引擎：對局流程');
+
+test('發牌：每家 16 張＋莊家 17 張、花牌補完、牌數守恆 144', function () {
+  var g = newGame({ seed: 11 });
+  g.startHand();
+  eq(g.players.map(function (p) { return p.hand.length; }), [17, 16, 16, 16]);
+  g.players.forEach(function (p) {
+    p.hand.forEach(function (t) { assert(!MJ.isFlower(t), '手牌不該有花牌'); });
+  });
+  eq(g.tileConservation(), 144, '牌數守恆');
+  eq(g.wallReserve(), MJ.WALL_RESERVE, '保留 16 張');
+  eq(g.drawableRemaining(), g.wall.length - 16, '可摸張數＝牌牆－16');
+  eq(g.phase, 'discard');
+  eq(g.current, 0);
+});
+
+test('viewFor：看得到自己手牌、別人只有張數、帶出電腦難度、暗槓遮蔽', function () {
+  var g = newGame({ seed: 12, aiLevel: 'hard' });
+  g.startHand();
+  g.players[1].melds.push({ type: 'ankong', tiles: [0, 0, 0, 0], from: 1, claimed: null });
+  var v0 = g.viewFor(0);
+  eq(v0.aiLevel, 'hard');
+  eq(v0.myHand.length, g.players[0].hand.length);
+  eq(v0.players[1].handCount, g.players[1].hand.length);
+  assert(v0.players[1].hand === undefined, '別人的手牌不傳');
+  eq(v0.players[1].melds[0].tiles, [null, null, null, null], '別人暗槓牌面遮蔽');
+  eq(v0.players[1].melds[0].hidden, true);
+  eq(g.viewFor(1).players[1].melds[0].tiles, [0, 0, 0, 0], '自己看得到自己的暗槓');
+});
+
+test('吃碰槓胡優先權：碰在等胡時不先結案，胡一按就胡', function () {
+  var g = newGame({ seed: 2 });
+  g.players[0].hand = [9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 16];
+  g.players[1].hand = [9, 9, 10, 11, 13, 13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 18];
+  g.players[2].hand = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 15];
+  g.players[3].hand = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 18, 18, 18];
+  g.wall = new Array(60).fill(0).map(function (_, i) { return i % 34; });
+  g.phase = 'discard'; g.current = 0;
+  assert(g.discard(0, 9), '打 1 筒');
+  eq(g.phase, 'claim');
+  assert(g.claimOptions[1].pong && g.claimOptions[1].chi, '下家可以碰也可以吃');
+  assert(g.claimOptions[2].hu, '對家可以胡');
+  assert(g.respondClaim(1, { kind: 'pong' }), '下家先按碰');
+  eq(g.phase, 'claim', '還有人在等胡，不能先結案');
+  eq(g.players[1].melds.length, 0, '碰還沒成立');
+  assert(g.respondClaim(2, { kind: 'hu' }), '對家按胡');
+  eq(g.phase, 'over');
+  eq(g.settlement.type, 'win');
+  eq(g.settlement.winner, 2);
+  eq(g.settlement.discarder, 0);
+  eq(g.settlement.totalTai, 4, '莊家1＋門清1＋平胡2');
+  eq(g.settlement.amount, 130, '底 50＋一台 20×4');
+  eq(g.settlement.payments, [-130, 0, 130, 0]);
+  eq(g.players.map(function (p) { return p.score; }), [870, 1000, 1130, 1000]);
+  assert(g.settlement.payments.reduce(function (a, b) { return a + b; }, 0) === 0, '結算金額加總為 0');
+});
+
+test('吃碰槓胡優先權：碰贏吃（吃先按也要等碰）', function () {
+  var g = newGame({ seed: 3 });
+  g.players[0].hand = [9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 16];
+  g.players[1].hand = [10, 11, 13, 13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 18, 18, 18]; // 只能吃
+  g.players[2].hand = [9, 9, 13, 13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 19, 19, 19]; // 可以碰
+  g.players[3].hand = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 18, 18, 18];
+  g.wall = new Array(60).fill(0).map(function (_, i) { return i % 34; });
+  g.phase = 'discard'; g.current = 0;
+  assert(g.discard(0, 9), '打 1 筒');
+  assert(g.claimOptions[1].chi && g.claimOptions[2].pong, '下家可吃、對家可碰');
+  assert(g.respondClaim(1, { kind: 'chi', chiTiles: [10, 11] }), '下家先按吃');
+  eq(g.phase, 'claim', '等對家決定碰不碰');
+  eq(g.players[1].melds.length, 0, '吃還沒成立');
+  assert(g.respondClaim(2, { kind: 'pong' }), '對家按碰');
+  eq(g.players[2].melds.length, 1);
+  eq(g.players[2].melds[0].type, 'pong');
+  eq(g.players[1].melds.length, 0, '吃被碰蓋掉');
+  eq(g.current, 2);
+  eq(g.phase, 'discard');
+});
+
+test('槓：手上有三張可槓，槓完補一張牌', function () {
+  var g = newGame({ seed: 4 });
+  g.players[0].hand = [9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 16];
+  g.players[1].hand = [9, 9, 9, 13, 13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 18, 18];
+  g.players[2].hand = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 18, 18];
+  g.players[3].hand = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 19, 19];
+  g.wall = new Array(60).fill(0).map(function (_, i) { return i % 34; });
+  g.phase = 'discard'; g.current = 0;
+  assert(g.discard(0, 9), '打 1 筒');
+  assert(g.claimOptions[1].kong && g.claimOptions[1].pong, '下家可槓可碰');
+  var handBefore = g.players[1].hand.length;
+  assert(g.respondClaim(1, { kind: 'kong' }), '按槓');
+  eq(g.players[1].melds.length, 1);
+  eq(g.players[1].melds[0].type, 'kong');
+  eq(g.players[1].melds[0].tiles.length, 4);
+  eq(g.players[1].hand.length, handBefore - 3 + 1, '槓掉三張再補一張');
+  eq(g.current, 1);
+  eq(g.phase, 'discard');
+});
+
+test('流局：結算 type draw、沒有輸贏、phase over', function () {
+  var g = newGame({ seed: 5 });
+  g.startHand();
+  g.finishDraw();
+  eq(g.settlement.type, 'draw');
+  eq(g.settlement.payments, [0, 0, 0, 0]);
+  eq(g.phase, 'over');
+  eq(g.players.map(function (p) { return p.score; }), [1000, 1000, 1000, 1000]);
+});
+
+test('換局：莊家胡連莊＋1、閒家胡換莊、繞回起始莊打完一圈 matchOver', function () {
+  var g = newGame({ seed: 6, roundsTotal: 1 });
+  g.startHand();
+  g.settlement = { type: 'win', winner: g.dealer };
+  eq(g.nextHand(), 'next');
+  eq(g.dealer, 0, '莊家胡繼續做莊');
+  eq(g.dealerStreak, 1, '連莊數 +1');
+  g.settlement = { type: 'win', winner: (g.dealer + 1) % 4 };
+  eq(g.nextHand(), 'next');
+  eq(g.dealer, 1, '閒家胡換下一家做莊');
+  eq(g.dealerStreak, 0, '連莊數歸零');
+  g.dealer = 3;
+  g.settlement = { type: 'win', winner: 0 };
+  eq(g.nextHand(), 'matchOver', '繞回起始莊且圈數打滿');
+  eq(g.phase, 'matchOver');
+  eq(g.prevailingWind, 1);
+});
+
+test('整手打完：三家 AI 自動打牌到結束（0 卡住）', function () {
+  ['easy', 'normal', 'hard'].forEach(function (level) {
+    var g = newGame({ seed: 21, aiLevel: level, roundsTotal: 4 });
+    g.startHand();
+    var guard = 0;
+    while (g.phase !== 'over' && guard++ < 3000) {
+      if (g.phase === 'discard') {
+        var s = g.current;
+        var tile = MJ.aiChooseDiscard(g, s, level);
+        assert(g.players[s].hand.indexOf(tile) >= 0, level + '：AI 打出的牌要在手上');
+        assert(g.discard(s, tile), '打牌成功');
+      } else if (g.phase === 'claim' || g.phase === 'robkong') {
+        var seats = Object.keys(g.claimOptions).map(Number).filter(function (x) { return !g.claimResponses[x]; });
+        if (!seats.length) break;
+        seats.forEach(function (x) {
+          var act = MJ.aiClaimResponse(g, x, level);
+          g.respondClaim(x, act && act.kind ? act : { kind: 'pass' });
+        });
+      } else break;
+    }
+    eq(g.phase, 'over', level + ' 難度要打完');
+    assert(guard < 3000, level + ' 不可卡住');
+    eq(g.tileConservation(), 144, level + ' 牌數守恆');
+    assert(g.settlement && (g.settlement.type === 'win' || g.settlement.type === 'draw'), '要有結算');
+  });
+});
+
+/* ============================================================
+   麻將引擎：電腦難度
+   ============================================================ */
+section('麻將引擎：電腦難度');
+
+test('難度名稱與正規化：預設普通、亂填也回普通', function () {
+  eq(MJ.normalizeAiLevel('easy'), 'easy');
+  eq(MJ.normalizeAiLevel('hard'), 'hard');
+  eq(MJ.normalizeAiLevel('普通'), 'normal');
+  eq(MJ.normalizeAiLevel(undefined), 'normal');
+  eq(MJ.aiLevelLabel('easy'), '簡單');
+  eq(MJ.aiLevelLabel('normal'), '普通');
+  eq(MJ.aiLevelLabel('hard'), '厲害');
+  eq(MJ.aiLevelLabel('亂填'), '普通');
+  var g = newGame({ aiLevel: '亂填' });
+  eq(g.aiLevel, 'normal');
+});
+
+test('AI 決策：三種難度都出合法牌、合法回應', function () {
+  ['easy', 'normal', 'hard'].forEach(function (level) {
+    var g = newGame({ seed: 31, aiLevel: level });
+    g.startHand();
+    var seat = g.current;
+    var tile = MJ.aiChooseDiscard(g, seat, level);
+    assert(g.players[seat].hand.indexOf(tile) >= 0, level + '：打出的牌在手上');
+    var act = MJ.aiClaimResponse(g, seat, level);
+    assert(!act || ['hu', 'pong', 'kong', 'chi', 'pass'].indexOf(act.kind) >= 0, level + '：回應種類合法');
+  });
+});
+
+/* ============================================================
+   大老二引擎
+   ============================================================ */
+section('大老二引擎：牌型與比較');
+
+test('牌面：♣3 是 0、2（rank 15）最大、發牌每家 13 張', function () {
+  eq(B2.cardId(3, 0), B2.CLUB3);
+  eq(B2.rankOf(51), 15);
+  eq(B2.suitOf(51), 3);
+  eq(B2.cardName(0), '♣3');
+  eq(B2.cardName(51), '♠2');
+  eq(B2.buildDeck(seeded(5)).length, 52);
+  var hands = B2.deal(seeded(6));
+  eq(hands.map(function (h) { return h.length; }), [13, 13, 13, 13]);
+  var all = [].concat.apply([], hands).sort(function (a, b) { return a - b; });
+  eq(all.length, 52);
+  eq(all[0], 0); eq(all[51], 51);
+});
+
+test('牌型判斷：單張、對子、順子、葫蘆、鐵支、同花順、不是牌型回 null', function () {
+  var c = B2.cardId;
+  eq(B2.classify([c(3, 0)]).type, 'single');
+  eq(B2.classify([c(5, 0), c(5, 2)]).type, 'pair');
+  eq(B2.classify([c(5, 0), c(6, 0)]), null, '不同點數不是對子');
+  eq(B2.classify([c(3, 0), c(4, 0), c(5, 1), c(6, 2), c(7, 3)]).type, 'straight');
+  eq(B2.classify([c(3, 0), c(5, 0), c(7, 0), c(9, 0), c(11, 0)]), null, '沒有同花規則');
+  eq(B2.classify([c(5, 0), c(5, 1), c(5, 2), c(8, 0), c(8, 1)]).type, 'fullhouse');
+  eq(B2.classify([c(7, 0), c(7, 1), c(7, 2), c(7, 3), c(3, 0)]).type, 'four');
+  eq(B2.classify([c(3, 0), c(4, 0), c(5, 0), c(6, 0), c(7, 0)]).type, 'straightflush');
+  eq(B2.classify([c(3, 0), c(4, 0), c(6, 1), c(8, 2), c(9, 3)]), null, '不是五張牌型');
+  eq(B2.classify([c(3, 0), c(3, 1), c(3, 2)]), null, '三張不是牌型');
+});
+
+test('順子大小：A2345 最小、23456 最大、10JQKA 次大', function () {
+  var c = B2.cardId;
+  var a2345 = B2.classify([c(14, 0), c(15, 0), c(3, 1), c(4, 1), c(5, 1)]);
+  var s34567 = B2.classify([c(3, 0), c(4, 0), c(5, 2), c(6, 2), c(7, 2)]);
+  var s10jqka = B2.classify([c(10, 0), c(11, 0), c(12, 1), c(13, 1), c(14, 1)]);
+  var s23456 = B2.classify([c(15, 0), c(3, 1), c(4, 1), c(5, 1), c(6, 1)]);
+  assert(B2.beats(s34567, a2345), '34567 大過 A2345');
+  assert(B2.beats(s10jqka, s34567), '10JQKA 大過 34567');
+  assert(B2.beats(s23456, s10jqka), '23456 大過 10JQKA');
+  assert(!B2.beats(a2345, s34567), 'A2345 壓不過 34567');
+  assert(B2.classify([c(11, 0), c(12, 1), c(13, 2), c(14, 3), c(15, 0)]) === null, 'JQKA2 不是順子');
+});
+
+test('同順比花色：看最後一張花色，23456 看老二花色', function () {
+  var c = B2.cardId;
+  var low = B2.classify([c(3, 0), c(4, 0), c(5, 2), c(6, 1), c(7, 0)]); // 34567 最後 7♣
+  var high = B2.classify([c(3, 1), c(4, 1), c(5, 1), c(6, 2), c(7, 3)]); // 34567 最後 7♠
+  assert(B2.beats(high, low), '7♠ 大過 7♣');
+  var low2 = B2.classify([c(15, 0), c(3, 0), c(4, 2), c(5, 0), c(6, 1)]); // 23456 老二 ♣2
+  var high2 = B2.classify([c(15, 3), c(3, 1), c(4, 2), c(5, 1), c(6, 1)]); // 23456 老二 ♠2
+  assert(B2.beats(high2, low2), '23456 比老二花色，♠2 大過 ♣2');
+});
+
+test('五張牌型大小：同花順＞鐵支＞葫蘆＞順子', function () {
+  var c = B2.cardId;
+  var straight = B2.classify([c(3, 0), c(4, 0), c(5, 1), c(6, 2), c(7, 3)]);
+  var fullhouse = B2.classify([c(5, 0), c(5, 1), c(5, 2), c(8, 0), c(8, 1)]);
+  var four = B2.classify([c(7, 0), c(7, 1), c(7, 2), c(7, 3), c(3, 0)]);
+  var straightflush = B2.classify([c(3, 0), c(4, 0), c(5, 0), c(6, 0), c(7, 0)]);
+  assert(B2.beats(fullhouse, straight), '葫蘆大過順子');
+  assert(B2.beats(four, fullhouse), '鐵支大過葫蘆');
+  assert(B2.beats(straightflush, four), '同花順大過鐵支');
+  assert(!B2.beats(straight, fullhouse), '順子壓不過葫蘆');
+});
+
+section('大老二引擎：出牌與結算');
+
+test('第一手要帶梅花 3；跟牌要同張數且要大過', function () {
+  var c = B2.cardId;
+  var hand = [c(3, 0), c(4, 0), c(4, 1), c(9, 2), c(9, 3)];
+  var noClub = B2.validateSelection(hand, [c(4, 0), c(4, 1)], null, true, null);
+  assert(!noClub.ok && /梅花 3/.test(noClub.reason), '第一手沒帶梅花 3 要擋');
+  var withClub = B2.validateSelection(hand, [c(3, 0)], null, true, null);
+  assert(withClub.ok, '第一手出梅花 3 可以');
+  var cur = B2.classify([c(5, 0), c(5, 1)]);
+  var wrongCount = B2.validateSelection(hand, [c(3, 0)], cur, false, '下家');
+  assert(!wrongCount.ok && /2 張/.test(wrongCount.reason), '張數不同要擋');
+  var tooSmall = B2.validateSelection(hand, [c(4, 0), c(4, 1)], cur, false, '下家');
+  assert(!tooSmall.ok && /大過/.test(tooSmall.reason), '沒有大過要擋');
+  var firstPlays = B2.legalPlays(hand, null, true);
+  assert(firstPlays.length > 0 && firstPlays.every(function (p) { return p.cards.indexOf(B2.CLUB3) >= 0; }), '第一手合法出牌都帶梅花 3');
+});
+
+test('出牌流程：輪流、三家不要後由出牌者重新領出、領出不能不要', function () {
+  var c = B2.cardId;
+  var hands = [
+    [c(3, 0), c(5, 0), c(7, 1)],
+    [c(4, 0), c(6, 1), c(8, 2)],
+    [c(9, 0), c(10, 1), c(11, 2)],
+    [c(12, 0), c(13, 1), c(14, 2)]
+  ];
+  var g = B2.createGame(hands);
+  eq(g.turn, 0, '有梅花 3 的人先出');
+  var lead = B2.applyPlay(g, 0, [c(3, 0)]);
+  assert(lead.ok && !lead.finished, '出梅花 3');
+  eq(g.turn, 1);
+  assert(B2.applyPass(g, 1).ok, '下家不要');
+  eq(g.turn, 2);
+  assert(B2.applyPass(g, 2).ok, '對家不要');
+  assert(B2.applyPass(g, 3).ok, '上家不要');
+  eq(g.turn, 0, '三家都不要，回到出牌者');
+  eq(g.current, null, '重新領出');
+  eq(g.passCount, 0);
+  var leadPass = B2.applyPass(g, 0);
+  assert(!leadPass.ok && /領出不能不要/.test(leadPass.reason), '領出不能不要');
+  assert(!B2.applyPlay(g, 1, [c(4, 0)]).ok, '還沒輪到不能出');
+  assert(B2.applyPlay(g, 0, [c(5, 0)]).ok, '領出第二張');
+  assert(B2.applyPass(g, 1).ok && B2.applyPass(g, 2).ok && B2.applyPass(g, 3).ok, '三家都不要');
+  eq(g.turn, 0);
+  var done = B2.applyPlay(g, 0, [c(7, 1)]);
+  assert(done.ok && done.finished && done.winner === 0, '手牌出完立刻結束');
+  assert(!B2.applyPlay(g, 1, [c(4, 0)]).ok, '結束後不能再出');
+});
+
+test('結算分數：1 張 1 分、8 張加倍、10 張再加倍、老二每張加倍', function () {
+  var c = B2.cardId;
+  eq(B2.scoreHand([c(4, 0)]).score, 1);
+  eq(B2.scoreHand([]).score, 0);
+  var two = B2.scoreHand([c(15, 0)]);
+  eq(two.twos, 1);
+  eq(two.score, 2, '一張老二 1×2');
+  var eight = [c(4, 0), c(5, 0), c(6, 0), c(7, 0), c(8, 0), c(9, 0), c(10, 0), c(11, 0)];
+  eq(B2.scoreHand(eight).score, 16, '8 張×2');
+  var eightWithTwo = eight.concat([]).slice(0, 7).concat([c(15, 0)]);
+  eq(B2.scoreHand(eightWithTwo).score, 32, '8 張×2 再×老二 2');
+  var ten = [c(4, 0), c(5, 0), c(6, 0), c(7, 0), c(8, 0), c(9, 0), c(10, 0), c(11, 0), c(12, 0), c(13, 0)];
+  eq(B2.scoreHand(ten).score, 40, '10 張×4');
+});
+
+test('結算金額：大頭 50／中頭 30／小頭 20、同分平分、三人同分各 33 贏家 99', function () {
+  var c = B2.cardId;
+  var mk = function (n) {
+    var out = [];
+    for (var i = 0; i < n; i++) out.push(c(4 + i, 0));
+    return out;
+  };
+  // 三家剩 1、2、3 張 → 大頭 50、中頭 30、小頭 20
+  var r1 = B2.settle([[], mk(1), mk(2), mk(3)], 0);
+  eq(r1.winnerGain, 100);
+  eq(r1.bySeat[3].pay, 50); eq(r1.bySeat[3].tier, '大頭');
+  eq(r1.bySeat[2].pay, 30); eq(r1.bySeat[2].tier, '中頭');
+  eq(r1.bySeat[1].pay, 20); eq(r1.bySeat[1].tier, '小頭');
+  // 三家同分（都剩 1 張）→ 每人 (50+30+20)/3 = 33、贏家 99
+  var r2 = B2.settle([[], mk(1), mk(1), mk(1)], 0);
+  eq(r2.bySeat[1].pay, 33); eq(r2.bySeat[2].pay, 33); eq(r2.bySeat[3].pay, 33);
+  eq(r2.winnerGain, 99);
+  assert(/平分/.test(r2.bySeat[1].tier), '同分要標平分');
+  // 兩家同分第一名 → 大頭＋中頭平分 = 40
+  var r3 = B2.settle([[], mk(3), mk(3), mk(1)], 0);
+  eq(r3.bySeat[1].pay, 40); eq(r3.bySeat[2].pay, 40); eq(r3.bySeat[3].pay, 20);
+  eq(r3.winnerGain, 100);
+  // 自訂金額
+  var r4 = B2.settle([[], mk(1), mk(2), mk(3)], 0, [100, 60, 30]);
+  eq(r4.bySeat[3].pay, 100); eq(r4.bySeat[2].pay, 60); eq(r4.bySeat[1].pay, 30);
+  eq(r4.winnerGain, 190);
+  // 金額清理：非陣列用預設、夾 0..1000、大頭≥中頭≥小頭
+  eq(B2.sanitizeAmounts(null), [50, 30, 20]);
+  eq(B2.sanitizeAmounts([10, 40, 50]), [10, 10, 10]);
+  eq(B2.sanitizeAmounts([5000, 60, -5]), [1000, 60, 0]);
+});
+
+test('大老二 AI：沒牌可出回 null、能一次出完就出完、提示選項都合法', function () {
+  var c = B2.cardId;
+  var cur = B2.classify([c(14, 3)]); // 單張 A♠
+  assert(B2.aiChoose([c(4, 0), c(6, 0)], cur, false, {}) === null, '壓不過就回 null');
+  var finishing = B2.aiChoose([c(15, 3)], cur, false, {});
+  assert(finishing && finishing.cards.length === 1, '只剩一張能出就出完');
+  var hand = [c(3, 0), c(4, 0), c(4, 1), c(9, 2), c(9, 3), c(15, 0)];
+  var hints = B2.hintOptions(hand, null, false);
+  assert(hints.length > 0, '領出有提示');
+  hints.forEach(function (h) {
+    var v = B2.validateSelection(hand, h.cards, null, false, null);
+    assert(v.ok, '提示的牌要合法：' + h.label);
+  });
+});
+
+/* ============================================================
+   聲音（sound.js）與檔案清單
+   ============================================================ */
+section('聲音與檔案');
+
+var fs = require('fs'), vm = require('vm');
+var ROOT = path.join(__dirname, '..');
+function read(f) { return fs.readFileSync(path.join(ROOT, f), 'utf8'); }
+/* 假的瀏覽器聲音環境：只數有沒有真的排出聲音 */
+function loadSound(state) {
+  var log = { started: 0, contexts: 0 };
+  function param() {
+    return { value: 0, setValueAtTime: function (v) { this.value = v; }, linearRampToValueAtTime: function () {},
+      exponentialRampToValueAtTime: function () {}, cancelScheduledValues: function () {} };
+  }
+  function node() {
+    return { gain: param(), frequency: param(), threshold: param(), knee: param(), ratio: param(),
+      attack: param(), release: param(), connect: function () {}, stop: function () {},
+      start: function () { log.started++; } };
+  }
+  function Ctx() { log.contexts++; this.state = 'running'; this.currentTime = 1; this.sampleRate = 8000; this.destination = {}; }
+  Ctx.prototype = { createGain: node, createOscillator: node, createDynamicsCompressor: node, createBufferSource: node,
+    createBuffer: function (c, n) { return { getChannelData: function () { return new Float32Array(n); } }; },
+    addEventListener: function () {}, resume: function () { this.state = 'running'; return Promise.resolve(); },
+    suspend: function () { this.state = 'suspended'; } };
+  var win = { AudioContext: Ctx };
+  vm.runInNewContext(read('sound.js'), { window: win, navigator: {}, Promise: Promise,
+    document: { hidden: false, getElementById: function () { return null; } },
+    localStorage: { setItem: function () {} },
+    setInterval: function () { return 1; }, clearInterval: function () {} });
+  win.MJSound.init(state, { toast: function () {}, refreshToggles: function () {} });
+  return { snd: win.MJSound, log: log };
+}
+
+test('每一種音效都排得出聲音；關掉音效就不出聲', function () {
+  var src = read('sound.js'), kinds = {};
+  (src.match(/kind === '[\w-]+'/g) || []).forEach(function (k) { kinds[k.slice(10, -1)] = 1; });
+  ['b2-play-single', 'b2-play-straightflush'].forEach(function (k) { kinds[k] = 1; });
+  assert(Object.keys(kinds).length > 15, '音效種類太少');
+  var on = loadSound({ musicOn: false, sfxOn: true, voice: {} });
+  Object.keys(kinds).forEach(function (k) {
+    var before = on.log.started; on.snd.sfx(k);
+    assert(on.log.started > before, k + ' 沒有聲音');
+  });
+  var off = loadSound({ musicOn: false, sfxOn: false, voice: {} });
+  off.snd.sfx('click');
+  eq(off.log.started, 0);
+});
+
+test('背景省電：停音樂並暫停聲音，回來會恢復；語音通話中不暫停', function () {
+  var state = { musicOn: true, sfxOn: true, voice: { on: false } };
+  var a = loadSound(state); a.snd.ensureAudio();
+  assert(a.snd.debug().bgmTimer, '音樂要在播');
+  a.snd.pause(); a.snd.suspendIfNoVoice();
+  eq([a.snd.debug().bgmTimer, a.snd.debug().watchdog, a.snd.debug().state], [false, false, 'suspended']);
+  a.snd.unpause();
+  eq([a.snd.debug().watchdog, a.snd.debug().state], [true, 'running']);
+  state.voice.on = true;
+  a.snd.pause(); a.snd.suspendIfNoVoice();
+  eq(a.snd.debug().state, 'running');
+});
+
+test('檔案清單：網頁用到的程式與樣式都在、離線清單有列、版號一致', function () {
+  var html = read('index.html'), sw = read('sw.js'), ver = read('version.txt').trim();
+  eq((sw.match(/VERSION = '([^']+)'/) || [])[1], ver, 'sw.js 版號');
+  var re = /(?:src|href)="([\w-]+\.(?:js|css))\?v=([\w-]+)"/g, m, n = 0;
+  while ((m = re.exec(html))) {
+    n++;
+    assert(fs.existsSync(path.join(ROOT, m[1])), m[1] + ' 不存在');
+    eq(m[2], ver, m[1] + ' 版號');
+    assert(sw.indexOf("'./" + m[1] + "?v='") >= 0, 'sw.js 沒列 ' + m[1]);
+  }
+  assert(n >= 8, '網頁引用檔案數不對');
+});
+
+/* ============================================================
+   排行榜（leaderboard.js）：假的雲端與假的手機儲存，不碰真資料
+   ============================================================ */
+section('排行榜');
+
+/* 假 Promise：立刻執行，測試不用等 */
+function SyncP(run) {
+  var self = this; self.ok = true; self.v = undefined;
+  if (run) run(function (v) { self.v = v; }, function (e) { self.ok = false; self.v = e; });
+}
+SyncP.resolve = function (v) { if (v instanceof SyncP) return v; var p = new SyncP(); p.v = v; return p; };
+SyncP.reject = function (e) { var p = new SyncP(); p.ok = false; p.v = e; return p; };
+SyncP.prototype.then = function (a, b) {
+  var f = this.ok ? a : b;
+  if (!f) return this;
+  try { return SyncP.resolve(f(this.v)); } catch (e) { return SyncP.reject(e); }
+};
+SyncP.prototype.catch = function (b) { return this.then(null, b); };
+
+function loadLb(state) {
+  var cloud = { online: true, puts: [], store: {} }, saved = {};
+  state.nickname = '主人';
+  var win = { MJ: MJ, MJSound: { sfx: function () {}, ensureAudio: function () {} }, addEventListener: function () {} };
+  vm.runInNewContext(read('leaderboard.js'), { window: win, Promise: SyncP,
+    document: { getElementById: function () { return { classList: { contains: function () { return true; } } }; } },
+    localStorage: { getItem: function (k) { return k in saved ? saved[k] : null; }, setItem: function (k, v) { saved[k] = v; } },
+    fetch: function (url, opts) {
+      if (!cloud.online) return SyncP.reject(new Error('斷線'));
+      if (opts && opts.method === 'PUT') {
+        var id = url.replace(/^.*\/|\.json$/g, '');
+        cloud.puts.push(id); cloud.store[id] = JSON.parse(opts.body);
+      }
+      return SyncP.resolve({ ok: true, json: function () { return JSON.parse(JSON.stringify(cloud.store)); } });
+    },
+    setTimeout: function () { return 1; }, clearTimeout: function () {},
+    setInterval: function () { return 1; }, clearInterval: function () {} });
+  win.MJLeaderboard.init(state, { esc: String, avatarSVG: function () { return ''; }, currentName: function () { return '主人'; } });
+  return { lb: win.MJLeaderboard, cloud: cloud };
+}
+function lbState(extra) {
+  var s = { mode: 'single', matchId: 'm1', roomAiLevel: 'hard',
+    lbSeatPlayers: [{ name: '主人', isAI: false }, { name: '媽媽', isAI: true }, { name: '弟弟', isAI: true }, { name: '妹妹', isAI: true }],
+    game: { settlement: { type: 'win', winner: 0, discarder: 1, selfDraw: false, totalTai: 3, payments: [110, -110, 0, 0] } } };
+  Object.keys(extra || {}).forEach(function (k) { s[k] = extra[k]; });
+  return s;
+}
+
+test('麻將一局計分：送上雲端一次，同一局重複呼叫不重複計分', function () {
+  var a = loadLb(lbState());
+  assert(a.lb.lbScoreMahjongHand(), '第一次要計分');
+  assert(!a.lb.lbScoreMahjongHand(), '同一局不能再計');
+  eq(a.cloud.puts, ['mj-m1-h0']);
+  var m = a.cloud.store['mj-m1-h0'];
+  eq([m.game, m.type, m.difficulty], ['mahjong', 'solo', 'hard']);
+  eq(m.players.map(function (p) { return p.points; }), [8, -8, 1, 1], '胡 3 台：+8／-8／平 +1');
+});
+
+test('測試局、觀戰測試、客人都不計分；兩個真人進真人榜', function () {
+  [{ huTest: true }, { spectatorTest: true }, { layoutTest: true }, { mode: 'guest' }].forEach(function (x) {
+    var a = loadLb(lbState(x));
+    assert(!a.lb.lbScoreMahjongHand(), JSON.stringify(x) + ' 不該計分');
+    eq(a.cloud.puts, []);
+  });
+  var b = loadLb(lbState({ mode: 'host' }));
+  b.lb.lbSeatBecameHuman(1, '老婆', 'beauty');
+  b.lb.lbScoreMahjongHand();
+  eq([b.cloud.store['mj-m1-h0'].type, b.cloud.store['mj-m1-h0'].players[1].name], ['human', '老婆']);
+});
+
+test('斷線時先存在手機，連上後自動補送', function () {
+  var a = loadLb(lbState());
+  a.cloud.online = false;
+  a.lb.lbScoreMahjongHand();
+  eq(a.cloud.puts, []);
+  eq(a.lb.lbMatches().length, 1, '斷線時自己仍看得到');
+  a.cloud.online = true;
+  a.lb.lbFetch(true);
+  eq(a.cloud.puts, ['mj-m1-h0']);
+  a.lb.lbFetch(true);
+  eq(a.cloud.puts.length, 1, '補送過就不再送');
+});
+
+test('中途離開只扣自己 2 分', function () {
+  var a = loadLb(lbState());
+  a.lb.lbSubmitLeave({ id: 'leave-1', game: 'mahjong', difficulty: 'normal', myIndex: 0,
+    players: [{ name: '主人', human: true }, { name: '媽媽' }, { name: '弟弟' }, { name: '妹妹' }] });
+  var m = a.cloud.store['leave-1'];
+  eq(m.leave, true);
+  eq(m.players.map(function (p) { return p.points; }), [-2, 0, 0, 0]);
+});
+
+/* ============================================================
+   結果
+   ============================================================ */
+console.log('\n──────────────────────────────');
+console.log('通過 ' + passed + ' 項，失敗 ' + failed + ' 項');
+if (failed) {
+  console.log('\n失敗清單：');
+  failures.forEach(function (f) { console.log('  - ' + f); });
+  process.exit(1);
+}
+console.log('全部通過 ✔');

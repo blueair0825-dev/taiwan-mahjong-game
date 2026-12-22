@@ -491,217 +491,49 @@
       : m === 'balance' ? '語音改平衡模式（音質好、延遲小）' : '語音改音質優先（無雜音）');
   }
 
-  /* ---------------- audio: happy BGM + cute SFX (WebAudio synth) ---------------- */
-  var AC = null, masterGain = null, musicGain = null, heartbeatBus = null, bgmTimer = null, bgmStep = 0, nextNoteTime = 0;
-  var MUSIC_GAIN = 0.28, MUSIC_DUCK_GAIN = 0.06, bgmDucked = false, heartbeatDuckUntil = 0;
-  var audioStatusOverride = '';
-  function audioStateText() {
-    if (!AC) return '聲音：點「測試聲音」確認聽不聽得到';
-    if (AC.state === 'running')
-      return '聲音已開啟（音樂' + (state.musicOn ? '開' : '關') + '、音效' + (state.sfxOn ? '開' : '關') + '）';
-    return '聲音被瀏覽器擋住了，請點「測試聲音」開啟';
-  }
-  function updateAudioStatus(text) {
-    if (text != null) audioStatusOverride = text;
-    var el = $('audio-status'); if (!el) return;
-    el.textContent = audioStatusOverride || audioStateText();
-    el.classList.toggle('audio-ok', !!(AC && AC.state === 'running'));
-  }
-  function restoreMusicGain() {
-    if (!AC || !musicGain) return;
-    if (masterGain) masterGain.gain.value = 0.95;
-    // 瞇牌心跳期間的壓低排程不要被一般點按取消；時間過了就恢復。
-    if (AC.currentTime < heartbeatDuckUntil) return;
-    var target = bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN;
-    try {
-      musicGain.gain.cancelScheduledValues(AC.currentTime);
-      musicGain.gain.setValueAtTime(target, AC.currentTime);
-    } catch (e) { musicGain.gain.value = target; }
-  }
-  function resumeAudio() {
-    if (!AC) return Promise.resolve(false);
-    restoreMusicGain();
-    if (AC.state === 'running') {
-      if (state.musicOn) startBGM();
-      updateAudioStatus();
-      return Promise.resolve(true);
-    }
-    // iOS 會出現 suspended / interrupted；兩種都要 resume，不能只處理 suspended。
-    var result;
-    try { result = AC.resume(); } catch (e) { result = null; }
-    return Promise.resolve(result).then(function () {
-      restoreMusicGain();
-      if (AC && AC.state === 'running' && state.musicOn) startBGM(true);
-      updateAudioStatus();
-      return !!(AC && AC.state === 'running');
-    }).catch(function () { updateAudioStatus(); return false; });
-  }
-  var audioRebuilds = 0;
-  function createAudioContext() {
-    var Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return false;
-    AC = new Ctx();
-    masterGain = AC.createGain(); masterGain.gain.value = 0.95; masterGain.connect(AC.destination);
-    musicGain = AC.createGain(); musicGain.gain.value = bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN;
-    musicGain.connect(masterGain);
-    heartbeatBus = null; heartbeatDuckUntil = 0; nextNoteTime = 0;
-    var ctx = AC;
-    if (AC.addEventListener) AC.addEventListener('statechange', function () {
-      if (AC !== ctx) return; // 舊 context 的事件不要干擾新的
-      if (AC.state === 'running') { restoreMusicGain(); if (state.musicOn) startBGM(true); }
-      updateAudioStatus();
-    });
-    return true;
-  }
-  function rebuildAudioContext() {
-    // iOS 上 context 可能卡在 interrupted/suspended 且 resume() 永遠不成功
-    // （開麥通話、切背景後常見），整個 WebAudio 就全死。手勢當下直接關掉重建，
-    // 新 context 在手勢內建立＋resume，最有機會真的出聲。
-    var old = AC;
-    AC = null; masterGain = null; musicGain = null; heartbeatBus = null;
-    stopBGM();
-    if (old && old.close) { try { old.close(); } catch (e) {} }
-    audioRebuilds++;
-    return createAudioContext();
-  }
-  function ensureAudio(forceRebuildIfStuck) {
-    setAudioSessionType();
-    if (AC && AC.state !== 'running' && AC.state !== 'closed' &&
-        state.voice && state.voice.on) {
-      // 語音期間不重建 AudioContext（analyser 掛在上面，重建會擾動通話），只 resume
-    } else if (AC && AC.state !== 'running' &&
-        (forceRebuildIfStuck || AC.state === 'interrupted' || AC.state === 'closed')) {
-      try { rebuildAudioContext(); } catch (e) { AC = null; }
-    }
-    if (AC) { startAudioWatchdog(); return resumeAudio(); }
-    try {
-      if (!createAudioContext()) {
-        updateAudioStatus('這個瀏覽器不支援遊戲聲音，請換 Chrome 或 Safari 試試');
-        return Promise.resolve(false);
-      }
-      startAudioWatchdog();
-      return resumeAudio();
-    } catch (e) {
-      AC = null; masterGain = null; musicGain = null;
-      updateAudioStatus('聲音開啟失敗，請點「測試聲音」再試一次');
-      return Promise.resolve(false);
-    }
-  }
-  var lastTestSound = null;
-  function playConfirmSound() {
-    if (!AC) return;
-    // 同步排程（呼叫端在手勢當下呼叫）：iOS 需要在手勢內建立/喚醒並播放，
-    // 排在 resume() 的 .then 之後可能失去手勢授權而沒聲。
-    // 直達 destination 繞過 masterGain，排除 gain 被壓低的因素；音量加大。
-    var dest = AC.createGain(); dest.gain.value = 0.9; dest.connect(AC.destination);
-    var t = AC.currentTime + 0.02;
-    // 明顯叮咚：高音叮＋低音咚，各疊泛音，手機喇叭聽得清楚
-    [[1046, 0], [784, 0.22]].forEach(function (n) {
-      tone(n[0], t + n[1], 0.38, 'sine', 0.65, dest);
-      tone(n[0] * 2, t + n[1], 0.25, 'sine', 0.22, dest);
-    });
-    lastTestSound = { at: Date.now(), state: AC.state, currentTime: AC.currentTime };
-  }
-  function testSound() {
-    audioStatusOverride = '';
-    var p = ensureAudio(true); // 手勢當下同步建立/resume；舊 context 卡住就直接重建
-    if (!AC) {
-      updateAudioStatus('聲音開啟失敗：這個瀏覽器不支援遊戲聲音，請換 Chrome 或 Safari 試試');
-      return;
-    }
-    // 不等 resume 的 Promise：立刻在手勢內排叮咚聲（context 若還 suspended，
-    // currentTime 凍結，resume 成功後會馬上播出來）。
-    restoreMusicGain();
-    playConfirmSound(); // 不受音樂/音效開關影響，專門確認裝置聽不聽得到
-    p.then(function (running) {
-      if (!running || !AC) {
-        updateAudioStatus('聲音還沒開啟（狀態：' + (AC ? AC.state : '無') +
-          '）：請再點一次「測試聲音」，並確認手機媒體音量有開');
-        return;
-      }
-      if (state.musicOn) startBGM(true);
-      updateAudioStatus('聲音已開啟：有聽到叮咚聲就正常。沒聽到請檢查 iPhone 側邊靜音開關與媒體音量' +
-        (!state.musicOn || !state.sfxOn ? '；另外目前' + (!state.musicOn ? '音樂' : '') +
-          (!state.musicOn && !state.sfxOn ? '和' : '') + (!state.sfxOn ? '音效' : '') + '是關的' : ''));
-      toast('有聽到叮咚聲嗎？沒聽到請檢查靜音開關和媒體音量');
-    });
-  }
-  var audioWatchdogTimer = null, lastAudioSessionType = null;
-  function setAudioSessionType() {
-    // iOS Safari 17+：語音通話時要 play-and-record，離開語音切回 auto，
-    // 不然 WebAudio 可能被系統留在通話音訊路徑、變得很小聲或被中斷。
-    try {
-      if (navigator.audioSession)
-        // 注意：'playback' 在 iPhone 會受側邊靜音開關影響，靜音開著就完全沒聲
-        // （語音通話 play-and-record 不受影響，所以會變成聊天有聲、遊戲沒聲）。
-        // 非通話時用 'auto' 交給系統，不要用 'playback'。
-        var wantType = (state.voice && state.voice.on) ? 'play-and-record' : 'auto';
-        if (wantType !== lastAudioSessionType) { // 只在改變時設定，每次點按重設會擾動通話音訊
-          navigator.audioSession.type = wantType;
-          lastAudioSessionType = wantType;
-        }
-    } catch (e) {}
-  }
-  function audioWatchdogTick() {
-    if (!AC || powerSaveOn) return;
-    // 語音通話（getUserMedia）可能讓 context 變 interrupted/suspended，
-    // ducking 也可能卡住沒恢復：定期檢查並修復，不等使用者開關開關。
-    if (AC.state !== 'running') { resumeAudio(); return; }
-    restoreMusicGain();
-    if (state.musicOn && !bgmTimer) startBGM(true);
-    else if (state.musicOn) scheduleBGM();
-  }
-  function startAudioWatchdog() {
-    if (audioWatchdogTimer) return;
-    audioWatchdogTimer = setInterval(audioWatchdogTick, 2000);
-  }
-  function tone(freq, t0, dur, type, vol, dest) {
-    if (!AC) return;
-    var o = AC.createOscillator(), g = AC.createGain();
-    o.type = type || 'triangle'; o.frequency.value = freq;
-    g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g); g.connect(dest || masterGain);
-    o.start(t0); o.stop(t0 + dur + 0.05);
-  }
-  // Original cheerful loop: C-major pentatonic melody + bouncy bass (8th notes, 132bpm)
-  var MEL = [523, 587, 659, 784, 659, 587, 523, 587, 659, 659, 587, 523, 440, 523, 587, 0,
-             523, 587, 659, 784, 880, 784, 659, 587, 659, 587, 523, 587, 523, 0, 0, 0,
-             440, 523, 587, 659, 587, 523, 440, 392, 440, 523, 587, 659, 784, 659, 587, 0,
-             659, 784, 880, 784, 659, 587, 523, 587, 440, 392, 440, 523, 523, 0, 0, 0];
-  var BASS = [131, 0, 196, 0, 175, 0, 196, 0, 131, 0, 196, 0, 147, 0, 196, 0,
-              131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 165, 0, 131, 0, 0, 0,
-              110, 0, 165, 0, 131, 0, 165, 0, 110, 0, 165, 0, 147, 0, 196, 0,
-              131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 131, 0, 131, 0, 0, 0];
-  function scheduleBGM() {
-    if (!AC || !state.musicOn || AC.state !== 'running' || powerSaveOn) return;
-    var spb = 60 / 132 / 2;
-    // 關音樂、切背景或 context suspended 後 nextNoteTime 會過期；
-    // 舊版 while 會一次排入大量過期音符，造成爆音、卡頓甚至之後沒聲。
-    if (!nextNoteTime || nextNoteTime < AC.currentTime + 0.03 || nextNoteTime > AC.currentTime + 1) {
-      nextNoteTime = AC.currentTime + 0.06;
-    }
-    var guard = 0;
-    while (nextNoteTime < AC.currentTime + 0.35 && guard++ < 8) {
-      var m = MEL[bgmStep % 64], b = BASS[bgmStep % 64];
-      if (m) tone(m, nextNoteTime, spb * 1.7, 'triangle', 0.5, musicGain);
-      if (b) tone(b, nextNoteTime, spb * 1.8, 'sine', 0.65, musicGain);
-      if (bgmStep % 2 === 0) tone(1568, nextNoteTime, 0.05, 'sine', 0.08, musicGain);
-      nextNoteTime += spb; bgmStep++;
-    }
-  }
-  function startBGM(resetSchedule) {
-    if (!AC || !state.musicOn) return;
-    restoreMusicGain();
-    if (resetSchedule || !bgmTimer) nextNoteTime = AC.currentTime + 0.06;
-    if (!bgmTimer) bgmTimer = setInterval(scheduleBGM, 120);
-    scheduleBGM();
-  }
-  function stopBGM() {
-    if (bgmTimer) clearInterval(bgmTimer);
-    bgmTimer = null; nextNoteTime = 0;
-  }
+  /* ---------------- 聲音：音樂、音效、聲音狀態都在 sound.js ----------------
+     這裡只對接；要改音樂或音效請改 sound.js。 */
+  var SND = window.MJSound;
+  SND.init(state, { toast: toast, refreshToggles: refreshToggles });
+  var ensureAudio = SND.ensureAudio,
+    sfx = SND.sfx,
+    startBGM = SND.startBGM,
+    updateAudioStatus = SND.updateAudioStatus,
+    testSound = SND.testSound,
+    setAudioSessionType = SND.setAudioSessionType,
+    duckBGM = SND.duckBGM,
+    toggleMusic = SND.toggleMusic,
+    toggleSfx = SND.toggleSfx,
+    makeAnalyser = SND.makeAnalyser;
+  window.__audioDebug = SND.debug;
+
+  /* ---------------- 排行榜、戰績、中途離開扣分都在 leaderboard.js ----------------
+     這裡只對接；要改積分、頭銜或榜單畫面請改 leaderboard.js（計分公式在 engine.js）。 */
+  var LB = window.MJLeaderboard;
+  LB.init(state, { esc: esc, avatarSVG: avatarSVG, currentName: currentName });
+  var saveRecords = LB.saveRecords,
+    loadLeaderboard = LB.loadLeaderboard,
+    saveLeaderboard = LB.saveLeaderboard,
+    renderLeaderboard = LB.renderLeaderboard,
+    openLeaderboard = LB.openLeaderboard,
+    closeLeaderboard = LB.closeLeaderboard,
+    lbMatches = LB.lbMatches,
+    lbFetch = LB.lbFetch,
+    lbSubmit = LB.lbSubmit,
+    lbSubmitLeave = LB.lbSubmitLeave,
+    confirmLeavePenalty = LB.confirmLeavePenalty,
+    closeLeaveConfirm = LB.closeLeaveConfirm,
+    lbMyName = LB.lbMyName,
+    lbPromoWatch = LB.lbPromoWatch,
+    showLbPromo = LB.showLbPromo,
+    renderLb = LB.renderLb,
+    bindLbUI = LB.bindLbUI,
+    lbScoreMahjongHand = LB.lbScoreMahjongHand,
+    lbSeatBecameHuman = LB.lbSeatBecameHuman,
+    recordMatch = LB.recordMatch,
+    renderRecords = LB.renderRecords,
+    openRecords = LB.openRecords,
+    closeRecords = LB.closeRecords;
 
   /* ---------- 背景省電（-71）----------
      縮到背景：停 BGM 排程、非必要計時器（大廳刷新/播報喚醒/音訊看門狗/
@@ -714,14 +546,11 @@
   function enterPowerSave() {
     if (powerSaveOn) return;
     powerSaveOn = true;
-    stopBGM();
-    if (audioWatchdogTimer) { clearInterval(audioWatchdogTimer); audioWatchdogTimer = null; }
+    SND.pause();
     if (typeof ann !== 'undefined' && ann.resumeTimer) {
       clearInterval(ann.resumeTimer); ann.resumeTimer = null;
     }
-    if (typeof lbPromoTimer !== 'undefined' && lbPromoTimer) {
-      clearInterval(lbPromoTimer); lbPromoTimer = null; // 慶祝佇列保留，回前景再跳
-    }
+    LB.pausePromo(); // 慶祝佇列保留，回前景再跳
     var isHost = state.mode === 'host' || (window.Big2 && window.Big2.isHost && window.Big2.isHost());
     if (!isHost && state.hallTimer) { clearInterval(state.hallTimer); state.hallTimer = null; }
     if (state.mode === 'single' || state.spectatorTest) clearTimeout(state.aiTimer);
@@ -734,16 +563,14 @@
         clearTimeout(ann.watchdogTimer);
       }
     } catch (e) {}
-    if (AC && !(state.voice && state.voice.on) && AC.state === 'running') {
-      try { AC.suspend(); } catch (e) {}
-    }
+    SND.suspendIfNoVoice();
   }
   function exitPowerSave() {
     if (!powerSaveOn) return;
     powerSaveOn = false;
-    if (AC) { startAudioWatchdog(); resumeAudio(); }
+    SND.unpause();
     if (typeof startSpeechKeepAlive === 'function') startSpeechKeepAlive();
-    if (typeof lbPromoWatch === 'function') lbPromoWatch();
+    lbPromoWatch();
     if (state.hallJoined) {
       startHallTimer();
       publishHallPresence();
@@ -751,7 +578,7 @@
       pruneHall();
       if (state.screen === 'hall') renderHall();
     }
-    if (state.musicOn && AC) startBGM(true);
+    startBGM(true); // 沒開音樂或還沒有聲音時會自己略過
     if (state.mode === 'single' || state.spectatorTest) pumpAI();
     if (window.Big2 && window.Big2.powerSave) window.Big2.powerSave(false);
     // 客人回前景主動要求房主補送最新畫面（背景期間漏掉的 view）
@@ -765,129 +592,12 @@
   window.addEventListener('pagehide', enterPowerSave);
   window.addEventListener('pageshow', function () { if (!document.hidden) exitPowerSave(); });
   window.__powerSaveDebug = function () {
-    return { on: powerSaveOn, bgm: !!bgmTimer, audioWatchdog: !!audioWatchdogTimer,
+    var snd = SND.debug();
+    return { on: powerSaveOn, bgm: snd.bgmTimer, audioWatchdog: snd.watchdog,
       annResume: !!(typeof ann !== 'undefined' && ann.resumeTimer),
-      hall: !!state.hallTimer, acState: AC ? AC.state : null,
+      hall: !!state.hallTimer, acState: snd.state,
       voiceOn: !!(state.voice && state.voice.on) };
   };
-  // 心跳 J 排程（純計算，測試可直接驗證恆定節奏與漸強）
-  function heartbeatSchedule() {
-    var pairs = 7, period = 0.4, gap = 0.13, baseVol = 1.35 / 2.2, freq = 64;
-    var out = [];
-    for (var j = 0; j < pairs; j++) {
-      var swell = 0.55 + 1.45 * Math.pow(j / (pairs - 1), 1.3);
-      out.push({ at: j * period, vol: baseVol * swell * 1.55, freq: freq,
-        decay: 0.16, attack: 0.005, noise: 0.3, accent: true });
-      out.push({ at: j * period + gap, vol: baseVol * swell * 0.55,
-        freq: freq * 1.18, decay: 0.14, attack: 0.008, noise: 0.15, accent: false });
-    }
-    return out;
-  }
-  window.__heartbeatDebug = function () { return heartbeatSchedule(); };
-  var sfxLog = [];
-  window.__sfxDebug = function () { return sfxLog.slice(); };
-  function sfx(kind) {
-    sfxLog.push(kind); if (sfxLog.length > 80) sfxLog.shift();
-    if (!state.sfxOn) return;
-    // 第一次出聲不要丟掉：手勢內建立/重建後照樣排程，
-    // context 還 suspended 時 currentTime 凍結，resume 成功立刻播出。
-    if (!AC) ensureAudio(true);
-    if (!AC) return;
-    if (AC.state !== 'running') ensureAudio(true);
-    var t = AC.currentTime + 0.02;
-    if (kind === 'discard') { tone(880, t, 0.09, 'sine', 0.25); tone(1320, t + 0.03, 0.08, 'sine', 0.15); }
-    else if (kind === 'draw') tone(1046, t, 0.08, 'sine', 0.14);
-    else if (kind === 'pong' || kind === 'chi') { tone(784, t, 0.12, 'triangle', 0.3); tone(1046, t + 0.08, 0.14, 'triangle', 0.3); }
-    else if (kind === 'kong') { [659, 784, 1046].forEach(function (f, i) { tone(f, t + i * 0.07, 0.16, 'triangle', 0.3); }); }
-    else if (kind === 'hu') { [523, 659, 784, 1046, 1318].forEach(function (f, i) { tone(f, t + i * 0.1, 0.3, 'triangle', 0.32); }); }
-    else if (kind === 'firework') {
-      tone(90, t, 0.22, 'sine', 0.42); tone(1568, t + 0.03, 0.16, 'triangle', 0.18);
-      tone(2093, t + 0.09, 0.2, 'sine', 0.14);
-    }
-    else if (kind === 'chat') tone(1568, t, 0.07, 'sine', 0.1);
-    else if (kind === 'turn') { tone(1046, t, 0.12, 'triangle', 0.3); tone(1568, t + 0.1, 0.16, 'triangle', 0.3); }
-    else if (kind === 'turn-mine') { [1046, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.09, 0.16, 'triangle', 0.34); }); }
-    else if (kind === 'click') tone(1175, t, 0.07, 'sine', 0.24);
-    else if (kind === 'b2-select') tone(1568, t, 0.06, 'sine', 0.22);
-    else if (kind === 'b2-deselect') tone(988, t, 0.06, 'sine', 0.18);
-    else if (kind === 'b2-pass') { tone(659, t, 0.1, 'triangle', 0.22); tone(494, t + 0.08, 0.12, 'triangle', 0.2); }
-    else if (kind === 'b2-deal') { for (var di = 0; di < 6; di++) tone(900 + di * 90, t + di * 0.05, 0.05, 'triangle', 0.16); }
-    else if (kind === 'b2-warn-one') { [1318, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.13, 0.14, 'square', 0.16); }); }
-    else if (kind.indexOf('b2-play-') === 0) {
-      // 出牌依牌型遞增爆發：單張<對子<順子<同花<葫蘆<鐵支<同花順
-      var tier = { single: 0, pair: 1, straight: 2, flush: 3, fullhouse: 4, four: 5, straightflush: 6 }[kind.slice(8)] || 0;
-      tone(700 + tier * 70, t, 0.09, 'triangle', 0.3);
-      tone(1050 + tier * 90, t + 0.04, 0.1, 'sine', 0.24);
-      for (var bi = 0; bi < tier; bi++)
-        tone(784 * Math.pow(1.122, bi + 1), t + 0.07 + bi * 0.06, 0.16, 'triangle', 0.26);
-      if (tier >= 5) tone(90, t, 0.3, 'sine', 0.5);
-    }
-    else if (kind === 'b2-win') { [523, 659, 784, 1046, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.11, 0.34, 'triangle', 0.34); }); }
-    else if (kind === 'b2-lose') { [659, 587, 494, 392].forEach(function (f, i) { tone(f, t + i * 0.16, 0.3, 'triangle', 0.26); }); }
-    else if (kind === 'heartbeat') {
-      // 瞇牌心跳 J「快版漸強」（20261221-66，主人試聽選定）：
-      // 一開始就快、恆定約 150bpm 不慢慢加速，重音（第一拍）加重，
-      // 音量由小漸強到翻開前最大。參數照 heartbeat-samples/make_samples3.py
-      // 的 J：7 組咚—咚、組距 0.4 秒、組內間隔 0.13 秒、基音 64Hz、
-      // 漸強倍率 0.55→2.0（指數 1.3）、重音 1.55 倍、第二拍 0.55 倍且
-      // 音高 1.18 倍。手機喇叭放不出純低音，疊 2/3/4 倍泛音聽得清楚；
-      // 經壓縮器防破音，瞇牌期間背景音樂壓低，心跳不被音樂蓋住。
-      // 整體音量除以 2.2 對齊舊版峰值，避免壓縮器把漸強壓平。
-      var beats = heartbeatSchedule();
-      if (!heartbeatBus) {
-        var comp = AC.createDynamicsCompressor();
-        comp.threshold.value = -13; comp.knee.value = 15; comp.ratio.value = 5;
-        comp.attack.value = 0.003; comp.release.value = 0.22;
-        comp.connect(masterGain);
-        heartbeatBus = AC.createGain(); heartbeatBus.gain.value = 1.45;
-        heartbeatBus.connect(comp);
-      }
-      if (musicGain) {
-        var mg = musicGain.gain;
-        mg.cancelScheduledValues(t);
-        mg.setValueAtTime(mg.value, t);
-        heartbeatDuckUntil = t + 2.75;
-        mg.linearRampToValueAtTime(MUSIC_DUCK_GAIN, t + 0.12);
-        mg.setValueAtTime(MUSIC_DUCK_GAIN, t + 2.45);
-        mg.linearRampToValueAtTime(bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN, t + 2.75);
-      }
-      beats.forEach(function (b) {
-        var at = t + b.at;
-        [[1, 1], [2, 0.80], [3, 0.50], [4, 0.24]].forEach(function (part) {
-          var o = AC.createOscillator(), g = AC.createGain();
-          o.type = 'sine';
-          o.frequency.setValueAtTime(b.freq * part[0], at);
-          o.frequency.exponentialRampToValueAtTime(38 * part[0], at + 0.13);
-          g.gain.setValueAtTime(0, at);
-          g.gain.linearRampToValueAtTime(b.vol * part[1], at + b.attack);
-          g.gain.exponentialRampToValueAtTime(0.0001, at + b.decay);
-          o.connect(g); g.connect(heartbeatBus);
-          o.start(at); o.stop(at + b.decay + 0.03);
-        });
-        // 起音敲擊感：短促噪聲（照 J 範例 noise 參數），讓重音更扎實
-        if (b.noise > 0) {
-          var nb = AC.createBuffer(1, Math.floor(AC.sampleRate * 0.05), AC.sampleRate);
-          var nd = nb.getChannelData(0);
-          for (var i = 0; i < nd.length; i++)
-            nd[i] = (Math.random() * 2 - 1) * Math.exp(-i / (AC.sampleRate * 0.02));
-          var ns = AC.createBufferSource(); ns.buffer = nb;
-          var ng = AC.createGain(); ng.gain.value = b.noise * 0.35;
-          ns.connect(ng); ng.connect(heartbeatBus);
-          ns.start(at);
-        }
-      });
-    }
-    else if (kind === 'tsumo-burst') {
-      // 瞇牌翻開自摸的爆發音：低音轟一聲＋上行琶音＋閃亮尾音
-      tone(65, t, 0.42, 'sine', 0.85);
-      tone(98, t + 0.02, 0.36, 'sine', 0.55);
-      [523, 659, 784, 1046, 1318, 1568].forEach(function (f, i) {
-        tone(f, t + 0.04 + i * 0.07, 0.34, 'triangle', 0.34);
-      });
-      tone(2093, t + 0.34, 0.28, 'sine', 0.2);
-      tone(2637, t + 0.42, 0.24, 'sine', 0.14);
-    }
-  }
   function refreshToggles() {
     [['toggle-music', state.musicOn, '音樂'], ['toggle-music-home', state.musicOn, '音樂'], ['toggle-music-hall', state.musicOn, '音樂'],
      ['toggle-sfx', state.sfxOn, '音效'], ['toggle-sfx-home', state.sfxOn, '音效'], ['toggle-sfx-hall', state.sfxOn, '音效'],
@@ -940,29 +650,6 @@
   window.addEventListener('orientationchange', function () {
     setTimeout(applyOrientation, 60);
   });
-  function toggleMusic() {
-    state.musicOn = !state.musicOn;
-    localStorage.setItem('catmj-music', state.musicOn ? '1' : '0');
-    audioStatusOverride = '';
-    if (!state.musicOn) stopBGM();
-    var pm = ensureAudio();
-    if (state.musicOn && AC) playConfirmSound(); // 手勢當下同步播
-    pm.then(function (running) {
-      if (state.musicOn && running) startBGM(true);
-      updateAudioStatus();
-    });
-    refreshToggles(); updateAudioStatus();
-  }
-  function toggleSfx() {
-    state.sfxOn = !state.sfxOn;
-    localStorage.setItem('catmj-sfx', state.sfxOn ? '1' : '0');
-    audioStatusOverride = '';
-    var ps = ensureAudio();
-    if (state.sfxOn && AC) playConfirmSound(); // 手勢當下同步播
-    ps.then(function () { updateAudioStatus(); });
-    refreshToggles(); updateAudioStatus();
-  }
-
   /* ---------------- 出牌放大特寫（老人家看清誰打什麼） ----------------
      任何人打牌，中央顯示大牌＋「XX 打出」約 2 秒。
      同時只顯示一張；顯示中又有人打牌，只保留最新一張排隊，不積壓、不亂序。
@@ -2905,578 +2592,6 @@
     };
     state.autoDrawTimer = setTimeout(trySend, 350);
   }
-
-  /* ---------------- 戰績紀錄（只存在自己裝置 localStorage） ---------------- */
-  var RECORDS_KEY = 'catmj-records-v1';
-  function loadRecords() {
-    try {
-      var list = JSON.parse(localStorage.getItem(RECORDS_KEY) || '[]');
-      return Array.isArray(list) ? list : [];
-    } catch (e) { return []; }
-  }
-  function saveRecords(list) {
-    try { localStorage.setItem(RECORDS_KEY, JSON.stringify(list.slice(0, 100))); } catch (e) {}
-  }
-  /* 家人排行榜（20261219-35）：依名字累計輸贏/胡牌/場次，AI 也記；
-     只存在自己裝置，每支手機各一份；同一場用 matchId 防重複累計。 */
-  var LEADERBOARD_KEY = 'catmj-leaderboard-v1';
-  function loadLeaderboard() {
-    try {
-      var data = JSON.parse(localStorage.getItem(LEADERBOARD_KEY) || '{}');
-      return {
-        entries: MJ.normalizeLeaderboard(data.entries),
-        counted: Array.isArray(data.counted) ? data.counted : []
-      };
-    } catch (e) { return { entries: [], counted: [] }; }
-  }
-  function saveLeaderboard(data) {
-    try {
-      localStorage.setItem(LEADERBOARD_KEY, JSON.stringify({
-        entries: MJ.normalizeLeaderboard(data.entries),
-        counted: (data.counted || []).slice(-200)
-      }));
-    } catch (e) {}
-  }
-  function recordLeaderboard(v, id) {
-    var data = loadLeaderboard();
-    if (data.counted.indexOf(id) >= 0) return;
-    var results = v.players.map(function (pl, seat) {
-      return {
-        name: pl.name, net: pl.score - MJ.START_SCORE,
-        hu: state.matchHuCounts[seat] || 0
-      };
-    });
-    data.entries = MJ.leaderboardApply(data.entries, results);
-    data.counted.push(id);
-    saveLeaderboard(data);
-  }
-  function formatMoney(n) {
-    var v = Number(n) || 0;
-    var sign = v > 0 ? '+' : v < 0 ? '−' : '';
-    return sign + Math.abs(v).toLocaleString('en-US') + ' 元';
-  }
-  function renderLeaderboard(entriesOverride) {
-    var list = MJ.normalizeLeaderboard(entriesOverride || loadLeaderboard().entries);
-    var medals = ['🥇', '🥈', '🥉'];
-    $('leaderboard-list').innerHTML = list.length ? list.map(function (e, i) {
-      return '<div class="leaderboard-row' + (i === 0 ? ' first' : '') + '">' +
-        '<span class="leaderboard-rank">' + (medals[i] || (i + 1)) + '</span>' +
-        '<span class="leaderboard-main"><span class="leaderboard-name">' + esc(e.name) + '</span>' +
-        '<span class="leaderboard-sub">胡 ' + e.hu + ' 次・' + e.matches + ' 場</span></span>' +
-        '<span class="leaderboard-net ' + (e.net >= 0 ? 'plus' : 'minus') + '">' +
-        esc(formatMoney(e.net)) + '</span></div>';
-    }).join('') : '<p class="records-empty">還沒有排行榜，打完一場就會記在這裡。</p>';
-  }
-  function openLeaderboard() {
-    ensureAudio(); sfx('click');
-    renderLeaderboard();
-    $('leaderboard-overlay').classList.remove('hidden');
-  }
-  function closeLeaderboard() { $('leaderboard-overlay').classList.add('hidden'); }
-
-  /* ---------------- 雲端排行榜（20261221-67） ----------------
-     麻將榜/大老二榜完全分開，各有真人榜/單人榜；麻將單人分簡單/普通/厲害，
-     大老二單人不分難度。榜上只列真人，麻將每局照台數給分（胡 +(5+台數) 封頂 +20、放槍 -(5+台數) 封頂 -20、自摸三家各扣、平 +1），頭銜可升可降。
-     資料在 Firebase Realtime Database（REST，不用 SDK），全家人共用一份；
-     寫入由房主/單人玩家在計分時做一次（id 固定，重送不會重複），
-     失敗先排隊存本機，下次進大廳/開排行榜自動補送。 */
-  var LB_URL = 'https://family-game-hall-default-rtdb.asia-southeast1.firebasedatabase.app';
-  var LB_CACHE_KEY = 'catmj-lb-cache-v1';
-  var LB_QUEUE_KEY = 'catmj-lb-queue-v1';
-  var LB_TITLES_KEY = 'catmj-lb-titles-v1';
-  var lbUI = { game: 'mahjong', type: 'human', difficulty: 'normal', person: null };
-  var lbCache = null; // {matches:{id:record}, fetchedAt}
-  var lbQueue = null; // {id:record} 尚未送上雲端的紀錄
-  var lbLastFetchAt = 0, lbFetching = false, lbDemoMode = false, lbAutoBoard = false;
-  var lbPromoQueue = [], lbPromoTimer = null;
-  function lbLoadCache() {
-    if (lbCache) return lbCache;
-    try {
-      var data = JSON.parse(localStorage.getItem(LB_CACHE_KEY) || '{}');
-      lbCache = { matches: (data && data.matches) || {}, fetchedAt: Number(data && data.fetchedAt) || 0 };
-    } catch (e) { lbCache = { matches: {}, fetchedAt: 0 }; }
-    return lbCache;
-  }
-  function lbSaveCache() {
-    try { localStorage.setItem(LB_CACHE_KEY, JSON.stringify(lbLoadCache())); } catch (e) {}
-  }
-  function lbLoadQueue() {
-    if (lbQueue) return lbQueue;
-    try {
-      var data = JSON.parse(localStorage.getItem(LB_QUEUE_KEY) || '{}');
-      lbQueue = (data && typeof data === 'object') ? data : {};
-    } catch (e) { lbQueue = {}; }
-    return lbQueue;
-  }
-  function lbSaveQueue() {
-    try { localStorage.setItem(LB_QUEUE_KEY, JSON.stringify(lbLoadQueue())); } catch (e) {}
-  }
-  function lbMatches() {
-    var merged = {}, cache = lbLoadCache(), queue = lbLoadQueue();
-    Object.keys(cache.matches).forEach(function (id) { merged[id] = cache.matches[id]; });
-    Object.keys(queue).forEach(function (id) { merged[id] = queue[id]; });
-    return MJ.lbMatchList(merged);
-  }
-  function lbFetchJSON(url, opts) {
-    var controller = null, timer = null;
-    if (window.AbortController) {
-      controller = new AbortController();
-      timer = setTimeout(function () { controller.abort(); }, 8000);
-      opts = opts || {}; opts.signal = controller.signal;
-    }
-    return fetch(url, opts).then(function (res) {
-      if (timer) clearTimeout(timer);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return res.json();
-    }, function (err) { if (timer) clearTimeout(timer); throw err; });
-  }
-  function lbFlushQueue() {
-    if (lbDemoMode) return Promise.resolve(false);
-    var queue = lbLoadQueue(), ids = Object.keys(queue);
-    if (!ids.length) return Promise.resolve(true);
-    var chain = Promise.resolve(true);
-    ids.forEach(function (id) {
-      chain = chain.then(function () {
-        return lbFetchJSON(LB_URL + '/leaderboard/matches/' + encodeURIComponent(id) + '.json', {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(lbLoadQueue()[id])
-        }).then(function () {
-          delete lbLoadQueue()[id]; lbSaveQueue();
-          return true;
-        });
-      });
-    });
-    return chain.catch(function () { return false; }); // 失敗留著下次補送
-  }
-  function lbFetch(force) {
-    if (lbDemoMode || lbFetching) return Promise.resolve(false);
-    if (!force && Date.now() - lbLastFetchAt < 15000) return Promise.resolve(false);
-    lbFetching = true; lbLastFetchAt = Date.now();
-    return lbFlushQueue().then(function () {
-      return lbFetchJSON(LB_URL + '/leaderboard/matches.json');
-    }).then(function (data) {
-      lbFetching = false;
-      var cache = lbLoadCache();
-      cache.matches = (data && typeof data === 'object') ? data : {};
-      cache.fetchedAt = Date.now();
-      lbSaveCache();
-      lbCheckPromotions();
-      if (!$('lb-overlay').classList.contains('hidden')) {
-        if (lbAutoBoard && !lbUI.person) lbPickDefaultBoard();
-        renderLb();
-      }
-      return true;
-    }).catch(function () { lbFetching = false; return false; });
-  }
-  // 房主/單人計分寫入：id 固定（同一局重送覆蓋同一筆，不會重複計分）
-  function lbSubmit(id, record) {
-    var clean = MJ.lbNormalizeMatch(record);
-    if (!clean) return false;
-    id = String(id).replace(/[^A-Za-z0-9_-]/g, '-');
-    lbLoadCache().matches[id] = clean; lbSaveCache();
-    lbLoadQueue()[id] = clean; lbSaveQueue();
-    lbCheckPromotions();
-    lbFlushQueue();
-    return true;
-  }
-  /* 中途離開扣分（-73）：自己按離開牌局/放棄續玩存檔扣 2 分，
-     寫一筆 leave 紀錄進對應的榜（單人照難度、真人 >=2 進真人榜），
-     個人頁最近紀錄顯示「中途離開」。斷線/關 App/打完/等待房間/觀戰/測試局不扣。 */
-  var LB_LEAVE_PENALTY = 2;
-  function lbSubmitLeave(opts) {
-    if (!opts || !Array.isArray(opts.players) || opts.players.length !== 4) return false;
-    var humans = opts.players.filter(function (p) { return p.human; }).length;
-    var type = humans >= 2 ? 'human' : 'solo';
-    var id = opts.id || ('leave-' + Date.now().toString(36) +
-      Math.random().toString(36).slice(2, 8));
-    return lbSubmit(id, {
-      ts: Date.now(), game: opts.game, type: type, leave: true,
-      difficulty: opts.game === 'mahjong' && type === 'solo' ? opts.difficulty : null,
-      players: opts.players.map(function (p, i) {
-        return {
-          name: p.name, human: !!p.human, avatar: p.avatar,
-          money: 0, points: i === opts.myIndex ? -LB_LEAVE_PENALTY : 0,
-          rank: i === opts.myIndex ? 4 : 1
-        };
-      })
-    });
-  }
-  var leaveConfirmCb = null;
-  function confirmLeavePenalty(text, cb) {
-    ensureAudio(); sfx('click');
-    $('leave-confirm-text').textContent = text ||
-      '這一局還沒打完，中途離開會扣排行榜積分 2 分喔。';
-    leaveConfirmCb = cb;
-    $('leave-confirm-overlay').classList.remove('hidden');
-  }
-  function closeLeaveConfirm(yes) {
-    $('leave-confirm-overlay').classList.add('hidden');
-    var cb = leaveConfirmCb; leaveConfirmCb = null;
-    if (cb) cb(!!yes);
-  }
-  function lbMyName() { return String(currentName('') || state.nickname || '').trim(); }
-  function lbCheckPromotions() {
-    var myName = lbMyName();
-    if (!myName) return;
-    var stored;
-    try { stored = JSON.parse(localStorage.getItem(LB_TITLES_KEY) || '{}'); }
-    catch (e) { stored = {}; }
-    if (!stored || stored.name !== myName || !stored.boards) stored = { name: myName, boards: {} };
-    var matches = lbMatches(), changed = false;
-    MJ.LB_BOARDS.forEach(function (key) {
-      var row = null;
-      MJ.lbStandings(matches, key).forEach(function (r) { if (r.name === myName) row = r; });
-      var points = row ? row.points : 0;
-      var title = MJ.lbTitleOf(points);
-      var prev = stored.boards[key];
-      if (prev != null && title.index > prev) {
-        lbPromoQueue.push({
-          boardKey: key, name: myName, points: points,
-          fromIdx: prev, toIdx: title.index, toNext: title.toNext,
-          nextName: title.nextName
-        });
-      }
-      if (prev !== title.index) { stored.boards[key] = title.index; changed = true; }
-    });
-    if (changed) {
-      try { localStorage.setItem(LB_TITLES_KEY, JSON.stringify(stored)); } catch (e) {}
-    }
-    lbPromoWatch();
-  }
-  function lbPromoWatch() {
-    if (!lbPromoQueue.length || lbPromoTimer) return;
-    lbPromoTimer = setInterval(function () {
-      // 等結算/胡牌/擲骰畫面關掉再慶祝，不擋老人家按「再來一局」
-      var busy = ['settle-overlay', 'b2-settle', 'hu-overlay', 'dice-overlay', 'lb-promo-overlay']
-        .some(function (id) {
-          var el = $(id); return el && !el.classList.contains('hidden');
-        });
-      if (busy) return;
-      var promo = lbPromoQueue.shift();
-      if (!lbPromoQueue.length) { clearInterval(lbPromoTimer); lbPromoTimer = null; }
-      if (promo) showLbPromo(promo);
-    }, 600);
-  }
-  function lbBadgeHTML(points) {
-    var t = MJ.lbTitleOf(points);
-    return '<span class="lb-badge lb-badge-' + t.index + '">' + esc(t.name) + '</span>';
-  }
-  function lbPointsText(points) {
-    var p = Math.round((Number(points) || 0) * 10) / 10;
-    return String(p);
-  }
-  function showLbPromo(promo) {
-    var from = MJ.LB_TIERS[promo.fromIdx], to = MJ.LB_TIERS[promo.toIdx];
-    $('lb-promo-who').textContent = promo.name + ' 的' + MJ.lbBoardLabel(promo.boardKey) + '頭銜升級了';
-    $('lb-promo-arrow').innerHTML =
-      '<span class="lb-badge lb-badge-' + promo.fromIdx + '">' + esc(from.name) + '</span> ➜ ' +
-      '<span class="lb-badge lb-badge-' + promo.toIdx + '">' + esc(to.name) + '</span>';
-    $('lb-promo-pts').textContent = '積分 ' + lbPointsText(promo.points) +
-      (promo.nextName ? '・差 ' + lbPointsText(promo.toNext) + ' 分升' + promo.nextName
-        : '・已是最高頭銜 👑');
-    $('lb-promo-overlay').classList.remove('hidden');
-    ensureAudio(); sfx('hu');
-  }
-  function lbBoardKeyNow() { return MJ.lbBoardKey(lbUI.game, lbUI.type, lbUI.difficulty); }
-  function lbNoteText() {
-    if (lbUI.game === 'mahjong' && lbUI.type === 'human')
-      return '麻將跟大老二分開算・每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1<br>中途離開扣 2 分・輸了會扣分、可能掉頭銜喔';
-    if (lbUI.game === 'mahjong')
-      return '簡單／普通／厲害各一份・榜上只列真人<br>每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1';
-    var gname = MJ.lbGameLabel(lbUI.game);
-    if (lbUI.type === 'human')
-      return gname + (lbUI.game === 'idiot2' ? '跟大老二、麻將分開算' : '跟麻將分開算') +
-        '・一局計分<br>輸了會扣分、可能掉頭銜喔';
-    return gname + '單人榜不分難度・榜上只列真人<br>一局計分，輸了扣分可能掉頭銜';
-  }
-  // 自己那列用目前選的頭像，不用舊紀錄裡存的舊頭像（換熊貓後榜上還是小男生）
-  function lbAvatarFor(name, avatar, myName) {
-    return (myName && name === myName) ? state.avatarId : avatar;
-  }
-  function renderLb() {
-    var body = $('lb-body'), myName = lbMyName();
-    $('lb-back').textContent = lbUI.person ? '← 排行榜' : '← 大廳';
-    $('lb-title').textContent = lbUI.person ? lbUI.person + '的戰績' : '🏆 家人排行榜';
-    if (lbUI.person) {
-      body.innerHTML = '<div class="lb-list">' + lbPersonHTML(lbUI.person, myName) + '</div>';
-      return;
-    }
-    var key = lbBoardKeyNow();
-    var rows = MJ.lbStandings(lbMatches(), key);
-    // 表頭（說明＋麻將/大老二＋真人/單人＋難度）固定不捲，名單區固定高度自己捲；
-    // 切到沒資料的榜，整張卡片與表頭都不會縮排跳動（-72）
-    var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・點名字看跟誰玩過</div>' +
-      '<div class="lb-tabs">' +
-      '<button data-lb-game="mahjong" class="' + (lbUI.game === 'mahjong' ? 'on' : '') + '">🀄 麻將</button>' +
-      '<button data-lb-game="big2" class="' + (lbUI.game === 'big2' ? 'on' : '') + '">🃏 大老二</button>' +
-      '<button data-lb-game="idiot2" class="' + (lbUI.game === 'idiot2' ? 'on' : '') + '">🤪 白癡大老二</button></div>' +
-      '<div class="lb-filters">' +
-      '<button data-lb-type="human" class="' + (lbUI.type === 'human' ? 'on' : '') + '">👨‍👩‍👧 真人榜</button>' +
-      '<button data-lb-type="solo" class="' + (lbUI.type === 'solo' ? 'on' : '') + '">🤖 單人榜</button></div>';
-    if (lbUI.game === 'mahjong' && lbUI.type === 'solo') {
-      html += '<div class="lb-filters">' + ['easy', 'normal', 'hard'].map(function (lv) {
-        return '<button data-lb-diff="' + lv + '" class="' +
-          (lbUI.difficulty === lv ? 'on' : '') + '">' +
-          (lv === 'hard' ? '🔥 ' : '') + MJ.aiLevelLabel(lv) + '</button>';
-      }).join('') + '</div>';
-    } else {
-      // 沒有難度分頁的榜也留一排同高空位，表頭高度永遠一樣
-      html += '<div class="lb-filters lb-filters-ghost" aria-hidden="true">' +
-        ['easy', 'normal', 'hard'].map(function (lv) {
-          return '<button type="button" disabled tabindex="-1">' +
-            (lv === 'hard' ? '🔥 ' : '') + MJ.aiLevelLabel(lv) + '</button>';
-        }).join('') + '</div>';
-    }
-    html += '</div><div class="lb-list">';
-    if (!rows.length) {
-      html += '<div class="lb-empty">這個榜還沒有紀錄<br>' +
-        (lbUI.game === 'mahjong' ? '打完一局就會記在這裡' : '打完一局就會記在這裡') + '</div>';
-    } else {
-      html += rows.map(function (r, i) {
-        var t = MJ.lbTitleOf(r.points);
-        return '<button class="lb-row' + (r.name === myName ? ' me' : '') +
-          '" data-lb-person="' + esc(r.name) + '">' +
-          '<span class="lb-rank">' + (i + 1) + '</span>' +
-          '<span class="lb-avatar">' + avatarSVG(lbAvatarFor(r.name, r.avatar, myName), 52, r.name) + '</span>' +
-          '<span class="lb-mid"><span class="lb-nameline"><span class="lb-name">' + esc(r.name) +
-          '</span>' + lbBadgeHTML(r.points) +
-          (r.name === myName ? '<span class="lb-you">你</span>' : '') + '</span>' +
-          '<span class="lb-wl">贏 ' + r.wins + ' 場・輸 ' + r.losses + ' 場</span>' +
-          '<span class="lb-bar"><i style="width:' + t.pct + '%"></i></span>' +
-          '<span class="lb-next">' + (t.nextName
-            ? '差 ' + lbPointsText(t.toNext) + ' 分升' + t.nextName : '已是最高頭銜 👑') +
-          '</span></span>' +
-          '<span class="lb-pts"><b>' + lbPointsText(r.points) + '</b><span>積分</span></span></button>';
-      }).join('');
-    }
-    html += '</div><div class="lb-note lb-foot">' + lbNoteText() + '</div>';
-    body.innerHTML = html;
-  }
-  function lbDateText(ts) {
-    var d = new Date(ts);
-    if (isNaN(d.getTime())) return '';
-    return (d.getMonth() + 1) + '/' + d.getDate();
-  }
-  function lbPersonHTML(name, myName) {
-    var matches = lbMatches();
-    var key = lbBoardKeyNow();
-    var rows = MJ.lbStandings(matches, key);
-    var me = null, rank = 0;
-    rows.forEach(function (r, i) { if (r.name === name) { me = r; rank = i + 1; } });
-    var points = me ? me.points : 0;
-    var t = MJ.lbTitleOf(points);
-    var personal = MJ.lbPersonal(matches, name, lbUI.game);
-    var html = '<div class="lb-hero"><div class="lb-avatar">' +
-      avatarSVG(lbAvatarFor(name, me ? me.avatar : null, myName), 64, name) + '</div>' +
-      '<div class="lb-nameline" style="justify-content:center"><span class="lb-name">' + esc(name) +
-      '</span>' + lbBadgeHTML(points) +
-      (name === myName ? '<span class="lb-you">你</span>' : '') + '</div>' +
-      '<div class="lb-hero-pts">' + lbPointsText(points) + ' <small>積分・' +
-      esc(MJ.lbBoardLabel(key)) + (rank ? '第 ' + rank + ' 名' : '還沒上榜') + '</small></div>' +
-      '<div class="lb-bar"><i style="width:' + t.pct + '%"></i></div>' +
-      '<div class="lb-next">' + (t.nextName
-        ? '差 ' + lbPointsText(t.toNext) + ' 分升' + t.nextName : '已是最高頭銜 👑') + '</div></div>';
-    html += '<div class="lb-h2">對誰戰績</div>';
-    if (!personal.vs.length) {
-      html += '<div class="lb-empty">還沒有跟真人對打的紀錄</div>';
-    } else {
-      html += personal.vs.map(function (v) {
-        return '<div class="lb-vs"><span class="who">對' + esc(v.name) + '</span>' +
-          '<span class="rec">贏 ' + v.w + '・輸 ' + v.l + '</span>' +
-          '<span class="net ' + (v.net >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
-          (v.net >= 0 ? '淨贏 ' : '淨輸 ') + Math.abs(v.net) + ' 元</span></div>';
-      }).join('');
-    }
-    html += '<div class="lb-h2">最近對戰紀錄</div>';
-    if (!personal.recent.length) {
-      html += '<div class="lb-empty">還沒有對戰紀錄</div>';
-    } else {
-      html += personal.recent.map(function (r) {
-        var others = r.others.map(function (o) { return o.name; }).join('、');
-        var kind = r.type === 'solo'
-          ? '單人' + (r.difficulty ? '・' + MJ.aiLevelLabel(r.difficulty) : '') : '真人';
-        return '<div class="lb-rec"><span class="d">' + lbDateText(r.ts) + '</span>' +
-          '<span class="g">' + MJ.lbGameLabel(r.game) + '</span>' +
-          '<span class="w">跟' + esc(others) + '（' + kind + '）</span>' +
-          '<span class="m ' + (r.leave ? 'lb-neg' : r.money >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
-          (r.leave ? '中途離開' : (r.money >= 0 ? '贏 ' : '輸 ') + Math.abs(r.money) + ' 元') +
-          '<span class="p">積分 ' + (r.points > 0 ? '+' : '') + lbPointsText(r.points) +
-          '</span></span></div>';
-      }).join('');
-    }
-    return html;
-  }
-  // 打開排行榜先跳到自己最近一場所在的榜（例：剛打單人厲害就開單人厲害榜），
-  // 不然預設真人榜會讓人以為沒紀錄。沒有自己的紀錄才維持真人榜。
-  function lbPickDefaultBoard() {
-    var myName = lbMyName();
-    if (!myName) return;
-    var mine = lbMatches().filter(function (m) {
-      return m.players.some(function (p) { return p.human && p.name === myName; });
-    });
-    if (!mine.length) return;
-    var last = mine[mine.length - 1];
-    lbUI.game = last.game;
-    lbUI.type = last.type;
-    if (last.game === 'mahjong' && last.type === 'solo' && last.difficulty)
-      lbUI.difficulty = last.difficulty;
-  }
-  function openLb() {
-    ensureAudio(); sfx('click');
-    lbUI.person = null;
-    lbAutoBoard = true;
-    lbPickDefaultBoard();
-    renderLb();
-    $('lb-overlay').classList.remove('hidden');
-    lbFetch(true);
-  }
-  function closeLb() { $('lb-overlay').classList.add('hidden'); }
-  function bindLbUI() {
-    $('btn-hall-leaderboard').addEventListener('click', openLb);
-    $('lb-back').addEventListener('click', function () {
-      ensureAudio(); sfx('click');
-      if (lbUI.person) { lbUI.person = null; renderLb(); }
-      else closeLb();
-    });
-    $('lb-overlay').addEventListener('click', function (e) {
-      if (e.target === $('lb-overlay')) { closeLb(); return; }
-      var btn = e.target.closest ? e.target.closest('button') : null;
-      if (!btn) return;
-      if (btn.dataset.lbGame) { lbAutoBoard = false;
-        lbUI.game = btn.dataset.lbGame; lbUI.person = null;
-        ensureAudio(); sfx('click'); renderLb();
-      } else if (btn.dataset.lbType) { lbAutoBoard = false;
-        lbUI.type = btn.dataset.lbType; lbUI.person = null;
-        ensureAudio(); sfx('click'); renderLb();
-      } else if (btn.dataset.lbDiff) { lbAutoBoard = false;
-        lbUI.difficulty = btn.dataset.lbDiff; lbUI.person = null;
-        ensureAudio(); sfx('click'); renderLb();
-      } else if (btn.dataset.lbPerson) {
-        lbUI.person = btn.dataset.lbPerson;
-        ensureAudio(); sfx('click'); renderLb();
-        $('lb-overlay').querySelector('.lb-card').scrollTop = 0;
-      }
-    });
-    $('lb-promo-ok').addEventListener('click', function () {
-      ensureAudio(); sfx('click');
-      $('lb-promo-overlay').classList.add('hidden');
-      lbPromoWatch();
-    });
-    window.addEventListener('online', function () { lbFlushQueue(); });
-  }
-  /* 麻將計分：每一局結算就計分，不用打完一風。房主/單人端在該局
-     settlement 產生時呼叫；金額是這一局各家淨輸贏（settlement.payments），
-     積分照台數算：胡 +(5+總台數) 封頂 +20、放槍 -(5+總台數) 封頂 -20、
-     自摸三家各 -(2+台數一半) 封頂 -10 且胡牌者得總和、沒輸沒贏/流局 +1。
-     真人 >=2 進真人榜，
-     只有 1 個真人（單人或房主自己跟電腦打）進單人榜照難度分。
-     moneys/handKey/info 參數只供測試直接餵一局金額與結算資訊；正式流程不帶參數，
-     以 settlement 物件本身去重，同一局重複呼叫只記一次。 */
-  function lbScoreMahjongHand(moneys, handKey, info) {
-    if (state.huTest || state.spectatorTest || state.layoutTest) return false;
-    if (state.mode !== 'host' && state.mode !== 'single') return false;
-    var seats = state.lbSeatPlayers;
-    if (!seats || seats.length !== 4 || !state.matchId) return false;
-    var settlement = state.game && state.game.settlement;
-    if (!moneys) {
-      if (!settlement || !Array.isArray(settlement.payments) ||
-          settlement.payments.length !== 4) return false;
-      if (state.lbLastScoredSettlement === settlement) return false;
-      moneys = settlement.payments.slice();
-    }
-    if (!Array.isArray(moneys) || moneys.length !== 4) return false;
-    if (handKey == null) {
-      if (state.lbHandSeq == null) state.lbHandSeq = 0;
-      handKey = state.lbHandSeq;
-    }
-    if (!state.lbHandScored) state.lbHandScored = {};
-    if (state.lbHandScored[handKey]) return false;
-    state.lbHandScored[handKey] = true;
-    if (settlement) state.lbLastScoredSettlement = settlement;
-    if (typeof handKey === 'number' && handKey >= (state.lbHandSeq || 0))
-      state.lbHandSeq = handKey + 1;
-    if (!info && settlement) info = {
-      type: settlement.type, winner: settlement.winner,
-      discarder: settlement.discarder, selfDraw: settlement.selfDraw,
-      totalTai: settlement.totalTai
-    };
-    var scored = MJ.lbMahjongPoints(moneys, info);
-    var humans = seats.filter(function (p) { return !p.isAI; }).length;
-    var type = humans >= 2 ? 'human' : 'solo';
-    return lbSubmit('mj-' + state.matchId + '-h' + handKey, {
-      ts: Date.now(), game: 'mahjong', type: type,
-      difficulty: type === 'solo' ? state.roomAiLevel : null,
-      players: seats.map(function (p, seat) {
-        return {
-          name: p.name, human: !p.isAI, avatar: p.avatar,
-          money: moneys[seat], points: scored.points[seat], rank: scored.ranks[seat]
-        };
-      })
-    });
-  }
-  function lbSeatBecameHuman(seat, name, avatar) {
-    // 中途接管電腦位置：之後每一局照真人算（名字用接管者）
-    if (state.lbSeatPlayers && state.lbSeatPlayers[seat])
-      state.lbSeatPlayers[seat] = { name: name, isAI: false, avatar: avatar };
-  }
-  // 測試掛鉤（full-test-67 用假 fetch 驗證寫入/排隊/升階，不碰真 Firebase）
-  window.__lbTest = {
-    submit: lbSubmit, fetch: lbFetch, matches: lbMatches, open: openLb,
-    scoreHand: lbScoreMahjongHand, ui: lbUI
-  };
-  function recordMatch(v) {
-    if (state.huTest || state.spectatorTest || state.layoutTest || state.spectator) return; // 測試局/觀戰不計入戰績與排行榜
-    if (!v || v.phase !== 'matchOver') return;
-    var id = state.matchId || ('match-' + Date.now());
-    if (state.recordSavedFor === id) return;
-    recordLeaderboard(v, id);
-    var list = loadRecords();
-    if (list.some(function (r) { return r.id === id; })) { state.recordSavedFor = id; return; }
-    var me = v.players[state.mySeat];
-    var rank = 1 + v.players.filter(function (p) { return p.score > me.score; }).length;
-    var modeLabel = state.mode === 'host' ? '連線（房主）'
-      : state.mode === 'guest' ? '連線（客人）' : '單人';
-    list.unshift({
-      id: id, date: new Date().toISOString(), mode: modeLabel, rank: rank,
-      net: me.score - MJ.START_SCORE, score: me.score,
-      huCount: state.matchHuCounts[state.mySeat] || 0
-    });
-    saveRecords(list);
-    state.recordSavedFor = id;
-  }
-  function formatRecordDate(iso) {
-    var d = new Date(iso);
-    if (isNaN(d.getTime())) return String(iso || '');
-    function pad(n) { return (n < 10 ? '0' : '') + n; }
-    return d.getFullYear() + '/' + pad(d.getMonth() + 1) + '/' + pad(d.getDate()) +
-      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-  }
-  function renderRecords(recordsOverride) {
-    var list = recordsOverride || loadRecords();
-    var totalNet = list.reduce(function (a, r) { return a + (Number(r.net) || 0); }, 0);
-    var firsts = list.filter(function (r) { return r.rank === 1; }).length;
-    var totalHu = list.reduce(function (a, r) { return a + (Number(r.huCount) || 0); }, 0);
-    $('records-summary').innerHTML =
-      '<div class="records-total">共 ' + list.length + ' 場</div>' +
-      '<div class="records-total ' + (totalNet >= 0 ? 'plus' : 'minus') + '">總輸贏 ' +
-      (totalNet > 0 ? '+' : '') + totalNet + ' 元</div>' +
-      '<div class="records-sub">拿第一 ' + firsts + ' 次・總共胡牌 ' + totalHu + ' 次</div>';
-    $('records-list').innerHTML = list.length ? list.map(function (r) {
-      var net = Number(r.net) || 0;
-      return '<div class="record-row"><div class="record-main">' +
-        '<span class="record-date">' + esc(formatRecordDate(r.date)) + '</span>' +
-        '<span class="record-mode">' + esc(r.mode || '單人') + '</span></div>' +
-        '<div class="record-detail"><span>第 ' + esc(r.rank) + ' 名</span>' +
-        '<span class="' + (net >= 0 ? 'plus' : 'minus') + '">' + (net > 0 ? '+' : '') + net + ' 元</span>' +
-        '<span>胡牌 ' + esc(r.huCount || 0) + ' 次</span></div></div>';
-    }).join('') : '<p class="records-empty">還沒有戰績，打完一場就會記在這裡。</p>';
-  }
-  function openRecords() {
-    ensureAudio(); sfx('click');
-    renderRecords();
-    $('records-overlay').classList.remove('hidden');
-  }
-  function closeRecords() { $('records-overlay').classList.add('hidden'); }
 
   /* ---------------- 胡牌大動畫：煙火金光約2秒，點一下跳過進結算 ---------------- */
   function settlementKey(v) {
@@ -7347,10 +6462,6 @@
       gaveUp: !!peer.gaveUp
     });
   }
-  function duckBGM(duck) {
-    bgmDucked = !!duck;
-    restoreMusicGain();
-  }
   function voiceCounts() {
     var connected = 0, connecting = 0;
     Object.keys(state.voice.peers).forEach(function (id) {
@@ -7468,16 +6579,6 @@
       var turnNow = state.view && state.view.phase === 'discard' && state.view.current === seat;
       el.className = 'avatar-wrap ' + voiceSeatFlags(seat) + (turnNow ? ' turn-now' : '');
     });
-  }
-  function makeAnalyser(stream) {
-    if (!AC) return null;
-    try {
-      var analyser = AC.createAnalyser();
-      analyser.fftSize = 512;
-      var source = AC.createMediaStreamSource(stream);
-      source.connect(analyser);
-      return { analyser: analyser, source: source };
-    } catch (e) { return null; }
   }
   function analyserLevel(analyser) {
     if (!analyser) return 0;
@@ -7771,9 +6872,7 @@
   function voiceWatchdogTick() {
     var v = state.voice;
     if (!v.on) return;
-    if (AC && AC.state === 'suspended' && !document.hidden) {
-      try { AC.resume(); } catch (e) {}
-    }
+    SND.wakeIfSuspended();
     var now = Date.now();
     if (now - (turnInfo.triedAt || 0) > 60000) { turnInfo.triedAt = now; loadTurnServers(); }
     Object.keys(v.peers).slice().forEach(function (id) {
@@ -8321,20 +7420,6 @@
     v.uiSig = ''; updateVoiceUI();
     publishHallPresence(); if (state.screen === 'hall') renderHall();
   }
-  window.__audioDebug = function () {
-    return {
-      hasContext: !!AC, state: AC ? AC.state : null,
-      musicOn: state.musicOn, sfxOn: state.sfxOn,
-      bgmTimer: !!bgmTimer, nextNoteTime: nextNoteTime,
-      currentTime: AC ? AC.currentTime : null,
-      masterGain: masterGain ? masterGain.gain.value : null,
-      musicGain: musicGain ? musicGain.gain.value : null,
-      bgmDucked: bgmDucked, watchdog: !!audioWatchdogTimer,
-      audioSession: (navigator.audioSession && navigator.audioSession.type) || null,
-      lastTestSound: lastTestSound, audioRebuilds: audioRebuilds,
-      status: $('audio-status') ? $('audio-status').textContent : ''
-    };
-  };
   // 測試/除錯用：只回報連線狀態，不含任何牌局資訊
   window.__voiceDebug = function () {
     var v = state.voice;
@@ -8997,7 +8082,7 @@
     }
     if (demo.indexOf('lb') === 0) {
       // 雲端排行榜示意：種子假資料只進本機快取，不碰真 Firebase
-      lbDemoMode = true;
+      LB.setDemoMode();
       state.nickname = '隆正'; state.avatarId = 'handsome'; syncNameInputs('隆正');
       state.hallJoined = true; showScreen('hall'); renderHall();
       var lbAvatars = { '隆正': 'handsome', '老婆': 'beauty', '媽媽': 'aunt', '姊姊': 'sister' };
@@ -9048,8 +8133,7 @@
         { '媽媽': [428, 26, 15], '老婆': [264, 20, 17], '隆正': [152, 15, 19], '姊姊': [58, 9, 12] });
       lbSeedBoard('big2', 'solo', null,
         { '隆正': [210, 18, 12], '老婆': [165, 15, 13], '媽媽': [90, 10, 14], '姊姊': [45, 6, 9] });
-      lbCache = { matches: lbSeed, fetchedAt: lbNow };
-      lbUI = { game: 'mahjong', type: 'human', difficulty: 'hard', person: null };
+      var lbUI = LB.demoSeed(lbSeed, lbNow, { game: 'mahjong', type: 'human', difficulty: 'hard', person: null });
       if (demo === 'lb-b') { lbUI.type = 'solo'; }
       if (demo === 'lb-e') { lbUI.game = 'big2'; }
       if (demo === 'lb-c') { lbUI.person = '隆正'; }

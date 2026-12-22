@@ -1,0 +1,623 @@
+/* 歡樂遊戲館 leaderboard.js — 雲端排行榜、頭銜升級、本機戰績、中途離開扣分（由 app.js 拆出）
+   計分公式在 engine.js；這裡負責送出、排隊補送、榜單畫面。
+   app.js 啟動時呼叫 MJLeaderboard.init(state, { esc, avatarSVG, currentName })，
+   其他檔案只用最下面列出的功能。要在 engine.js、sound.js 之後載入。 */
+(function (root) {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var MJ = root.MJ, sfx = root.MJSound.sfx, ensureAudio = root.MJSound.ensureAudio;
+  var state = null, esc = null, avatarSVG = null, currentName = null;
+  function init(s, h) {
+    state = s; esc = h.esc; avatarSVG = h.avatarSVG; currentName = h.currentName;
+  }
+
+  /* ---------------- 戰績紀錄（只存在自己裝置 localStorage） ---------------- */
+  var RECORDS_KEY = 'catmj-records-v1';
+  function loadRecords() {
+    try {
+      var list = JSON.parse(localStorage.getItem(RECORDS_KEY) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  }
+  function saveRecords(list) {
+    try { localStorage.setItem(RECORDS_KEY, JSON.stringify(list.slice(0, 100))); } catch (e) {}
+  }
+  /* 家人排行榜（20261219-35）：依名字累計輸贏/胡牌/場次，AI 也記；
+     只存在自己裝置，每支手機各一份；同一場用 matchId 防重複累計。 */
+  var LEADERBOARD_KEY = 'catmj-leaderboard-v1';
+  function loadLeaderboard() {
+    try {
+      var data = JSON.parse(localStorage.getItem(LEADERBOARD_KEY) || '{}');
+      return {
+        entries: MJ.normalizeLeaderboard(data.entries),
+        counted: Array.isArray(data.counted) ? data.counted : []
+      };
+    } catch (e) { return { entries: [], counted: [] }; }
+  }
+  function saveLeaderboard(data) {
+    try {
+      localStorage.setItem(LEADERBOARD_KEY, JSON.stringify({
+        entries: MJ.normalizeLeaderboard(data.entries),
+        counted: (data.counted || []).slice(-200)
+      }));
+    } catch (e) {}
+  }
+  function recordLeaderboard(v, id) {
+    var data = loadLeaderboard();
+    if (data.counted.indexOf(id) >= 0) return;
+    var results = v.players.map(function (pl, seat) {
+      return {
+        name: pl.name, net: pl.score - MJ.START_SCORE,
+        hu: state.matchHuCounts[seat] || 0
+      };
+    });
+    data.entries = MJ.leaderboardApply(data.entries, results);
+    data.counted.push(id);
+    saveLeaderboard(data);
+  }
+  function formatMoney(n) {
+    var v = Number(n) || 0;
+    var sign = v > 0 ? '+' : v < 0 ? '−' : '';
+    return sign + Math.abs(v).toLocaleString('en-US') + ' 元';
+  }
+  function renderLeaderboard(entriesOverride) {
+    var list = MJ.normalizeLeaderboard(entriesOverride || loadLeaderboard().entries);
+    var medals = ['🥇', '🥈', '🥉'];
+    $('leaderboard-list').innerHTML = list.length ? list.map(function (e, i) {
+      return '<div class="leaderboard-row' + (i === 0 ? ' first' : '') + '">' +
+        '<span class="leaderboard-rank">' + (medals[i] || (i + 1)) + '</span>' +
+        '<span class="leaderboard-main"><span class="leaderboard-name">' + esc(e.name) + '</span>' +
+        '<span class="leaderboard-sub">胡 ' + e.hu + ' 次・' + e.matches + ' 場</span></span>' +
+        '<span class="leaderboard-net ' + (e.net >= 0 ? 'plus' : 'minus') + '">' +
+        esc(formatMoney(e.net)) + '</span></div>';
+    }).join('') : '<p class="records-empty">還沒有排行榜，打完一場就會記在這裡。</p>';
+  }
+  function openLeaderboard() {
+    ensureAudio(); sfx('click');
+    renderLeaderboard();
+    $('leaderboard-overlay').classList.remove('hidden');
+  }
+  function closeLeaderboard() { $('leaderboard-overlay').classList.add('hidden'); }
+
+  /* ---------------- 雲端排行榜（20261221-67） ----------------
+     麻將榜/大老二榜完全分開，各有真人榜/單人榜；麻將單人分簡單/普通/厲害，
+     大老二單人不分難度。榜上只列真人，麻將每局照台數給分（胡 +(5+台數) 封頂 +20、放槍 -(5+台數) 封頂 -20、自摸三家各扣、平 +1），頭銜可升可降。
+     資料在 Firebase Realtime Database（REST，不用 SDK），全家人共用一份；
+     寫入由房主/單人玩家在計分時做一次（id 固定，重送不會重複），
+     失敗先排隊存本機，下次進大廳/開排行榜自動補送。 */
+  var LB_URL = 'https://family-game-hall-default-rtdb.asia-southeast1.firebasedatabase.app';
+  var LB_CACHE_KEY = 'catmj-lb-cache-v1';
+  var LB_QUEUE_KEY = 'catmj-lb-queue-v1';
+  var LB_TITLES_KEY = 'catmj-lb-titles-v1';
+  var lbUI = { game: 'mahjong', type: 'human', difficulty: 'normal', person: null };
+  var lbCache = null; // {matches:{id:record}, fetchedAt}
+  var lbQueue = null; // {id:record} 尚未送上雲端的紀錄
+  var lbLastFetchAt = 0, lbFetching = false, lbDemoMode = false, lbAutoBoard = false;
+  var lbPromoQueue = [], lbPromoTimer = null;
+  function lbLoadCache() {
+    if (lbCache) return lbCache;
+    try {
+      var data = JSON.parse(localStorage.getItem(LB_CACHE_KEY) || '{}');
+      lbCache = { matches: (data && data.matches) || {}, fetchedAt: Number(data && data.fetchedAt) || 0 };
+    } catch (e) { lbCache = { matches: {}, fetchedAt: 0 }; }
+    return lbCache;
+  }
+  function lbSaveCache() {
+    try { localStorage.setItem(LB_CACHE_KEY, JSON.stringify(lbLoadCache())); } catch (e) {}
+  }
+  function lbLoadQueue() {
+    if (lbQueue) return lbQueue;
+    try {
+      var data = JSON.parse(localStorage.getItem(LB_QUEUE_KEY) || '{}');
+      lbQueue = (data && typeof data === 'object') ? data : {};
+    } catch (e) { lbQueue = {}; }
+    return lbQueue;
+  }
+  function lbSaveQueue() {
+    try { localStorage.setItem(LB_QUEUE_KEY, JSON.stringify(lbLoadQueue())); } catch (e) {}
+  }
+  function lbMatches() {
+    var merged = {}, cache = lbLoadCache(), queue = lbLoadQueue();
+    Object.keys(cache.matches).forEach(function (id) { merged[id] = cache.matches[id]; });
+    Object.keys(queue).forEach(function (id) { merged[id] = queue[id]; });
+    return MJ.lbMatchList(merged);
+  }
+  function lbFetchJSON(url, opts) {
+    var controller = null, timer = null;
+    if (window.AbortController) {
+      controller = new AbortController();
+      timer = setTimeout(function () { controller.abort(); }, 8000);
+      opts = opts || {}; opts.signal = controller.signal;
+    }
+    return fetch(url, opts).then(function (res) {
+      if (timer) clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }, function (err) { if (timer) clearTimeout(timer); throw err; });
+  }
+  function lbFlushQueue() {
+    if (lbDemoMode) return Promise.resolve(false);
+    var queue = lbLoadQueue(), ids = Object.keys(queue);
+    if (!ids.length) return Promise.resolve(true);
+    var chain = Promise.resolve(true);
+    ids.forEach(function (id) {
+      chain = chain.then(function () {
+        return lbFetchJSON(LB_URL + '/leaderboard/matches/' + encodeURIComponent(id) + '.json', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(lbLoadQueue()[id])
+        }).then(function () {
+          delete lbLoadQueue()[id]; lbSaveQueue();
+          return true;
+        });
+      });
+    });
+    return chain.catch(function () { return false; }); // 失敗留著下次補送
+  }
+  function lbFetch(force) {
+    if (lbDemoMode || lbFetching) return Promise.resolve(false);
+    if (!force && Date.now() - lbLastFetchAt < 15000) return Promise.resolve(false);
+    lbFetching = true; lbLastFetchAt = Date.now();
+    return lbFlushQueue().then(function () {
+      return lbFetchJSON(LB_URL + '/leaderboard/matches.json');
+    }).then(function (data) {
+      lbFetching = false;
+      var cache = lbLoadCache();
+      cache.matches = (data && typeof data === 'object') ? data : {};
+      cache.fetchedAt = Date.now();
+      lbSaveCache();
+      lbCheckPromotions();
+      if (!$('lb-overlay').classList.contains('hidden')) {
+        if (lbAutoBoard && !lbUI.person) lbPickDefaultBoard();
+        renderLb();
+      }
+      return true;
+    }).catch(function () { lbFetching = false; return false; });
+  }
+  // 房主/單人計分寫入：id 固定（同一局重送覆蓋同一筆，不會重複計分）
+  function lbSubmit(id, record) {
+    var clean = MJ.lbNormalizeMatch(record);
+    if (!clean) return false;
+    id = String(id).replace(/[^A-Za-z0-9_-]/g, '-');
+    lbLoadCache().matches[id] = clean; lbSaveCache();
+    lbLoadQueue()[id] = clean; lbSaveQueue();
+    lbCheckPromotions();
+    lbFlushQueue();
+    return true;
+  }
+  /* 中途離開扣分（-73）：自己按離開牌局/放棄續玩存檔扣 2 分，
+     寫一筆 leave 紀錄進對應的榜（單人照難度、真人 >=2 進真人榜），
+     個人頁最近紀錄顯示「中途離開」。斷線/關 App/打完/等待房間/觀戰/測試局不扣。 */
+  var LB_LEAVE_PENALTY = 2;
+  function lbSubmitLeave(opts) {
+    if (!opts || !Array.isArray(opts.players) || opts.players.length !== 4) return false;
+    var humans = opts.players.filter(function (p) { return p.human; }).length;
+    var type = humans >= 2 ? 'human' : 'solo';
+    var id = opts.id || ('leave-' + Date.now().toString(36) +
+      Math.random().toString(36).slice(2, 8));
+    return lbSubmit(id, {
+      ts: Date.now(), game: opts.game, type: type, leave: true,
+      difficulty: opts.game === 'mahjong' && type === 'solo' ? opts.difficulty : null,
+      players: opts.players.map(function (p, i) {
+        return {
+          name: p.name, human: !!p.human, avatar: p.avatar,
+          money: 0, points: i === opts.myIndex ? -LB_LEAVE_PENALTY : 0,
+          rank: i === opts.myIndex ? 4 : 1
+        };
+      })
+    });
+  }
+  var leaveConfirmCb = null;
+  function confirmLeavePenalty(text, cb) {
+    ensureAudio(); sfx('click');
+    $('leave-confirm-text').textContent = text ||
+      '這一局還沒打完，中途離開會扣排行榜積分 2 分喔。';
+    leaveConfirmCb = cb;
+    $('leave-confirm-overlay').classList.remove('hidden');
+  }
+  function closeLeaveConfirm(yes) {
+    $('leave-confirm-overlay').classList.add('hidden');
+    var cb = leaveConfirmCb; leaveConfirmCb = null;
+    if (cb) cb(!!yes);
+  }
+  function lbMyName() { return String(currentName('') || state.nickname || '').trim(); }
+  function lbCheckPromotions() {
+    var myName = lbMyName();
+    if (!myName) return;
+    var stored;
+    try { stored = JSON.parse(localStorage.getItem(LB_TITLES_KEY) || '{}'); }
+    catch (e) { stored = {}; }
+    if (!stored || stored.name !== myName || !stored.boards) stored = { name: myName, boards: {} };
+    var matches = lbMatches(), changed = false;
+    MJ.LB_BOARDS.forEach(function (key) {
+      var row = null;
+      MJ.lbStandings(matches, key).forEach(function (r) { if (r.name === myName) row = r; });
+      var points = row ? row.points : 0;
+      var title = MJ.lbTitleOf(points);
+      var prev = stored.boards[key];
+      if (prev != null && title.index > prev) {
+        lbPromoQueue.push({
+          boardKey: key, name: myName, points: points,
+          fromIdx: prev, toIdx: title.index, toNext: title.toNext,
+          nextName: title.nextName
+        });
+      }
+      if (prev !== title.index) { stored.boards[key] = title.index; changed = true; }
+    });
+    if (changed) {
+      try { localStorage.setItem(LB_TITLES_KEY, JSON.stringify(stored)); } catch (e) {}
+    }
+    lbPromoWatch();
+  }
+  function lbPromoWatch() {
+    if (!lbPromoQueue.length || lbPromoTimer) return;
+    lbPromoTimer = setInterval(function () {
+      // 等結算/胡牌/擲骰畫面關掉再慶祝，不擋老人家按「再來一局」
+      var busy = ['settle-overlay', 'b2-settle', 'hu-overlay', 'dice-overlay', 'lb-promo-overlay']
+        .some(function (id) {
+          var el = $(id); return el && !el.classList.contains('hidden');
+        });
+      if (busy) return;
+      var promo = lbPromoQueue.shift();
+      if (!lbPromoQueue.length) { clearInterval(lbPromoTimer); lbPromoTimer = null; }
+      if (promo) showLbPromo(promo);
+    }, 600);
+  }
+  function lbBadgeHTML(points) {
+    var t = MJ.lbTitleOf(points);
+    return '<span class="lb-badge lb-badge-' + t.index + '">' + esc(t.name) + '</span>';
+  }
+  function lbPointsText(points) {
+    var p = Math.round((Number(points) || 0) * 10) / 10;
+    return String(p);
+  }
+  function showLbPromo(promo) {
+    var from = MJ.LB_TIERS[promo.fromIdx], to = MJ.LB_TIERS[promo.toIdx];
+    $('lb-promo-who').textContent = promo.name + ' 的' + MJ.lbBoardLabel(promo.boardKey) + '頭銜升級了';
+    $('lb-promo-arrow').innerHTML =
+      '<span class="lb-badge lb-badge-' + promo.fromIdx + '">' + esc(from.name) + '</span> ➜ ' +
+      '<span class="lb-badge lb-badge-' + promo.toIdx + '">' + esc(to.name) + '</span>';
+    $('lb-promo-pts').textContent = '積分 ' + lbPointsText(promo.points) +
+      (promo.nextName ? '・差 ' + lbPointsText(promo.toNext) + ' 分升' + promo.nextName
+        : '・已是最高頭銜 👑');
+    $('lb-promo-overlay').classList.remove('hidden');
+    ensureAudio(); sfx('hu');
+  }
+  function lbBoardKeyNow() { return MJ.lbBoardKey(lbUI.game, lbUI.type, lbUI.difficulty); }
+  function lbNoteText() {
+    if (lbUI.game === 'mahjong' && lbUI.type === 'human')
+      return '麻將跟大老二分開算・每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1<br>中途離開扣 2 分・輸了會扣分、可能掉頭銜喔';
+    if (lbUI.game === 'mahjong')
+      return '簡單／普通／厲害各一份・榜上只列真人<br>每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1';
+    var gname = MJ.lbGameLabel(lbUI.game);
+    if (lbUI.type === 'human')
+      return gname + (lbUI.game === 'idiot2' ? '跟大老二、麻將分開算' : '跟麻將分開算') +
+        '・一局計分<br>輸了會扣分、可能掉頭銜喔';
+    return gname + '單人榜不分難度・榜上只列真人<br>一局計分，輸了扣分可能掉頭銜';
+  }
+  // 自己那列用目前選的頭像，不用舊紀錄裡存的舊頭像（換熊貓後榜上還是小男生）
+  function lbAvatarFor(name, avatar, myName) {
+    return (myName && name === myName) ? state.avatarId : avatar;
+  }
+  function renderLb() {
+    var body = $('lb-body'), myName = lbMyName();
+    $('lb-back').textContent = lbUI.person ? '← 排行榜' : '← 大廳';
+    $('lb-title').textContent = lbUI.person ? lbUI.person + '的戰績' : '🏆 家人排行榜';
+    if (lbUI.person) {
+      body.innerHTML = '<div class="lb-list">' + lbPersonHTML(lbUI.person, myName) + '</div>';
+      return;
+    }
+    var key = lbBoardKeyNow();
+    var rows = MJ.lbStandings(lbMatches(), key);
+    // 表頭（說明＋麻將/大老二＋真人/單人＋難度）固定不捲，名單區固定高度自己捲；
+    // 切到沒資料的榜，整張卡片與表頭都不會縮排跳動（-72）
+    var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・點名字看跟誰玩過</div>' +
+      '<div class="lb-tabs">' +
+      '<button data-lb-game="mahjong" class="' + (lbUI.game === 'mahjong' ? 'on' : '') + '">🀄 麻將</button>' +
+      '<button data-lb-game="big2" class="' + (lbUI.game === 'big2' ? 'on' : '') + '">🃏 大老二</button>' +
+      '<button data-lb-game="idiot2" class="' + (lbUI.game === 'idiot2' ? 'on' : '') + '">🤪 白癡大老二</button></div>' +
+      '<div class="lb-filters">' +
+      '<button data-lb-type="human" class="' + (lbUI.type === 'human' ? 'on' : '') + '">👨‍👩‍👧 真人榜</button>' +
+      '<button data-lb-type="solo" class="' + (lbUI.type === 'solo' ? 'on' : '') + '">🤖 單人榜</button></div>';
+    if (lbUI.game === 'mahjong' && lbUI.type === 'solo') {
+      html += '<div class="lb-filters">' + ['easy', 'normal', 'hard'].map(function (lv) {
+        return '<button data-lb-diff="' + lv + '" class="' +
+          (lbUI.difficulty === lv ? 'on' : '') + '">' +
+          (lv === 'hard' ? '🔥 ' : '') + MJ.aiLevelLabel(lv) + '</button>';
+      }).join('') + '</div>';
+    } else {
+      // 沒有難度分頁的榜也留一排同高空位，表頭高度永遠一樣
+      html += '<div class="lb-filters lb-filters-ghost" aria-hidden="true">' +
+        ['easy', 'normal', 'hard'].map(function (lv) {
+          return '<button type="button" disabled tabindex="-1">' +
+            (lv === 'hard' ? '🔥 ' : '') + MJ.aiLevelLabel(lv) + '</button>';
+        }).join('') + '</div>';
+    }
+    html += '</div><div class="lb-list">';
+    if (!rows.length) {
+      html += '<div class="lb-empty">這個榜還沒有紀錄<br>' +
+        (lbUI.game === 'mahjong' ? '打完一局就會記在這裡' : '打完一局就會記在這裡') + '</div>';
+    } else {
+      html += rows.map(function (r, i) {
+        var t = MJ.lbTitleOf(r.points);
+        return '<button class="lb-row' + (r.name === myName ? ' me' : '') +
+          '" data-lb-person="' + esc(r.name) + '">' +
+          '<span class="lb-rank">' + (i + 1) + '</span>' +
+          '<span class="lb-avatar">' + avatarSVG(lbAvatarFor(r.name, r.avatar, myName), 52, r.name) + '</span>' +
+          '<span class="lb-mid"><span class="lb-nameline"><span class="lb-name">' + esc(r.name) +
+          '</span>' + lbBadgeHTML(r.points) +
+          (r.name === myName ? '<span class="lb-you">你</span>' : '') + '</span>' +
+          '<span class="lb-wl">贏 ' + r.wins + ' 場・輸 ' + r.losses + ' 場</span>' +
+          '<span class="lb-bar"><i style="width:' + t.pct + '%"></i></span>' +
+          '<span class="lb-next">' + (t.nextName
+            ? '差 ' + lbPointsText(t.toNext) + ' 分升' + t.nextName : '已是最高頭銜 👑') +
+          '</span></span>' +
+          '<span class="lb-pts"><b>' + lbPointsText(r.points) + '</b><span>積分</span></span></button>';
+      }).join('');
+    }
+    html += '</div><div class="lb-note lb-foot">' + lbNoteText() + '</div>';
+    body.innerHTML = html;
+  }
+  function lbDateText(ts) {
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    return (d.getMonth() + 1) + '/' + d.getDate();
+  }
+  function lbPersonHTML(name, myName) {
+    var matches = lbMatches();
+    var key = lbBoardKeyNow();
+    var rows = MJ.lbStandings(matches, key);
+    var me = null, rank = 0;
+    rows.forEach(function (r, i) { if (r.name === name) { me = r; rank = i + 1; } });
+    var points = me ? me.points : 0;
+    var t = MJ.lbTitleOf(points);
+    var personal = MJ.lbPersonal(matches, name, lbUI.game);
+    var html = '<div class="lb-hero"><div class="lb-avatar">' +
+      avatarSVG(lbAvatarFor(name, me ? me.avatar : null, myName), 64, name) + '</div>' +
+      '<div class="lb-nameline" style="justify-content:center"><span class="lb-name">' + esc(name) +
+      '</span>' + lbBadgeHTML(points) +
+      (name === myName ? '<span class="lb-you">你</span>' : '') + '</div>' +
+      '<div class="lb-hero-pts">' + lbPointsText(points) + ' <small>積分・' +
+      esc(MJ.lbBoardLabel(key)) + (rank ? '第 ' + rank + ' 名' : '還沒上榜') + '</small></div>' +
+      '<div class="lb-bar"><i style="width:' + t.pct + '%"></i></div>' +
+      '<div class="lb-next">' + (t.nextName
+        ? '差 ' + lbPointsText(t.toNext) + ' 分升' + t.nextName : '已是最高頭銜 👑') + '</div></div>';
+    html += '<div class="lb-h2">對誰戰績</div>';
+    if (!personal.vs.length) {
+      html += '<div class="lb-empty">還沒有跟真人對打的紀錄</div>';
+    } else {
+      html += personal.vs.map(function (v) {
+        return '<div class="lb-vs"><span class="who">對' + esc(v.name) + '</span>' +
+          '<span class="rec">贏 ' + v.w + '・輸 ' + v.l + '</span>' +
+          '<span class="net ' + (v.net >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
+          (v.net >= 0 ? '淨贏 ' : '淨輸 ') + Math.abs(v.net) + ' 元</span></div>';
+      }).join('');
+    }
+    html += '<div class="lb-h2">最近對戰紀錄</div>';
+    if (!personal.recent.length) {
+      html += '<div class="lb-empty">還沒有對戰紀錄</div>';
+    } else {
+      html += personal.recent.map(function (r) {
+        var others = r.others.map(function (o) { return o.name; }).join('、');
+        var kind = r.type === 'solo'
+          ? '單人' + (r.difficulty ? '・' + MJ.aiLevelLabel(r.difficulty) : '') : '真人';
+        return '<div class="lb-rec"><span class="d">' + lbDateText(r.ts) + '</span>' +
+          '<span class="g">' + MJ.lbGameLabel(r.game) + '</span>' +
+          '<span class="w">跟' + esc(others) + '（' + kind + '）</span>' +
+          '<span class="m ' + (r.leave ? 'lb-neg' : r.money >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
+          (r.leave ? '中途離開' : (r.money >= 0 ? '贏 ' : '輸 ') + Math.abs(r.money) + ' 元') +
+          '<span class="p">積分 ' + (r.points > 0 ? '+' : '') + lbPointsText(r.points) +
+          '</span></span></div>';
+      }).join('');
+    }
+    return html;
+  }
+  // 打開排行榜先跳到自己最近一場所在的榜（例：剛打單人厲害就開單人厲害榜），
+  // 不然預設真人榜會讓人以為沒紀錄。沒有自己的紀錄才維持真人榜。
+  function lbPickDefaultBoard() {
+    var myName = lbMyName();
+    if (!myName) return;
+    var mine = lbMatches().filter(function (m) {
+      return m.players.some(function (p) { return p.human && p.name === myName; });
+    });
+    if (!mine.length) return;
+    var last = mine[mine.length - 1];
+    lbUI.game = last.game;
+    lbUI.type = last.type;
+    if (last.game === 'mahjong' && last.type === 'solo' && last.difficulty)
+      lbUI.difficulty = last.difficulty;
+  }
+  function openLb() {
+    ensureAudio(); sfx('click');
+    lbUI.person = null;
+    lbAutoBoard = true;
+    lbPickDefaultBoard();
+    renderLb();
+    $('lb-overlay').classList.remove('hidden');
+    lbFetch(true);
+  }
+  function closeLb() { $('lb-overlay').classList.add('hidden'); }
+  function bindLbUI() {
+    $('btn-hall-leaderboard').addEventListener('click', openLb);
+    $('lb-back').addEventListener('click', function () {
+      ensureAudio(); sfx('click');
+      if (lbUI.person) { lbUI.person = null; renderLb(); }
+      else closeLb();
+    });
+    $('lb-overlay').addEventListener('click', function (e) {
+      if (e.target === $('lb-overlay')) { closeLb(); return; }
+      var btn = e.target.closest ? e.target.closest('button') : null;
+      if (!btn) return;
+      if (btn.dataset.lbGame) { lbAutoBoard = false;
+        lbUI.game = btn.dataset.lbGame; lbUI.person = null;
+        ensureAudio(); sfx('click'); renderLb();
+      } else if (btn.dataset.lbType) { lbAutoBoard = false;
+        lbUI.type = btn.dataset.lbType; lbUI.person = null;
+        ensureAudio(); sfx('click'); renderLb();
+      } else if (btn.dataset.lbDiff) { lbAutoBoard = false;
+        lbUI.difficulty = btn.dataset.lbDiff; lbUI.person = null;
+        ensureAudio(); sfx('click'); renderLb();
+      } else if (btn.dataset.lbPerson) {
+        lbUI.person = btn.dataset.lbPerson;
+        ensureAudio(); sfx('click'); renderLb();
+        $('lb-overlay').querySelector('.lb-card').scrollTop = 0;
+      }
+    });
+    $('lb-promo-ok').addEventListener('click', function () {
+      ensureAudio(); sfx('click');
+      $('lb-promo-overlay').classList.add('hidden');
+      lbPromoWatch();
+    });
+    window.addEventListener('online', function () { lbFlushQueue(); });
+  }
+  /* 麻將計分：每一局結算就計分，不用打完一風。房主/單人端在該局
+     settlement 產生時呼叫；金額是這一局各家淨輸贏（settlement.payments），
+     積分照台數算：胡 +(5+總台數) 封頂 +20、放槍 -(5+總台數) 封頂 -20、
+     自摸三家各 -(2+台數一半) 封頂 -10 且胡牌者得總和、沒輸沒贏/流局 +1。
+     真人 >=2 進真人榜，
+     只有 1 個真人（單人或房主自己跟電腦打）進單人榜照難度分。
+     moneys/handKey/info 參數只供測試直接餵一局金額與結算資訊；正式流程不帶參數，
+     以 settlement 物件本身去重，同一局重複呼叫只記一次。 */
+  function lbScoreMahjongHand(moneys, handKey, info) {
+    if (state.huTest || state.spectatorTest || state.layoutTest) return false;
+    if (state.mode !== 'host' && state.mode !== 'single') return false;
+    var seats = state.lbSeatPlayers;
+    if (!seats || seats.length !== 4 || !state.matchId) return false;
+    var settlement = state.game && state.game.settlement;
+    if (!moneys) {
+      if (!settlement || !Array.isArray(settlement.payments) ||
+          settlement.payments.length !== 4) return false;
+      if (state.lbLastScoredSettlement === settlement) return false;
+      moneys = settlement.payments.slice();
+    }
+    if (!Array.isArray(moneys) || moneys.length !== 4) return false;
+    if (handKey == null) {
+      if (state.lbHandSeq == null) state.lbHandSeq = 0;
+      handKey = state.lbHandSeq;
+    }
+    if (!state.lbHandScored) state.lbHandScored = {};
+    if (state.lbHandScored[handKey]) return false;
+    state.lbHandScored[handKey] = true;
+    if (settlement) state.lbLastScoredSettlement = settlement;
+    if (typeof handKey === 'number' && handKey >= (state.lbHandSeq || 0))
+      state.lbHandSeq = handKey + 1;
+    if (!info && settlement) info = {
+      type: settlement.type, winner: settlement.winner,
+      discarder: settlement.discarder, selfDraw: settlement.selfDraw,
+      totalTai: settlement.totalTai
+    };
+    var scored = MJ.lbMahjongPoints(moneys, info);
+    var humans = seats.filter(function (p) { return !p.isAI; }).length;
+    var type = humans >= 2 ? 'human' : 'solo';
+    return lbSubmit('mj-' + state.matchId + '-h' + handKey, {
+      ts: Date.now(), game: 'mahjong', type: type,
+      difficulty: type === 'solo' ? state.roomAiLevel : null,
+      players: seats.map(function (p, seat) {
+        return {
+          name: p.name, human: !p.isAI, avatar: p.avatar,
+          money: moneys[seat], points: scored.points[seat], rank: scored.ranks[seat]
+        };
+      })
+    });
+  }
+  function lbSeatBecameHuman(seat, name, avatar) {
+    // 中途接管電腦位置：之後每一局照真人算（名字用接管者）
+    if (state.lbSeatPlayers && state.lbSeatPlayers[seat])
+      state.lbSeatPlayers[seat] = { name: name, isAI: false, avatar: avatar };
+  }
+  // 測試掛鉤（full-test-67 用假 fetch 驗證寫入/排隊/升階，不碰真 Firebase）
+  window.__lbTest = {
+    submit: lbSubmit, fetch: lbFetch, matches: lbMatches, open: openLb,
+    scoreHand: lbScoreMahjongHand, ui: lbUI
+  };
+  function recordMatch(v) {
+    if (state.huTest || state.spectatorTest || state.layoutTest || state.spectator) return; // 測試局/觀戰不計入戰績與排行榜
+    if (!v || v.phase !== 'matchOver') return;
+    var id = state.matchId || ('match-' + Date.now());
+    if (state.recordSavedFor === id) return;
+    recordLeaderboard(v, id);
+    var list = loadRecords();
+    if (list.some(function (r) { return r.id === id; })) { state.recordSavedFor = id; return; }
+    var me = v.players[state.mySeat];
+    var rank = 1 + v.players.filter(function (p) { return p.score > me.score; }).length;
+    var modeLabel = state.mode === 'host' ? '連線（房主）'
+      : state.mode === 'guest' ? '連線（客人）' : '單人';
+    list.unshift({
+      id: id, date: new Date().toISOString(), mode: modeLabel, rank: rank,
+      net: me.score - MJ.START_SCORE, score: me.score,
+      huCount: state.matchHuCounts[state.mySeat] || 0
+    });
+    saveRecords(list);
+    state.recordSavedFor = id;
+  }
+  function formatRecordDate(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso || '');
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '/' + pad(d.getMonth() + 1) + '/' + pad(d.getDate()) +
+      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function renderRecords(recordsOverride) {
+    var list = recordsOverride || loadRecords();
+    var totalNet = list.reduce(function (a, r) { return a + (Number(r.net) || 0); }, 0);
+    var firsts = list.filter(function (r) { return r.rank === 1; }).length;
+    var totalHu = list.reduce(function (a, r) { return a + (Number(r.huCount) || 0); }, 0);
+    $('records-summary').innerHTML =
+      '<div class="records-total">共 ' + list.length + ' 場</div>' +
+      '<div class="records-total ' + (totalNet >= 0 ? 'plus' : 'minus') + '">總輸贏 ' +
+      (totalNet > 0 ? '+' : '') + totalNet + ' 元</div>' +
+      '<div class="records-sub">拿第一 ' + firsts + ' 次・總共胡牌 ' + totalHu + ' 次</div>';
+    $('records-list').innerHTML = list.length ? list.map(function (r) {
+      var net = Number(r.net) || 0;
+      return '<div class="record-row"><div class="record-main">' +
+        '<span class="record-date">' + esc(formatRecordDate(r.date)) + '</span>' +
+        '<span class="record-mode">' + esc(r.mode || '單人') + '</span></div>' +
+        '<div class="record-detail"><span>第 ' + esc(r.rank) + ' 名</span>' +
+        '<span class="' + (net >= 0 ? 'plus' : 'minus') + '">' + (net > 0 ? '+' : '') + net + ' 元</span>' +
+        '<span>胡牌 ' + esc(r.huCount || 0) + ' 次</span></div></div>';
+    }).join('') : '<p class="records-empty">還沒有戰績，打完一場就會記在這裡。</p>';
+  }
+  function openRecords() {
+    ensureAudio(); sfx('click');
+    renderRecords();
+    $('records-overlay').classList.remove('hidden');
+  }
+  function closeRecords() { $('records-overlay').classList.add('hidden'); }
+
+  /* ---------- 給 app.js 的對接 ---------- */
+  function pausePromo() { // 縮到背景時停掉慶祝檢查
+    if (lbPromoTimer) { clearInterval(lbPromoTimer); lbPromoTimer = null; }
+  }
+  function setDemoMode() { lbDemoMode = true; } // 示範畫面：不碰雲端
+  function demoSeed(matches, now, ui) {
+    lbCache = { matches: matches, fetchedAt: now };
+    lbUI = ui;
+    return lbUI;
+  }
+
+  root.MJLeaderboard = {
+    init: init, pausePromo: pausePromo, setDemoMode: setDemoMode, demoSeed: demoSeed,
+    saveRecords: saveRecords,
+    loadLeaderboard: loadLeaderboard,
+    saveLeaderboard: saveLeaderboard,
+    renderLeaderboard: renderLeaderboard,
+    openLeaderboard: openLeaderboard,
+    closeLeaderboard: closeLeaderboard,
+    lbMatches: lbMatches,
+    lbFetch: lbFetch,
+    lbSubmit: lbSubmit,
+    lbSubmitLeave: lbSubmitLeave,
+    confirmLeavePenalty: confirmLeavePenalty,
+    closeLeaveConfirm: closeLeaveConfirm,
+    lbMyName: lbMyName,
+    lbPromoWatch: lbPromoWatch,
+    showLbPromo: showLbPromo,
+    renderLb: renderLb,
+    bindLbUI: bindLbUI,
+    lbScoreMahjongHand: lbScoreMahjongHand,
+    lbSeatBecameHuman: lbSeatBecameHuman,
+    recordMatch: recordMatch,
+    renderRecords: renderRecords,
+    openRecords: openRecords,
+    closeRecords: closeRecords
+  };
+})(window);
