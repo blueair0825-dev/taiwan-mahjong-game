@@ -1325,11 +1325,104 @@ test('破紀錄送上雲端；雲端已經更高就不蓋掉；斷線會補送',
   eq(a.cloud.store[id].floor, 70);
 });
 
+test('後台設定：愛心 1～5 顆；補愛心每 10、20、30 層或不補；亂填就用原本的', function () {
+  eq([1, 3, 5].map(function (n) { return ST.create({ hearts: n }).players[0].hp; }), [2, 6, 10]);
+  eq([undefined, 0, 9, 'x'].map(ST.normHearts), [5, 5, 5, 5]);
+  eq([undefined, null, 0, '20', 7].map(ST.normHeal), [10, 10, 0, 20, 10]);
+  function heals(heal, hearts) {
+    var g = ST.create({ heal: heal, hearts: hearts }), p = g.players[0], at = [];
+    p.hp = 1;
+    for (var f = 1; f <= 60; f++) { var old = p.hp; ST.land(g, p, { floor: f, x: 0, y: 0, w: 90, type: 'normal' }); if (p.hp > old) at.push(f); }
+    return at;
+  }
+  eq(heals(10, 5), [10, 20, 30, 40, 50, 60]); eq(heals(20, 5), [20, 40, 60]); eq(heals(30, 5), [30, 60]); eq(heals(0, 5), []);
+  eq(heals(10, 1), [10], '一顆愛心時最多補到一顆');
+});
+
+section('小朋友下樓梯：連線同步');
+
+var SY = require('../stairs-sync.js');
+/* 模擬一位房主和三位客人：lag 毫秒延遲、loss 掉包比例、every 幾格送一次 */
+function stairsOnline(seed, lag, loss, every, seconds) {
+  var R = seeded(seed + 900), h = SY.createHost({ players: 4, rnd: seeded(seed) }), now = 0, q = [], dirs = [0, 0, 0, 0], truth = {}, self = [], got = [0, 0, 0], made = 0;
+  var us = [1, 2, 3].map(function (i) { var u = SY.createGuest({ players: 4, rnd: seeded(77) }, i); if (every > 2) u.want = SY.WANT_SLOW; return u; });
+  function send(fn) { if (R() >= loss) q.push([now + lag * (0.8 + R() * 0.4), fn]); }
+  for (var fr = 1; fr < seconds * 60 && !h.g.over; fr++) {
+    now += 1000 / 60;
+    for (var i = 0; i < 4; i++) if (R() < 0.05) dirs[i] = Math.floor(R() * 3) - 1;
+    q.sort(function (a, b) { return a[0] - b[0]; });
+    while (q.length && q[0][0] <= now) q.shift()[1]();
+    h.g.players.forEach(function (p) { p.hp = 10; });
+    made += SY.hostStep(h, 0, dirs[0], now).length;
+    truth[h.tick] = h.g.players.map(function (p) { return [p.x, p.dead]; });
+    if (fr % every === 0) { var m = JSON.stringify(SY.hostPacket(h)); us.forEach(function (u) { send(function () { SY.guestPacket(u, JSON.parse(m)); }); }); }
+    us.forEach(function (u, k) {
+      SY.guestAdvance(u, 1 / 60, dirs[u.me]); got[k] += SY.takeFresh(u).length;
+      if (fr % every === 0) { var a = SY.guestInput(u); if (a) send(function () { SY.hostInput(h, u.me, a.k, a.d, now); }); }
+      if (u.tick === null) return;
+      u.g.players.forEach(function (p, j) { var x = SY.shown(u, j).x; if (x < 14 - 1e-6 || x > u.g.size.w - 14 + 1e-6) fail('客人畫面穿牆'); });
+      self.push([u.tick, u.me, u.g.players[u.me].x, u.g.players[u.me].dead]);
+    });
+  }
+  var err = self.filter(function (s) { return s[0] > 60 && truth[s[0]] && !s[3] && !truth[s[0]][s[1]][1]; })
+    .map(function (s) { return Math.abs(s[2] - truth[s[0]][s[1]][0]); }).sort(function (a, b) { return a - b; });
+  return { h: h, us: us, err: err, made: made, got: got };
+}
+
+test('狀態打包再還原：同樣按鍵會走到同樣的位置', function () {
+  var g = ST.create({ players: 3, rnd: seeded(4) }); stairsRun(g, [1, -1, 0], 200);
+  var k = ST.create({ players: 3, rnd: seeded(8) }), d = JSON.parse(JSON.stringify(SY.pack(g)));
+  assert(SY.okState(d, 3)); SY.unpack(k, d);
+  stairsRun(g, [1, 0, -1], 40); stairsRun(k, [1, 0, -1], 40);
+  g.players.forEach(function (p, i) { assert(Math.abs(p.x - k.players[i].x) < 1 && Math.abs(p.y - k.players[i].y) < 1, '第 ' + i + ' 位跑掉了'); });
+});
+
+test('格式不對的資料不會用', function () {
+  var d = SY.pack(ST.create({ players: 2 }));
+  assert(!SY.okState(d, 3) && !SY.okState(null, 2) && !SY.okState({ t: 1 }, 2));
+  d.p[0][0] = 'x'; assert(!SY.okState(d, 2));
+  var h = SY.createHost({ players: 2 });
+  SY.hostInput(h, 1, 5, '9<a', 0); SY.hostInput(h, 9, 5, '1', 0); SY.hostInput(h, 1, NaN, '1', 0);
+  eq(h.inputs[1].stamp, -1e9);
+});
+
+test('一般網路（延遲、掉包 5%）：自己的位置跟房主幾乎一樣，不穿牆', function () {
+  for (var s = 0; s < 4; s++) {
+    var r = stairsOnline(s, 60, 0.05, 2, 30);
+    assert(r.err.length > 300 && r.err[Math.floor(r.err.length / 2)] < 1, '中位誤差 ' + r.err[Math.floor(r.err.length / 2)]);
+    r.got.forEach(function (n) { assert(n >= r.made * 0.85, '聲音事件掉太多 ' + n + '/' + r.made); });
+  }
+});
+
+test('走備用線路（慢、送得少）也不會穿牆或卡住', function () {
+  for (var s = 0; s < 4; s++) {
+    var r = stairsOnline(s, 150, 0.02, 10, 30);
+    assert(r.err[Math.floor(r.err.length / 2)] < 4);
+    r.us.forEach(function (u) { assert(u.tick >= r.h.tick + 4, '客人的時鐘落後 ' + (u.tick - r.h.tick)); });
+  }
+});
+
+test('按鍵晚到的回報每一包都有，走備用線路漏掉幾包也對得準時間', function () {
+  var h = SY.createHost({ players: 2 }); h.tick = 100;
+  SY.hostInput(h, 1, 80, '111', 0);
+  eq([SY.hostPacket(h).m[1], SY.hostPacket(h).m[1], SY.hostPacket(h).m[1]], [-20, -20, -20]);
+  var u = SY.createGuest({ players: 2 }, 1); u.tick = 80; u.want = SY.WANT_SLOW;
+  SY.guestPacket(u, JSON.parse(JSON.stringify(SY.hostPacket(h))));
+  eq(u.tick, 80 + SY.WANT_SLOW + 20, '時鐘要往前調');
+});
+
+test('房主太久沒收到按鍵就當作放開，不會一直往旁邊衝', function () {
+  var h = SY.createHost({ players: 2, rnd: seeded(1) });
+  h.tick = 0; SY.hostInput(h, 1, 1, '2', 0);
+  SY.hostStep(h, 0, 0, 10); eq(h.g.players[1].dir, 1);
+  SY.hostStep(h, 0, 0, 2000); eq(h.g.players[1].dir, 0);
+});
+
 test('離線快取有包含下樓梯的檔案，版號全部一致', function () {
   var fs = require('fs'), root = path.join(__dirname, '..');
   var rd = function (f) { return fs.readFileSync(path.join(root, f), 'utf8'); };
   var v = rd('version.txt').trim(), sw = rd('sw.js'), html = rd('index.html');
-  ['stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs.js'].forEach(function (f) {
+  ['stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs-sync.js', 'stairs-net.js', 'stairs.js'].forEach(function (f) {
     assert(sw.indexOf("'./" + f + "?v='") >= 0, 'sw.js 少了 ' + f);
     assert(sw.indexOf("'./stairs-cries.js?v='") >= 0, 'sw.js 少了叫聲資料');
     assert(html.indexOf(f + '?v=' + v) >= 0, 'index.html 少了 ' + f);

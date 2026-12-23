@@ -111,3 +111,54 @@
 .st-cries button,.st-party button{min-height:46px;padding:4px 6px;border-radius:12px;border:2px solid #d9a441;background:#fff;color:#5a3418;font-size:17px;font-weight:700}
 .st-cries button[aria-pressed=true]{background:#1d7a4c;color:#fff}
 .st-admin-end{position:sticky;bottom:-24px;margin-bottom:-24px;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 0 24px;background:#fff3d6;z-index:1}
+/* 跟家人玩：房間、表情 */
+.st-rooms{width:100%;display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow-y:auto}
+.st-rooms>div{display:flex;align-items:center;gap:10px;background:#fff;border:2px solid #e3bb68;border-radius:14px;padding:8px 10px;text-align:left}
+.st-rooms span{flex:1;min-width:0;font-size:15px}
+.st-rooms span b{display:block;font-size:18px;overflow-wrap:anywhere}
+.st-rooms button{flex:none;min-height:46px;padding:4px 14px;border-radius:12px;border:2px solid #0f5c36;background:#1d7a4c;color:#fff;font-size:17px;font-weight:900}
+.st-rooms button:disabled{background:#8d8474;border-color:#6b6355}
+.st-seats{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.st-seats>div{min-height:98px;background:#fff;border:2px solid #e3bb68;border-radius:14px;padding:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0}
+.st-seats span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px;font-weight:900}
+.st-seats small{font-size:14px;font-weight:700;color:#1b5e20}
+.st-seats .empty{border-style:dashed;background:none;color:#8a6a44}
+.st-seats .off{opacity:.55}
+.st-wait{font-weight:900;color:#8a4b08}
+.st-rank .me{box-shadow:0 0 0 2px #d4a017}
+.st-voice{width:100%}
+.st-voice .voice-bar{justify-content:center;background:#fffdf4;border:2px solid #e3c07a;border-radius:14px;padding:8px}
+.st-voice .voice-bar:empty{display:none}
+.st-voice .voice-status{font-size:15px;font-weight:700}
+.st-card .btn:disabled{filter:grayscale(1);opacity:.65}
+#stairs.watching .st-pads{display:none}
+.st-emos{flex:none;display:grid;grid-template-columns:repeat(6,1fr);gap:7px;padding-bottom:6px}
+.st-emos button{height:clamp(84px,15vh,124px);border-radius:18px;border:3px solid #d9a441;background:#fff3cf;font-size:32px;padding:0;touch-action:manipulation}
+.st-emos button:active{background:#ffd75e}
+.st-emo{position:absolute;bottom:14%;z-index:5;pointer-events:none;text-align:center;animation:stEmo 2.3s ease-out forwards}
+.st-emo b{display:block;font-size:46px;line-height:1.1}
+.st-emo span{background:rgba(0,0,0,.7);color:#fff;border-radius:999px;padding:2px 10px;font-size:15px;font-weight:700}
+@keyframes stEmo{0%{transform:translateY(20px) scale(.5);opacity:0}15%{transform:none;opacity:1}75%{opacity:1}100%{transform:translateY(-160px);opacity:0}}
+@media (orientation:landscape) and (max-height:600px){
+  .st-emos{position:absolute;left:8px;right:8px;bottom:8px;display:flex;justify-content:space-between;z-index:4;padding:0;pointer-events:none}
+  .st-emos.hidden{display:none}
+  .st-emos button{width:9.5vw;height:64px;pointer-events:auto}
+  .st-emos button:nth-child(3){margin-right:auto}.st-emos button:nth-child(-n+3){margin-right:6px}
+  .st-emos button:nth-child(n+4){margin-left:6px}.st-emos button:nth-child(4){margin-left:auto}
+}
+@media (prefers-reduced-motion:reduce){.st-emo{animation-name:none}}
+#stairs.covered .st-head,#stairs.covered .st-tools.st-tools{z-index:3}
+.st-choices.two{grid-template-columns:1fr 1fr}
+.st-choices.five{grid-template-columns:repeat(5,1fr)}
+.st-choices small{display:block;font-size:14px;font-weight:700}
+.st-floor.pop{animation:stPop 1.3s ease-out}
+@keyframes stPop{0%{transform:scale(1)}15%{transform:scale(1.18);color:#fff}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.st-floor.pop{animation:none}}
+@media (orientation:landscape) and (max-height:600px){
+  .st-seats{grid-template-columns:repeat(4,1fr)}
+  .st-seats>div{min-height:84px;padding:4px}
+  #stairs.covered .st-rank{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .st-voice .voice-bar{padding:5px}
+  .st-big b{font-size:32px}
+  .st-big span{font-size:16px}
+}

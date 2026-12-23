@@ -17,7 +17,8 @@
       var v = c.cry && c.cry[a.id];
       cry[a.id] = typeof v === 'string' && /^[1-3][1-3]$/.test(v) ? v : '11';
     });
-    return { game: 'stairs-config', cry: cry, speed: E.normSpeed(c.speed), pin: typeof c.pin === 'string' ? c.pin : '' };
+    return { game: 'stairs-config', cry: cry, speed: E.normSpeed(c.speed),
+      hearts: E.normHearts(c.hearts), heal: E.normHeal(c.heal), pin: typeof c.pin === 'string' ? c.pin : '' };
   }
   function loadCries() { return V.load('stairs-cries.js?v=' + VERSION); }
   /* 重新拿一次雲端資料；剛好有別的更新在跑就等一下再試 */
@@ -47,7 +48,7 @@
   }
   function listHTML(type, speed, myName) {
     var list = rows(type, speed);
-    if (type === 'human' && !list.length) return '<div class="lb-empty">連線對戰做好後，<br>大家一起玩的成績會記在這裡</div>';
+    if (type === 'human' && !list.length) return '<div class="lb-empty">還沒有人一起玩過<br>跟家人玩完一局就會記在這裡</div>';
     if (!list.length) return '<div class="lb-empty">這個榜還沒有紀錄<br>玩完一局就會記在這裡</div>';
     return list.map(function (r, i) {
       return '<button class="lb-row' + (r.name === myName ? ' me' : '') + '" data-lb-stairs="' + i + '">' +
@@ -135,6 +136,10 @@
       (BR.state.sfxOn ? '' : '<p class="st-err">音效目前是關的，所以聽不到</p>') +
       '<h3>遊戲速度（排行榜分開算）</h3><div class="st-choices">' + Object.keys(E.SPEEDS).map(function (s) {
         return choice('speed', s, E.SPEED_LABELS[s], d.speed === s); }).join('') + '</div>' +
+      '<h3>愛心數量</h3><div class="st-choices five">' + [1, 2, 3, 4, 5].map(function (n) {
+        return choice('hearts', n, n + ' 顆', d.hearts === n); }).join('') + '</div>' +
+      '<h3>補愛心（每次補半顆）</h3><div class="st-choices two">' + E.HEALS.map(function (h, i) {
+        return choice('heal', h, ['照舊', '拉長 1 倍', '拉長 2 倍', '不補'][i] + (h ? '<small>每 ' + h + ' 層</small>' : '<small>最難</small>'), d.heal === h); }).join('') + '</div>' +
       '<h3>每個人物的叫聲</h3><div class="st-party"><button data-sb="party" data-v="0">試聽四人一起玩（一）</button><button data-sb="party" data-v="1">試聽四人一起玩（二）</button></div>' +
       '<div class="st-cries">' + AVATARS.map(function (a) {
         return '<section><h4>' + BR.avatarSVG(a.id, 36, a.label) + a.label + '</h4>' + V.KINDS.map(function (k, ki) {
@@ -177,7 +182,7 @@
     else if (act === 'setpin') setPin();
     else if (act === 'login') login();
     else if (act === 'apply') apply();
-    else if (act === 'set') { draft[b.dataset.k] = b.dataset.v; renderAdmin(); }
+    else if (act === 'set') { draft[b.dataset.k] = b.dataset.k === 'speed' ? b.dataset.v : Number(b.dataset.v); renderAdmin(); }
     else if (act === 'party') { quiet(); party(PARTY[b.dataset.v]); }
     else if (act === 'cry') {
       var id = b.dataset.k, i = Number(b.dataset.i), old = draft.cry[id];

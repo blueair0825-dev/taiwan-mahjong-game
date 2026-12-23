@@ -115,7 +115,7 @@
     mqtt: null, token: null, roomCode: null, roomName: '',
     // 共同大廳（20261219-37）：姓名頁 -> 共同大廳（語音/打字）-> 麻將房間列表
     screen: 'entry', hallJoined: false, hallPeople: {}, hallRooms: {},
-    hallView: 'games', big2Active: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
+    hallView: 'games', big2Active: false, stairsRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
     hallTimer: null, hallChatSeen: {}, pendingInvite: null, mqttReadyCallbacks: [],
     subscribedTopics: {},
     roomCodeReady: false, // 4 碼房號：請求頻道已定案可加入
@@ -4453,7 +4453,7 @@
   function maybeAutoEnableHallVoice() {
     var v = state.voice;
     if (!v.auto || v.on || v.enabling) return;
-    if (!state.hallJoined || state.screen !== 'hall' || state.mode || state.big2Active) return;
+    if (!state.hallJoined || state.screen !== 'hall' || state.mode || state.big2Active || state.stairsRoom) return;
     // 重載自動回大廳時還沒點過畫面：等第一次點按再開麥克風，不一載入就跳允許視窗
     if (window.navigator && navigator.userActivation && !navigator.userActivation.hasBeenActive) {
       if (!v.autoUnlockBound) {
@@ -4497,10 +4497,10 @@
     }, 4000);
   }
   function hallStatus() {
-    if (state.big2Active) return 'room';
+    if (state.big2Active || state.stairsRoom) return 'room';
     if (state.mode === 'host' || state.mode === 'guest')
       return (state.game || state.inMatch) ? 'game' : 'room';
-    // 下樓梯是大廳裡的單人小遊戲：仍算在大廳，家人看得到、語音也不斷
+    // 下樓梯自己玩：仍算在大廳，家人看得到、語音也不斷
     return state.screen === 'stairs' ? 'hall' : state.screen;
   }
   function publishHallPresence() {
@@ -4566,6 +4566,7 @@
       };
       if (state.screen === 'hall') renderHall();
     } else if (topic === topicHallRooms()) {
+      if (/^stairs-/.test(msg.type)) { if (window.StairsNet) StairsNet.onRoom(msg); return; }
       if (msg.type === 'room-closed') {
         if (state.hallRooms[msg.roomId]) { delete state.hallRooms[msg.roomId]; renderHall(); }
       } else if (msg.type === 'room') {
@@ -4941,6 +4942,10 @@
         want[topicRoomCodeReply(state.roomCodeClaim.code, state.clientId)] = 1;
     }
     if (state.mode === 'guest') want[topicGuest(state.clientId)] = 1;
+    if (state.stairsRoom && window.StairsNet) {
+      if (StairsNet.isHost()) want[topicToHost()] = 1;
+      else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
+    }
     if (state.big2Active && window.Big2) {
       if (Big2.isHost()) want[topicToHost()] = 1;
       else if (state.token) want[topicGuest(state.clientId)] = 1;
@@ -4987,6 +4992,7 @@
       ensureSubscriptions();
       if (state.hallJoined) { publishHallPresence(); if (state.mode === 'host' || (window.Big2 && Big2.isHost())) publishHallRoomAd(); }
       if (window.Big2 && Big2.isActive()) Big2.onMqttConnect();
+      if (state.stairsRoom && window.StairsNet) StairsNet.onConnect();
       if (state.voice.on) publishVoiceHello();
       state.mqttReadyCallbacks.slice().forEach(function (cb) { try { cb(); } catch (e) {} });
     });
@@ -5009,6 +5015,7 @@
         onVoiceMessage(msg); return;
       }
       if (msg.game === 'big2' && window.Big2) { Big2.onMessage(topic, msg); return; }
+      if (msg.game === 'stairs') { if (window.StairsNet) StairsNet.onMessage(topic, msg); return; }
       if (state.mode === 'host') hostOnMessage(msg);
       else if (state.mode === 'guest') guestOnMessage(msg);
     });
@@ -6244,7 +6251,7 @@
       var x = state.hallPeople[id];
       if (x.status === 'hall' && now - x.ts <= 15000) roster[id] = x;
     });
-    else if (!state.big2Active) state.lobbySeats.concat(state.spectators).forEach(function (s) {
+    else if (!state.big2Active && !state.stairsRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
       if (s && s.clientId && s.connected !== false && !s.converted) roster[s.clientId] = s;
     });
     Object.keys(v.reports).forEach(function (id) {
@@ -6356,16 +6363,16 @@
   }
   function updateVoiceUI() {
     var v = state.voice, voiceChanged = false;
-    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2')].filter(Boolean);
+    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2'), $('voice-bar-stairs')].filter(Boolean);
     if (!bars.length) return;
     var inHall = state.screen === 'hall' && state.hallJoined && !state.mode;
-    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active;
+    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active || state.stairsRoom;
     var counts = voiceCounts();
     var peerSig = Object.keys(v.peers).sort().map(function (id) {
       var p = v.peers[id];
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
-    var sig = [state.mode, state.big2Active, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
+    var sig = [state.mode, state.big2Active, state.stairsRoom, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
       v.audioBlocked, v.barExpanded, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig; voiceChanged = true;
@@ -7821,7 +7828,7 @@
       if (e.key === 'Escape' && state.infoSeat !== null) closePlayerInfo();
     });
     window.__openPlayerInfo = openPlayerInfo; window.__closePlayerInfo = closePlayerInfo;
-    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2'].forEach(function (id) {
+    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;
         if (!btn) {
@@ -8808,7 +8815,21 @@
     showScreen: showScreen, openAvatarPicker: openAvatarPicker, toast: toast,
     playSound: SND.playSound, toggleMusic: toggleMusic, toggleSfx: toggleSfx,
     closeTestMenu: closeTestMenu, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
-    backToHall: function () { showScreen('hall'); setHallView('games'); }
+    backToHall: function () { showScreen('hall'); setHallView('games'); publishHallPresence(); maybeAutoEnableHallVoice(); },
+    AVATAR_IDS: MJ.AVATAR_IDS, randomToken: randomToken, mqttPublish: mqttPublish,
+    topicToHost: topicToHost, topicGuest: topicGuest, topicHallRooms: topicHallRooms,
+    iceServers: voiceIceServers, loadTurnServers: loadTurnServers,
+    // 進出下樓梯房間：房間訊息與語音都跟著 token 走
+    enterRoom: function (token, name) {
+      state.stairsRoom = true; state.token = token; state.roomName = name;
+      mqttConnect(); switchVoiceScope('room'); ensureSubscriptions(); publishHallPresence();
+    },
+    leaveRoom: function () {
+      state.stairsRoom = false;
+      if (state.hallJoined) switchVoiceScope('hall'); else { stopVoice(true); state.voice.scope = 'hall'; }
+      state.token = null; state.roomName = '';
+      ensureSubscriptions(); updateVoiceUI(); publishHallPresence();
+    }
   };
 
   /* ---------- PWA：service worker 註冊＋加到主畫面 ---------- */

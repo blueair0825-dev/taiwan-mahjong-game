@@ -1,16 +1,17 @@
 /* 小朋友下樓梯 stairs.js — 畫面、左右按鈕、選單、人物（規則在 stairs-engine.js）
    只透過 app.js 的 window.__stairsBridge 使用大廳功能；排行榜與後台在 stairs-board.js。
-   畫面可以放 1～4 人，me 是自己的位置；連線對戰之後接在 dirs() 和 names 上。 */
+   畫面可以放 1～4 人，me 是自己的位置（-1＝在旁邊看）。連線對戰的房間與傳輸在 stairs-net.js。 */
 (function () {
   'use strict';
-  var E = window.StairsEngine, BR = window.__stairsBridge, BD = window.StairsBoard;
-  if (!E || !BR || !BD) return;
+  var E = window.StairsEngine, BR = window.__stairsBridge, BD = window.StairsBoard, NET = window.StairsNet;
+  if (!E || !BR || !BD || !NET) return;
   var BEST_KEY = 'catmj-stairs-best-v2'; // 各速度的最高紀錄，存在自己的手機
   var S = {
     active: false, phase: 'ready', // ready | count | playing | paused | over
     game: null, raf: 0, last: 0, acc: 0, held: [], // held：按著的方向，最後按的優先
     scale: 1, css: 1, hudSig: '', walk: 0, landscape: null,
-    me: 0, who: [], test: false, timer: 0, bigTimer: 0
+    me: 0, who: [], test: false, timer: 0, bigTimer: 0,
+    net: false, page: '', note: '', noteEnd: 0, round: 0, count: -1, alive: 0 // net：在連線房間裡；page：rooms＝看房間清單
   };
   function $(id) { return document.getElementById(id); }
   function myName() { return BR.state.nickname || '家人'; }
@@ -170,6 +171,7 @@
     paintWorld(c, S.scale, g.size, g.scroll, g.time, g.platforms);
     var alive = g.players.filter(function (p) { return !p.dead; })
       .sort(function (a, b) { return (a.i === S.me) - (b.i === S.me); }); // 自己畫在最上面
+    if (S.net) alive = alive.map(function (p) { var at = NET.shown(p.i); return at ? Object.assign({}, p, at) : p; });
     alive.forEach(function (p) {
       drawBody(c, { x: p.x, y: p.y, dir: p.dir, air: p.on < 0, hurt: p.hurt }, S.who[p.i].avatar, S.walk);
     });
@@ -208,15 +210,21 @@
   var HEART = '<svg viewBox="0 0 24 24"><path d="M12 21.5C4.5 15.5 1.5 11.8 1.5 8A5.6 5.6 0 0 1 12 5.4 5.6 5.6 0 0 1 22.5 8C22.5 11.8 19.5 15.5 12 21.5Z"/></svg>';
   function heartsHTML(hp) {
     var html = '';
-    for (var i = 0; i < E.MAX_HP / 2; i++) {
+    for (var i = 0; i < S.game.maxHp / 2; i++) {
       var v = hp - i * 2;
       html += '<i class="' + (v >= 2 ? 'full' : v === 1 ? 'half' : '') + '">' + HEART + (v > 0 ? HEART : '') + '</i>';
     }
-    return '<span class="st-hearts' + (hp <= 2 ? ' low' : '') + '" role="img" aria-label="愛心 ' + hp / 2 + ' 顆">' + html + '</span>';
+    return '<span class="st-hearts' + (hp <= 2 && hp < S.game.maxHp ? ' low' : '') + '" role="img" aria-label="愛心 ' + hp / 2 + ' 顆">' + html + '</span>';
+  }
+  /* 遊戲中的提示寫在上面層數那裡，不擋地板和人物；沒有字就只閃一下層數 */
+  function note(text, ms) {
+    S.note = text; S.noteEnd = performance.now() + ms; S.hudSig = '';
+    var el = $('st-floor'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   }
   function hud() {
+    if (S.note && performance.now() > S.noteEnd) { S.note = ''; S.hudSig = ''; }
     var g = S.game, multi = g.n > 1;
-    var sig = g.players.map(function (p) { return p.hp + (p.dead ? 'x' : '') + (p.hurt > 0 ? 'h' : ''); }).join() + '|' + (multi ? g.floor : g.players[0].floor);
+    var sig = g.players.map(function (p) { return p.hp + (p.dead ? 'x' : '') + (p.hurt > 0 ? 'h' : ''); }).join() + '|' + g.players.map(function (p) { return p.floor; }).join();
     if (sig === S.hudSig) return;
     S.hudSig = sig;
     $('st-players').innerHTML = g.players.map(function (p) {
@@ -224,7 +232,7 @@
         (multi ? '<div class="st-pl-name"><b>' + (p.i + 1) + '</b>' + BR.avatarSVG(S.who[p.i].avatar, 20) + '<span>' + BR.esc(S.who[p.i].name) + '</span></div>' : '') +
         (p.dead && multi ? '<span class="st-out">出局 ' + p.floor + ' 層</span>' : heartsHTML(p.hp)) + '</div>';
     }).join('');
-    $('st-floor').textContent = '地下 ' + g.players[S.me].floor + ' 層';
+    $('st-floor').textContent = S.note || '地下 ' + (g.players[S.me] || g).floor + ' 層';
   }
 
   /* ---------- 主迴圈 ---------- */
@@ -245,15 +253,18 @@
     return S.who.slice(0, i).filter(function (w) { return w.avatar === S.who[i].avatar; }).length;
   }
   function onEvent(ev) {
+    if (ev.type === 'emo') { showEmo(ev); return; }
+    if (!S.who[ev.i]) return;
     if (ev.type === 'hurt' || ev.type === 'fall' || ev.type === 'dead') BD.scream(ev.type, S.who[ev.i].avatar, dupOf(ev.i), ev.i);
     else if (ev.type === 'bump') BR.sfx('st-bump');
     else if (ev.i === S.me && (ev.type === 'land' || ev.type === 'spring' || ev.type === 'flip')) BR.sfx('st-' + ev.type);
-    else if (ev.i === S.me && ev.type === 'ten') { BR.sfx('st-ten'); big('地下 ' + Math.floor(ev.floor / 10) * 10 + ' 層！', '補半顆愛心', 1300); }
+    else if (ev.i === S.me && ev.type === 'ten') { BR.sfx('st-ten'); note(ev.heal ? '補半顆愛心' : '', 1500); }
     if (S.game.n > 1 && !S.game.over && ev.i === S.me && (ev.type === 'fall' || ev.type === 'dead')) big('你出局了', '看大家繼續玩', 1800);
   }
   function frame(now) {
     S.raf = 0;
     if (S.phase !== 'playing') return;
+    if (S.net) { netFrame(now); return; }
     S.acc += Math.min(0.1, (now - S.last) / 1000); S.last = now;
     while (S.acc >= E.STEP && !S.game.over) { E.step(S.game, dirs()); S.acc -= E.STEP; S.walk += 0.28; }
     E.takeEvents(S.game).forEach(onEvent);
@@ -289,7 +300,7 @@
     S.who = [{ name: myName(), avatar: BR.state.avatarId }];
     if (S.test) [0, 1, 2].forEach(function (i) { S.who.push({ name: BR.AI_NAMES[i], avatar: BR.AI_AVATARS[i] }); });
     S.who.forEach(function (w) { look(w.avatar, function () { if (S.active) draw(); }); });
-    S.game = E.create({ players: S.who.length, speed: BD.config().speed });
+    S.game = E.create({ players: S.who.length, speed: BD.config().speed, hearts: BD.config().hearts, heal: BD.config().heal });
     $('stairs').classList.toggle('multi', S.who.length > 1);
     S.hudSig = ''; S.walk = 0; hud(); resize();
   }
@@ -297,8 +308,11 @@
   /* ---------- 開始／選單／結束 ---------- */
   function hidePanel() { $('st-panel').classList.add('hidden'); $('st-menu').classList.remove('hidden'); }
   function showPanel(html, menu) {
+    var bar = $('voice-bar-stairs'); $('st-voice-home').appendChild(bar); // 語音列只有一份，先收好再換畫面
     $('st-panel').innerHTML = '<div class="st-card">' + html + '</div>';
+    var slot = $('st-panel').querySelector('.st-voice'); if (slot) slot.appendChild(bar);
     $('st-panel').classList.remove('hidden'); $('st-menu').classList.toggle('hidden', !menu);
+    $('stairs').classList.toggle('covered', !menu);
   }
   function whoHTML(size) {
     return '<div class="st-who">' + BR.avatarSVG(BR.state.avatarId, size) + '<span>' + BR.esc(myName()) + '</span></div>';
@@ -308,16 +322,19 @@
     var mine = BD.rows('solo', speed).filter(function (r) { return r.name === myName(); })[0];
     return Math.max(best(speed), mine ? mine.floor : 0);
   }
+  function rulesText(c) { return '愛心 ' + c.hearts + ' 顆，' + (c.heal ? '每 ' + c.heal + ' 層補半顆' : '不會補'); }
   function showReady() {
-    S.phase = 'ready';
+    S.phase = 'ready'; S.page = '';
     var speed = BD.config().speed, top = BD.rows('solo', speed)[0], n = myBest(speed);
     showPanel('<h2>小朋友下樓梯</h2>' + whoHTML(76) +
       (S.test ? '<p>測試四人互推：你是 1 號，跟三個電腦一起玩，不計入排行榜。</p>' :
         '<p>我的最高紀錄：<b>' + (n ? '地下 ' + n + ' 層' : '還沒有') + '</b><br>全家第一：<b>' +
-        (top ? BR.esc(top.name) + ' ' + top.floor + ' 層' : '還沒有人') + '</b><br>目前速度：' + E.SPEED_LABELS[speed] + '</p>') +
-      '<button class="btn btn-pink" data-st="start">開始遊戲</button>' + SUB, true);
+        (top ? BR.esc(top.name) + ' ' + top.floor + ' 層' : '還沒有人') + '</b><br>目前速度：' + E.SPEED_LABELS[speed] + '<br>' + rulesText(BD.config()) + '</p>') +
+      (S.test ? '<button class="btn btn-pink" data-st="start">開始遊戲</button>' :
+        '<button class="btn btn-pink" data-st="start">自己玩</button><button class="btn btn-mint" data-st="rooms">跟家人玩</button>') + SUB, true);
   }
   function menu() {
+    if (S.net) { netMenu(); return; }
     var ready = S.phase === 'ready';
     if (S.phase === 'playing' || S.phase === 'count') { S.phase = 'paused'; stop(); }
     showPanel('<h2>' + (ready ? '選單' : '暫停中') + '</h2>' +
@@ -329,12 +346,16 @@
   }
   function help() {
     showPanel('<h2>玩法說明</h2><div class="st-help"><p>按住 ← → 走路，走出地板就會往下掉，下得越深越好。</p>' +
-      '<p><b>五顆愛心</b>：踩到尖刺或碰到頂端扣半顆，每往下 10 層補半顆。扣完就結束。</p>' +
+      '<p><b>' + S.game.maxHp / 2 + ' 顆愛心</b>：踩到尖刺或碰到頂端扣半顆，' + (S.game.heal ? '每往下 ' + S.game.heal + ' 層補半顆' : '不會補回來') + '。扣完就結束。</p>' +
       '<p><b>掉到最底下</b>沒踩到地板，馬上結束。</p>' +
-      '<p><b>地板</b>：綠色普通、灰色有刺、粉紅色會彈起來、藍色會帶著你走、黃色站一下就翻掉。</p></div>' +
+      '<p><b>地板</b>：綠色普通、灰色有刺、粉紅色會彈起來、藍色會帶著你走、黃色站一下就翻掉。</p>' +
+      '<p><b>跟家人玩</b>：走過去就能推人，對方按反方向可以頂住。先出局的人可以按表情加油，活到最後的人贏。</p></div>' +
       '<button class="btn btn-pink" data-st="menu">知道了</button>');
   }
-  function pause() { if (S.phase === 'playing' || S.phase === 'count') menu(); }
+  function pause() {
+    if (S.net) { releaseAll(); return; } // 連線對戰不能暫停，只放開按鍵
+    if (S.phase === 'playing' || S.phase === 'count') menu();
+  }
   function gameOver() {
     S.phase = 'over'; stop();
     var g = S.game, html = '', record = false;
@@ -367,13 +388,150 @@
     BD.refresh().then(onConfig); // 拿最新的後台設定和排行榜
   }
   function onConfig() { // 還沒開始才換，不影響正在玩的這一局
-    if (!S.active || S.phase !== 'ready' || !$('st-panel').querySelector('[data-st=avatar]')) return;
+    if (!S.active || S.net || S.phase !== 'ready' || !$('st-panel').querySelector('[data-st=avatar]')) return;
     newGame(); showReady();
   }
-  function leave() { stop(); S.active = false; S.phase = 'ready'; BR.backToHall(); }
+  function leave() { stop(); if (S.net) { S.net = false; NET.leave(); } emoPads(false); S.active = false; S.phase = 'ready'; BR.backToHall(); }
   function onAvatarChange() {
     if (!S.active) return;
+    if (S.net) { NET.updateMe(); return; }
     if (S.phase === 'ready') { newGame(); showReady(); }
+  }
+
+  /* ---------- 跟家人玩：房間清單、等待房間、遊戲中、結果 ---------- */
+  function showRooms() {
+    S.phase = 'ready'; S.page = 'rooms';
+    var list = NET.rooms();
+    showPanel('<h2>跟家人玩</h2><p>2～4 個人，同一張地圖互推，活到最後的人贏。</p><div class="st-rooms">' +
+      (list.length ? list.map(function (r) {
+        var full = r.humans >= 4;
+        return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '遊戲中，可以先看' : '等人加入') + '</span>' +
+          '<button data-st="join" data-room="' + BR.esc(r.roomId) + '"' + (full ? ' disabled' : '') + '>' + (full ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
+      }).join('') : '<p>現在沒有房間，開一間等家人進來吧。</p>') + '</div>' +
+      '<button class="btn btn-pink" data-st="create">開新房間</button><div class="st-sub"><button data-st="ready">返回</button></div>');
+  }
+  function onRooms() {
+    var n = NET.rooms().length, el = $('hall-stairs-meta');
+    if (el) el.textContent = n ? n + ' 間房間・可以加入' : '自己玩，或 2～4 人互推';
+    if (!S.active || S.net || S.page !== 'rooms') return;
+    var sig = JSON.stringify(NET.rooms().map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }));
+    if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
+  }
+  function startNet() { S.net = true; S.page = 'room'; S.round = 0; S.test = false; }
+  function seatsHTML() {
+    var st = NET.state, html = '';
+    for (var i = 0; i < 4; i++) {
+      var s = st.seats[i];
+      html += s ? '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 44) + '<span>' + BR.esc(s.name) + '</span><small>' +
+        (s.id === st.hostId ? '房主' : s.on ? '準備好了' : '斷線') + '</small></div>' : '<div class="empty"><span>空位</span></div>';
+    }
+    return '<div class="st-seats">' + html + '</div>';
+  }
+  function startHTML(text) {
+    var st = NET.state, n = st.seats.filter(function (s) { return s.on; }).length;
+    if (st.gone) return '<p>房主不見了，這個房間不能再玩了。</p>';
+    if (!NET.isHost()) return '<p class="st-wait">' + (st.result && st.result.local ? '等房主回來…' : st.joined ? '等房主按開始' : '正在進房間…') + '</p>';
+    return '<button class="btn btn-pink" data-st="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text + '（' + n + ' 人）') + '</button>';
+  }
+  var ROOM_SUB = '<div class="st-voice"></div><div class="st-sub"><button data-st="avatar">換人物</button><button data-st="hall">離開房間</button></div>';
+  function showRoom() {
+    showPanel('<h2>' + BR.esc(NET.state.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + ROOM_SUB);
+  }
+  function showNetOver() {
+    var st = NET.state, r = st.result, win = st.who[r.winner], first = S.phase !== 'over' || S.overRound !== st.round;
+    S.phase = 'over'; S.overRound = st.round;
+    showPanel('<h2>' + (win ? '🏆 ' + BR.esc(win.name) + ' 贏了！' : '這局提早結束') + '</h2>' +
+      (win ? '' : '<p>房主斷線了，不算誰贏，層數照記。</p>') + '<div class="st-rank">' + r.rank.map(function (i, k) {
+        var w = st.who[i];
+        return '<div' + (i === st.me ? ' class="me"' : '') + '><i>' + (k + 1) + '</i>' + BR.avatarSVG(w.avatar, 30) + '<span>' + BR.esc(w.name) + '</span><b>' + r.floors[i] + ' 層</b></div>';
+      }).join('') + '</div>' + waitingHTML() + startHTML('再玩一局') + ROOM_SUB);
+    if (first) S.timer = setTimeout(function () { if (S.net && S.phase === 'over') BR.sfx(win && r.winner === st.me ? 'st-record' : 'st-over'); }, 1300);
+  }
+  /* 結束後才進來、下一局一起玩的人 */
+  function waitingHTML() {
+    var st = NET.state, more = st.seats.filter(function (s) { return s.on && !st.who.some(function (w) { return w.id === s.id; }); });
+    return more.length ? '<p>下一局加入：' + more.map(function (s) { return BR.esc(s.name); }).join('、') + '</p>' : '';
+  }
+  /* 房間有變化時由 stairs-net.js 呼叫 */
+  function onNet(why) {
+    if (!S.active || !S.net) return;
+    if (why === 'closed') { stop(); S.net = false; NET.leave(); emoPads(false); newGame(); showRooms(); return; }
+    var st = NET.state;
+    if (st.phase === 'playing') {
+      if (S.phase === 'playing' && S.round === st.round) { if (S.game !== NET.game()) S.game = NET.game(); return; }
+      stop(); S.round = st.round; S.me = st.me; S.who = st.who; S.game = NET.game(); S.phase = 'playing';
+      S.count = -1; S.hudSig = ''; S.walk = 0; S.alive = S.who.length; S.last = performance.now();
+      S.who.forEach(function (w) { look(w.avatar, function () { if (S.active) draw(); }); });
+      $('stairs').classList.add('multi'); emoPads(S.me < 0);
+      hidePanel(); hud(); resize();
+      if (S.me < 0) big('先看他們玩', '下一局一起玩', 2500);
+      S.raf = requestAnimationFrame(frame);
+    } else if (st.phase === 'over') {
+      if (S.phase === 'playing') { NET.tail().forEach(onEvent); stop(); emoPads(false); hud(); draw(); }
+      showNetOver();
+    } else { if (S.phase === 'playing') { stop(); emoPads(false); } S.phase = 'ready'; showRoom(); }
+  }
+  function netFrame(now) {
+    var dt = Math.max(0, (now - S.last) / 1000); S.last = now; S.walk += Math.min(0.1, dt) * 16.8;
+    var evs = NET.frame(dt, S.held.length ? S.held[S.held.length - 1].dir : 0);
+    if (!S.net || S.phase !== 'playing') return;              // 這一格剛好結束，畫面已經換掉
+    evs.forEach(onEvent);
+    var t = NET.tick(), n = t === null ? 0 : t < 0 ? Math.ceil(-t / 45) : -2;
+    if (n !== S.count && S.count !== -2) {
+      if (n > 0) { big(n, S.me < 0 ? '先看他們玩' : '', 3000); BR.sfx('st-tick'); }
+      else if (n === -2) { if (S.count > 0) { hideBig(); BR.sfx('st-go'); } }
+      S.count = n;
+    }
+    var alive = S.game.players.filter(function (p) { return !p.dead; });
+    if (alive.length === 1 && S.alive > 1 && S.count === -2 && alive[0].i === S.me) note('你贏了！繼續衝', 2600); // 他還在玩，不能擋畫面
+    else if (alive.length === 1 && S.alive > 1 && S.count === -2) big(BR.esc(S.who[alive[0].i].name) + ' 贏了！', '繼續衝，看能到第幾層', 2600);
+    if (S.count === -2) S.alive = Math.min(S.alive, alive.length);
+    if (S.me >= 0) emoPads(S.game.players[S.me].dead);
+    hud(); draw();
+    S.raf = requestAnimationFrame(frame);
+  }
+  function netMenu() {
+    if (S.phase !== 'playing') return;
+    releaseAll();
+    showPanel('<h2>選單</h2><p>遊戲還在進行，不會暫停喔。</p><button class="btn btn-pink" data-st="net-close">繼續玩</button>' +
+      '<div class="st-voice"></div><div class="st-sub"><button data-st="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button>' +
+      '<button data-st="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
+      '<div class="st-sub"><button data-st="help">玩法說明</button><button data-st="hall">離開房間</button></div>');
+  }
+  function netAct(act, b) {
+    if (act === 'rooms') { NET.rooms(); S.roomSig = ''; showRooms(); return true; }
+    if (act === 'create') { startNet(); NET.create(); return true; }
+    if (act === 'join') {
+      var room = NET.rooms().filter(function (r) { return r.roomId === b.dataset.room; })[0];
+      if (!room) { BR.toast('這個房間剛剛關掉了'); showRooms(); } else { startNet(); NET.join(room); }
+      return true;
+    }
+    if (act === 'net-start') { NET.start(); return true; }
+    if (act === 'net-close') { hidePanel(); return true; }
+    return false;
+  }
+  /* 出局或觀看時，左右按鈕換成表情 */
+  function emoPads(on) {
+    if ($('stairs').classList.contains('watching') === on) return;
+    $('stairs').classList.toggle('watching', on); $('st-emos').classList.toggle('hidden', !on);
+    if (on) releaseAll();
+    requestAnimationFrame(resize);
+  }
+  function showEmo(ev) {
+    if (!NET.EMOS[ev.e]) return;
+    var el = document.createElement('div'); el.className = 'st-emo';
+    el.style.left = 12 + (ev.id * 37) % 60 + '%';
+    el.innerHTML = '<b>' + NET.EMOS[ev.e] + '</b><span>' + BR.esc(ev.n) + '</span>';
+    $('st-stage').appendChild(el); BR.sfx('chat');
+    setTimeout(function () { el.remove(); }, 2300);
+  }
+  function bindNet() {
+    $('st-emos').innerHTML = NET.EMOS.map(function (e, i) {
+      return '<button data-emo="' + i + '" aria-label="' + ['加油', '哈哈', '好棒', '小心', '愛心', '搞怪'][i] + '">' + e + '</button>';
+    }).join('');
+    $('st-emos').addEventListener('click', function (e) { var b = e.target.closest('[data-emo]'); if (b) NET.emo(Number(b.dataset.emo)); });
+    NET.state.onChange = onNet; NET.state.onRooms = onRooms;
+    setInterval(onRooms, 4000);
   }
 
   /* ---------- 操作：只有左右按鈕和鍵盤，點遊戲畫面沒有反應 ---------- */
@@ -412,6 +570,7 @@
       if (act === 'music') { BR.toggleMusic(); menu(); return; }
       if (act === 'sfx') { BR.toggleSfx(); menu(); return; }
       BR.ensureAudio(); BR.sfx('click');
+      if (netAct(act, b)) return;
       if (act === 'start') { stop(); newGame(); countdown(3); }
       else if (act === 'resume') countdown(3);
       else if (act === 'ready') showReady();
@@ -424,7 +583,7 @@
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
         if (!e.repeat) press(e.key, e.key === 'ArrowLeft' ? -1 : 1);
-      } else if (e.key === 'Escape') pause();
+      } else if (e.key === 'Escape') { if (S.net) menu(); else pause(); }
     });
     document.addEventListener('keyup', function (e) { release(e.key); });
     document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); });
@@ -432,7 +591,7 @@
     window.addEventListener('resize', function () { requestAnimationFrame(resize); });
     if (window.ResizeObserver) new ResizeObserver(function () { resize(); }).observe($('st-stage'));
   }
-  bind();
+  bind(); bindNet();
   window.Stairs = { open: open, pause: pause, onAvatarChange: onAvatarChange, onConfig: onConfig, paintSnap: paintSnap,
     debug: function () { return S; } };
 })();

@@ -15,7 +15,6 @@
   var BODY_W = 24;               // 兩人靠到這麼近就算碰到
   var GRAVITY = 1100, MAX_FALL = 430, SPRING_V = 380, BELT_V = 70;
   var MAX_HP = 10, HURT = 1;     // 半顆為單位
-  var HEAL_EVERY = 10;           // 每往下幾層補半顆
   var FLIP_DELAY = 0.28;         // 翻轉平台踩上去多久翻掉
   var SAFE_TIME = 0.8;           // 撞到頂端後的短暫保護
   var PUSH_RATE = 0.5;           // 推著人走的速度＝平常跑步的一半
@@ -32,6 +31,10 @@
     return { w: s.w, h: Math.round(s.w * 14 / 9), plat: s.plat,
       minDx: s.plat * 0.5, maxDx: s.plat * 1.5, walk: 200 * s.w / 420 };
   }
+  /* 後台可調：hearts 幾顆愛心（1～5）、heal 每幾層補半顆（0＝不補） */
+  var HEALS = [10, 20, 30, 0];
+  function normHearts(v) { v = Math.round(Number(v)); return v >= 1 && v <= 5 ? v : MAX_HP / 2; }
+  function normHeal(v) { v = v == null || v === '' ? 10 : Number(v); return HEALS.indexOf(v) >= 0 ? v : 10; }
   function normSpeed(s) { return SPEEDS.hasOwnProperty(s) ? s : 'normal'; }
   /* 往上捲的速度：越往下越快，有上限；地圖高就等比例快，體感才一樣 */
   function scrollSpeed(g) {
@@ -71,12 +74,12 @@
   function create(opts) {
     opts = opts || {};
     var n = clamp(Math.floor(opts.players) || 1, 1, 4), size = sizeFor(n), y = Math.round(size.h * 0.4);
-    var g = { n: n, size: size, speed: normSpeed(opts.speed), rnd: opts.rnd || Math.random,
+    var g = { n: n, size: size, speed: normSpeed(opts.speed), maxHp: normHearts(opts.hearts) * 2, heal: normHeal(opts.heal), rnd: opts.rnd || Math.random,
       over: false, time: 0, scroll: 0, floor: 0, events: [], players: [], order: [], winner: -1, pairs: {}, snap: null,
       platforms: [{ floor: 0, x: size.w / 2, y: y, w: size.plat, type: 'normal', t: 0, gone: false }] };
     for (var i = 0; i < n; i++)
       g.players.push({ i: i, x: size.w / 2 + (i - (n - 1) / 2) * (BODY_W + 6), y: y, vy: 0, on: 0, drop: -1,
-        hp: MAX_HP, floor: 0, safe: 0, hurt: 0, dir: 0, face: 1, dead: false, why: '', snap: null });
+        hp: g.maxHp, floor: 0, safe: 0, hurt: 0, dir: 0, face: 1, dead: false, why: '', snap: null });
     fill(g);
     return g;
   }
@@ -114,9 +117,11 @@
   function land(g, p, plat) {
     p.y = plat.y; p.vy = 0; p.on = plat.floor; p.drop = -1;
     if (plat.floor > p.floor) {
-      var tens = Math.floor(plat.floor / HEAL_EVERY) - Math.floor(p.floor / HEAL_EVERY);
+      var tens = Math.floor(plat.floor / 10) - Math.floor(p.floor / 10);
+      var more = g.heal ? Math.floor(plat.floor / g.heal) - Math.floor(p.floor / g.heal) : 0, old = p.hp;
       p.floor = plat.floor; g.floor = Math.max(g.floor, p.floor);
-      if (tens > 0) { p.hp = Math.min(MAX_HP, p.hp + tens); emit(g, 'ten', p); }
+      p.hp = Math.min(g.maxHp, p.hp + more);
+      if (tens > 0) { emit(g, 'ten', p); g.events[g.events.length - 1].heal = p.hp - old; }
     }
     if (plat.type === 'spike') { hurt(g, p, 'spike'); return; }
     if (plat.type === 'spring') { p.vy = -SPRING_V; p.on = -1; plat.t = 0.25; emit(g, 'spring', p); }
@@ -292,7 +297,7 @@
   return {
     STEP: STEP, SPIKE_H: SPIKE_H, PLAT_GAP: PLAT_GAP, BODY_H: BODY_H, BODY_W: BODY_W, MAX_HP: MAX_HP, HURT: HURT,
     FLIP_DELAY: FLIP_DELAY, SPEEDS: SPEEDS, SPEED_LABELS: SPEED_LABELS, TYPES: TYPES,
-    sizeFor: sizeFor, normSpeed: normSpeed, create: create, step: step, land: land, leave: leave, ranking: ranking, takeEvents: takeEvents,
+    sizeFor: sizeFor, normSpeed: normSpeed, HEALS: HEALS, normHearts: normHearts, normHeal: normHeal, create: create, step: step, land: land, leave: leave, ranking: ranking, takeEvents: takeEvents, snapshot: snapshot,
     pickType: pickType, pickX: pickX, scrollSpeed: scrollSpeed,
     normRecord: normRecord, normSnap: normSnap, standings: standings, recordId: recordId
   };

@@ -177,7 +177,7 @@
           <div class="hall-game-tile hall-game-tile-stairs" aria-hidden="true"><span class="hall-game-tile-top">下</span><span class="hall-game-tile-bottom">↓</span></div>
           <div class="hall-game-main">
             <div class="hall-game-name">小朋友下樓梯</div>
-            <div class="hall-game-meta">看誰下得最深</div>
+            <div class="hall-game-meta" id="hall-stairs-meta">自己玩，或 2～4 人互推</div>
           </div>
           <button class="btn btn-pink hall-game-enter" id="btn-enter-stairs">進入</button>
         </div>
@@ -509,7 +509,9 @@
       <button class="st-pad" id="st-left" aria-label="往左"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 4 L3 12 L11 20 V15 H21 V9 H11Z"/></svg></button>
       <button class="st-pad" id="st-right" aria-label="往右"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 4 L21 12 L13 20 V15 H3 V9 H13Z"/></svg></button>
     </div>
+    <div class="st-emos hidden" id="st-emos"></div>
     <div class="st-panel hidden" id="st-panel"></div>
+    <div class="hidden" id="st-voice-home"><div class="voice-bar" id="voice-bar-stairs"></div></div>
   </section>
   <!-- 大老二 -->
   <section id="big2" class="hidden">
@@ -861,6 +863,8 @@
 <script src="stairs-engine.js?v=20261222-89"></script>
 <script src="stairs-voice.js?v=20261222-89"></script>
 <script src="stairs-board.js?v=20261222-89"></script>
+<script src="stairs-sync.js?v=20261222-89"></script>
+<script src="stairs-net.js?v=20261222-89"></script>
 <script src="stairs.js?v=20261222-89"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">

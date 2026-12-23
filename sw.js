@@ -32,6 +32,8 @@ var SHELL = [
   './stairs-voice.js?v=' + VERSION,
   './stairs-cries.js?v=' + VERSION,
   './stairs-board.js?v=' + VERSION,
+  './stairs-sync.js?v=' + VERSION,
+  './stairs-net.js?v=' + VERSION,
   './stairs.js?v=' + VERSION
 ];
 /* 連線元件與字型是固定版號的公開靜態檔，快取起來離線也能開單人；
