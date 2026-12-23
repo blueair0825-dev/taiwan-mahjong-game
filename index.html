@@ -15,16 +15,16 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261223-93">
-<link rel="stylesheet" href="big2.css?v=20261223-93">
-<link rel="stylesheet" href="stairs.css?v=20261223-93">
+<link rel="stylesheet" href="style.css?v=20261223-94">
+<link rel="stylesheet" href="big2.css?v=20261223-94">
+<link rel="stylesheet" href="stairs.css?v=20261223-94">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新（-73）：在大廳/麻將館/大老二館（不在對局中）檢查 version.txt，
    有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
    檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20261223-93';
+  var CURRENT='20261223-94';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -115,7 +115,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261223-93</p>
+    <p class="version-tag">版本 20261223-94</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -318,7 +318,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261223-93</p>
+  <p class="version-tag">版本 20261223-94</p>
   </section>
 
   <!-- LOBBY -->
@@ -634,7 +634,7 @@
         <p><b>三條</b>只有<b>最後一手</b>可以出：手上剛好剩 3 張一樣的，輪到你領出時就能一次出完。</p>
         <p>大小：2 最大，再來 A、K、Q、J、10…3 最小。同點數比花色：♠＞♥＞♦＞♣。</p>
         <p>順子最小是 A2345，最大是 23456（沒有 JQKA2）。</p>
-        <p>有人出完牌立刻結算：剩下每張牌 1 分，剩 8 張以上加倍、10 張以上再加倍，手上有老二（2）每張再加倍。分數最高是大頭、第二是中頭、第三是小頭，各付多少錢由房主開房間時設定（預設大頭 50、中頭 30、小頭 20），贏家全拿；同分平分。單人遊玩在選單裡改金額。</p>
+        <p>有人出完牌立刻結算，贏家全拿。<b>剩最多張的是大頭</b>，再來是中頭、小頭；張數一樣就比手上最大那張的點數，點數也一樣就比花色（♠ &gt; ♥ &gt; ♦ &gt; ♣），比較大的付比較多。預設大頭付 50、中頭 30、小頭 20，房主開房間時可以改。</p><p><b>加倍</b>：剩 8 張以上加倍一次，10 張以上再加倍一次，手上每剩一張老二（2）也各加倍一次。每次多付一份自己的金額：大頭 +50、中頭 +30、小頭 +20。例如大頭剩 10 張、有一張老二：50＋50＋50＋50＝200 元。單人遊玩在選單裡改金額。</p>
         <p>小技巧：按「提示」會幫你選最小能出的牌，再按換一組；按「理牌」換手牌排法；點桌子中間的牌可以看大家打過的牌。</p>
         <p>要暫時離開：選單按「<b>開啟代打</b>」，電腦會幫你打；回來按名牌旁的「<b>換我打</b>」就接手。</p>
         <p>觀戰：房間清單按「<b>觀戰</b>」就能進去看，點頭像換看誰。想打就按「<b>我要打</b>」排隊，下一局自動坐電腦的位子；打累了按「<b>下一局改觀戰</b>」，打完這局換你休息，不會扣分。</p>
@@ -873,23 +873,23 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261223-93"></script>
-<script src="tiles-data.js?v=20261223-93"></script>
-<script src="voice-config.js?v=20261223-93"></script>
-<script src="sound.js?v=20261223-93"></script>
-<script src="leaderboard.js?v=20261223-93"></script>
-<script src="announcer.js?v=20261223-93"></script>
-<script src="voice-map.js?v=20261223-93"></script>
-<script src="birds.js?v=20261223-93"></script>
-<script src="app.js?v=20261223-93"></script>
-<script src="big2-engine.js?v=20261223-93"></script>
-<script src="big2.js?v=20261223-93"></script>
-<script src="stairs-engine.js?v=20261223-93"></script>
-<script src="stairs-voice.js?v=20261223-93"></script>
-<script src="stairs-board.js?v=20261223-93"></script>
-<script src="stairs-sync.js?v=20261223-93"></script>
-<script src="stairs-net.js?v=20261223-93"></script>
-<script src="stairs.js?v=20261223-93"></script>
+<script src="engine.js?v=20261223-94"></script>
+<script src="tiles-data.js?v=20261223-94"></script>
+<script src="voice-config.js?v=20261223-94"></script>
+<script src="sound.js?v=20261223-94"></script>
+<script src="leaderboard.js?v=20261223-94"></script>
+<script src="announcer.js?v=20261223-94"></script>
+<script src="voice-map.js?v=20261223-94"></script>
+<script src="birds.js?v=20261223-94"></script>
+<script src="app.js?v=20261223-94"></script>
+<script src="big2-engine.js?v=20261223-94"></script>
+<script src="big2.js?v=20261223-94"></script>
+<script src="stairs-engine.js?v=20261223-94"></script>
+<script src="stairs-voice.js?v=20261223-94"></script>
+<script src="stairs-board.js?v=20261223-94"></script>
+<script src="stairs-sync.js?v=20261223-94"></script>
+<script src="stairs-net.js?v=20261223-94"></script>
+<script src="stairs.js?v=20261223-94"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
     <div class="leave-confirm-card">

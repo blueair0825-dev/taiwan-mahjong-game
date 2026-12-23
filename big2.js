@@ -520,8 +520,8 @@
     B2.settle = {
       winner: g.winner, winnerGain: st.winnerGain, amounts: st.amounts,
       losers: st.losers.map(function (l) {
-        return { seat: l.seat, cards: l.cards, count: l.count, score: l.score,
-          reasons: l.reasons, tier: l.tier, pay: l.pay };
+        return { seat: l.seat, cards: l.cards, count: l.count, score: l.score, top: l.top,
+          extras: l.extras, base: l.base, tie: l.tie, tier: l.tier, pay: l.pay };
       })
     };
     B2.seats[g.winner].money = (B2.seats[g.winner].money || 0) + st.winnerGain;
@@ -611,7 +611,7 @@
     toast(on ? '代打開啟，電腦幫你打；回來按「換我打」接手' : '取消代打，換你自己打了');
   }
   /* 雲端排行榜（20261221-67）：一局計分，房主/單人寫入。
-     大頭 -15/中頭 -10/小頭 -5（同分平分），贏家拿三家扣分總和（通常 +30）；真人 >=2 進真人榜，
+     大頭 -15/中頭 -10/小頭 -5，贏家拿三家扣分總和（通常 +30）；真人 >=2 進真人榜，
      只有 1 個真人進單人榜（大老二不分難度），榜上只列真人。 */
   function lbScoreBig2(st) {
     if (!BR.lbSubmit || !B2.lbSeats || !B2.lbRoundId) return;
@@ -1554,6 +1554,15 @@
 
   /* ---------- 結算 ---------- */
   function readyMark(s) { return s.ready ? '<span class="b2-ready" title="準備好了">✓</span>' : ''; }
+  /* 結算明細：剩幾張、為什麼付這麼多；張數一樣時寫出比哪一張 */
+  function payDetail(l, total) {
+    if (!l.extras) return '剩' + l.count + '張' + total; // 舊版存檔
+    var text = '剩' + l.count + '張' + (l.tie ? '（同張數，比最大張 ' + esc(B.cardName(l.top)) + '）' : '') + total;
+    if (!l.extras.length) return text;
+    return text + '<br>' + [l.tier + l.base].concat(l.extras.map(function (x) {
+      return x.label + ' +' + x.pay;
+    })).map(esc).join('、') + ' = ' + l.pay + ' 元';
+  }
   function showSettle() {
     var v = B2.view;
     if (!v || !v.settle) return;
@@ -1570,8 +1579,7 @@
         '<div class="avatar">' + BR.avatarSVG(s.avatar) + '</div>' +
         esc(s.name) + '（' + esc(l.tier) + '）' + readyMark(seats[l.seat]) +
         '<span class="amt minus">-' + l.pay + '</span></div>' +
-        '<div class="b2-settle-detail">' + esc(l.reasons.join('・')) + ' = ' + l.score +
-        ' 分・累計 ' + moneyText(s.money) + '</div>' +
+        '<div class="b2-settle-detail">' + payDetail(l, '・累計 ' + moneyText(s.money)) + '</div>' +
         '<div class="b2-settle-cards">' + l.cards.map(function (id) {
           return cardHTML(id, 'b2-mini');
         }).join('') + '</div></div>');

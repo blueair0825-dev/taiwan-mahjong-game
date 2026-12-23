@@ -8,9 +8,10 @@
    - 順子只能壓順子、葫蘆只能壓葫蘆，兩種不能互壓。
    - 鐵支、同花順什麼都能壓：單張、對子（含對 2）、順子、葫蘆，不限張數；
      壓下去後桌上就是 5 張，要更大的鐵支或同花順才能再壓。
-   - 有人出完立刻結算：一張 1 分，剩 8 張加倍、剩 10 張再加倍、
-     老二每張再加倍；大頭 50／中頭 30／小頭 20，同分平分，
-     三人同分每人付 33、贏家得 99。 */
+   - 有人出完立刻結算：剩最多張的是大頭、再來中頭、小頭；張數一樣比最大那張
+     的點數，再一樣比花色，比較大的付比較多，所以不會同分。
+     大頭 50／中頭 30／小頭 20（房主可改）。剩 8 張以上加倍一次、10 張以上
+     再一次、手上每張老二各一次；每次加自己那一級的金額（大頭 +50、中頭 +30、小頭 +20）。 */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Big2Engine = factory();
@@ -453,15 +454,16 @@
 
   /* ---------- 結算 ---------- */
   function scoreHand(cards) {
-    var count = cards.length;
+    var count = cards.length, extras = [];
     var twos = cards.filter(function (c) { return rankOf(c) === 15; }).length;
-    var mult = 1, reasons = ['剩' + count + '張'];
-    if (count >= 8) { mult *= 2; reasons.push('8張加倍'); }
-    if (count >= 10) { mult *= 2; reasons.push('10張加倍'); }
-    for (var i = 0; i < twos; i++) mult *= 2;
-    if (twos) reasons.push('老二' + twos + '張加倍');
-    return { count: count, twos: twos, mult: mult, score: count * mult,
-      reasons: reasons };
+    if (count >= 8) extras.push({ label: '8張以上', times: 1 });
+    if (count >= 10) extras.push({ label: '10張以上', times: 1 });
+    if (twos) extras.push({ label: '老二' + twos + '張', times: twos });
+    var top = cards.length ? cards.slice().sort(cmpCardAsc)[count - 1] : -1;
+    return { count: count, twos: twos, top: top, extras: extras,
+      doubles: extras.reduce(function (n, x) { return n + x.times; }, 0),
+      // 排名用：先比張數，再比最大那張的點數、花色（牌號越大越大），不會同分
+      score: count * 100 + top + 1 };
   }
   var TIER_AMOUNTS = [50, 30, 20];
   var TIER_LABELS = ['大頭', '中頭', '小頭'];
@@ -484,22 +486,15 @@
       .map(function (seat) {
         var sc = scoreHand(hands[seat]);
         return { seat: seat, cards: hands[seat].slice().sort(cmpCardAsc),
-          count: sc.count, twos: sc.twos, mult: sc.mult, score: sc.score,
-          reasons: sc.reasons, pay: 0, tier: '' };
+          count: sc.count, twos: sc.twos, top: sc.top, score: sc.score,
+          extras: sc.extras, doubles: sc.doubles, base: 0, tie: false, pay: 0, tier: '' };
       }).sort(function (a, b) { return b.score - a.score || a.seat - b.seat; });
-    var i = 0;
-    while (i < losers.length) {
-      var j = i;
-      while (j + 1 < losers.length && losers[j + 1].score === losers[i].score) j++;
-      var total = 0, labels = [];
-      for (var k = i; k <= j; k++) { total += tierAmounts[k]; labels.push(TIER_LABELS[k]); }
-      var each = Math.floor(total / (j - i + 1)); // 三人同分 100/3 -> 33
-      for (var m = i; m <= j; m++) {
-        losers[m].pay = each;
-        losers[m].tier = labels.join('＋') + (j > i ? '平分' : '');
-      }
-      i = j + 1;
-    }
+    losers.forEach(function (l, i) {
+      l.tier = TIER_LABELS[i]; l.base = tierAmounts[i];
+      l.pay = l.base * (1 + l.doubles); // 每加倍一次，多付一份自己那一級的金額
+      l.extras.forEach(function (x) { x.pay = x.times * l.base; });
+      l.tie = losers.some(function (x) { return x !== l && x.count === l.count; }); // 張數一樣，比了最大張
+    });
     var gain = losers.reduce(function (sum, l) { return sum + l.pay; }, 0);
     var bySeat = {};
     losers.forEach(function (l) { bySeat[l.seat] = l; });

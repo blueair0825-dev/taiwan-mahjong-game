@@ -714,48 +714,38 @@ test('出牌流程：輪流、三家不要後由出牌者重新領出、領出�
   assert(!B2.applyPlay(g, 1, [c(4, 0)]).ok, '結束後不能再出');
 });
 
-test('結算分數：1 張 1 分、8 張加倍、10 張再加倍、老二每張加倍', function () {
-  var c = B2.cardId;
-  eq(B2.scoreHand([c(4, 0)]).score, 1);
-  eq(B2.scoreHand([]).score, 0);
-  var two = B2.scoreHand([c(15, 0)]);
-  eq(two.twos, 1);
-  eq(two.score, 2, '一張老二 1×2');
-  var eight = [c(4, 0), c(5, 0), c(6, 0), c(7, 0), c(8, 0), c(9, 0), c(10, 0), c(11, 0)];
-  eq(B2.scoreHand(eight).score, 16, '8 張×2');
-  var eightWithTwo = eight.concat([]).slice(0, 7).concat([c(15, 0)]);
-  eq(B2.scoreHand(eightWithTwo).score, 32, '8 張×2 再×老二 2');
-  var ten = [c(4, 0), c(5, 0), c(6, 0), c(7, 0), c(8, 0), c(9, 0), c(10, 0), c(11, 0), c(12, 0), c(13, 0)];
-  eq(B2.scoreHand(ten).score, 40, '10 張×4');
+function b2low(n, suit) { // n 張：從 4 開始連號，同一花色
+  var out = []; for (var i = 0; i < n; i++) out.push(B2.cardId(4 + i, suit || 0)); return out;
+}
+test('大老二結算：剩最多張的是大頭，張數一樣比最大張點數，再一樣比花色', function () {
+  var c = B2.cardId, r = B2.settle([[], b2low(1), b2low(2), b2low(3)], 0);
+  eq([r.bySeat[3].tier, r.bySeat[2].tier, r.bySeat[1].tier], ['大頭', '中頭', '小頭']);
+  eq([r.bySeat[3].pay, r.bySeat[2].pay, r.bySeat[1].pay, r.winnerGain], [50, 30, 20, 100]);
+  // 張數多的一定是大頭，跟老二無關
+  var t = B2.settle([[], [c(15, 3), c(15, 2)], b2low(3), b2low(1)], 0);
+  eq(t.bySeat[2].tier, '大頭'); eq(t.bySeat[1].tier, '中頭'); eq(t.bySeat[1].pay, 90, '中頭 30＋兩張老二各 30');
+  // 同張數：比點數 K > Q；再比花色 ♠ > ♥ > ♦
+  var p = B2.settle([[], [c(4, 3), c(12, 3)], [c(4, 0), c(13, 0)], [c(5, 0), c(6, 0)]], 0);
+  eq([p.bySeat[2].tier, p.bySeat[1].tier, p.bySeat[3].tier], ['大頭', '中頭', '小頭']);
+  var q = B2.settle([[], [c(13, 1)], [c(13, 3)], [c(13, 2)]], 0);
+  eq([q.bySeat[2].tier, q.bySeat[3].tier, q.bySeat[1].tier], ['大頭', '中頭', '小頭']);
+  eq(q.bySeat[1].tie, true); eq(r.bySeat[1].tie, false);
+  var lb = MJ.lbBig2Points(0, q.losers); // 排行榜跟著同一個名次
+  eq(lb.points, [30, -5, -15, -10]); eq(lb.ranks, [1, 4, 2, 3]);
 });
-
-test('結算金額：大頭 50／中頭 30／小頭 20、同分平分、三人同分各 33 贏家 99', function () {
-  var c = B2.cardId;
-  var mk = function (n) {
-    var out = [];
-    for (var i = 0; i < n; i++) out.push(c(4 + i, 0));
-    return out;
-  };
-  // 三家剩 1、2、3 張 → 大頭 50、中頭 30、小頭 20
-  var r1 = B2.settle([[], mk(1), mk(2), mk(3)], 0);
-  eq(r1.winnerGain, 100);
-  eq(r1.bySeat[3].pay, 50); eq(r1.bySeat[3].tier, '大頭');
-  eq(r1.bySeat[2].pay, 30); eq(r1.bySeat[2].tier, '中頭');
-  eq(r1.bySeat[1].pay, 20); eq(r1.bySeat[1].tier, '小頭');
-  // 三家同分（都剩 1 張）→ 每人 (50+30+20)/3 = 33、贏家 99
-  var r2 = B2.settle([[], mk(1), mk(1), mk(1)], 0);
-  eq(r2.bySeat[1].pay, 33); eq(r2.bySeat[2].pay, 33); eq(r2.bySeat[3].pay, 33);
-  eq(r2.winnerGain, 99);
-  assert(/平分/.test(r2.bySeat[1].tier), '同分要標平分');
-  // 兩家同分第一名 → 大頭＋中頭平分 = 40
-  var r3 = B2.settle([[], mk(3), mk(3), mk(1)], 0);
-  eq(r3.bySeat[1].pay, 40); eq(r3.bySeat[2].pay, 40); eq(r3.bySeat[3].pay, 20);
-  eq(r3.winnerGain, 100);
-  // 自訂金額
-  var r4 = B2.settle([[], mk(1), mk(2), mk(3)], 0, [100, 60, 30]);
-  eq(r4.bySeat[3].pay, 100); eq(r4.bySeat[2].pay, 60); eq(r4.bySeat[1].pay, 30);
-  eq(r4.winnerGain, 190);
-  // 金額清理：非陣列用預設、夾 0..1000、大頭≥中頭≥小頭
+test('大老二加倍：8 張以上、10 張以上、每張老二各一次，每次加自己那一級的金額', function () {
+  var c = B2.cardId, ex = function (h) { return B2.scoreHand(h).doubles; };
+  eq([7, 8, 9, 10].map(function (n) { return ex(b2low(n)); }), [0, 1, 1, 2]);
+  eq(ex([c(15, 0)]), 1); eq(ex([c(15, 0), c(15, 1), c(4, 0)]), 2);
+  eq(ex(b2low(9).concat([c(15, 0)])), 3, '10 張＋一張老二');
+  // 給主人看的例子：10 張有老二、8 張、3 張
+  var r = B2.settle([[], b2low(9).concat([c(15, 0)]), b2low(8, 1), b2low(3, 2)], 0);
+  eq([r.bySeat[1].pay, r.bySeat[2].pay, r.bySeat[3].pay, r.winnerGain], [200, 60, 20, 280]);
+  var s = B2.settle([[], [c(15, 0)], b2low(3), b2low(2)], 0);
+  eq([s.bySeat[1].tier, s.bySeat[1].pay], ['小頭', 40], '小頭一張老二 20＋20');
+  // 房主改金額：加的錢跟著變
+  var a = B2.settle([[], b2low(8), b2low(2), b2low(1)], 0, [100, 60, 30]);
+  eq([a.bySeat[1].pay, a.bySeat[2].pay, a.bySeat[3].pay], [200, 60, 30]);
   eq(B2.sanitizeAmounts(null), [50, 30, 20]);
   eq(B2.sanitizeAmounts([10, 40, 50]), [10, 10, 10]);
   eq(B2.sanitizeAmounts([5000, 60, -5]), [1000, 60, 0]);
