@@ -365,7 +365,7 @@
       : { cards: combo.cards.slice(), label: combo.label,
           detail: combo.detail, pass: false });
     game.current = combo; game.currentSeat = seat; game.leader = seat;
-    game.passCount = 0; game.firstPlay = false;
+    game.passCount = 0; game.firstPlay = false; game.lastTrick = null;
     game.lastAction = { seat: seat, pass: false, combo: combo };
     if (game.hands[seat].length === 0) {
       game.finished = true; game.winner = seat;
@@ -382,6 +382,8 @@
     game.passCount++;
     game.lastAction = { seat: seat, pass: true, combo: null };
     if (game.passCount >= 3) {
+      // 三家都不要：這手牌留給畫面看（只供顯示，不影響規則），下一手出了才清掉
+      game.lastTrick = { seat: game.currentSeat, combo: game.current };
       game.turn = game.currentSeat; game.leader = game.currentSeat;
       game.current = null; game.currentSeat = -1; game.passCount = 0;
       game.lastAction.newLead = true;

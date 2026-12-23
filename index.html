@@ -15,16 +15,16 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261223-92">
-<link rel="stylesheet" href="big2.css?v=20261223-92">
-<link rel="stylesheet" href="stairs.css?v=20261223-92">
+<link rel="stylesheet" href="style.css?v=20261223-93">
+<link rel="stylesheet" href="big2.css?v=20261223-93">
+<link rel="stylesheet" href="stairs.css?v=20261223-93">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新（-73）：在大廳/麻將館/大老二館（不在對局中）檢查 version.txt，
    有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
    檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20261223-92';
+  var CURRENT='20261223-93';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -115,7 +115,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261223-92</p>
+    <p class="version-tag">版本 20261223-93</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -318,7 +318,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261223-92</p>
+  <p class="version-tag">版本 20261223-93</p>
   </section>
 
   <!-- LOBBY -->
@@ -395,7 +395,8 @@
       </div>
       <p class="waiting-note hidden" id="guest-wait-note">你已經進房間了，等房主開始比賽喔。</p>
       <div class="voice-bar" id="voice-bar-lobby"></div>
-      <button class="btn btn-blue" id="btn-lobby-chat">聊天室</button>
+      <button class="btn btn-pink" id="btn-lobby-callfamily">📣 叫家人進來</button>
+      <button class="btn btn-blue" id="btn-lobby-chat">💬 跟大廳聊天<span class="badge hidden" id="lobby-chat-badge">0</span></button>
       <button class="btn btn-cream" id="btn-leave-lobby">離開房間，回大廳</button>
     </div>
   </section>
@@ -529,6 +530,10 @@
         <div id="b2-lobby-seats"></div>
         <p class="b2-lobby-note" id="b2-lobby-note"></p>
         <button class="b2-big-btn hidden" id="b2-btn-start">開始遊戲</button>
+        <div class="b2-lobby-talk">
+          <button class="b2-cream-btn" id="b2-btn-callfamily">📣 叫家人進來</button>
+          <button class="b2-cream-btn" id="b2-btn-hallchat">💬 跟大廳聊天<span class="badge hidden" id="b2-hallchat-badge">0</span></button>
+        </div>
         <button class="b2-cream-btn" id="b2-btn-lobby-role">👀 改成觀戰</button>
         <button class="b2-cream-btn" id="b2-btn-lobby-leave">回大廳</button>
       </div>
@@ -540,9 +545,11 @@
         <div class="b2-seat b2-seat-left" id="b2-seat-left"></div>
         <div class="b2-seat b2-seat-right" id="b2-seat-right"></div>
         <div class="b2-center" id="b2-center" title="點這裡看打過的牌"></div>
+        <button class="b2-histbtn" id="b2-btn-hist">看棄牌</button>
         <div class="b2-callout hidden" id="b2-callout" aria-live="polite"></div>
       </div>
       <div class="b2-actions">
+        <div id="b2-watch-label" class="hidden" role="status"></div>
         <button class="b2-abtn" id="b2-btn-pass">不要</button>
         <button class="b2-abtn" id="b2-btn-hint">提示</button>
         <button class="b2-abtn" id="b2-btn-sort">理牌</button>
@@ -638,7 +645,7 @@
 
 <!-- CHAT PANEL -->
 <div id="chat-panel">
-  <h3>聊天室 <button class="small-btn" id="btn-close-chat">關閉</button></h3>
+  <h3><span id="chat-title">聊天室</span> <button class="small-btn" id="btn-close-chat">關閉</button></h3>
   <div id="chat-history"></div>
   <div class="sticker-title">表情貼圖（點一下送出）</div>
   <div class="sticker-row" id="sticker-row"></div>
@@ -861,26 +868,28 @@
   <div class="reveal-card" id="reveal-card"></div>
 </div>
 
+<div id="watch-label" class="hidden" role="status"></div>
+<div id="away-banner" class="hidden" role="status" aria-live="off"><div id="away-title"></div><div class="away-line"><b id="away-num"></b><span id="away-sub"></span></div></div>
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261223-92"></script>
-<script src="tiles-data.js?v=20261223-92"></script>
-<script src="voice-config.js?v=20261223-92"></script>
-<script src="sound.js?v=20261223-92"></script>
-<script src="leaderboard.js?v=20261223-92"></script>
-<script src="announcer.js?v=20261223-92"></script>
-<script src="voice-map.js?v=20261223-92"></script>
-<script src="birds.js?v=20261223-92"></script>
-<script src="app.js?v=20261223-92"></script>
-<script src="big2-engine.js?v=20261223-92"></script>
-<script src="big2.js?v=20261223-92"></script>
-<script src="stairs-engine.js?v=20261223-92"></script>
-<script src="stairs-voice.js?v=20261223-92"></script>
-<script src="stairs-board.js?v=20261223-92"></script>
-<script src="stairs-sync.js?v=20261223-92"></script>
-<script src="stairs-net.js?v=20261223-92"></script>
-<script src="stairs.js?v=20261223-92"></script>
+<script src="engine.js?v=20261223-93"></script>
+<script src="tiles-data.js?v=20261223-93"></script>
+<script src="voice-config.js?v=20261223-93"></script>
+<script src="sound.js?v=20261223-93"></script>
+<script src="leaderboard.js?v=20261223-93"></script>
+<script src="announcer.js?v=20261223-93"></script>
+<script src="voice-map.js?v=20261223-93"></script>
+<script src="birds.js?v=20261223-93"></script>
+<script src="app.js?v=20261223-93"></script>
+<script src="big2-engine.js?v=20261223-93"></script>
+<script src="big2.js?v=20261223-93"></script>
+<script src="stairs-engine.js?v=20261223-93"></script>
+<script src="stairs-voice.js?v=20261223-93"></script>
+<script src="stairs-board.js?v=20261223-93"></script>
+<script src="stairs-sync.js?v=20261223-93"></script>
+<script src="stairs-net.js?v=20261223-93"></script>
+<script src="stairs.js?v=20261223-93"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
     <div class="leave-confirm-card">
@@ -888,6 +897,14 @@
       <div class="leave-confirm-text" id="leave-confirm-text">這一局還沒打完，中途離開會扣排行榜積分 2 分喔。</div>
       <button class="leave-confirm-yes" id="btn-leave-confirm-yes">確定離開（扣 2 分）</button>
       <button class="leave-confirm-no" id="btn-leave-confirm-no">繼續打</button>
+    </div>
+  </div>
+  <div id="home-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
+    <div class="leave-confirm-card">
+      <div class="leave-confirm-title" id="home-confirm-title">確定要離開嗎？</div>
+      <div class="leave-confirm-text">按「留下來」可以繼續看結算，跟大家玩下一局。</div>
+      <button class="home-confirm-stay" id="btn-home-confirm-no">留下來</button>
+      <button class="home-confirm-go" id="btn-home-confirm-yes">回大廳</button>
     </div>
   </div>
   <!-- 畫面方向固定提示（-73） -->

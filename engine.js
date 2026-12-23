@@ -1382,7 +1382,10 @@
       if (s === from) continue;
       var p = this.players[s], c = countsOf(p.hand), o = {};
       if (isWinningHand(p.hand.concat([tile]), p.melds.length)) o.hu = true;
-      if (c[tile] >= 3 && this.drawableRemaining() > 0) o.kong = true; // 沒牌可補就不能槓
+      // 明槓別人打的牌：上家的牌不能槓；已經聽牌也不能槓別人的牌
+      // （自己摸到的照樣可以暗槓、加槓）；沒牌可補就不能槓
+      if (c[tile] >= 3 && this.drawableRemaining() > 0 && s !== (from + 1) % 4 &&
+          !waitingTiles(p.hand, p.melds.length).length) o.kong = true;
       if (c[tile] >= 2) o.pong = true;
       if (s === (from + 1) % 4 && tile < 27) {
         var chi = [];
@@ -2107,7 +2110,27 @@
   // 只看自己的手牌與公開資訊，不偷看別人的牌。
   function isAutoSeat(game, seat) {
     var p = game.players[seat];
-    return !!(p && (p.isAI || p.autoplay));
+    return !!(p && (p.isAI || p.autoplay || p.away)); // away：離開畫面，回來就清掉
+  }
+  /* 換房主：誰能接手（上場中、連線中、新版手機），依座位順序 */
+  function hostHeirs(seats, hostId) {
+    return (seats || []).filter(function (s) {
+      return s && s.clientId && s.clientId !== hostId && s.connected && !s.left && !s.converted && s.hv;
+    }).map(function (s) { return s.clientId; });
+  }
+  /* 房主固定是身分 0：把接手的人和原房主的身分對調，牌桌座位、手牌、分數都不動 */
+  function swapHostIdentity(snap, clientId) {
+    var s = JSON.parse(JSON.stringify(snap)), k = -1;
+    (s.lobbySeats || []).forEach(function (x, i) { if (x && x.clientId === clientId) k = i; });
+    if (k <= 0 || !s.game) return null;
+    var sw = function (i) { return i === 0 ? k : i === k ? 0 : i; };
+    var t = s.lobbySeats[0]; s.lobbySeats[0] = s.lobbySeats[k]; s.lobbySeats[k] = t;
+    s.identityOfGameSeat = s.identityOfGameSeat.map(sw);
+    s.gameSeatOfIdentity = [];
+    s.identityOfGameSeat.forEach(function (id, seat) { s.gameSeatOfIdentity[id] = seat; });
+    (s.spectators || []).forEach(function (x) { x.watchIdentity = sw(x.watchIdentity || 0); });
+    s.oldHostIdentity = k;
+    return s;
   }
   // 開關代打；回傳是否成功（AI 座位不需要代打）
   Game.prototype.setAutoplay = function (seat, on) {
@@ -2183,7 +2206,7 @@
     var revealAll = this.phase === 'over' || this.phase === 'matchOver';
     var players = this.players.map(function (p, i) {
       return {
-        name: p.name, isAI: p.isAI, avatar: p.avatar, autoplay: !!p.autoplay,
+        name: p.name, isAI: p.isAI, avatar: p.avatar, autoplay: !!p.autoplay, away: !!p.away,
         connected: p.connected, score: p.score,
         seatWind: self.seatWind(i), isDealer: i === self.dealer,
         // 連莊數只標在莊家身上（名牌「連N」徽章用），其他人為 0
@@ -2624,7 +2647,7 @@
     sortTilesByHandOrder: sortTilesByHandOrder, moveHandSortGroup: moveHandSortGroup,
     swapHandSortGroup: swapHandSortGroup, isWinningHand: isWinningHand,
     waitingTiles: waitingTiles, peekDrawInfo: peekDrawInfo, shanten: shanten, ukeire: ukeire,
-    scoreHand: scoreHand, dealerTaiCount: dealerTaiCount, dealerTaiName: dealerTaiName, Game: Game, stepAI: stepAI, isAutoSeat: isAutoSeat,
+    scoreHand: scoreHand, dealerTaiCount: dealerTaiCount, dealerTaiName: dealerTaiName, Game: Game, stepAI: stepAI, isAutoSeat: isAutoSeat, hostHeirs: hostHeirs, swapHostIdentity: swapHostIdentity,
     rollDealerDice: rollDealerDice,
     shuffleOrder: shuffleOrder, planMatchStart: planMatchStart,
     aiChooseDiscard: aiChooseDiscard, aiClaimResponse: aiClaimResponse,

@@ -401,24 +401,47 @@ test('吃碰槓胡優先權：碰贏吃（吃先按也要等碰）', function ()
   eq(g.phase, 'discard');
 });
 
-test('槓：手上有三張可槓，槓完補一張牌', function () {
-  var g = newGame({ seed: 4 });
-  g.players[0].hand = [9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 16];
-  g.players[1].hand = [9, 9, 9, 13, 13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 18, 18];
-  g.players[2].hand = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 18, 18];
-  g.players[3].hand = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 19, 19];
-  g.wall = new Array(60).fill(0).map(function (_, i) { return i % 34; });
-  g.phase = 'discard'; g.current = 0;
-  assert(g.discard(0, 9), '打 1 筒');
-  assert(g.claimOptions[1].kong && g.claimOptions[1].pong, '下家可槓可碰');
-  var handBefore = g.players[1].hand.length;
-  assert(g.respondClaim(1, { kind: 'kong' }), '按槓');
-  eq(g.players[1].melds.length, 1);
-  eq(g.players[1].melds[0].type, 'kong');
-  eq(g.players[1].melds[0].tiles.length, 4);
-  eq(g.players[1].hand.length, handBefore - 3 + 1, '槓掉三張再補一張');
-  eq(g.current, 1);
+function kongGame(seat, hand, from) { // from 打 1 筒，seat 手上有三張 1 筒
+  var g = newGame({ seed: 4 }), junk = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 18, 19];
+  g.players.forEach(function (p) { p.hand = junk.slice(); });
+  g.players[from].hand = [9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 16];
+  g.players[seat].hand = hand.slice();
+  g.wall = new Array(60).fill(0).map(function (_, k) { return k % 34; });
+  g.phase = 'discard'; g.current = from;
+  assert(g.discard(from, 9), '打 1 筒');
+  return g;
+}
+var KONG_LOOSE = [9, 9, 9, 13, 16, 0, 1, 2, 3, 4, 5, 7, 20, 24, 27, 29]; // 還沒聽牌
+var KONG_TING = [9, 9, 9, 13, 13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 18, 18];    // 已經聽牌
+test('槓：手上有三張可槓（對家打的），槓完補一張牌', function () {
+  var g = kongGame(2, KONG_LOOSE, 0);
+  assert(g.claimOptions[2].kong && g.claimOptions[2].pong, '對家可槓可碰');
+  var handBefore = g.players[2].hand.length;
+  assert(g.respondClaim(2, { kind: 'kong' }), '按槓');
+  eq(g.players[2].melds.length, 1);
+  eq(g.players[2].melds[0].type, 'kong');
+  eq(g.players[2].melds[0].tiles.length, 4);
+  eq(g.players[2].hand.length, handBefore - 3 + 1, '槓掉三張再補一張');
+  eq(g.current, 2);
   eq(g.phase, 'discard');
+});
+test('槓：不能槓上家打的牌，但可以碰；下家打的可以槓', function () {
+  [0, 1, 2, 3].forEach(function (from) {
+    var g = kongGame((from + 1) % 4, KONG_LOOSE, from), o = g.claimOptions[(from + 1) % 4];
+    eq(!!o.kong, false, '上家的牌不能槓'); eq(!!o.pong, true, '可以碰');
+    eq(g.respondClaim((from + 1) % 4, { kind: 'kong' }), false, '硬送槓也不收');
+    eq(!!kongGame((from + 3) % 4, KONG_LOOSE, from).claimOptions[(from + 3) % 4].kong, true, '下家打的可以槓');
+  });
+});
+test('槓：聽牌後不能槓別人打的牌，自己摸到的可以暗槓、加槓', function () {
+  var g = kongGame(2, KONG_TING, 0);
+  eq(!!g.claimOptions[2].kong, false); eq(!!g.claimOptions[2].pong, true);
+  var h = newGame({ seed: 4 }), p = h.players[0];
+  h.wall = new Array(60).fill(1); h.phase = 'discard'; h.current = 0;
+  p.melds = []; p.hand = KONG_TING.concat([9]); h.drawnTile = 9;
+  eq(h.selfOptions(0).ankong, [9], '摸到第四張可以暗槓');
+  p.melds = [{ type: 'pong', tiles: [9, 9, 9], from: 1, claimed: 9 }]; p.hand = KONG_TING.slice(3).concat([9]);
+  eq(h.selfOptions(0).addkong, [0], '碰過的摸到第四張可以加槓');
 });
 
 test('流局：結算 type draw、沒有輸贏、phase over', function () {
@@ -833,6 +856,34 @@ test('大老二再來一局：只等在線上、自己打、還沒按的真人',
   eq(B2.nextWaiting([S(), S({ ready: true }), S({ auto: true }), S({ ai: true })]), [0]);
   eq(B2.nextWaiting([S({ ready: true }), S({ connected: false }), S({ left: true }), null]), []);
   eq(B2.nextWaiting([S(), S(), S(), S({ empty: true })]), [0, 1, 2]);
+});
+test('大老二三家都不要：上一手留給畫面看，規則照樣是自由領出，下一手出了就清掉', function () {
+  var g = B2.createGame(B2.deal(), { variant: 'normal' }), a = g.turn;
+  var first = B2.aiChoose(g.hands[a], null, true, { oppMinRemaining: 13 });
+  eq(B2.applyPlay(g, a, first.cards).ok, true); eq(!!g.lastTrick, false);
+  for (var i = 1; i <= 3; i++) B2.applyPass(g, (a + i) % 4);
+  eq(g.turn, a); eq(g.current, null); eq(g.lastTrick.seat, a);
+  eq(g.lastTrick.combo.cards.slice().sort(), first.cards.slice().sort());
+  eq(B2.applyPlay(g, a, [g.hands[a][0]]).ok, true, '什麼都能領'); eq(g.lastTrick, null);
+});
+test('麻將離開畫面：電腦代打，回來就換回本人', function () {
+  var g = new MJ.Game({ players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }] });
+  eq(MJ.isAutoSeat(g, 1), false); g.players[1].away = true;
+  eq(MJ.isAutoSeat(g, 1), true); eq(g.players[1].isAI, false);
+  g.players[1].away = false; eq(MJ.isAutoSeat(g, 1), false);
+});
+test('麻將換房主：順序只算上場、連線中、新版手機；對調身分但牌桌座位不動', function () {
+  function s(id, o) { return Object.assign({ clientId: id, connected: true, hv: true }, o || {}); }
+  eq(MJ.hostHeirs([s('H'), s('B', { connected: false }), s('C', { hv: false }), s('D')], 'H'), ['D']);
+  eq(MJ.hostHeirs([s('H'), null, s('C', { left: true }), null], 'H'), []);
+  var snap = { game: { x: 1 }, lobbySeats: [s('H'), s('B'), s('C'), null],
+    identityOfGameSeat: [2, 0, 3, 1], gameSeatOfIdentity: [1, 3, 0, 2], spectators: [{ watchIdentity: 2 }, { watchIdentity: 1 }] };
+  var r = MJ.swapHostIdentity(snap, 'C');
+  eq(r.lobbySeats.map(function (x) { return x && x.clientId; }), ['C', 'B', 'H', null]);
+  eq(r.identityOfGameSeat, [0, 2, 3, 1]); eq(r.gameSeatOfIdentity, [0, 3, 1, 2]);
+  eq(r.oldHostIdentity, 2); eq(r.spectators[0].watchIdentity, 0); eq(r.spectators[1].watchIdentity, 1);
+  eq(snap.lobbySeats[0].clientId, 'H', '原備份不能被改');
+  eq(MJ.swapHostIdentity(snap, 'Z'), null);
 });
 test('大老二整桌資料（含每家手牌）只在結算時給客人，打牌中不能給', function () {
   var src = require('fs').readFileSync(path.join(__dirname, '..', 'big2.js'), 'utf8');

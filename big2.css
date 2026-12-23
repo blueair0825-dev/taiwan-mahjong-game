@@ -480,3 +480,34 @@
 @media (orientation:landscape) and (max-height:520px){
   .b2-settle-btns button{flex:1 1 auto;padding:10px 6px;font-size:15px;white-space:nowrap}
 }
+
+/* 大家都不要之後，上一手留在桌上（變淡），下一手出了才換掉 */
+.b2-card.b2-old{opacity:.75;filter:saturate(.7)}
+.b2-histbtn{position:absolute;top:8px;right:8px;z-index:6;padding:5px 11px;border-radius:99px;
+  background:#fff3cf;border:2px solid #b9822e;color:#5a3410;font-size:14px;font-weight:900;white-space:nowrap}
+/* 等待房間：叫家人、跟大廳聊天並排 */
+.b2-lobby-talk{display:flex;gap:8px;margin-top:8px}
+.b2-lobby-talk button{flex:1 1 0;min-width:0;position:relative;padding-left:2px;padding-right:2px;font-size:15px;white-space:nowrap}
+.b2-lobby{justify-content:flex-start} /* 內容比畫面高時，最上面才捲得到 */
+.b2-lobby-card{margin:auto;flex:none}
+.b2-spec-row{gap:6px}
+.b2-spec-row .avatar{width:36px;height:36px}
+.b2-spec-row .st{font-size:13px;min-width:40px}
+.b2-seat-row .who{white-space:nowrap}
+.b2-seat-row .st{min-width:0;text-align:right}
+#btn-lobby-chat{position:relative}
+@media (orientation:landscape) and (max-height:520px){.b2-histbtn{right:92px;top:6px;padding:3px 10px}} /* 不蓋右邊玩家的頭像 */
+
+/* 觀戰：手牌正上方大字「正在看誰的牌」，跟「我要打」同一排 */
+#b2-watch-label{flex:1.5 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;padding:0 6px;
+  border:3px solid #2f86d6;border-radius:14px;background:linear-gradient(180deg,#e4f3ff,#a9d6ff);color:#123a63;font-weight:900;font-size:19px;overflow:hidden}
+#b2-watch-label.hidden{display:none}
+#b2-watch-label .avatar{flex:none}
+#b2-watch-label span{white-space:nowrap;line-height:1.1}
+#b2-watch-label small{display:block;font-size:14px}
+#b2-watch-label b{color:#c0301a;font-size:23px}
+.b2-spec .b2-actions #b2-btn-role{font-size:16px;padding:0 6px;white-space:normal;line-height:1.15}
+@media (orientation:landscape) and (max-height:560px){
+  #b2-watch-label small{display:inline;font-size:15px}
+  #b2-watch-label b{font-size:20px}
+}
