@@ -4724,6 +4724,27 @@
   }
   /* 語音範圍切換：大廳 <-> 房間。麥克風串流保留、不用再點開啟語音；
      先跟舊範圍說 bye 關掉舊 peer，再到新範圍打招呼，只跟新範圍的人講話。 */
+  // 觀戰預設按住說話；回大廳/上場恢復自己記住的模式。
+  // 只改本次模式不寫記憶，觀戰中手動切自由聊天才會記住。
+  function applyRoleVoiceMode() {
+    var v = state.voice;
+    if (v.scope === 'room' && state.spectator) v.mode = 'ptt';
+    else {
+      try { v.mode = localStorage.getItem('catmj-voice-mode-v2') === 'ptt' ? 'ptt' : 'free'; } catch (e) {}
+    }
+    v.pttHeld = false;
+    applyMicState();
+  }
+  // 大老二：上場／觀戰互換（語音不斷線，只換說話方式與名字後面的「觀戰」）
+  function setBig2Spectator(on) {
+    if (state.spectator === !!on) return;
+    state.spectator = !!on;
+    if (state.voice.scope === 'room') {
+      applyRoleVoiceMode();
+      if (state.voice.on) publishVoiceHello();
+    }
+    state.voice.uiSig = ''; updateVoiceUI();
+  }
   function switchVoiceScope(scope) {
     var v = state.voice;
     if (v.scope === scope) { ensureSubscriptions(); updateVoiceUI(); return; }
@@ -4735,14 +4756,7 @@
     v.reports = {}; v.rebuildAt = {}; v.silentFix = {};
     v.scope = scope;
     ensureSubscriptions();
-    // 觀戰預設按住說話；回大廳/上場恢復自己記住的模式。
-    // 只改本次模式不寫記憶，觀戰中手動切自由聊天才會記住。
-    if (scope === 'room' && state.spectator) { v.mode = 'ptt'; v.pttHeld = false; }
-    else {
-      try { v.mode = localStorage.getItem('catmj-voice-mode-v2') === 'ptt' ? 'ptt' : 'free'; } catch (e) {}
-      v.pttHeld = false;
-    }
-    applyMicState();
+    applyRoleVoiceMode();
     if (v.on) {
       publishVoiceHello();
       toast(scope === 'room' ? '語音自動開啟，只跟同房間的人講話' : '回到大廳語音了');
@@ -8802,6 +8816,7 @@
     publishHallRoomClosed: publishHallRoomClosed,
     maybeAutoEnableHallVoice: maybeAutoEnableHallVoice, openVoiceMap: runVoiceCheck,
     updateVoiceUI: updateVoiceUI, stopVoice: stopVoice, isClientSpeaking: isClientSpeaking,
+    setBig2Spectator: setBig2Spectator,
     toggleMusic: toggleMusic, toggleSfx: toggleSfx,
     randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,
     topicHallRooms: topicHallRooms, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,

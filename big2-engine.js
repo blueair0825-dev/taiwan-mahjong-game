@@ -361,6 +361,46 @@
     return { ok: true };
   }
 
+  /* ---------- 觀戰換位（下一局開始前，房主呼叫） ----------
+     seats：4 格，null 或 {clientId,name,avatar,ai,connected,money,rest,left,gone}
+       rest=他按了「下一局改觀戰」、left=自己按離開、gone=斷線很久
+     specs：觀戰名單 {clientId,name,avatar,connected,watch,want,money}，want=排隊號碼（0=沒排）
+     先讓要休息的人下來，再照排隊先後坐空位→電腦→離開→斷線很久的位子。 */
+  function openSeatOrder(seats) {
+    var rank = seats.map(function (s, i) {
+      var r = !s || (s.rest && !s.ai) ? 0 : s.ai ? 1 : s.left ? 2 : s.gone ? 3 : -1;
+      return { i: i, r: r };
+    }).filter(function (x) { return x.r >= 0; });
+    rank.sort(function (a, b) { return a.r - b.r || a.i - b.i; });
+    return rank.map(function (x) { return x.i; });
+  }
+  function rotateSeats(seats, specs) {
+    var out = [], up = [], down = [];
+    var open = openSeatOrder(seats);
+    var next = seats.map(function (s, i) {
+      if (!s || s.ai || !s.rest) return s;
+      out.push(asSpectator(s, i, 0)); down.push(s.name);
+      return null;
+    });
+    var queue = specs.filter(function (x) { return x.want && x.connected; })
+      .sort(function (a, b) { return a.want - b.want; });
+    queue.slice(0, open.length).forEach(function (x, k) {
+      var i = open[k], old = next[i];
+      // 斷線很久的人位子讓出來，但還留在觀戰名單並排隊，回來能再上場
+      if (old && !old.ai && !old.left) out.push(asSpectator(old, i, x.want));
+      next[i] = { clientId: x.clientId, name: x.name, avatar: x.avatar, ai: false,
+        connected: true, money: x.money || 0 };
+      up.push(x.name);
+    });
+    var seated = next.map(function (s) { return s && !s.ai ? s.clientId : ''; });
+    return { seats: next, up: up, down: down,
+      specs: specs.filter(function (x) { return seated.indexOf(x.clientId) < 0; }).concat(out) };
+  }
+  function asSpectator(s, seat, want) {
+    return { clientId: s.clientId, name: s.name, avatar: s.avatar, connected: !!s.connected,
+      watch: seat, want: want, money: s.money || 0 };
+  }
+
   /* ---------- 結算 ---------- */
   function scoreHand(cards) {
     var count = cards.length;
@@ -523,6 +563,7 @@
     comboCallName: comboCallName, connectAllowed: connectAllowed,
     validateConnect: validateConnect, legalConnects: legalConnects,
     connectHintOptions: connectHintOptions,
+    openSeatOrder: openSeatOrder, rotateSeats: rotateSeats, asSpectator: asSpectator,
     sortHand: sortHand
   };
 });
