@@ -15,16 +15,16 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261222-89">
-<link rel="stylesheet" href="big2.css?v=20261222-89">
-<link rel="stylesheet" href="stairs.css?v=20261222-89">
+<link rel="stylesheet" href="style.css?v=20261223-90">
+<link rel="stylesheet" href="big2.css?v=20261223-90">
+<link rel="stylesheet" href="stairs.css?v=20261223-90">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新（-73）：在大廳/麻將館/大老二館（不在對局中）檢查 version.txt，
    有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
    檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20261222-89';
+  var CURRENT='20261223-90';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -115,7 +115,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261222-89</p>
+    <p class="version-tag">版本 20261223-90</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -220,12 +220,12 @@
           <button class="small-btn hall-small-btn" id="btn-hall-chat-big2">打字聊天</button>
         </div>
       </div>
-      <!-- 大廳第二層：白癡大老二（跟大老二一樣，多了接上一家的牌） -->
+      <!-- 大廳第二層：白癡大老二（跟大老二一樣，多了接桌上的牌） -->
       <div class="hall-panel hidden" id="hall-idiot2">
         <button class="btn btn-blue btn-hall-single hidden" id="btn-hall-idiot2-resume">▶ 繼續上一局</button>
         <p class="hall-actions-note hidden" id="hall-idiot2-resume-note"></p>
         <button class="btn btn-blue btn-hall-single" id="btn-hall-idiot2-single">單人遊玩</button>
-        <p class="hall-actions-note">規則跟大老二一樣，多了「接牌」：可以拿自己的牌接上一家剛出的牌，例如上家出 3，你出 4567 接成 3-7 順子</p>
+        <p class="hall-actions-note">規則跟大老二一樣，多了「接牌」：桌上的牌不到 5 張，輪到你就能拿自己的牌接上去，例如桌上是 3，你出 4567 接成 3-7 順子</p>
         <div class="hall-section-title" id="hall-idiot2-rooms-title">目前已開的房間</div>
         <div class="hall-rooms" id="hall-idiot2-rooms"><p class="waiting-note">目前沒有白癡大老二房間，按下面「開新房間」開一間吧！</p></div>
         <label class="hall-room-name-label" for="hall-idiot2-room-name">新房間名稱（預設你的名字，可以改）</label>
@@ -318,7 +318,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261222-89</p>
+  <p class="version-tag">版本 20261223-90</p>
   </section>
 
   <!-- LOBBY -->
@@ -589,6 +589,7 @@
         <div class="b2-amt-title" id="b2-menu-amt-title">金額設定（大頭／中頭／小頭）</div>
         <div class="b2-amt-box" id="b2-menu-amounts"></div>
         <p class="b2-amt-note" id="b2-menu-amt-note"></p>
+        <button class="b2-cream-btn hidden" id="b2-menu-auto">🤖 開啟代打</button>
         <button class="b2-cream-btn" id="b2-menu-music">音樂：開</button>
         <button class="b2-cream-btn" id="b2-menu-sfx">音效：開</button>
         <button class="b2-cream-btn" id="b2-menu-voice">🎙 語音連線圖</button>
@@ -604,9 +605,9 @@
       <div class="b2-rules-text">
         <div class="b2-rules-idiot hidden" id="b2-rules-idiot">
           <p><b>🤪 白癡大老二多了「接牌」：</b>其他規則都跟大老二一樣。</p>
-          <p>輪到你的時候，如果桌上是<b>上一家剛出的牌</b>，你可以拿自己的牌<b>接上去</b>，跟他的牌湊成一組。例如上家出 3，你出 4、5、6、7，就接成「<b>3-7 順子</b>」。</p>
+          <p>輪到你的時候，只要桌上的牌<b>不到 5 張</b>，不管是哪一家出的，你都可以拿自己的牌<b>接上去</b>，湊成一組。例如桌上是 3，你出 4、5、6、7，就接成「<b>3-7 順子</b>」。</p>
           <p>接完一定要是大老二本來就有的牌型，最多 5 張：單張可以接成對子（3 接 3）或 5 張（3 接 4567）；對子可以接成葫蘆或鐵支（33 接 444）。三張、四張不算牌型，所以 3 接 45 不行；5 張就不能再接了。</p>
-          <p>接完那一整組就是桌上的牌，不用比大小。下一家可以壓過它、再接（還沒到 5 張的話），或按不要。上一家喊「不要」的話就沒有牌可以接。</p>
+          <p>接完那一整組就是桌上的牌，不用比大小。下一家可以壓過它、再接（還沒到 5 張的話），或按不要。前面有人喊「不要」也沒關係，輪到你一樣可以接。</p>
           <p>怎麼接：選好要接上去的牌，按「<b>接牌</b>」。按「提示」會先幫你找能接的牌。</p>
         </div>
         <p>每人 13 張，有<b>梅花3</b>的人先出，第一手一定要帶梅花3。</p>
@@ -615,6 +616,7 @@
         <p>順子最小是 A2345，最大是 23456（沒有 JQKA2）。</p>
         <p>有人出完牌立刻結算：剩下每張牌 1 分，剩 8 張以上加倍、10 張以上再加倍，手上有老二（2）每張再加倍。分數最高是大頭、第二是中頭、第三是小頭，各付多少錢由房主開房間時設定（預設大頭 50、中頭 30、小頭 20），贏家全拿；同分平分。單人遊玩在選單裡改金額。</p>
         <p>小技巧：按「提示」會幫你選最小能出的牌，再按換一組；按「理牌」換手牌排法；點桌子中間的牌可以看大家打過的牌。</p>
+        <p>要暫時離開：選單按「<b>開啟代打</b>」，電腦會幫你打；回來按名牌旁的「<b>換我打</b>」就接手。</p>
       </div>
     </div>
   </section>
@@ -848,20 +850,20 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261222-89"></script>
-<script src="tiles-data.js?v=20261222-89"></script>
-<script src="voice-config.js?v=20261222-89"></script>
-<script src="sound.js?v=20261222-89"></script>
-<script src="leaderboard.js?v=20261222-89"></script>
-<script src="announcer.js?v=20261222-89"></script>
-<script src="voice-map.js?v=20261222-89"></script>
-<script src="app.js?v=20261222-89"></script>
-<script src="big2-engine.js?v=20261222-89"></script>
-<script src="big2.js?v=20261222-89"></script>
-<script src="stairs-engine.js?v=20261222-89"></script>
-<script src="stairs-voice.js?v=20261222-89"></script>
-<script src="stairs-board.js?v=20261222-89"></script>
-<script src="stairs.js?v=20261222-89"></script>
+<script src="engine.js?v=20261223-90"></script>
+<script src="tiles-data.js?v=20261223-90"></script>
+<script src="voice-config.js?v=20261223-90"></script>
+<script src="sound.js?v=20261223-90"></script>
+<script src="leaderboard.js?v=20261223-90"></script>
+<script src="announcer.js?v=20261223-90"></script>
+<script src="voice-map.js?v=20261223-90"></script>
+<script src="app.js?v=20261223-90"></script>
+<script src="big2-engine.js?v=20261223-90"></script>
+<script src="big2.js?v=20261223-90"></script>
+<script src="stairs-engine.js?v=20261223-90"></script>
+<script src="stairs-voice.js?v=20261223-90"></script>
+<script src="stairs-board.js?v=20261223-90"></script>
+<script src="stairs.js?v=20261223-90"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
     <div class="leave-confirm-card">

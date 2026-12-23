@@ -6457,7 +6457,17 @@
     // 語音小牌文字長短改變後重排（展開是浮在上層，不影響牌桌）
     if (voiceChanged && state.view && !$('game').classList.contains('hidden')) layoutTable();
   }
+  // 大老二名牌用：這個人現在是不是在說話（自己看麥克風、別人看語音連線）
+  function isClientSpeaking(clientId) {
+    var v = state.voice;
+    if (!clientId || !v.on) return false;
+    if (clientId === state.clientId)
+      return !!v.speakingSelf && !v.muted && !(v.mode === 'ptt' && !v.pttHeld);
+    var peer = v.peers[clientId];
+    return !!(peer && (peer.speaking || peer.pttSpeaking));
+  }
   function refreshAvatarVoiceClasses() {
+    if (state.big2Active && window.Big2) window.Big2.refreshSpeaking();
     Array.prototype.forEach.call(document.querySelectorAll('.avatar-wrap'), function (el) {
       var seat = Number(el.getAttribute('data-seat'));
       var turnNow = state.view && state.view.phase === 'discard' && state.view.current === seat;
@@ -8791,7 +8801,7 @@
     publishHallPresence: publishHallPresence,
     publishHallRoomClosed: publishHallRoomClosed,
     maybeAutoEnableHallVoice: maybeAutoEnableHallVoice, openVoiceMap: runVoiceCheck,
-    updateVoiceUI: updateVoiceUI, stopVoice: stopVoice,
+    updateVoiceUI: updateVoiceUI, stopVoice: stopVoice, isClientSpeaking: isClientSpeaking,
     toggleMusic: toggleMusic, toggleSfx: toggleSfx,
     randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,
     topicHallRooms: topicHallRooms, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
