@@ -508,6 +508,7 @@
       : 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
     B2.game = B.createGame(B.deal(), { variant: isIdiot() ? 'idiot' : 'normal' });
     B2.phase = 'playing'; B2.settle = null;
+    if (B2.mode === 'host') BR.syncVoiceScope(); // 開打了：語音只剩同房間
     B2.selected = {}; B2.hintIdx = -1; B2.lastTurnSeat = -1;
     refreshView(); render(); broadcast();
     toast('第 ' + B2.round + ' 局開始，' + B2.seats[B2.game.turn].name + ' 有梅花3，先出！');
@@ -775,7 +776,7 @@
     BR.state.token = B2.token; BR.state.roomName = B2.roomName;
     enterScreen();
     BR.mqttConnect();
-    BR.switchVoiceScope('room');
+    BR.waitingRoomVoice();
     BR.ensureSubscriptions();
     publishRoomAd();
     BR.publishHallPresence();
@@ -796,7 +797,7 @@
     BR.state.token = B2.token; BR.state.roomName = B2.roomName;
     enterScreen();
     BR.mqttConnect();
-    BR.switchVoiceScope('room');
+    BR.waitingRoomVoice();
     BR.ensureSubscriptions();
     sendJoin();
     clearInterval(B2.joinTimer);
@@ -1287,7 +1288,7 @@
       var pendingChanged = !sameAmounts(newPending, B2.pendingAmounts);
       B2.amounts = newAmounts; B2.pendingAmounts = newPending;
       B2.mySeat = msg.view.mySeat;
-      B2.phase = msg.view.phase;
+      B2.phase = msg.view.phase; BR.syncVoiceScope();
       if (msg.view.round !== B2.round) B2.myReady = false; // 背景太久，整局都錯過了
       B2.round = msg.view.round;
       B2.roomName = msg.view.roomName;
@@ -1588,7 +1589,7 @@
           st: i === B2.mySeat && !B2.spectator ? '你' : (s.empty ? '沒人坐就由電腦打' : '已加入') };
       });
       if (!seats.length) seats = [{ name: '加入房間中…', avatar: 'cat', st: '' }];
-      note.textContent = '等房主按「開始遊戲」，語音已經可以講話了。';
+      note.textContent = '等房主按「開始遊戲」，語音跟大廳是通的，可以先聊天。';
       $('b2-btn-start').classList.add('hidden');
     }
     list.innerHTML = seats.map(function (s) {

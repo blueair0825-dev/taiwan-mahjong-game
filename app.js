@@ -178,7 +178,7 @@
       feedbackStreak: 0, feedbackGuardUntil: 0,
       speakingSelf: false, selfAnalyser: null, selfSource: null,
       helloTimer: null, levelTimer: null, watchdogTimer: null, note: '', uiSig: '', unlockBound: false, audioBlocked: false,
-      scope: 'hall', // 語音範圍：hall 共同大廳 / room 麻將房間（進房自動切換，只跟同房講）
+      scope: 'hall', // 語音範圍：hall 共同大廳＋等待房間 / room 開打後只跟同房講
       // 大廳語音預設打開：第一次進大廳請允許麥克風，成功後記住自動開；
       // 自己按「離開語音」這次就不再自動開，下次打開網頁又是預設開；
       // 只有麥克風被拒絕／不支援才一直記住，免得每次都跳錯誤。
@@ -3597,7 +3597,7 @@
   function closeReveal() { $('reveal-overlay').classList.add('hidden'); }
   function rulesHTML() {
     var money = state.roomMoney || state.moneySettings || defaultMoney();
-    return     '<b>共同大廳</b>：進入網址先輸入姓名選頭像（會記住），大家進同一個大廳，語音預設打開（第一次請允許麥克風，之後記住自動開；自己按離開語音就不會自動開），先聊天再選要玩的遊戲；點進台灣麻將才看到單人遊玩、目前已開的房間清單與開新房間，房間可開多間，房名預設開房人名稱、可以改。進房間語音自動開啟、只跟同房間的人講話。<br>' +
+    return     '<b>共同大廳</b>：進入網址先輸入姓名選頭像（會記住），大家進同一個大廳，語音預設打開（第一次請允許麥克風，之後記住自動開；自己按離開語音就不會自動開），先聊天再選要玩的遊戲；點進台灣麻將才看到單人遊玩、目前已開的房間清單與開新房間，房間可開多間，房名預設開房人名稱、可以改。在等待房間還能跟大廳的人講話，開始玩以後只有同房間的人聽得到。<br>' +
     '<b>開局</b>：比賽開始先把四家座位打亂，再由房主（單人時是你）擲三顆骰子，' +
     '從擲骰的人算起依點數數，數到的人當莊家；之後座位固定，莊家連莊時名牌會顯示「連1、連2…」；牌桌中央大字顯示目前局數（例如東風東、東風南、南風西），連莊不跳號。' +
     '<b>怎麼玩</b>：台灣 16 張麻將，每人 16 張、莊家 17 張，湊滿 5 組面子＋1 對將眼就胡牌。' +
@@ -3971,7 +3971,7 @@
     state.lbHandScored = {};
     state.lbLastScoredSettlement = null;
     state.dicePending = true; clearReady();
-    state.inMatch = true;
+    state.inMatch = true; syncVoiceScope();
     state.myAutoplay = !!state.game.players[state.mySeat].autoplay;
     clearTimeout(state.autoplayNextTimer);
     state.pendingFirstHand = false; state.pendingNextHand = false; state.pendingRematch = false;
@@ -4599,7 +4599,7 @@
      進入網址先輸入姓名選頭像（記住）-> 共同大廳：大家同一個大廳，
      可開啟語音聊天、打字聊天，再從麻將房間列表選一間進入（可開多間，
      房名預設開房人名稱可改）。大廳開過語音，進房間自動開啟語音、
-     只跟同房間的人講話（語音範圍切換，麥克風不重開）。
+     等待房間跟大廳互通，開打後只剩同房間的人（語音範圍切換，麥克風不重開）。
      原單人／4 碼房號／邀請連結玩法保留在主畫面。 */
   var HALL_BASE = 'catmj-family-hall-v1';
   function topicHallPresence() { return HALL_BASE + '/presence'; }
@@ -4831,10 +4831,11 @@
       speaking: state.voice.speakingSelf, me: true }];
     Object.keys(state.hallPeople).forEach(function (id) {
       var x = state.hallPeople[id];
-      if (x.status === 'hall' && now - x.ts <= 15000) list.push(x);
+      // 等待房間裡開著語音的人也列出來：大廳聽得到他們說話
+      if ((x.status === 'hall' || (x.status === 'room' && x.voiceOn)) && now - x.ts <= 15000) list.push(x);
     });
     people.innerHTML = list.map(function (x) {
-      var st = x.speaking ? '說話中' : x.voiceOn ? '語音開啟' : '在大廳';
+      var st = x.speaking ? '說話中' : x.status === 'room' ? '在房間等' : x.voiceOn ? '語音開啟' : '在大廳';
       return '<div class="hall-person' + (x.speaking ? ' speaking' : '') + '">' +
         avatarSVG(x.avatar, 56, x.name) +
         '<span class="hall-person-name">' + esc(x.name) + (x.me ? '（你）' : '') + '</span>' +
@@ -4845,7 +4846,7 @@
     }), now);
     // 在線/房間廣告每 4 秒來一次：內容沒變就不重繪，避免按鈕被換掉點不到
     var sig = list.map(function (x) {
-      return [x.clientId, x.name, x.avatar, x.voiceOn, x.speaking].join(':');
+      return [x.clientId, x.name, x.avatar, x.status, x.voiceOn, x.speaking].join(':');
     }).join(',') + '|' + rooms.map(function (r) {
       return [r.roomId, r.game, r.variant || '', r.name, r.humans, r.spectators, r.status, r.roundsTotal, r.aiLevel, (r.seatClientIds || []).join('/')].join(':');
     }).join(',') + '|' + state.nickname + '|' + state.mode + '|' + state.token + '|' + state.roomName + '|' + state.voice.on + '|' + state.voice.speakingSelf + '|' + state.hallView;
@@ -4949,6 +4950,25 @@
     if (state.voice.scope === 'room' && state.voice.on) publishVoiceHello();
     state.voice.uiSig = ''; updateVoiceUI();
   }
+  /* 等待房間（還沒開打）留在大廳語音，房間裡的人和大廳互相聽得到；
+     一開打每個人各自切到房間語音，只剩同房間的人聽得到。離開房間才回大廳。
+     中途進來的人先待在大廳語音，收到牌局畫面就切過去。 */
+  function inOnlineRoom() {
+    return state.mode === 'host' || state.mode === 'guest' || (!!state.token && !!(state.big2Active || state.stairsRoom));
+  }
+  function roomPlaying() {
+    if (state.mode === 'host' || state.mode === 'guest') return !!(state.inMatch || state.game || state.dicePending);
+    if (!state.token) return false;
+    if (state.big2Active) return !!window.Big2 && !Big2.inWaitingRoom();
+    return !!state.stairsRoom && !!window.StairsNet && StairsNet.state.round > 0;
+  }
+  function syncVoiceScope() {
+    if (state.voice.scope === 'hall' && roomPlaying()) switchVoiceScope('room');
+  }
+  function waitingRoomVoice() {
+    ensureSubscriptions(); updateVoiceUI(); publishHallPresence();
+    maybeAutoEnableHallVoice(); // 沒經過大廳（點邀請連結）也預設開語音
+  }
   function switchVoiceScope(scope) {
     var v = state.voice;
     if (v.scope === scope) { ensureSubscriptions(); updateVoiceUI(); return; }
@@ -4962,8 +4982,8 @@
     ensureSubscriptions();
     resetVoiceMode();
     if (v.on) {
-      publishVoiceHello();
-      toast(scope === 'room' ? '語音自動開啟，只跟同房間的人講話' : '回到大廳語音了');
+      publishVoiceHello(); voiceHelloSoon(); // 大家切換有先後，1 秒後再打一次招呼，不用等 5 秒
+      toast(scope === 'room' ? '開始玩了，語音只有同房間的人聽得到' : '回到大廳語音了');
     }
     v.uiSig = ''; updateVoiceUI();
     publishHallPresence();
@@ -5154,8 +5174,8 @@
       want[topicHallPresence()] = 0;
       want[topicHallRooms()] = 0;
       want[topicHallChat()] = 1;
-      if (state.voice.scope === 'hall') want[topicHallVoice()] = 1;
     }
+    if (state.voice.scope === 'hall' && (state.hallJoined || inOnlineRoom())) want[topicHallVoice()] = 1;
     if (state.token && state.voice.scope === 'room') want[topicVoice()] = 1;
     if (state.mode === 'host') {
       want[topicToHost()] = 1;
@@ -5288,7 +5308,7 @@
     $('room-code-status').textContent = '房號產生中，馬上就好…';
     renderLobby();
     updateLobbyMoneyUI();
-    switchVoiceScope('room'); // 大廳開過語音就自動帶進房間，只跟同房講
+    waitingRoomVoice(); // 等待房間：語音跟大廳是通的，開打才只剩同房
     connectHostMain();
     resetAway(); clearReady(); startHostWatchdog(); startAwayWatch();
     publishHallPresence(); publishHallRoomAd();
@@ -6228,7 +6248,7 @@
         avatar: state.avatarId, spectator: state.spectator, annSync: true, hv: 1,
         bg: document.hidden ? 1 : undefined, discardPauseMs: state.discardPauseMs });
     };
-    switchVoiceScope('room'); // 大廳開過語音就自動帶進房間，只跟同房講
+    waitingRoomVoice(); // 等待房間：語音跟大廳是通的，開打才只剩同房
     var guestToken = token;
     mqttConnect(function () {
       if (state.mode !== 'guest' || state.token !== guestToken) return;
@@ -6370,7 +6390,7 @@
       remapChatSeats(prevIdentityOfSeat, state.gameSeatOfIdentity);
       if (msg.spectator) { state.spectator = true; state.watchIdentity = msg.watchIdentity || 0; }
       state.mySeat = msg.yourSeat;
-      state.inMatch = true;
+      state.inMatch = true; syncVoiceScope();
       updateSwitchRoleUI();
       showDiceOverlay(msg.dice, msg.seating, { canStart: false });
       if (msg.annGate) setClientAnnGate(msg.annGate);
@@ -6383,7 +6403,7 @@
         clearPendingAction();
       hideConnecting();
       hideDiceOverlay();
-      state.inMatch = true;
+      state.inMatch = true; syncVoiceScope();
       // 雲端排行榜：客人看到這一局結算，代表房主剛計分，延遲抓最新榜檢查升階
       var lbPrevView = state.view;
       if (lbPrevView && !state.spectator &&
@@ -6861,9 +6881,9 @@
     var hall = v.scope === 'hall', roster = {};
     if (hall) Object.keys(state.hallPeople).forEach(function (id) {
       var x = state.hallPeople[id];
-      if (x.status === 'hall' && now - x.ts <= 15000) roster[id] = x;
+      if ((x.status === 'hall' || x.voiceOn) && now - x.ts <= 15000) roster[id] = x;
     });
-    else if (!state.big2Active && !state.stairsRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
+    if ((!hall || inOnlineRoom()) && !state.big2Active && !state.stairsRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
       if (s && s.clientId && s.connected !== false && !s.converted) roster[s.clientId] = s;
     });
     Object.keys(v.reports).forEach(function (id) {
@@ -7001,6 +7021,7 @@
         else status = inHall ? '大廳語音已開啟，等大家進來' : '語音已開啟，等其他人';
         if (v.on && v.mode === 'ptt')
           status += v.pttHeld ? '。說話中，放開就關麥克風' : '。按住說話：按住大按鈕才收音';
+        if (v.on && !inHall && v.scope === 'hall') status += '。大廳也聽得到';
         if (v.note) status += '。' + v.note;
         html = '<span class="voice-status">' + esc(status) + '</span>';
         if (v.on && Object.keys(v.peers).length) {
@@ -7395,6 +7416,7 @@
   function voiceWatchdogTick() {
     var v = state.voice;
     if (!v.on) return;
+    syncVoiceScope();
     SND.wakeIfSuspended();
     var now = Date.now();
     if (now - (turnInfo.triedAt || 0) > 60000) { turnInfo.triedAt = now; loadTurnServers(); }
@@ -7942,7 +7964,7 @@
     clearInterval(v.watchdogTimer);
     v.watchdogTimer = setInterval(voiceWatchdogTick, 2000);
     v.uiSig = ''; updateVoiceUI();
-    toast(v.mode === 'ptt' ? '語音開啟了，按住大按鈕說話' : v.scope === 'hall' ? '大廳語音開啟了，跟大家聊天吧' : '語音開啟了，邊打邊聊吧');
+    toast(v.mode === 'ptt' ? '語音開啟了，按住大按鈕說話' : v.scope === 'hall' ? (inOnlineRoom() ? '語音開啟了，大廳的人也聽得到' : '大廳語音開啟了，跟大家聊天吧') : '語音開啟了，邊打邊聊吧');
     publishHallPresence(); if (state.screen === 'hall') renderHall();
   }
   function toggleVoiceMute() {
@@ -9421,7 +9443,7 @@
     ensureAudio: ensureAudio, avatarSVG: avatarSVG, showScreen: showScreen,
     currentName: currentName, syncNameInputs: syncNameInputs,
     mqttConnect: mqttConnect, mqttPublish: mqttPublish,
-    switchVoiceScope: switchVoiceScope, ensureSubscriptions: ensureSubscriptions,
+    switchVoiceScope: switchVoiceScope, syncVoiceScope: syncVoiceScope, waitingRoomVoice: waitingRoomVoice, ensureSubscriptions: ensureSubscriptions,
     renderHall: renderHall, setHallView: setHallView,
     publishHallPresence: publishHallPresence,
     openHallChat: function () { window.__openChat(); },
@@ -9454,9 +9476,10 @@
     topicToHost: topicToHost, topicGuest: topicGuest, topicHallRooms: topicHallRooms,
     iceServers: voiceIceServers, loadTurnServers: loadTurnServers,
     // 進出下樓梯房間：房間訊息與語音都跟著 token 走
+    syncVoiceScope: syncVoiceScope,
     enterRoom: function (token, name) {
       state.stairsRoom = true; state.token = token; state.roomName = name;
-      mqttConnect(); switchVoiceScope('room'); ensureSubscriptions(); publishHallPresence();
+      mqttConnect(); waitingRoomVoice();
     },
     leaveRoom: function () {
       state.stairsRoom = false;

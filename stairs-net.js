@@ -138,7 +138,7 @@
     N.host = Y.createHost({ players: N.who.length, speed: N.speed, hearts: N.hearts, heal: N.heal }); N.acc = 0; N.frames = 0; N.emoAt = {};
     var grace = performance.now() + 3000;                  // 剛開始多給幾秒接上
     N.host.inputs.forEach(function (q) { q.seen = grace; });
-    changed();
+    changed(); BR.syncVoiceScope();             // 開始玩：語音只剩同房間
     return true;
   }
   function hostMessage(m) {
@@ -223,7 +223,7 @@
       if (N.phase === 'over' && !N.result) N.phase = 'room';
       if (N.phase === 'over') saveMine();
     }
-    N.onChange();
+    BR.syncVoiceScope(); N.onChange();
   }
   function gotState(m) {
     if (m.r !== N.round || !N.guest) return;
