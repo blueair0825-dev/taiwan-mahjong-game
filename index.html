@@ -15,15 +15,16 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261222-88">
-<link rel="stylesheet" href="big2.css?v=20261222-88">
+<link rel="stylesheet" href="style.css?v=20261222-89">
+<link rel="stylesheet" href="big2.css?v=20261222-89">
+<link rel="stylesheet" href="stairs.css?v=20261222-89">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新（-73）：在大廳/麻將館/大老二館（不在對局中）檢查 version.txt，
    有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
    檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20261222-88';
+  var CURRENT='20261222-89';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -80,7 +81,7 @@
     setTimeout(check,300);
     if(window.MutationObserver){
       var mo=new MutationObserver(function(){ if(pending&&onHome())showPrompt(); });
-      ['entry','hall','home','game','big2','lobby'].forEach(function(id){
+      ['entry','hall','home','game','big2','stairs','lobby'].forEach(function(id){
         var el=document.getElementById(id);
         if(el)mo.observe(el,{attributes:true,attributeFilter:['class']});
       });
@@ -114,7 +115,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261222-88</p>
+    <p class="version-tag">版本 20261222-89</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -130,44 +131,14 @@
       </div>
       <div id="hall-menu" class="hidden" role="menu">
         <div class="game-menu-scroll">
-          <div class="hand-sort-box" role="group" aria-label="手牌排列">
-            <div class="announce-style-title">手牌排列（拖拉換順序）</div>
-            <div class="hand-sort-row" id="hand-sort-row-hall"></div>
-            <div class="hand-sort-now" id="hand-sort-now-hall"></div>
-          </div>
           <div class="announce-style-box orientation-box" role="group" aria-label="畫面方向">
             <div class="announce-style-title">畫面方向</div>
             <button class="announce-style-btn orientation-btn" data-orientation="auto" aria-pressed="true">跟隨手機</button>
             <button class="announce-style-btn orientation-btn" data-orientation="portrait" aria-pressed="false">固定直向</button>
             <button class="announce-style-btn orientation-btn" data-orientation="landscape" aria-pressed="false">固定橫向</button>
           </div>
-          <button class="game-menu-item" id="toggle-music-hall">音樂：開</button>
           <button class="game-menu-item" id="toggle-sfx-hall">音效：開</button>
-          <button class="game-menu-item" id="toggle-turn-announce-hall">換誰打牌播報：開</button>
-          <button class="game-menu-item" id="toggle-announce-hall">喊話打牌播報：開</button>
-          <div class="announce-style-box" role="group" aria-label="如何喊話">
-            <div class="announce-style-title">如何喊話</div>
-            <button class="announce-style-btn" id="announce-style-name-hall" aria-pressed="true">名稱加動作<span>「老媽…打三條」</span></button>
-            <button class="announce-style-btn" id="announce-style-tile-hall" aria-pressed="false">只喊牌名<span>「三條」</span></button>
-          </div>
-          <div class="announce-speed-box" role="group" aria-label="喊話速度">
-            <div class="announce-style-title">喊話速度（點了會試聽）</div>
-            <button class="announce-speed-btn" id="announce-speed-xslow-hall" aria-pressed="false">很慢</button>
-            <button class="announce-speed-btn" id="announce-speed-slow-hall" aria-pressed="false">慢</button>
-            <button class="announce-speed-btn" id="announce-speed-medium-hall" aria-pressed="true">中</button>
-            <button class="announce-speed-btn" id="announce-speed-fast-hall" aria-pressed="false">快</button>
-            <button class="announce-speed-btn" id="announce-speed-xfast-hall" aria-pressed="false">很快</button>
-          </div>
-          <div class="announce-speed-box discard-pause-box" role="group" aria-label="每家打完停頓">
-            <div class="announce-style-title" id="discard-pause-title-hall">每家打完停頓（依房主設定）</div>
-            <button class="announce-speed-btn discard-pause-btn" id="discard-pause-0-hall" aria-pressed="false">不停</button>
-            <button class="announce-speed-btn discard-pause-btn" id="discard-pause-1000-hall" aria-pressed="true">1秒</button>
-            <button class="announce-speed-btn discard-pause-btn" id="discard-pause-2000-hall" aria-pressed="false">2秒</button>
-            <button class="announce-speed-btn discard-pause-btn" id="discard-pause-3000-hall" aria-pressed="false">3秒</button>
-          </div>
-          <button class="game-menu-item" id="toggle-zoom-hall">出牌特寫：開</button>
           <button class="game-menu-item" id="btn-voice-check-hall">🎙 語音連線圖</button>
-          <button class="game-menu-item" id="btn-rules-hall">規則</button>
           <button class="game-menu-item" id="btn-install-hall">📱 加到主畫面（像 App 一樣開）</button>
         </div>
       </div>
@@ -201,6 +172,14 @@
             <div class="hall-game-meta" id="hall-idiot2-meta">還沒有房間，可以開新房間</div>
           </div>
           <button class="btn btn-pink hall-game-enter" id="btn-enter-idiot2">進入</button>
+        </div>
+        <div class="hall-game-card">
+          <div class="hall-game-tile hall-game-tile-stairs" aria-hidden="true"><span class="hall-game-tile-top">下</span><span class="hall-game-tile-bottom">↓</span></div>
+          <div class="hall-game-main">
+            <div class="hall-game-name">小朋友下樓梯</div>
+            <div class="hall-game-meta">看誰下得最深</div>
+          </div>
+          <button class="btn btn-pink hall-game-enter" id="btn-enter-stairs">進入</button>
         </div>
         <button class="btn btn-leaderboard hall-leaderboard-btn" id="btn-hall-leaderboard">🏆 排行榜</button>
         <div class="hall-small-row hall-bottom-row">
@@ -339,7 +318,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261222-88</p>
+  <p class="version-tag">版本 20261222-89</p>
   </section>
 
   <!-- LOBBY -->
@@ -515,6 +494,22 @@
       <div class="voice-bar" id="voice-bar-game"></div>
     </div>
     <div id="hand"></div>
+  </section>
+  <!-- 小朋友下樓梯 -->
+  <section id="stairs" class="hidden">
+    <div class="st-head">
+      <div class="st-players" id="st-players"></div>
+      <div class="st-tools">
+        <div class="st-floor" id="st-floor">地下 0 層</div>
+        <button class="st-menu" id="st-menu">☰ 選單</button>
+      </div>
+    </div>
+    <div class="st-stage" id="st-stage"><canvas id="st-canvas"></canvas><div class="st-big hidden" id="st-big" aria-live="polite"></div></div>
+    <div class="st-pads">
+      <button class="st-pad" id="st-left" aria-label="往左"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 4 L3 12 L11 20 V15 H21 V9 H11Z"/></svg></button>
+      <button class="st-pad" id="st-right" aria-label="往右"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 4 L21 12 L13 20 V15 H3 V9 H13Z"/></svg></button>
+    </div>
+    <div class="st-panel hidden" id="st-panel"></div>
   </section>
   <!-- 大老二 -->
   <section id="big2" class="hidden">
@@ -710,6 +705,10 @@
     <div id="lb-body"></div>
   </div>
 </div>
+<!-- 下樓梯：最後畫面、後台 -->
+<div class="overlay hidden" id="st-board-overlay" role="dialog" aria-modal="true" aria-label="小朋友下樓梯">
+  <div class="overlay-card st-board-card" id="st-board-card"></div>
+</div>
 <!-- 升階慶祝 -->
 <div class="overlay hidden" id="lb-promo-overlay" role="dialog" aria-modal="true" aria-label="升階慶祝">
   <div class="lb-pop">
@@ -749,6 +748,8 @@
     <button class="btn btn-pink test-menu-btn" id="btn-test-ting4">👂 測試聽牌提示<small>一進去點南風，就會顯示聽 4 個洞</small></button>
     <button class="btn btn-blue test-menu-btn" id="btn-test-spectator">👀 測試觀戰者模式<small>不用連線，看 4 個 AI 打牌，可切換看四家</small></button>
     <button class="btn btn-mint test-menu-btn" id="btn-test-layout">🀄 測試版面<small>自己選海底張數、門前牌、觀戰者人數</small></button>
+    <button class="btn btn-mint test-menu-btn" id="btn-test-stairs">🪜 測試下樓梯四人互推<small>跟三個電腦一起玩，不計入排行榜</small></button>
+    <button class="btn btn-blue test-menu-btn" id="btn-admin">🔧 後台<small>下樓梯的叫聲和速度，要輸入密碼</small></button>
     <button class="btn btn-cream" id="btn-close-test">關閉</button>
   </div>
 </div>
@@ -847,16 +848,20 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261222-88"></script>
-<script src="tiles-data.js?v=20261222-88"></script>
-<script src="voice-config.js?v=20261222-88"></script>
-<script src="sound.js?v=20261222-88"></script>
-<script src="leaderboard.js?v=20261222-88"></script>
-<script src="announcer.js?v=20261222-88"></script>
-<script src="voice-map.js?v=20261222-88"></script>
-<script src="app.js?v=20261222-88"></script>
-<script src="big2-engine.js?v=20261222-88"></script>
-<script src="big2.js?v=20261222-88"></script>
+<script src="engine.js?v=20261222-89"></script>
+<script src="tiles-data.js?v=20261222-89"></script>
+<script src="voice-config.js?v=20261222-89"></script>
+<script src="sound.js?v=20261222-89"></script>
+<script src="leaderboard.js?v=20261222-89"></script>
+<script src="announcer.js?v=20261222-89"></script>
+<script src="voice-map.js?v=20261222-89"></script>
+<script src="app.js?v=20261222-89"></script>
+<script src="big2-engine.js?v=20261222-89"></script>
+<script src="big2.js?v=20261222-89"></script>
+<script src="stairs-engine.js?v=20261222-89"></script>
+<script src="stairs-voice.js?v=20261222-89"></script>
+<script src="stairs-board.js?v=20261222-89"></script>
+<script src="stairs.js?v=20261222-89"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
     <div class="leave-confirm-card">

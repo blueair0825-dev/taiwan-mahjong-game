@@ -1055,7 +1055,8 @@ function loadLb(state) {
         var id = url.replace(/^.*\/|\.json$/g, '');
         cloud.puts.push(id); cloud.store[id] = JSON.parse(opts.body);
       }
-      return SyncP.resolve({ ok: true, json: function () { return JSON.parse(JSON.stringify(cloud.store)); } });
+      var one = /matches\/([^/]+)\.json$/.exec(url), data = one ? cloud.store[one[1]] || null : cloud.store;
+      return SyncP.resolve({ ok: true, json: function () { return JSON.parse(JSON.stringify(data)); } });
     },
     setTimeout: function () { return 1; }, clearTimeout: function () {},
     setInterval: function () { return 1; }, clearInterval: function () {} });
@@ -1112,6 +1113,229 @@ test('中途離開只扣自己 2 分', function () {
   var m = a.cloud.store['leave-1'];
   eq(m.leave, true);
   eq(m.players.map(function (p) { return p.points; }), [-2, 0, 0, 0]);
+});
+
+/* ============================================================
+   小朋友下樓梯
+   ============================================================ */
+section('小朋友下樓梯：規則');
+
+var ST = require(path.join(__dirname, '..', 'stairs-engine.js'));
+var SV = require(path.join(__dirname, '..', 'stairs-voice.js'));
+/* 把人物放到指定種類的平台正上方，走到踩上去為止 */
+function stairsLandOn(type, hp, floor) {
+  var g = ST.create({ rnd: seeded(1) }), p = g.players[0], f = floor || 5;
+  p.hp = hp; p.floor = f - 1;
+  g.platforms = [
+    { floor: f, x: 210, y: 300, w: 105, type: type, t: 0, gone: false },
+    { floor: f + 1, x: 330, y: 366, w: 105, type: 'normal', t: 0, gone: false }
+  ];
+  p.x = 210; p.y = 270; p.on = -1;
+  for (var i = 0; i < 60 && p.floor < f; i++) ST.step(g, 0);
+  eq(p.floor, f, '要踩到平台');
+  return g;
+}
+/* 兩人站在同一塊很寬的地板上 */
+function stairsPair(x1, x2) {
+  var g = ST.create({ players: 2, rnd: seeded(1) });
+  g.platforms[0].w = 900; g.players[0].x = x1; g.players[1].x = x2;
+  return g;
+}
+function stairsRun(g, dirs, n) { for (var i = 0; i < n; i++) ST.step(g, dirs); return g; }
+
+test('五顆愛心：被刺扣半顆、每 10 層補半顆、最多五顆', function () {
+  eq(ST.MAX_HP, 10); eq(ST.HURT, 1);
+  eq(stairsLandOn('spike', 8).players[0].hp, 7);
+  eq(stairsLandOn('normal', 5).players[0].hp, 5, '一般地板不補');
+  eq(stairsLandOn('normal', 5, 10).players[0].hp, 6, '第 10 層補半顆');
+  eq(stairsLandOn('normal', 10, 20).players[0].hp, 10, '不超過五顆');
+  var g = stairsLandOn('spike', 1);
+  eq([g.over, g.players[0].why], [true, 'spike']);
+});
+
+test('彈簧往上彈、輸送帶會帶著走、翻轉平台會讓人掉下去', function () {
+  assert(stairsLandOn('spring', 5).players[0].vy < 0, '彈簧要往上');
+  var l = stairsRun(stairsLandOn('left', 5), 0, 12), r = stairsRun(stairsLandOn('right', 5), 0, 12);
+  assert(l.players[0].x < 210 && r.players[0].x > 210, '輸送帶方向');
+  var f = stairsRun(stairsLandOn('flip', 5), 0, 30);
+  assert(f.platforms[0].gone && f.players[0].on < 0, '翻掉後要往下掉');
+});
+
+test('站著不動被帶到頂端會扣半顆，並穿過平台往下掉', function () {
+  var g = ST.create({ rnd: seeded(2) }), p = g.players[0];
+  for (var i = 0; i < 900 && p.hp === 10; i++) ST.step(g, 0);
+  eq([p.hp, p.on], [9, -1]);
+});
+
+test('掉出底部就結束，最後畫面還看得到人', function () {
+  var g = ST.create({ rnd: seeded(3) }), p = g.players[0];
+  g.platforms = [{ floor: 9999, x: 60, y: 5000, w: 105, type: 'normal', t: 0, gone: false }];
+  p.on = -1; p.x = 300;
+  stairsRun(g, 0, 300);
+  eq([g.over, p.why], [true, 'fall']);
+  assert(g.snap.y > g.size.h - 40 && g.snap.y < g.size.h + 10, '快掉出去的那一刻，y=' + g.snap.y);
+  var t = g.time; ST.step(g, 1); eq(g.time, t, '結束後不再變動');
+});
+
+test('平台：1～4 人都走得到、不超出牆、前 3 層普通、尖刺不連續', function () {
+  [1, 2, 3, 4].forEach(function (n) {
+    var s = ST.sizeFor(n), rnd = seeded(n), x = s.w / 2, type = 'normal', seen = {};
+    for (var floor = 1; floor <= 2000; floor++) {
+      var nx = ST.pickX(x, s, rnd), nt = ST.pickType(floor, type, rnd), d = Math.abs(nx - x);
+      assert(d >= s.minDx - 0.01 && d <= s.maxDx + 0.01, n + ' 人距離 ' + d);
+      assert(nx - s.plat / 2 >= 0 && nx + s.plat / 2 <= s.w, '超出牆');
+      if (floor <= 3) eq(nt, 'normal');
+      assert(!(nt === 'spike' && type === 'spike'), '尖刺連續');
+      seen[nt] = 1; x = nx; type = nt;
+    }
+    eq(Object.keys(seen).length, 6);
+  });
+});
+
+test('速度：慢 < 普通 < 快，越往下越快', function () {
+  var v = ['slow', 'normal', 'fast'].map(function (s) { return ST.scrollSpeed(ST.create({ speed: s })); });
+  assert(v[0] < v[1] && v[1] < v[2]);
+  var g = ST.create({}); g.floor = 50; assert(ST.scrollSpeed(g) > v[1]);
+});
+
+section('小朋友下樓梯：互推');
+
+test('對方沒按鍵：兩人一起用跑步一半的速度前進', function () {
+  [[1, 0, 100, 124], [0, -1, 300, 324]].forEach(function (c) {
+    var g = stairsPair(c[2], c[3]), half = g.size.walk / 2;
+    stairsRun(g, [c[0], c[1]], 60);
+    [0, 1].forEach(function (i) {
+      assert(Math.abs(Math.abs(g.players[i].x - c[2 + i]) - half) < 0.5, '走了 ' + (g.players[i].x - c[2 + i]));
+    });
+  });
+});
+
+test('對方按反方向就頂住；往外走就分開', function () {
+  var g = stairsRun(stairsPair(200, 224), [1, -1], 60);
+  eq(g.players.map(function (p) { return Math.round(p.x); }), [200, 224]);
+  g = stairsRun(stairsPair(200, 224), [-1, 1], 30);
+  assert(g.players[1].x - g.players[0].x > 200, '往外走要用正常速度');
+});
+
+test('把人推出地板邊緣，他就會掉下去', function () {
+  var g = ST.create({ players: 2, rnd: seeded(1) }), pl = g.platforms[0];
+  g.players[0].x = pl.x + 10; g.players[1].x = pl.x + 34;
+  var i = 0; while (g.players[1].on === 0 && i++ < 90) ST.step(g, [1, 0]);
+  eq([g.players[0].on, g.players[1].on], [0, -1]);
+});
+
+test('推到牆邊：不穿牆、不穿過對方', function () {
+  var g = stairsRun(stairsPair(380, 410), [1, 0], 60), w = g.size.w;
+  assert(g.players[1].x <= w - 14 + 0.001 && g.players[0].x <= g.players[1].x - ST.BODY_W + 0.01, JSON.stringify(g.players.map(function (p) { return p.x; })));
+  g = stairsRun(stairsPair(60, 90), [0, -1], 60);
+  assert(g.players[0].x >= 14 - 0.001 && g.players[1].x >= g.players[0].x + ST.BODY_W - 0.01);
+});
+
+test('2～4 人亂跑亂推 600 局：從不穿牆、不互相穿過、不越疊越深', function () {
+  [2, 3, 4].forEach(function (n) {
+    for (var s = 0; s < 200; s++) {
+      var rnd = seeded(s * 7 + n), g = ST.create({ players: n, rnd: seeded(s) }), d = [0, 0, 0, 0].slice(0, n), prev = null;
+      while (!g.over && g.time < 25) {
+        if (rnd() < 0.08) d = d.map(function () { return Math.floor(rnd() * 3) - 1; });
+        prev = g.players.map(function (p) { p.hp = 10; return { x: p.x, y: p.y }; });
+        ST.step(g, d);
+        for (var i = 0; i < n; i++) {
+          var p = g.players[i]; if (p.dead) continue;
+          if (p.x < 14 - 1e-6 || p.x > g.size.w - 14 + 1e-6) fail('穿牆 x=' + p.x);
+          for (var j = i + 1; j < n; j++) {
+            var q = g.players[j], a = prev[i], b = prev[j], lim = ST.BODY_H * 0.8;
+            if (q.dead || Math.abs(p.y - q.y) >= lim || Math.abs(a.y - b.y) >= lim) continue;
+            if ((p.x - q.x) * (a.x - b.x) < 0) fail('互相穿過');
+            var now = ST.BODY_W - Math.abs(p.x - q.x);
+            if (now > 0.05 && now > ST.BODY_W - Math.abs(a.x - b.x) + 0.05) fail('重疊變深 ' + now);
+          }
+        }
+      }
+    }
+  });
+});
+
+test('活到最後的人贏；先出局的層數留著；斷線算出局', function () {
+  var g = ST.create({ players: 3, rnd: seeded(1) });
+  g.players[1].floor = 7;
+  ST.leave(g, 1);
+  eq([g.over, g.players[1].dead, g.players[1].why, g.players[1].floor], [false, true, 'left', 7]);
+  g.players[0].hp = 1; g.platforms[0].type = 'spike'; ST.land(g, g.players[0], g.platforms[0]);
+  eq([g.over, g.players[0].why], [false, 'spike']);
+  ST.leave(g, 2);
+  eq([g.over, g.winner], [true, 2]);
+  eq(ST.ranking(g).map(function (p) { return p.i; }), [2, 0, 1]);
+  eq(g.snap.i, 2, '最後畫面是最後那個人');
+});
+
+section('小朋友下樓梯：叫聲與排行榜');
+
+test('叫聲：12 個人物都有 2×3 種真人叫聲，解得開、不破音、長度合理', function () {
+  var cries = require(path.join(__dirname, '..', 'stairs-cries.js'));
+  eq(Object.keys(cries).length, MJ.AVATAR_IDS.length * SV.KINDS.length * SV.COUNT);
+  MJ.AVATAR_IDS.forEach(function (id) {
+    SV.KINDS.forEach(function (k) {
+      for (var n = 1; n <= SV.COUNT; n++) {
+        var name = id + '_' + k[0] + n, d = SV.decode(cries[name]), peak = 0, sum = 0;
+        for (var i = 0; i < d.length; i++) { peak = Math.max(peak, Math.abs(d[i])); sum += d[i] * d[i]; }
+        assert(peak > .3 && peak < .95, name + ' 音量 ' + peak);
+        assert(Math.sqrt(sum / d.length) > .1, name + ' 太小聲');
+        var sec = d.length / 24000;
+        assert(k[0] === 'hurt' ? sec > .25 && sec < .65 : sec > .9 && sec < 1.8, name + ' 長度 ' + sec);
+      }
+    });
+  });
+});
+
+function stairsRec(name, floor, ts, extra) {
+  var r = { game: 'stairs', type: 'solo', speed: 'normal', name: name, avatar: 'cat', floor: floor, ts: ts };
+  Object.keys(extra || {}).forEach(function (k) { r[k] = extra[k]; });
+  return r;
+}
+test('排名：只留最高層數、同層先到的在前、三種速度和單人連線分開', function () {
+  var data = { a: stairsRec('小明', 30, 5), b: stairsRec('媽媽', 58, 9), c: stairsRec('小明', 58, 3), d: stairsRec('弟弟', 99, 1, { speed: 'fast' }),
+    e: stairsRec('妹妹', 80, 1, { type: 'human', mates: [{ name: '媽媽', avatar: 'aunt', floor: 41 }] }), f: { game: 'mahjong' }, g: stairsRec('', 9, 1), h: { game: 'stairs-config', hurt: 2 } };
+  eq(ST.standings(data, 'solo', 'normal').map(function (r) { return r.name + r.floor; }), ['小明58', '媽媽58']);
+  eq(ST.standings(data, 'solo', 'fast').map(function (r) { return r.name; }), ['弟弟']);
+  eq(ST.standings(data, 'human', 'normal')[0].mates, [{ name: '媽媽', avatar: 'aunt', floor: 41 }]);
+  assert(ST.recordId('solo', 'slow', '小明') !== ST.recordId('solo', 'slow', '媽媽'));
+  eq(MJ.lbMatchList(data).length, 0, '不影響麻將和大老二的榜');
+});
+
+test('最後畫面：存得進雲端、壞資料不會出錯', function () {
+  var g = ST.create({ rnd: seeded(5) }); while (!g.over) ST.step(g, 0);
+  var rec = ST.normRecord(stairsRec('小明', 12, 1, { snap: g.snap }));
+  var back = ST.normRecord(JSON.parse(JSON.stringify(rec)));
+  eq(back, rec); assert(rec.snap.plats.length >= 5);
+  assert(JSON.stringify(rec).length < 1500, '資料要小');
+  eq(ST.normRecord(stairsRec('小明', 12, 1, { snap: { plats: 'x' } })).snap, null);
+  assert(ST.normRecord(stairsRec('小明', 12, 1, { snap: { n: 99, x: 'abc', plats: [[1, 2], 5, null] } })).snap);
+});
+
+test('破紀錄送上雲端；雲端已經更高就不蓋掉；斷線會補送', function () {
+  var a = loadLb(lbState()), id = ST.recordId('solo', 'normal', '主人');
+  a.lb.lbPut(id, stairsRec('主人', 20, 1));
+  eq(a.cloud.store[id].floor, 20);
+  a.cloud.store[id] = stairsRec('主人', 50, 2);
+  a.lb.lbPut(id, stairsRec('主人', 30, 3));
+  eq(a.cloud.store[id].floor, 50, '不能變低');
+  a.cloud.online = false; a.lb.lbPut(id, stairsRec('主人', 70, 4));
+  eq(a.cloud.store[id].floor, 50);
+  a.cloud.online = true; a.lb.lbFetch(true);
+  eq(a.cloud.store[id].floor, 70);
+});
+
+test('離線快取有包含下樓梯的檔案，版號全部一致', function () {
+  var fs = require('fs'), root = path.join(__dirname, '..');
+  var rd = function (f) { return fs.readFileSync(path.join(root, f), 'utf8'); };
+  var v = rd('version.txt').trim(), sw = rd('sw.js'), html = rd('index.html');
+  ['stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs.js'].forEach(function (f) {
+    assert(sw.indexOf("'./" + f + "?v='") >= 0, 'sw.js 少了 ' + f);
+    assert(sw.indexOf("'./stairs-cries.js?v='") >= 0, 'sw.js 少了叫聲資料');
+    assert(html.indexOf(f + '?v=' + v) >= 0, 'index.html 少了 ' + f);
+  });
+  assert(sw.indexOf("VERSION = '" + v + "'") >= 0, 'sw.js 版號');
+  (html.match(/\?v=\d+-\d+/g) || []).forEach(function (m) { eq(m, '?v=' + v); });
 });
 
 /* ============================================================

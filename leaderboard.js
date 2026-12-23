@@ -89,7 +89,7 @@
   var LB_CACHE_KEY = 'catmj-lb-cache-v1';
   var LB_QUEUE_KEY = 'catmj-lb-queue-v1';
   var LB_TITLES_KEY = 'catmj-lb-titles-v1';
-  var lbUI = { game: 'mahjong', type: 'human', difficulty: 'normal', person: null };
+  var lbUI = { game: 'mahjong', type: 'human', difficulty: 'normal', speed: 'normal', person: null };
   var lbCache = null; // {matches:{id:record}, fetchedAt}
   var lbQueue = null; // {id:record} 尚未送上雲端的紀錄
   var lbLastFetchAt = 0, lbFetching = false, lbDemoMode = false, lbAutoBoard = false;
@@ -135,6 +135,24 @@
       return res.json();
     }, function (err) { if (timer) clearTimeout(timer); throw err; });
   }
+  function lbPutNow(id, rec) {
+    return lbFetchJSON(lbUrlOf(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) })
+      .then(function () { lbLoadCache().matches[id] = rec; lbSaveCache(); return true; });
+  }
+  function lbUrlOf(id) { return LB_URL + '/leaderboard/matches/' + encodeURIComponent(id) + '.json'; }
+  /* 下樓梯每人只留最高層數：先看雲端是不是已經更高（例如同一人用兩支手機） */
+  function lbPutIfBetter(id, rec) {
+    if (rec.game !== 'stairs') return lbPutNow(id, rec);
+    return lbFetchJSON(lbUrlOf(id)).then(function (old) {
+      return old && Number(old.floor) >= rec.floor ? true : lbPutNow(id, rec);
+    });
+  }
+  /* 下樓梯用：直接拿原始資料（含還沒送出的）、排隊送出 */
+  function lbRaw() { return Object.assign({}, lbLoadCache().matches, lbLoadQueue()); }
+  function lbPut(id, rec) {
+    lbLoadQueue()[id] = rec; lbSaveQueue();
+    return lbFlushQueue();
+  }
   function lbFlushQueue() {
     if (lbDemoMode) return Promise.resolve(false);
     var queue = lbLoadQueue(), ids = Object.keys(queue);
@@ -142,10 +160,7 @@
     var chain = Promise.resolve(true);
     ids.forEach(function (id) {
       chain = chain.then(function () {
-        return lbFetchJSON(LB_URL + '/leaderboard/matches/' + encodeURIComponent(id) + '.json', {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(lbLoadQueue()[id])
-        }).then(function () {
+        return lbPutIfBetter(id, lbLoadQueue()[id]).then(function () {
           delete lbLoadQueue()[id]; lbSaveQueue();
           return true;
         });
@@ -284,6 +299,7 @@
   }
   function lbBoardKeyNow() { return MJ.lbBoardKey(lbUI.game, lbUI.type, lbUI.difficulty); }
   function lbNoteText() {
+    if (lbUI.game === 'stairs') return '只比最高層數，每人留最好的一次<br>點頭像可以看那一局的最後畫面';
     if (lbUI.game === 'mahjong' && lbUI.type === 'human')
       return '麻將跟大老二分開算・每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1<br>中途離開扣 2 分・輸了會扣分、可能掉頭銜喔';
     if (lbUI.game === 'mahjong')
@@ -310,15 +326,20 @@
     var rows = MJ.lbStandings(lbMatches(), key);
     // 表頭（說明＋麻將/大老二＋真人/單人＋難度）固定不捲，名單區固定高度自己捲；
     // 切到沒資料的榜，整張卡片與表頭都不會縮排跳動（-72）
-    var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・點名字看跟誰玩過</div>' +
-      '<div class="lb-tabs">' +
+    var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・' + (lbUI.game === 'stairs' ? '點頭像看最後畫面' : '點名字看跟誰玩過') + '</div>' +
+      '<div class="lb-tabs lb-tabs-4">' +
       '<button data-lb-game="mahjong" class="' + (lbUI.game === 'mahjong' ? 'on' : '') + '">🀄 麻將</button>' +
       '<button data-lb-game="big2" class="' + (lbUI.game === 'big2' ? 'on' : '') + '">🃏 大老二</button>' +
-      '<button data-lb-game="idiot2" class="' + (lbUI.game === 'idiot2' ? 'on' : '') + '">🤪 白癡大老二</button></div>' +
+      '<button data-lb-game="idiot2" class="' + (lbUI.game === 'idiot2' ? 'on' : '') + '">🤪 白癡</button>' +
+      '<button data-lb-game="stairs" class="' + (lbUI.game === 'stairs' ? 'on' : '') + '">🪜 下樓梯</button></div>' +
       '<div class="lb-filters">' +
-      '<button data-lb-type="human" class="' + (lbUI.type === 'human' ? 'on' : '') + '">👨‍👩‍👧 真人榜</button>' +
+      '<button data-lb-type="human" class="' + (lbUI.type === 'human' ? 'on' : '') + '">👨‍👩‍👧 ' + (lbUI.game === 'stairs' ? '連線榜' : '真人榜') + '</button>' +
       '<button data-lb-type="solo" class="' + (lbUI.type === 'solo' ? 'on' : '') + '">🤖 單人榜</button></div>';
-    if (lbUI.game === 'mahjong' && lbUI.type === 'solo') {
+    if (lbUI.game === 'stairs') {
+      html += '<div class="lb-filters">' + [['slow', '慢'], ['normal', '普通'], ['fast', '快']].map(function (s) {
+        return '<button data-lb-speed="' + s[0] + '" class="' + (lbUI.speed === s[0] ? 'on' : '') + '">' + s[1] + '</button>';
+      }).join('') + '</div>';
+    } else if (lbUI.game === 'mahjong' && lbUI.type === 'solo') {
       html += '<div class="lb-filters">' + ['easy', 'normal', 'hard'].map(function (lv) {
         return '<button data-lb-diff="' + lv + '" class="' +
           (lbUI.difficulty === lv ? 'on' : '') + '">' +
@@ -333,7 +354,9 @@
         }).join('') + '</div>';
     }
     html += '</div><div class="lb-list">';
-    if (!rows.length) {
+    if (lbUI.game === 'stairs') {
+      html += root.StairsBoard.listHTML(lbUI.type, lbUI.speed, myName);
+    } else if (!rows.length) {
       html += '<div class="lb-empty">這個榜還沒有紀錄<br>' +
         (lbUI.game === 'mahjong' ? '打完一局就會記在這裡' : '打完一局就會記在這裡') + '</div>';
     } else {
@@ -449,6 +472,7 @@
       if (!btn) return;
       if (btn.dataset.lbGame) { lbAutoBoard = false;
         lbUI.game = btn.dataset.lbGame; lbUI.person = null;
+        if (lbUI.game === 'stairs') { lbUI.type = 'solo'; lbUI.speed = root.StairsBoard.config().speed; }
         ensureAudio(); sfx('click'); renderLb();
       } else if (btn.dataset.lbType) { lbAutoBoard = false;
         lbUI.type = btn.dataset.lbType; lbUI.person = null;
@@ -456,6 +480,12 @@
       } else if (btn.dataset.lbDiff) { lbAutoBoard = false;
         lbUI.difficulty = btn.dataset.lbDiff; lbUI.person = null;
         ensureAudio(); sfx('click'); renderLb();
+      } else if (btn.dataset.lbSpeed) { lbAutoBoard = false;
+        lbUI.speed = btn.dataset.lbSpeed;
+        ensureAudio(); sfx('click'); renderLb();
+      } else if (btn.dataset.lbStairs) {
+        ensureAudio(); sfx('click');
+        root.StairsBoard.openLast(lbUI.type, lbUI.speed, Number(btn.dataset.lbStairs));
       } else if (btn.dataset.lbPerson) {
         lbUI.person = btn.dataset.lbPerson;
         ensureAudio(); sfx('click'); renderLb();
@@ -602,7 +632,7 @@
     renderLeaderboard: renderLeaderboard,
     openLeaderboard: openLeaderboard,
     closeLeaderboard: closeLeaderboard,
-    lbMatches: lbMatches,
+    lbMatches: lbMatches, lbRaw: lbRaw, lbPut: lbPut, lbPutNow: lbPutNow,
     lbFetch: lbFetch,
     lbSubmit: lbSubmit,
     lbSubmitLeave: lbSubmitLeave,

@@ -192,6 +192,7 @@
               131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 131, 0, 131, 0, 0, 0];
   function scheduleBGM() {
     if (!AC || !state.musicOn || AC.state !== 'running' || paused) return;
+    if (state.screen === 'hall' || state.screen === 'entry') { nextNoteTime = 0; return; } // 大廳不播音樂
     var spb = 60 / 132 / 2;
     // 關音樂、切背景或 context suspended 後 nextNoteTime 會過期；
     // 舊版 while 會一次排入大量過期音符，造成爆音、卡頓甚至之後沒聲。
@@ -283,6 +284,16 @@
     }
     else if (kind === 'b2-win') { [523, 659, 784, 1046, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.11, 0.34, 'triangle', 0.34); }); }
     else if (kind === 'b2-lose') { [659, 587, 494, 392].forEach(function (f, i) { tone(f, t + i * 0.16, 0.3, 'triangle', 0.26); }); }
+    // 小朋友下樓梯
+    else if (kind === 'st-land') tone(520, t, 0.06, 'triangle', 0.2);
+    else if (kind === 'st-spring') { tone(440, t, 0.1, 'sine', 0.26); tone(880, t + 0.07, 0.14, 'sine', 0.26); }
+    else if (kind === 'st-flip') { tone(494, t, 0.07, 'triangle', 0.2); tone(330, t + 0.06, 0.1, 'triangle', 0.2); }
+    else if (kind === 'st-bump') tone(196, t, 0.08, 'triangle', 0.3);
+    else if (kind === 'st-ten') { tone(784, t, 0.1, 'sine', 0.26); tone(1046, t + 0.09, 0.18, 'sine', 0.26); }
+    else if (kind === 'st-tick') tone(660, t, 0.1, 'triangle', 0.3);
+    else if (kind === 'st-go') tone(1046, t, 0.24, 'triangle', 0.32);
+    else if (kind === 'st-over') { [523, 440, 349, 262].forEach(function (f, i) { tone(f, t + i * 0.15, 0.26, 'triangle', 0.28); }); }
+    else if (kind === 'st-record') { [659, 784, 988, 1318].forEach(function (f, i) { tone(f, t + i * 0.1, 0.28, 'triangle', 0.32); }); }
     else if (kind === 'heartbeat') {
       // 瞇牌心跳 J「快版漸強」（20261221-66，主人試聽選定）：
       // 一開始就快、恆定約 150bpm 不慢慢加速，重音（第一拍）加重，
@@ -349,6 +360,12 @@
       tone(2093, t + 0.34, 0.28, 'sine', 0.2);
       tone(2637, t + 0.42, 0.24, 'sine', 0.14);
     }
+  }
+  /* 給下樓梯的叫聲用：音效關掉就不播 */
+  function playSound(fn) {
+    if (!state.sfxOn) return;
+    if (!AC || AC.state !== 'running') ensureAudio(true);
+    if (AC) fn(AC, masterGain, AC.currentTime + 0.02);
   }
   function toggleMusic() {
     state.musicOn = !state.musicOn;
@@ -426,7 +443,7 @@
   root.MJSound = {
     init: init,
     ensureAudio: ensureAudio,
-    sfx: sfx,
+    sfx: sfx, playSound: playSound,
     startBGM: startBGM,
     updateAudioStatus: updateAudioStatus,
     testSound: testSound,

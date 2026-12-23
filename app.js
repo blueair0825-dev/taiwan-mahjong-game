@@ -1697,6 +1697,7 @@
     // 排行榜自己那列跟著目前選的頭像走（舊紀錄存的是舊頭像），換了立刻重畫
     var lb = $('lb-overlay');
     if (lb && !lb.classList.contains('hidden')) renderLb();
+    if (window.Stairs) window.Stairs.onAvatarChange();
     ensureAudio(); sfx('click');
   }
   function openAvatarPicker() {
@@ -2405,7 +2406,7 @@
   }
   function showScreen(id) {
     state.screen = id;
-    ['entry', 'hall', 'home', 'lobby', 'game', 'big2'].forEach(function (s) {
+    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs'].forEach(function (s) {
       var el = $(s); if (el) el.classList.toggle('hidden', s !== id);
     });
     updateVoiceUI();
@@ -4499,7 +4500,8 @@
     if (state.big2Active) return 'room';
     if (state.mode === 'host' || state.mode === 'guest')
       return (state.game || state.inMatch) ? 'game' : 'room';
-    return state.screen === 'hall' ? 'hall' : state.screen;
+    // 下樓梯是大廳裡的單人小遊戲：仍算在大廳，家人看得到、語音也不斷
+    return state.screen === 'stairs' ? 'hall' : state.screen;
   }
   function publishHallPresence() {
     if (!state.hallJoined) return;
@@ -7696,35 +7698,34 @@
     $('btn-voice-check-close').addEventListener('click', closeVoiceCheck);
     $('btn-rules').addEventListener('click', openRules);
     $('btn-rules-home').addEventListener('click', openRules);
-    $('btn-rules-hall').addEventListener('click', function () { closeHallMenu(); openRules(); });
     var installBtn = $('btn-install-hall');
     if (installBtn) installBtn.addEventListener('click', function () { closeHallMenu(); openInstallHelp(); });
     $('btn-close-rules').addEventListener('click', function () { $('rules-overlay').classList.add('hidden'); });
-    ['toggle-music', 'toggle-music-home', 'toggle-music-hall'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
+    ['toggle-music', 'toggle-music-home'].forEach(function (id) { $(id).addEventListener('click', toggleMusic); });
     document.querySelectorAll('.orientation-btn').forEach(function (b) {
       b.addEventListener('click', function () { setOrientation(b.dataset.orientation); });
     });
     applyOrientation();
     ['toggle-sfx', 'toggle-sfx-home', 'toggle-sfx-hall'].forEach(function (id) { $(id).addEventListener('click', toggleSfx); });
-    ['toggle-announce', 'toggle-announce-home', 'toggle-announce-hall'].forEach(function (id) { $(id).addEventListener('click', toggleAnnounce); });
-    ['toggle-turn-announce', 'toggle-turn-announce-hall'].forEach(function (id) { $(id).addEventListener('click', toggleTurnAnnounce); });
-    ['announce-style-name', 'announce-style-name-hall'].forEach(function (id) { $(id).addEventListener('click', function () { setAnnounceStyle('name'); }); });
-    ['announce-style-tile', 'announce-style-tile-hall'].forEach(function (id) { $(id).addEventListener('click', function () { setAnnounceStyle('tile'); }); });
+    ['toggle-announce', 'toggle-announce-home'].forEach(function (id) { $(id).addEventListener('click', toggleAnnounce); });
+    ['toggle-turn-announce'].forEach(function (id) { $(id).addEventListener('click', toggleTurnAnnounce); });
+    ['announce-style-name'].forEach(function (id) { $(id).addEventListener('click', function () { setAnnounceStyle('name'); }); });
+    ['announce-style-tile'].forEach(function (id) { $(id).addEventListener('click', function () { setAnnounceStyle('tile'); }); });
     refreshAnnounceStyle();
     ['xslow', 'slow', 'medium', 'fast', 'xfast'].forEach(function (speed) {
-      ['announce-speed-' + speed, 'announce-speed-' + speed + '-hall'].forEach(function (id) {
+      ['announce-speed-' + speed].forEach(function (id) {
         $(id).addEventListener('click', function () { setAnnounceSpeed(speed); });
       });
     });
     refreshAnnounceSpeed();
     [0, 1000, 2000, 3000].forEach(function (ms) {
-      ['discard-pause-' + ms, 'discard-pause-' + ms + '-hall'].forEach(function (id) {
+      ['discard-pause-' + ms].forEach(function (id) {
         $(id).addEventListener('click', function () { setDiscardPause(ms); });
       });
     });
     refreshDiscardPause();
     refreshHandSort();
-    ['toggle-zoom', 'toggle-zoom-home', 'toggle-zoom-hall'].forEach(function (id) { $(id).addEventListener('click', toggleZoom); });
+    ['toggle-zoom', 'toggle-zoom-home'].forEach(function (id) { $(id).addEventListener('click', toggleZoom); });
     function openChat() {
       state.chatOpen = true; state.unread = 0;
       ['chat-badge', 'menu-chat-badge', 'menu-chat-item-badge'].forEach(function (id) {
@@ -8799,6 +8800,15 @@
     lbMyName: lbMyName,
     // 白癡大老二喊接牌（跟麻將喊牌同一個「喊話打牌播報」開關）
     speak: function (text) { speak(String(text || ''), 'shout'); }
+  };
+
+  /* 小朋友下樓梯橋接：stairs.js 只透過這裡用大廳的頭像、名字、音效與切換畫面 */
+  window.__stairsBridge = {
+    state: state, esc: esc, sfx: sfx, ensureAudio: ensureAudio, avatarSVG: avatarSVG,
+    showScreen: showScreen, openAvatarPicker: openAvatarPicker, toast: toast,
+    playSound: SND.playSound, toggleMusic: toggleMusic, toggleSfx: toggleSfx,
+    closeTestMenu: closeTestMenu, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
+    backToHall: function () { showScreen('hall'); setHallView('games'); }
   };
 
   /* ---------- PWA：service worker 註冊＋加到主畫面 ---------- */
