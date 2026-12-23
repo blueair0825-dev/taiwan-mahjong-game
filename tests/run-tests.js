@@ -729,6 +729,28 @@ test('白癡大老二：四家電腦照新接牌規則整局打完，牌不會�
   }
 });
 
+test('大老二觀戰換位：要休息的先下來、照排隊先後坐電腦的位子、不會把真人擠掉', function () {
+  var P = function (id, o) { return Object.assign({ clientId: id, name: id, avatar: 'cat', ai: false, connected: true, money: 0 }, o); };
+  var W = function (id, want, o) { return Object.assign({ clientId: id, name: id, avatar: 'cat', connected: true, watch: 0, want: want, money: 0 }, o); };
+  var ids = function (r) { return r.seats.map(function (s) { return s ? s.clientId : '-'; }).join(); };
+  var ai = function (n) { return P('ai' + n, { ai: true, money: 70 }); };
+  var r = B2.rotateSeats([P('A'), ai(1), P('B'), ai(2)], [W('C', 2), W('D', 1), W('E', 0)]);
+  eq(ids(r), 'A,D,B,C', '先排的先坐'); eq(r.seats[1].money, 0, '不接電腦的輸贏');
+  eq(r.specs.map(function (x) { return x.clientId; }), ['E'], '沒排隊的繼續觀戰');
+  r = B2.rotateSeats([P('A'), P('B', { rest: true, money: -30 }), P('C'), P('D')], [W('E', 5), W('F', 6)]);
+  eq(ids(r), 'A,E,C,D', '只有休息的那格能坐');
+  eq(r.specs.map(function (x) { return x.clientId + x.want; }), ['F6', 'B0'], '第二個繼續排');
+  eq(r.specs[1].money, -30, '自己的輸贏留著');
+  r = B2.rotateSeats([P('A', { rest: true }), P('B'), P('C'), P('D')], []);
+  eq(ids(r), '-,B,C,D', '沒人排隊就空出來給電腦');
+  r = B2.rotateSeats([P('A'), P('B'), P('C'), P('D', { connected: false })], [W('E', 1)]);
+  eq(ids(r), 'A,B,C,D', '短暫斷線不會被佔位');
+  r = B2.rotateSeats([P('A'), P('B', { left: true }), P('C'), P('D', { gone: true, connected: false })], [W('E', 1), W('F', 2), W('G', 3)]);
+  eq(ids(r), 'A,E,C,F'); eq(r.specs.map(function (x) { return x.clientId; }), ['G', 'D'], '斷線很久的人留在名單');
+  r = B2.rotateSeats([P('A'), ai(1), P('C'), P('D')], [W('E', 1, { connected: false })]);
+  eq(ids(r), 'A,ai1,C,D', '排隊的人斷線就先不上場');
+});
+
 /* ============================================================
    聲音（sound.js）與檔案清單
    ============================================================ */
