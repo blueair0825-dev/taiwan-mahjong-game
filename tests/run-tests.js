@@ -685,6 +685,50 @@ test('大老二 AI：沒牌可出回 null、能一次出完就出完、提示選
   });
 });
 
+test('白癡大老二接牌：不到 5 張就能接，不管哪家出的、中間有人不要也行', function () {
+  var c = B2.cardId;
+  var mk = function (variant) {
+    return B2.createGame([
+      [c(3, 0), c(9, 0), c(9, 1)], [c(8, 0), c(8, 1), c(10, 0)],
+      [c(4, 0), c(5, 1), c(6, 2), c(7, 3), c(12, 0)], [c(3, 1), c(13, 0), c(13, 1)]
+    ], { variant: variant });
+  };
+  var g = mk('idiot');
+  assert(B2.applyPlay(g, 0, [c(3, 0)]).ok);
+  assert(B2.applyPass(g, 1).ok, '下家不要');
+  var r = B2.applyPlay(g, 2, [c(4, 0), c(5, 1), c(6, 2), c(7, 3)], { connect: true });
+  assert(r.ok, '隔一家也能接：' + r.reason);
+  eq(g.current.count, 5); eq(g.history[2][0].fromSeat, 0);
+  assert(!B2.applyPlay(g, 3, [c(3, 1)], { connect: true }).ok, '滿 5 張不能再接');
+  g = mk('idiot');
+  B2.applyPlay(g, 0, [c(3, 0)]); B2.applyPass(g, 1); B2.applyPass(g, 2);
+  assert(B2.applyPlay(g, 3, [c(3, 1)], { connect: true }).ok, '兩家不要後也能接成一對');
+  assert(!B2.connectAllowed(null, -1, 0), '領出沒有牌可以接');
+  g = mk('normal');
+  B2.applyPlay(g, 0, [c(3, 0)]); B2.applyPass(g, 1);
+  assert(!B2.applyPlay(g, 2, [c(4, 0), c(5, 1), c(6, 2), c(7, 3)], { connect: true }).ok, '一般大老二不能接');
+});
+
+test('白癡大老二：四家電腦照新接牌規則整局打完，牌不會多也不會少', function () {
+  for (var n = 0; n < 60; n++) {
+    var g = B2.createGame(B2.deal(seeded(900 + n)), { variant: 'idiot' }), steps = 0;
+    while (!g.finished && steps++ < 400) {
+      var s = g.turn, left = g.hands.map(function (h) { return h.length; });
+      var pick = B2.aiChoose(g.hands[s], g.current, g.firstPlay, {
+        oppMinRemaining: Math.min.apply(null, left.filter(function (_, i) { return i !== s; })),
+        nextRemaining: left[(s + 1) % 4], canConnect: B2.connectAllowed(g.current, g.currentSeat, s) });
+      var r = !pick ? B2.applyPass(g, s) : pick.connect
+        ? B2.applyPlay(g, s, pick.connect.added, { connect: true }) : B2.applyPlay(g, s, pick.cards);
+      assert(r.ok, r.reason);
+    }
+    assert(g.finished, '第 ' + n + ' 局沒打完');
+    var out = [];
+    g.hands.forEach(function (h) { out = out.concat(h); });
+    g.history.forEach(function (h) { h.forEach(function (e) { if (!e.pass) out = out.concat(e.cards); }); });
+    eq(out.length, 52); eq(new Set(out).size, 52);
+  }
+});
+
 /* ============================================================
    聲音（sound.js）與檔案清單
    ============================================================ */
@@ -1270,10 +1314,22 @@ test('活到最後的人贏；先出局的層數留著；斷線算出局', funct
 
 section('小朋友下樓梯：叫聲與排行榜');
 
+var voices = MJ.AVATARS.filter(function (a) { return !a.voice; }).map(function (a) { return a.id; });
+test('小鳥頭像：15 隻都有圖、借得到叫聲、代號能通過下樓梯的檢查', function () {
+  var imgs = require(path.join(__dirname, '..', 'birds.js')).MJBirds;
+  var birds = MJ.AVATARS.filter(function (a) { return a.voice; });
+  eq(birds.length, 15); eq(Object.keys(imgs), birds.map(function (a) { return a.id; }));
+  birds.forEach(function (a) {
+    assert(/^data:image\/webp;base64,/.test(imgs[a.id].img), a.id + ' 沒有圖');
+    assert(voices.indexOf(a.voice) >= 0, a.id + ' 借不到叫聲');
+    eq(MJ.normalizeAvatarId(a.id), a.id);
+    eq(ST.normRecord({ game: 'stairs', type: 'solo', speed: 'normal', name: '主人', avatar: a.id, floor: 5, ts: 1 }).avatar, a.id);
+  });
+});
 test('叫聲：12 個人物都有 2×3 種真人叫聲，解得開、不破音、長度合理', function () {
   var cries = require(path.join(__dirname, '..', 'stairs-cries.js'));
-  eq(Object.keys(cries).length, MJ.AVATAR_IDS.length * SV.KINDS.length * SV.COUNT);
-  MJ.AVATAR_IDS.forEach(function (id) {
+  eq(Object.keys(cries).length, voices.length * SV.KINDS.length * SV.COUNT);
+  voices.forEach(function (id) {
     SV.KINDS.forEach(function (k) {
       for (var n = 1; n <= SV.COUNT; n++) {
         var name = id + '_' + k[0] + n, d = SV.decode(cries[name]), peak = 0, sum = 0;
@@ -1422,7 +1478,7 @@ test('離線快取有包含下樓梯的檔案，版號全部一致', function ()
   var fs = require('fs'), root = path.join(__dirname, '..');
   var rd = function (f) { return fs.readFileSync(path.join(root, f), 'utf8'); };
   var v = rd('version.txt').trim(), sw = rd('sw.js'), html = rd('index.html');
-  ['stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs-sync.js', 'stairs-net.js', 'stairs.js'].forEach(function (f) {
+  ['birds.js', 'stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs-sync.js', 'stairs-net.js', 'stairs.js'].forEach(function (f) {
     assert(sw.indexOf("'./" + f + "?v='") >= 0, 'sw.js 少了 ' + f);
     assert(sw.indexOf("'./stairs-cries.js?v='") >= 0, 'sw.js 少了叫聲資料');
     assert(html.indexOf(f + '?v=' + v) >= 0, 'index.html 少了 ' + f);

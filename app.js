@@ -1655,10 +1655,17 @@
       '<ellipse cx="32" cy="69" rx="5" ry="3" fill="#ffab91" opacity=".8"/><ellipse cx="68" cy="69" rx="5" ry="3" fill="#ffab91" opacity=".8"/>' +
       '<g fill="#ff80ab" stroke="#c2185b" stroke-width="1.5"><path d="M68 39 L55 31 Q53 44 67 45Z"/><path d="M70 39 L83 31 Q85 44 71 45Z"/></g><circle cx="69" cy="39" r="4" fill="#ffd54f"/>';
   }
+  function birdAvatarInner(id) {
+    var b = window.MJBirds && window.MJBirds[id];
+    if (!b) return animalAvatarInner('rabbit'); // birds.js 沒載到也有頭像
+    return '<circle cx="50" cy="50" r="48" fill="' + b.bg + '"/>' +
+      '<use href="#img-' + id + '" clip-path="url(#bird-clip)"/>' +
+      '<circle cx="50" cy="50" r="48" fill="none" stroke="#b8860b" stroke-width="3"/>';
+  }
   function avatarSVG(avatar, size, name) {
     var id = resolveAvatarId(avatar, name);
-    var inner = ['cat', 'dog', 'panda', 'rabbit'].indexOf(id) >= 0
-      ? animalAvatarInner(id) : humanAvatarInner(id);
+    var inner = /^bird/.test(id) ? birdAvatarInner(id)
+      : ['cat', 'dog', 'panda', 'rabbit'].indexOf(id) >= 0 ? animalAvatarInner(id) : humanAvatarInner(id);
     return '<svg class="avatar" data-avatar="' + id + '" viewBox="0 0 100 100" width="' +
       (size || 48) + '" height="' + (size || 48) + '" role="img" aria-label="' + avatarLabel(id) + '頭像">' +
       inner + '</svg>';
@@ -1704,6 +1711,8 @@
     ensureAudio(); sfx('click');
     renderAvatarPicker(); updateSelectedAvatarUI();
     $('avatar-overlay').classList.remove('hidden');
+    var on = $('avatar-grid').querySelector('.selected'); // 頭像變多，直接捲到目前選的那個
+    if (on) on.scrollIntoView({ block: 'center' });
   }
   function closeAvatarPicker() { $('avatar-overlay').classList.add('hidden'); }
   function seatClientId(seat) {
@@ -6464,7 +6473,17 @@
     // 語音小牌文字長短改變後重排（展開是浮在上層，不影響牌桌）
     if (voiceChanged && state.view && !$('game').classList.contains('hidden')) layoutTable();
   }
+  // 大老二名牌用：這個人現在是不是在說話（自己看麥克風、別人看語音連線）
+  function isClientSpeaking(clientId) {
+    var v = state.voice;
+    if (!clientId || !v.on) return false;
+    if (clientId === state.clientId)
+      return !!v.speakingSelf && !v.muted && !(v.mode === 'ptt' && !v.pttHeld);
+    var peer = v.peers[clientId];
+    return !!(peer && (peer.speaking || peer.pttSpeaking));
+  }
   function refreshAvatarVoiceClasses() {
+    if (state.big2Active && window.Big2) window.Big2.refreshSpeaking();
     Array.prototype.forEach.call(document.querySelectorAll('.avatar-wrap'), function (el) {
       var seat = Number(el.getAttribute('data-seat'));
       var turnNow = state.view && state.view.phase === 'discard' && state.view.current === seat;
@@ -8798,7 +8817,7 @@
     publishHallPresence: publishHallPresence,
     publishHallRoomClosed: publishHallRoomClosed,
     maybeAutoEnableHallVoice: maybeAutoEnableHallVoice, openVoiceMap: runVoiceCheck,
-    updateVoiceUI: updateVoiceUI, stopVoice: stopVoice,
+    updateVoiceUI: updateVoiceUI, stopVoice: stopVoice, isClientSpeaking: isClientSpeaking,
     toggleMusic: toggleMusic, toggleSfx: toggleSfx,
     randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,
     topicHallRooms: topicHallRooms, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,

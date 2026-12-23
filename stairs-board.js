@@ -11,6 +11,11 @@
   /* ---------- 後台設定（全家共用一份） ---------- */
   var CONFIG_ID = 'stairs-config';
   /* cry：每個人物用哪一種，例如 { cat: '21' } ＝ 阿～第 2 種、阿阿～～第 1 種；沒設過都是第 1 種 */
+  /* 小鳥沒有自己的叫聲，借用 engine.js 裡 voice 指定的人物，後台也跟著那個人物 */
+  function voiceOf(id) {
+    var a = AVATARS.filter(function (x) { return x.id === id; })[0];
+    return (a && a.voice) || id;
+  }
   function config() {
     var c = LB.lbRaw()[CONFIG_ID] || {}, cry = {};
     AVATARS.forEach(function (a) {
@@ -141,7 +146,7 @@
       '<h3>補愛心（每次補半顆）</h3><div class="st-choices two">' + E.HEALS.map(function (h, i) {
         return choice('heal', h, ['照舊', '拉長 1 倍', '拉長 2 倍', '不補'][i] + (h ? '<small>每 ' + h + ' 層</small>' : '<small>最難</small>'), d.heal === h); }).join('') + '</div>' +
       '<h3>每個人物的叫聲</h3><div class="st-party"><button data-sb="party" data-v="0">試聽四人一起玩（一）</button><button data-sb="party" data-v="1">試聽四人一起玩（二）</button></div>' +
-      '<div class="st-cries">' + AVATARS.map(function (a) {
+      '<div class="st-cries">' + AVATARS.filter(function (a) { return !a.voice; }).map(function (a) {
         return '<section><h4>' + BR.avatarSVG(a.id, 36, a.label) + a.label + '</h4>' + V.KINDS.map(function (k, ki) {
           var btns = '';
           for (var n = 1; n <= V.COUNT; n++) btns += '<button data-sb="cry" data-k="' + a.id + '" data-i="' + ki + '" data-v="' + n +
@@ -199,9 +204,10 @@
 
   /* 叫一聲：用後台替這個人物選的那一種。掉下去和愛心扣完都是「死掉」 */
   function scream(kind, avatar, dup, who, c) {
+    avatar = voiceOf(avatar);
     var k = kind === 'hurt' ? 0 : 1, no = (c || config()).cry[avatar] || '11';
     BR.playSound(function (ctx, dest, t) { V.play(ctx, dest, t, avatar, V.KINDS[k][0], no[k], dup, who); });
   }
   window.StairsBoard = { config: config, refresh: refresh, rows: rows, rankOf: rankOf, submit: submit,
-    listHTML: listHTML, openLast: openLast, scream: scream, loadCries: loadCries, quiet: quiet, WHY: WHY };
+    listHTML: listHTML, openLast: openLast, scream: scream, voiceOf: voiceOf, loadCries: loadCries, quiet: quiet, WHY: WHY };
 })();

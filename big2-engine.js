@@ -201,7 +201,7 @@
     return plays;
   }
   /* ---------- 白癡大老二：接牌（2026-12-22 使用者定版） ----------
-     只能接「上一家」剛出的牌（上一家喊不要就不能接）；自己的牌加上桌上那組
+     輪到自己時，桌上那組還沒滿 5 張就能接，不管是哪一家出的、中間有沒有人喊不要；自己的牌加上桌上那組
      要湊成大老二本來就有的牌型，最多 5 張：單張→對子或 5 張、對子→葫蘆/鐵支等。
      接完那一整組就是桌上的牌，不用比大小；下一家照樣可以壓、再接（湊到 5 張為止）或不要。 */
   function comboCallName(combo) { // 喊出來的名字：3-7 順子、對 3、葫蘆 3 帶 4…
@@ -217,7 +217,7 @@
   }
   function connectAllowed(current, currentSeat, seat) {
     return !!current && current.count < 5 && currentSeat >= 0 &&
-      currentSeat === (seat + 3) % 4;
+      currentSeat !== seat;
   }
   function validateConnect(hand, selected, current) {
     if (!current || current.count >= 5)
@@ -315,7 +315,7 @@
       if (game.current && game.current.count >= 5)
         return { ok: false, reason: '桌上已經是 5 張，不能再接了' };
       if (!connectAllowed(game.current, game.currentSeat, seat))
-        return { ok: false, reason: '只能接上一家剛出的牌' };
+        return { ok: false, reason: '現在沒有可以接的牌' };
       v = validateConnect(game.hands[seat], cards, game.current);
     } else {
       v = validateSelection(game.hands[seat], cards, game.current,
@@ -418,7 +418,7 @@
   }
 
   /* ---------- AI ---------- */
-  /* opts.canConnect=true（白癡大老二、桌上是上一家剛出的牌）：電腦也會接牌。
+  /* opts.canConnect=true（白癡大老二、桌上那組還沒滿 5 張）：電腦也會接牌。
      回傳的組合帶 connect 就是接牌（connect.added 是要出的牌）。 */
   function aiChoose(hand, current, first, opts) {
     opts = opts || {};

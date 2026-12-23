@@ -31,8 +31,9 @@
     var k = looks[id];
     if (k) { if (!k.head && ready) k.wait.push(ready); return k; }
     k = looks[id] = { head: null, wait: ready ? [ready] : [] };
+    var bird = window.MJBirds && window.MJBirds[id];
     var svg = BR.avatarSVG(id, 100), shirt = /<path d="M13 100[^>]*fill="(#[0-9a-fA-F]+)"/.exec(svg);
-    k.shirt = ANIMAL_SHIRT[id] || (shirt && shirt[1]) || '#e05545';
+    k.shirt = (bird && bird.shirt) || ANIMAL_SHIRT[id] || (shirt && shirt[1]) || '#e05545';
     // 拿掉圓形底色與反光，只留頭
     svg = svg.replace(/<circle cx="50" cy="50" r="48"[^>]*\/>/, '')
       .replace(/<ellipse cx="38" cy="28" rx="25" ry="16"[^>]*\/>/, '')
@@ -44,7 +45,7 @@
       c.getContext('2d').drawImage(img, 0, 0, 168, 168);
       k.head = c; k.wait.splice(0).forEach(function (fn) { fn(); });
     };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    img.src = bird ? bird.img : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     return k;
   }
 
@@ -250,7 +251,7 @@
     return S.game.players.map(function (p) { return p.i === S.me ? mine : botDir(S.game, p); });
   }
   function dupOf(i) { // 第幾個選到相同人物的人
-    return S.who.slice(0, i).filter(function (w) { return w.avatar === S.who[i].avatar; }).length;
+    return S.who.slice(0, i).filter(function (w) { return BD.voiceOf(w.avatar) === BD.voiceOf(S.who[i].avatar); }).length;
   }
   function onEvent(ev) {
     if (ev.type === 'emo') { showEmo(ev); return; }

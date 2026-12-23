@@ -17,7 +17,23 @@
     { id: 'brother', label: '阿弟' }, { id: 'sister', label: '阿妹' },
     { id: 'glasses', label: '眼鏡男' }, { id: 'cap', label: '帽子男' },
     { id: 'cat', label: '貓咪' }, { id: 'dog', label: '狗狗' },
-    { id: 'panda', label: '熊貓' }, { id: 'rabbit', label: '兔子' }
+    { id: 'panda', label: '熊貓' }, { id: 'rabbit', label: '兔子' },
+    // 小鳥：圖在 birds.js；voice＝小朋友下樓梯借用哪個人物的叫聲
+    { id: 'birda', label: '紅眼鳥', voice: 'cat' },
+    { id: 'birdb', label: '黑頭鳥', voice: 'panda' },
+    { id: 'birdc', label: '藍鳥', voice: 'dog' },
+    { id: 'birdd', label: '山雀', voice: 'rabbit' },
+    { id: 'birde', label: '灰黃鳥', voice: 'cat' },
+    { id: 'birdf', label: '綠鳩', voice: 'panda' },
+    { id: 'birdg', label: '白臉鳥', voice: 'rabbit' },
+    { id: 'birdh', label: '唱歌鳥', voice: 'dog' },
+    { id: 'birdi', label: '五色鳥', voice: 'cat' },
+    { id: 'birdj', label: '瞇眼鳥', voice: 'rabbit' },
+    { id: 'birdk', label: '蜂虎', voice: 'panda' },
+    { id: 'birdl', label: '藍頭鳥', voice: 'dog' },
+    { id: 'birdm', label: '鴨子', voice: 'panda' },
+    { id: 'birdn', label: '晚安鳥', voice: 'rabbit' },
+    { id: 'birdo', label: '八色鳥', voice: 'cat' }
   ];
   var AVATAR_IDS = AVATARS.map(function (a) { return a.id; });
   function normalizeAvatarId(id, fallback) {
