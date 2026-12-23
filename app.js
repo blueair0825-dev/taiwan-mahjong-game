@@ -1655,10 +1655,17 @@
       '<ellipse cx="32" cy="69" rx="5" ry="3" fill="#ffab91" opacity=".8"/><ellipse cx="68" cy="69" rx="5" ry="3" fill="#ffab91" opacity=".8"/>' +
       '<g fill="#ff80ab" stroke="#c2185b" stroke-width="1.5"><path d="M68 39 L55 31 Q53 44 67 45Z"/><path d="M70 39 L83 31 Q85 44 71 45Z"/></g><circle cx="69" cy="39" r="4" fill="#ffd54f"/>';
   }
+  function birdAvatarInner(id) {
+    var b = window.MJBirds && window.MJBirds[id];
+    if (!b) return animalAvatarInner('rabbit'); // birds.js 沒載到也有頭像
+    return '<circle cx="50" cy="50" r="48" fill="' + b.bg + '"/>' +
+      '<use href="#img-' + id + '" clip-path="url(#bird-clip)"/>' +
+      '<circle cx="50" cy="50" r="48" fill="none" stroke="#b8860b" stroke-width="3"/>';
+  }
   function avatarSVG(avatar, size, name) {
     var id = resolveAvatarId(avatar, name);
-    var inner = ['cat', 'dog', 'panda', 'rabbit'].indexOf(id) >= 0
-      ? animalAvatarInner(id) : humanAvatarInner(id);
+    var inner = /^bird/.test(id) ? birdAvatarInner(id)
+      : ['cat', 'dog', 'panda', 'rabbit'].indexOf(id) >= 0 ? animalAvatarInner(id) : humanAvatarInner(id);
     return '<svg class="avatar" data-avatar="' + id + '" viewBox="0 0 100 100" width="' +
       (size || 48) + '" height="' + (size || 48) + '" role="img" aria-label="' + avatarLabel(id) + '頭像">' +
       inner + '</svg>';
@@ -1704,6 +1711,8 @@
     ensureAudio(); sfx('click');
     renderAvatarPicker(); updateSelectedAvatarUI();
     $('avatar-overlay').classList.remove('hidden');
+    var on = $('avatar-grid').querySelector('.selected'); // 頭像變多，直接捲到目前選的那個
+    if (on) on.scrollIntoView({ block: 'center' });
   }
   function closeAvatarPicker() { $('avatar-overlay').classList.add('hidden'); }
   function seatClientId(seat) {

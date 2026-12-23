@@ -1314,10 +1314,22 @@ test('活到最後的人贏；先出局的層數留著；斷線算出局', funct
 
 section('小朋友下樓梯：叫聲與排行榜');
 
+var voices = MJ.AVATARS.filter(function (a) { return !a.voice; }).map(function (a) { return a.id; });
+test('小鳥頭像：15 隻都有圖、借得到叫聲、代號能通過下樓梯的檢查', function () {
+  var imgs = require(path.join(__dirname, '..', 'birds.js')).MJBirds;
+  var birds = MJ.AVATARS.filter(function (a) { return a.voice; });
+  eq(birds.length, 15); eq(Object.keys(imgs), birds.map(function (a) { return a.id; }));
+  birds.forEach(function (a) {
+    assert(/^data:image\/webp;base64,/.test(imgs[a.id].img), a.id + ' 沒有圖');
+    assert(voices.indexOf(a.voice) >= 0, a.id + ' 借不到叫聲');
+    eq(MJ.normalizeAvatarId(a.id), a.id);
+    eq(ST.normRecord({ game: 'stairs', type: 'solo', speed: 'normal', name: '主人', avatar: a.id, floor: 5, ts: 1 }).avatar, a.id);
+  });
+});
 test('叫聲：12 個人物都有 2×3 種真人叫聲，解得開、不破音、長度合理', function () {
   var cries = require(path.join(__dirname, '..', 'stairs-cries.js'));
-  eq(Object.keys(cries).length, MJ.AVATAR_IDS.length * SV.KINDS.length * SV.COUNT);
-  MJ.AVATAR_IDS.forEach(function (id) {
+  eq(Object.keys(cries).length, voices.length * SV.KINDS.length * SV.COUNT);
+  voices.forEach(function (id) {
     SV.KINDS.forEach(function (k) {
       for (var n = 1; n <= SV.COUNT; n++) {
         var name = id + '_' + k[0] + n, d = SV.decode(cries[name]), peak = 0, sum = 0;
@@ -1373,7 +1385,7 @@ test('離線快取有包含下樓梯的檔案，版號全部一致', function ()
   var fs = require('fs'), root = path.join(__dirname, '..');
   var rd = function (f) { return fs.readFileSync(path.join(root, f), 'utf8'); };
   var v = rd('version.txt').trim(), sw = rd('sw.js'), html = rd('index.html');
-  ['stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs.js'].forEach(function (f) {
+  ['birds.js', 'stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs.js'].forEach(function (f) {
     assert(sw.indexOf("'./" + f + "?v='") >= 0, 'sw.js 少了 ' + f);
     assert(sw.indexOf("'./stairs-cries.js?v='") >= 0, 'sw.js 少了叫聲資料');
     assert(html.indexOf(f + '?v=' + v) >= 0, 'index.html 少了 ' + f);
