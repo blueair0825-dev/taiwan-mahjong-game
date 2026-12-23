@@ -502,6 +502,43 @@ test('整手打完：三家 AI 自動打牌到結束（0 卡住）', function ()
 /* ============================================================
    麻將引擎：電腦難度
    ============================================================ */
+section('麻將引擎：單人提示');
+function hintGame(hand, seed) {
+  var g = newGame({ seed: seed || 5, aiLevel: 'hard' });
+  g.startHand();
+  g.players.forEach(function (p) { p.melds = []; p.discards = []; p.flowers = []; });
+  g.players[0].hand = hand.slice(); g.current = 0; g.phase = 'discard'; g.drawnTile = hand[hand.length - 1];
+  return g;
+}
+test('提示：孤張字牌先打、聽牌時打對張、能胡時說可以胡', function () {
+  // 一二三萬 四五六萬 七八九萬 一二三筒 五六筒 九九條 ＋ 北：打北聽四、七筒
+  var h = MJ.discardHint(hintGame([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 26, 26, 30]).viewFor(0));
+  eq(h.tile, 30); eq(h.facts.sh, 0); eq(h.facts.gets, [12, 15]); eq(h.facts.count, 8);
+  assert(h.why.indexOf('單張字牌') === 0, h.why);
+  var w = MJ.discardHint(hintGame([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 26, 26, 12]).viewFor(0));
+  eq(w, { hu: true });
+});
+test('提示：桌上打掉的牌會從剩幾張扣掉，對手門前同花色會提醒', function () {
+  var g = hintGame([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 26, 26, 30]);
+  g.players[2].discards = [12, 12, 30];
+  g.players[1].melds = [{ type: 'pong', tiles: [18, 18, 18], from: 0, claimed: 18 }, { type: 'pong', tiles: [22, 22, 22], from: 2, claimed: 22 }];
+  var h = MJ.discardHint(g.viewFor(0));
+  eq(h.facts.count, 6); eq(h.facts.by, ['對家']); eq(h.facts.level, 0);
+  assert(/^下家/.test(h.warn) && h.warn.indexOf('條子小心打') > 0, h.warn);
+});
+test('提示：不看別人的牌、不動牌局、不影響電腦打法、不是自己的回合不給', function () {
+  for (var seed = 1; seed <= 8; seed++) {
+    var g = newGame({ seed: seed, aiLevel: 'hard' }), left = 0; g.startHand();
+    var rng = g.rng; g.rng = function () { left++; return rng(); };
+    var before = JSON.stringify(g), one = JSON.stringify(MJ.discardHint(g.viewFor(g.current)));
+    eq(JSON.stringify(g), before); eq(left, 0);
+    g.players.forEach(function (p, i) { if (i !== g.current) p.hand = p.hand.map(function () { return 0; }); });
+    g.wall.reverse();
+    eq(JSON.stringify(MJ.discardHint(g.viewFor(g.current))), one);
+    eq(MJ.discardHint(g.viewFor((g.current + 1) % 4)), null);
+  }
+});
+
 section('麻將引擎：電腦難度');
 
 test('難度名稱與正規化：預設普通、亂填也回普通', function () {

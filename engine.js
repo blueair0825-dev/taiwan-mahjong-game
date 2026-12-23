@@ -1798,7 +1798,8 @@
   // 普通出牌：進攻骨架與簡單版相同（台灣 16 張速度優先，實測亂加權
   // 反而胡得慢），再疊小幅修正：台數價值、聽牌品質、放槍風險。
   // 修正量刻意小於一向聽的差距，只在同速選項間做取捨、尾盤才明顯棄和。
-  function aiChooseDiscardSmart(game, seat) {
+  function aiChooseDiscardSmart(game, seat) { return aiSmartBest(game, seat).tile; }
+  function aiSmartBest(game, seat) {
     var p = game.players[seat], visible = game.visibleCounts();
     var uniq = Array.from(new Set(p.hand));
     var threats = aiThreats(game, seat);
@@ -1834,9 +1835,10 @@
         (0.3 + threats.progress * 0.95) * (maxThreat > 0.5 ? 1 : 0.4);
       score -= risk * defWeight;
       score += game.rng() * 3;
+      e.ev = score;
       if (score > bestScore) { bestScore = score; best = t; }
     });
-    return best;
+    return { tile: best, sh: minSh, list: evaluated };
   }
   /* ---------- 厲害版（20261221-67）：用「胡牌機會 × 金額 − 放槍損失」選牌 ----------
      聽牌率與放槍率的數字，是用電腦對打統計出來的；只看自己的手牌與公開資訊。 */
@@ -1868,26 +1870,29 @@
     [0.113, 0.074, 0.049, 0.042]  // 五
   ];
   var AI_HIT_HONOR = [0.034, 0.026, 0, 0];
+  // 對手 i 已聽牌、而且剛好胡這張的機率
+  function aiDealInRate(game, i, tile, seenAll) {
+    var bucket = Math.min(5, Math.floor(game.drawableRemaining() / 12));
+    var opp = game.players[i], r = tile % 9, seen = Math.max(1, Math.min(4, seenAll)) - 1, hit;
+    if (tile >= 27) hit = AI_HIT_HONOR[seen];
+    else {
+      hit = AI_HIT_RATE[Math.min(r, 8 - r)][seen];
+      var suji = (r >= 3 && opp.discards.indexOf(tile - 3) >= 0 ? 1 : 0) +
+        (r <= 5 && opp.discards.indexOf(tile + 3) >= 0 ? 1 : 0);
+      if (suji) hit *= (r >= 3 && r <= 5) ? (suji === 2 ? 0.6 : 0.85) : 0.55;
+    }
+    if (opp.discards.indexOf(tile) >= 0) hit *= 0.1;
+    return AI_TENPAI_RATE[Math.min(5, opp.melds.length)][bucket] * hit;
+  }
   // 每張牌的放槍損失（金額）。對手打過的牌很安全但不是零：台灣麻將可以胡自己打過的牌。
   function aiDealInCost(game, seat, tile, visible, own) {
-    var bucket = Math.min(5, Math.floor(game.drawableRemaining() / 12));
-    var seen = Math.max(1, Math.min(4, visible[tile] + own[tile])) - 1;
-    var r = tile % 9, cost = 0;
+    var cost = 0;
     for (var i = 0; i < 4; i++) {
       if (i === seat) continue;
-      var opp = game.players[i], hit;
-      if (tile >= 27) hit = AI_HIT_HONOR[seen];
-      else {
-        hit = AI_HIT_RATE[Math.min(r, 8 - r)][seen];
-        var suji = (r >= 3 && opp.discards.indexOf(tile - 3) >= 0 ? 1 : 0) +
-          (r <= 5 && opp.discards.indexOf(tile + 3) >= 0 ? 1 : 0);
-        if (suji) hit *= (r >= 3 && r <= 5) ? (suji === 2 ? 0.6 : 0.85) : 0.55;
-      }
-      if (opp.discards.indexOf(tile) >= 0) hit *= 0.1;
       var loss = AI_HARD.lossMoney;
       if (i === game.dealer || seat === game.dealer)
         loss += game.money.perTai * dealerTaiCount(game.dealerStreak);
-      cost += AI_TENPAI_RATE[Math.min(5, opp.melds.length)][bucket] * hit * loss;
+      cost += aiDealInRate(game, i, tile, visible[tile] + own[tile]) * loss;
     }
     return cost;
   }
@@ -1991,8 +1996,10 @@
       if (ctx.visible[e.tile] >= 2) ev += AI_HARD.loneTile * 0.28;
       if (withRisk) ev -= aiDealInCost(game, seat, e.tile, ctx.visible, ctx.own);
       ev += game.rng() * 0.05;
+      e.ev = ev;
       if (!best || ev > best.ev) best = { tile: e.tile, ev: ev, sh: minSh };
     });
+    if (best) best.list = list;
     return best;
   }
   // 厲害版吃碰槓：比較「吃碰後打一張」和「不吃碰」哪個期望值高
@@ -2038,6 +2045,94 @@
       return aiHardBest(game, seat, aiHardContext(game, seat), p.hand, p.melds, true).tile;
     }
     return aiChooseDiscardSmart(game, seat);
+  }
+  /* ---------- 單人「提示」：建議打哪張、為什麼 ----------
+     只吃 viewFor 給自己的畫面資料（自己的手牌、大家的棄牌與明牌），
+     拿不到別人的手牌、暗槓牌面和牌牆；判斷跟厲害版電腦同一套，但不加亂數。 */
+  function hintTable(view) {
+    var ps = view.players.map(function (p) { return { melds: p.melds, discards: p.discards, hand: [] }; });
+    ps[view.seat].hand = view.myHand.slice();
+    return {
+      players: ps, dealer: view.dealer, dealerStreak: view.dealerStreak || 0,
+      prevailingWind: view.prevailingWind, money: view.money, rng: function () { return 0; },
+      seatWind: function (i) { return view.players[i].seatWind; },
+      drawableRemaining: function () { return view.wallRemaining; },
+      visibleCounts: function () {
+        var c = new Array(34).fill(0);
+        ps.forEach(function (p) {
+          p.discards.forEach(function (t) { c[t]++; });
+          p.melds.forEach(function (m) { m.tiles.forEach(function (t) { if (t != null && t < 34) c[t]++; }); });
+        });
+        return c;
+      }
+    };
+  }
+  var HINT_POS = ['', '下家', '對家', '上家'], HINT_SUIT = ['萬', '筒', '條'];
+  // 打掉 tile 之後的客觀數字：差幾步、進哪些牌、外面還有幾張、放槍機率
+  function hintFacts(g, seat, ctx, tile) {
+    var c = ctx.own.slice(), n = g.players[seat].melds.length, risk = 0, by = [];
+    c[tile]--;
+    var adv = aiAdvances(ctx, c, n);
+    for (var k = 1; k < 4; k++) {
+      var i = (seat + k) % 4;
+      risk += aiDealInRate(g, i, tile, ctx.visible[tile] + ctx.own[tile]);
+      if (g.players[i].discards.indexOf(tile) >= 0) by.push(HINT_POS[k]);
+    }
+    return { tile: tile, sh: adv.sh, gets: adv.tiles.map(function (x) { return x[0]; }), count: adv.count,
+      risk: risk, level: risk < 0.01 ? 0 : risk < 0.03 ? 1 : risk < 0.06 ? 2 : 3, by: by, seen: ctx.visible[tile] };
+  }
+  function discardHint(view) {
+    if (!view || !view.myTurn || view.myHand.length % 3 !== 2) return null;
+    if (view.selfOptions && view.selfOptions.hu) return { hu: true };
+    var g = hintTable(view), seat = view.seat, me = g.players[seat], ctx = aiHardContext(g, seat);
+    var r = shanten(me.hand, me.melds.length) > AI_HARD.deepAt ? aiSmartBest(g, seat)
+      : aiHardBest(g, seat, ctx, me.hand, me.melds, true);
+    var rank = r.list.slice().sort(function (a, b) { return b.ev - a.ev; });
+    var f = hintFacts(g, seat, ctx, r.tile), t = r.tile, own = ctx.own;
+    var same = r.list.filter(function (e) { return e.sh === f.sh && e.tile !== t; })
+      .map(function (e) { return hintFacts(g, seat, ctx, e.tile); });
+    var fastest = same.slice().sort(function (a, b) { return b.count - a.count; })[0];
+    var x = t % 9, base = t - x, near = 0, d;
+    if (t < 27) for (d = -2; d <= 2; d++) if (d && x + d >= 0 && x + d <= 8) near += own[base + x + d];
+    // 為什麼打這張：從最明顯的理由開始找，每一句都是照手牌算出來的
+    var why;
+    if (f.sh > r.sh) why = '先求安全，寧可慢一步聽牌';
+    else if (fastest && fastest.count > f.count && fastest.risk > f.risk * 1.5 && fastest.risk - f.risk > 0.01)
+      why = '比打' + tileName(fastest.tile) + '安全，只少 ' + (fastest.count - f.count) + ' 張可進';
+    else if (own[t] === 1 && t >= 27) why = '單張字牌，湊不成順子';
+    else if (own[t] === 1 && !near) why = '單張，旁邊沒有牌可以湊';
+    else if (!fastest || f.count >= fastest.count)
+      why = (own[t] >= 3 ? '這張有多，' : own[t] === 2 ? '拆掉這對，' : '打這張，') + (f.sh <= 0 ? '能胡的牌最多' : '聽牌最快') +
+        (fastest && f.count === fastest.count ? '（打' + tileName(fastest.tile) + '也一樣）' : '');
+    else {
+      var keep = function (x2) { var h2 = me.hand.slice(); h2.splice(h2.indexOf(x2), 1); return aiValuePotential(g, seat, h2, me.melds); };
+      why = (keep(t) > keep(fastest.tile) + 5 ? '留下的牌台數機會比較高' : '接下來幾步比較好湊') +
+        '，只少 ' + (fastest.count - f.count) + ' 張可進';
+    }
+    // 要小心誰：門前三組以上，或兩組以上同一門花色
+    var warn = '', top = 0;
+    for (var k = 1; k < 4; k++) {
+      var i = (seat + k) % 4, p = g.players[i], open = p.melds.filter(function (m) { return m.type !== 'ankong'; });
+      var suits = {}, honors = 0;
+      open.forEach(function (m) { if (m.tiles[0] >= 27) honors++; else suits[suitOf(m.tiles[0])] = 1; });
+      var one = Object.keys(suits), sameSuit = one.length === 1 && open.length - honors >= 2;
+      var lv = p.melds.length * 2 + (sameSuit ? 3 : 0);
+      if ((p.melds.length < 3 && !sameSuit) || lv <= top) continue;
+      top = lv;
+      warn = HINT_POS[k] + view.players[i].name + ' ' + p.melds.length + ' 組' +
+        (p.melds.length >= 3 ? '，可能快聽了' : '') +
+        (sameSuit ? '，' + (t < 27 && suitOf(t) === +one[0]
+          ? '都是' + HINT_SUIT[one[0]] + '子，這張' + (f.level <= 1 ? '還算安全' : '有風險') : HINT_SUIT[one[0]] + '子小心打') : '');
+    }
+    if (!warn && view.wallRemaining <= 20) warn = '只剩 ' + view.wallRemaining + ' 張可摸，別家可能快聽了';
+    var second = null, e2 = rank.filter(function (e) { return e.tile !== t; })[0];
+    if (e2) {
+      second = hintFacts(g, seat, ctx, e2.tile);
+      second.slower = second.sh > f.sh;
+      second.riskier = second.risk > f.risk * 1.5 && second.risk - f.risk > 0.01;
+      second.safer = second.risk < f.risk * 0.6 && f.risk - second.risk > 0.01;
+    }
+    return { tile: t, why: why, facts: f, warn: warn, second: second };
   }
   // 吃碰後（還要打一張）的最佳向聽與進張，評估要不要喊牌用。
   function aiAfterClaim(game, seat, removeTiles, extraMeld) {
@@ -2668,7 +2763,7 @@
     scoreHand: scoreHand, dealerTaiCount: dealerTaiCount, dealerTaiName: dealerTaiName, Game: Game, stepAI: stepAI, isAutoSeat: isAutoSeat, hostHeirs: hostHeirs, swapHostIdentity: swapHostIdentity,
     rollDealerDice: rollDealerDice,
     shuffleOrder: shuffleOrder, planMatchStart: planMatchStart,
-    aiChooseDiscard: aiChooseDiscard, aiClaimResponse: aiClaimResponse,
+    aiChooseDiscard: aiChooseDiscard, discardHint: discardHint, aiClaimResponse: aiClaimResponse,
     normalizeRoundsTotal: normalizeRoundsTotal, roundsTotalLabel: roundsTotalLabel,
     normalizeAiLevel: normalizeAiLevel, aiLevelLabel: aiLevelLabel, aiLevelFor: aiLevelFor,
     aiValuePotential: aiValuePotential, aiThreats: aiThreats, aiDangerVs: aiDangerVs,

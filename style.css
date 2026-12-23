@@ -5174,3 +5174,38 @@ html,body{height:var(--app-h)}
   #photo-canvas{width:min(230px,58vh)}
   .photo-side{gap:5px}.photo-side .btn{padding:8px;font-size:1.05rem}.photo-side small{font-size:.8rem}
 }
+
+/* ===== 單人麻將「💡 提示」 ===== */
+#game #voice-bar-game .hint-btn{font-size:1rem;font-weight:900;padding:7px 13px;border:2px solid #ffb300;border-radius:999px;
+  background:linear-gradient(#fff3c4,#ffd54f);color:#4a2c14;text-shadow:none;white-space:nowrap;margin:0;flex:none}
+#game #voice-bar-game .hint-btn:disabled{filter:grayscale(1);opacity:.5}
+#hint-box{position:absolute;z-index:69;box-sizing:border-box;overflow:auto;padding:.4em .7em;border:3px solid #ffb300;border-radius:14px;
+  background:#fffaea;color:#3e2412;line-height:1.35;font-weight:700;box-shadow:0 5px 16px rgba(0,0,0,.5);cursor:pointer}
+#hint-box p{margin:0;padding-left:4.1em;text-indent:-4.1em}
+#hint-box i{display:inline-block;width:3.6em;margin-right:.5em;font-style:normal;color:#b71c1c;font-weight:900;text-indent:0}
+#hint-box .hint-main{display:flex;align-items:center;gap:.4em;font-size:1.12em;color:#1b5e20}
+#hint-box .hint-main .tile{width:1.35em!important;height:1.85em!important;flex:none}
+#hint-box .hint-good{color:#1b5e20}
+#hint-box.hint-wide .hint-main,#hint-box.hint-wide p{display:inline;padding:0;text-indent:0;margin-right:.8em}
+#hint-box.hint-wide i{width:auto;margin-right:.35em}
+#hint-box.hint-wide .hint-main .tile{display:none}
+/* 建議打的那張：綠框加「建議」小標，壓在牌的下緣 */
+#hand .tile.hinted{overflow:visible;box-shadow:0 0 0 3px #00c853,0 0 14px 5px rgba(0,230,118,.85)}
+#hand .tile.hinted::after{content:"建議";position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);z-index:4;padding:0 4px;
+  border-radius:7px;background:#00893a;color:#fff;font:900 11px/15px sans-serif;white-space:nowrap;pointer-events:none}
+@media (orientation:landscape) and (max-height:520px){
+  #game #voice-bar-game .hint-btn{font-size:.86rem;padding:4px 10px}
+}
+
+/* 我用過的照片：照片下面是「✕ 刪除」，按了先問再刪 */
+.own-photo{position:relative;display:flex;flex-direction:column;min-width:0}
+.own-photo>.avatar-option{flex:1;width:100%;border-bottom-left-radius:6px;border-bottom-right-radius:6px}
+.own-photo>.avatar-option>span{display:none}
+.own-photo-x{flex:none;min-height:38px;margin-top:4px;padding:0 4px;border:2px solid #e0a0a0;border-radius:6px 6px 14px 14px;background:#fff1ef;
+  color:#b71c1c;font:900 .95rem sans-serif;white-space:nowrap;cursor:pointer}
+.own-photo-ask{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:6px;box-sizing:border-box;
+  border-radius:16px;background:rgba(255,250,236,.97);border:3px solid #c62828;text-align:center;color:#6d3b12;z-index:2}
+.own-photo-ask.hidden{display:none}
+.own-photo-ask b{font-size:min(.95rem,3.9vw);letter-spacing:-.03em;white-space:nowrap}
+.own-photo-ask button{min-height:38px;padding:2px;border-radius:12px;border:2px solid #d4a017;background:#fffdf4;color:#6d3b12;font:900 1rem sans-serif;cursor:pointer}
+.own-photo-ask .own-photo-yes{background:#c62828;border-color:#8e1b1b;color:#fff}

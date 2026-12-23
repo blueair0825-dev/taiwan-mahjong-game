@@ -1684,15 +1684,34 @@
   function renderAvatarPicker() {
     var grid = $('avatar-grid');
     if (!grid) return;
-    var myPhoto = window.MJPhotos ? MJPhotos.mine() : '';
-    var opts = (myPhoto ? [{ id: myPhoto, label: '我的照片' }] : []).concat(AVATAR_OPTIONS);
+    var mine = window.MJPhotos ? MJPhotos.own() : [];
+    var opts = mine.map(function (id) { return { id: id, label: '我的照片', own: true }; }).concat(AVATAR_OPTIONS);
     grid.innerHTML = '<button type="button" class="avatar-option avatar-photo-btn" id="btn-pick-photo"><b>📷</b><span>' +
-      (myPhoto ? '換一張照片' : '用我的照片') + '</span></button>' + opts.map(function (opt) {
+      (mine.length ? '加新照片' : '用我的照片') + '</span></button>' + opts.map(function (opt) {
       var selected = opt.id === state.avatarId;
-      return '<button type="button" class="avatar-option' + (selected ? ' selected' : '') +
+      var btn = '<button type="button" class="avatar-option' + (selected ? ' selected' : '') +
         '" data-avatar-option="' + opt.id + '" aria-pressed="' + selected + '" aria-label="選' + opt.label + '頭像">' +
         avatarSVG(opt.id, 92) + '<span>' + opt.label + '</span></button>';
+      return !opt.own ? btn : '<div class="own-photo">' + btn +
+        '<button type="button" class="own-photo-x" data-photo-del="' + opt.id + '" aria-label="刪除這張照片">✕ 刪除</button>' +
+        '<div class="own-photo-ask hidden"><b>刪除這張？</b><button type="button" class="own-photo-yes">刪除</button>' +
+        '<button type="button" class="own-photo-no">不要</button></div></div>';
     }).join('');
+    Array.prototype.forEach.call(grid.querySelectorAll('.own-photo'), function (box) { // 按 ✕ 先問一次，才真的刪
+      var ask = box.querySelector('.own-photo-ask'), id = box.querySelector('[data-photo-del]').getAttribute('data-photo-del');
+      box.querySelector('.own-photo-x').addEventListener('click', function () {
+        ensureAudio(); sfx('click');
+        Array.prototype.forEach.call(grid.querySelectorAll('.own-photo-ask'), function (a) { a.classList.toggle('hidden', a !== ask); });
+      });
+      box.querySelector('.own-photo-no').addEventListener('click', function () { ask.classList.add('hidden'); });
+      box.querySelector('.own-photo-yes').addEventListener('click', function () {
+        var using = state.avatarId === id;
+        MJPhotos.remove(id);
+        if (using) selectAvatar(MJ.defaultAvatarForName(state.nickname)); else { ensureAudio(); sfx('click'); }
+        renderAvatarPicker();
+        toast(using ? '刪除了，頭像先換成「' + avatarLabel(state.avatarId) + '」' : '照片刪除了');
+      });
+    });
     $('btn-pick-photo').addEventListener('click', function () { ensureAudio(); sfx('click'); MJPhotos.pick(); });
     Array.prototype.forEach.call(grid.querySelectorAll('[data-avatar-option]'), function (btn) {
       btn.addEventListener('click', function () { selectAvatar(btn.getAttribute('data-avatar-option')); });
@@ -1714,6 +1733,7 @@
   function selectAvatar(id) {
     state.avatarId = MJ.normalizeAvatarId(id, state.avatarId);
     localStorage.setItem('catmj-avatar', state.avatarId);
+    if (window.MJPhotos) MJPhotos.useOwn(state.avatarId);
     updateSelectedAvatarUI();
     // 排行榜自己那列跟著目前選的頭像走（舊紀錄存的是舊頭像），換了立刻重畫
     var lb = $('lb-overlay');
@@ -2908,7 +2928,7 @@
   }
   function layoutTable() {
     layoutStatusFloat(); layoutVoiceBar(); layoutDiscardPools(); layoutSideMelds(); layoutOwnMelds();
-    layoutSpectatorBar(); layoutFloatActions(); layoutLastDiscard();
+    layoutSpectatorBar(); layoutFloatActions(); layoutLastDiscard(); layoutHint();
   }
   function render() {
     var v = state.view;
@@ -3069,7 +3089,7 @@
     maybeStartPeek(v);
     renderHand(v);
     renderActions(v);
-    renderSpectatorBar(); renderWatchLabel();
+    renderSpectatorBar(); renderWatchLabel(); renderHint(v);
     $('btn-menu-layout-test').classList.toggle('hidden', !state.layoutTest);
     var ab = $('btn-autoplay');
     ab.textContent = state.myAutoplay ? '取消代打' : '開啟代打';
@@ -3093,6 +3113,7 @@
     layoutSpectatorBar();
     layoutFloatActions();
     layoutLastDiscard();
+    renderHint(v); // 按鈕可能剛由 updateVoiceUI 重畫
     if (window.requestAnimationFrame && !state.poolLayoutQueued) {
       state.poolLayoutQueued = true;
       window.requestAnimationFrame(function () {
@@ -3111,6 +3132,83 @@
         v.phase === 'over' || v.phase === 'matchOver')) closePlayerInfo();
     state.infoPrevClaim = hasClaim;
     if (state.infoSeat !== null) renderPlayerInfo();
+  }
+  /* ---------- 單人「💡 提示」：分析在 engine.js 的 discardHint，這裡只管畫面 ----------
+     按鈕放在語音小牌的位置（單人沒有語音）；說明框貼在牌桌和手牌中間，不蓋棄牌和手牌。 */
+  function hintKeyOf(v) { return v.handNumber + '|' + v.wallRemaining + '|' + v.drawnTile + '|' + v.myHand.join(); }
+  function hintReady(v) {
+    return !!(v && state.mode === 'single' && !state.spectator && v.myTurn && !state.myAutoplay && !state.peek.active);
+  }
+  function hintTile() { var h = state.hint; return h && h.data && !h.data.hu ? h.data.tile : -1; }
+  function hintHTML(h) {
+    var b = function (t) { return '<b>' + MJ.tileName(t) + '</b>'; };
+    if (h.hu) return '<div class="hint-main"><strong>可以胡牌了！</strong></div><p>按「自摸」就贏了。</p>';
+    var f = h.facts, far = f.sh <= 0 ? '' : '差 ' + f.sh + ' 張聽牌';
+    var after = f.sh <= 0
+      ? (f.count ? '<b class="hint-good">聽牌</b>，等' + f.gets.map(MJ.tileName).join('、') + '，剩 ' + f.count + ' 張'
+        : '聽牌，但要的牌外面都沒有了')
+      : far + '，' + f.gets.length + ' 種牌可進（剩 ' + f.count + ' 張）';
+    var safe = ['很安全', '還算安全', '有點危險', '危險'][f.level] +
+      (f.by.length ? '，' + f.by.join('、') + '打過這張' : f.seen ? '，桌上已經有 ' + f.seen + ' 張' : f.level ? '，桌上還沒出現過' : '，別家應該還沒聽牌');
+    var s = h.second;
+    return '<div class="hint-main">' + tileHTML(h.tile, 'sz-meld') + '<strong>建議打 ' + MJ.tileName(h.tile) + '</strong></div>' +
+      '<p><i>為什麼</i>' + esc(h.why) + '</p>' +
+      '<p><i>打完後</i>' + after + '</p>' +
+      '<p><i>安全嗎</i>' + safe + '</p>' +
+      (h.warn ? '<p><i>要小心</i>' + esc(h.warn) + '</p>' : '') +
+      (s ? '<p><i>也可打</i>' + b(s.tile) + '（' + (s.slower ? '會慢一步聽牌' : s.sh <= 0 ? '也是聽牌，剩 ' + s.count + ' 張' : '可進 ' + s.count + ' 張') +
+        (s.safer ? '，比較安全' : s.riskier ? '，但比較危險' : '') + '）</p>' : '');
+  }
+  function renderHint(v) {
+    var box = $('hint-box'), btn = $('btn-hint'), ready = hintReady(v);
+    if (btn) { btn.disabled = !ready; btn.setAttribute('aria-expanded', !!(state.hint && state.hint.open)); }
+    if (state.hint && (!ready || state.hint.key !== hintKeyOf(v))) state.hint = null; // 牌變了，舊建議作廢
+    if (state.hint && state.selectedTileIdx >= 0) state.hint.open = false; // 選牌了：收起說明，讓出「打出這張」
+    var on = !!(state.hint && state.hint.open);
+    box.classList.toggle('hidden', !on);
+    Array.prototype.forEach.call($('hand').children, function (el) {
+      el.classList.toggle('hinted', !!state.hint && state.renderedHand[Number(el.getAttribute('data-idx'))] === hintTile());
+    });
+    if (on) { setHTMLIfChanged(box, hintHTML(state.hint.data)); layoutHint(); }
+  }
+  function layoutHint() {
+    var box = $('hint-box');
+    if (!box || box.classList.contains('hidden')) return;
+    var game = $('game').getBoundingClientRect(), hand = $('hand'), top = 1e9, side = 6;
+    Array.prototype.forEach.call(hand.children, function (el) { top = Math.min(top, el.getBoundingClientRect().top); });
+    var pool = 0; // 自己那排棄牌的下緣，說明框不能超過這裡
+    Array.prototype.forEach.call(document.querySelectorAll('#field .pool .tile'), function (el) { pool = Math.max(pool, el.getBoundingClientRect().bottom); });
+    var status = $('status-line').getBoundingClientRect(), own = $('own-bar').getBoundingClientRect();
+    var from = Math.max(pool + 3, status.height > 2 ? status.top : own.top);
+    if (window.innerWidth > window.innerHeight) { // 橫向空間矮：往上用到牌桌最下面那排牌為止
+      var low = pool;
+      Array.prototype.forEach.call(document.querySelectorAll('#table .tile, #table .nameplate, #table .tile-back'), function (el) { low = Math.max(low, el.getBoundingClientRect().bottom); });
+      from = Math.min(from, low + 3);
+    }
+    var room = Math.max(40, top - 5 - from);
+    box.style.left = box.style.right = side + 'px';
+    box.style.maxHeight = room + 'px';
+    var fit = false;
+    ['', 'hint-wide'].some(function (cls) { // 先一行一句；放不下改成一句接一句
+      box.classList.toggle('hint-wide', !!cls);
+      for (var size = 18; size >= (cls ? 11 : 13); size -= 0.5) {
+        box.style.fontSize = size + 'px';
+        if (box.scrollHeight + 6 <= room && box.scrollWidth <= box.clientWidth + 1) return (fit = true);
+      }
+      return false;
+    });
+    box.style.top = Math.round(top - 5 - Math.min(room, box.offsetHeight) - game.top) + 'px';
+    box.dataset.fit = fit ? '1' : '0';
+  }
+  function onHintClick() {
+    var v = state.view;
+    ensureAudio(); sfx('click');
+    if (!hintReady(v)) return;
+    if (state.hint && state.hint.open) { state.hint.open = false; render(); return; }
+    if (!state.hint) state.hint = { key: hintKeyOf(v), data: MJ.discardHint(v) };
+    if (!state.hint.data) { state.hint = null; return; }
+    state.hint.open = true; state.selectedTileIdx = -1;
+    render();
   }
   function renderHand(v) {
     var rendered = renderedHandFor(v); // 照自己選的手牌排列，摸牌仍在最右隔半張
@@ -7084,7 +7182,8 @@
         });
       } else {
         bars.forEach(function (bar) {
-          bar.innerHTML = '';
+          bar.innerHTML = bar.id === 'voice-bar-game' && state.mode === 'single' && !state.spectator
+            ? '<button type="button" class="voice-overview hint-btn" id="btn-hint" aria-controls="hint-box">💡 提示</button>' : '';
           if (bar.id === 'voice-bar-game' || bar.id === 'voice-bar-big2') {
             bar.classList.remove('voice-expanded');
             bar.classList.add('voice-collapsed');
@@ -8477,6 +8576,8 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && state.infoSeat !== null) closePlayerInfo();
     });
+    $('voice-bar-game').addEventListener('click', function (e) { if (e.target.closest('#btn-hint')) onHintClick(); });
+    $('hint-box').addEventListener('click', function () { if (state.hint) { state.hint.open = false; render(); } });
     window.__openPlayerInfo = openPlayerInfo; window.__closePlayerInfo = closePlayerInfo;
     ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {

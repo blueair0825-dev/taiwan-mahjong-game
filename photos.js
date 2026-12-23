@@ -2,13 +2,14 @@
    - 照片裁成 160×160，只存在手機裡；網站、GitHub、雲端排行榜都沒有照片，只有代號 ph-xxxx。
    - 代號是照片內容算出來的，所以換照片代號就跟著換，也能檢查收到的圖對不對。
    - 看到沒有圖的代號會問一聲，在線上、手機裡有這張圖的人就傳過來，之後存在自己手機。
+   - 自己選過的照片都留在 catmj-my-photos（新的在前，最多 30 張），可以點回來用，也可以刪除。
    - 圖放進頁面的 <defs>，頭像用 <use> 引用；圖晚一點到，畫面上的頭像會自己出現。 */
 (function (root) {
   'use strict';
   var ID = /^ph-[0-9a-z]{6,14}$/, IMG = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
   var MAX_LEN = 40000, KEEP = 24, SIZE = 160;
-  var CACHE_KEY = 'catmj-photos', MINE_KEY = 'catmj-my-photo';
-  var h = null, photos = {}, mine = '', asks = {}, queue = [], queueT = 0, pending = {}, sentAt = {};
+  var CACHE_KEY = 'catmj-photos', MINE_KEY = 'catmj-my-photo', LIST_KEY = 'catmj-my-photos', MAX_MINE = 30;
+  var h = null, photos = {}, mine = '', own = [], asks = {}, queue = [], queueT = 0, pending = {}, sentAt = {};
 
   function hash(s) { // cyrb53：只用來認圖，不是加密
     var a = 0xdeadbeef, b = 0x41c6ce57;
@@ -29,7 +30,7 @@
   }
   function read(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; } }
   function save() {
-    var ids = Object.keys(photos).filter(function (id) { return id !== mine; })
+    var ids = Object.keys(photos).filter(function (id) { return id !== mine && own.indexOf(id) < 0; })
       .sort(function (a, b) { return photos[b].ts - photos[a].ts; }).slice(0, KEEP), out = {};
     ids.forEach(function (id) { out[id] = photos[id]; });
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(out)); } catch (e) {} // 手機空間滿了：這次先用，不存
@@ -57,10 +58,36 @@
     h = hooks;
     var my = null; try { my = localStorage.getItem(MINE_KEY); } catch (e) {}
     if (okImage(my)) { mine = idOf(my); add(mine, my); }
+    readOwn();
+    if (mine && own.indexOf(mine) < 0) { own.unshift(mine); saveOwn(); } // 這功能之前就選好的照片
     var old = read(CACHE_KEY, {});
     Object.keys(old).forEach(function (id) {
       if (valid(id) && old[id] && okImage(old[id].img) && idOf(old[id].img) === id) add(id, old[id].img, Number(old[id].ts) || 1);
     });
+  }
+  function readOwn() { // 每次改之前重讀，開兩個分頁也不會互相蓋掉
+    var list = read(LIST_KEY, []);
+    if (!Array.isArray(list)) list = [];
+    own = list.filter(okImage).slice(0, MAX_MINE).map(function (img) { var id = idOf(img); add(id, img); return id; });
+  }
+  function saveOwn() {
+    try { localStorage.setItem(LIST_KEY, JSON.stringify(own.map(function (id) { return photos[id].img; }))); return true; }
+    catch (e) { return false; }
+  }
+  function useOwn(id) { // 點回以前用過的照片
+    if (own.indexOf(id) < 0 || id === mine) return;
+    try { localStorage.setItem(MINE_KEY, photos[id].img); } catch (e) {}
+    mine = id;
+  }
+  function remove(id) { // 從這支手機整張刪掉
+    readOwn();
+    own = own.filter(function (x) { return x !== id; });
+    saveOwn();
+    if (mine === id) { mine = ''; try { localStorage.removeItem(MINE_KEY); } catch (e) {} }
+    delete photos[id];
+    var im = document.getElementById('img-' + id);
+    if (im) im.parentNode.removeChild(im);
+    save();
   }
   /* 沒有這張圖：問大家。集中一起問，問不到就慢慢拉長間隔，最多問 6 次 */
   function want(id) {
@@ -91,7 +118,7 @@
       m.ids.slice(0, 12).forEach(function (id) {
         if (!valid(id) || !photos[id] || pending[id]) return;
         // 本人馬上回；別人等一下，有人回了就不用再傳
-        pending[id] = setTimeout(function () { delete pending[id]; send(id); }, id === mine ? 50 : 1500 + Math.random() * 2500);
+        pending[id] = setTimeout(function () { delete pending[id]; send(id); }, own.indexOf(id) >= 0 ? 50 : 1500 + Math.random() * 2500);
       });
     } else if (m.type === 'photo' && valid(m.id)) {
       if (pending[m.id]) { clearTimeout(pending[m.id]); delete pending[m.id]; }
@@ -101,10 +128,16 @@
   }
   function setMine(img) {
     if (!okImage(img)) return '';
-    var old = mine, id = idOf(img);
+    var id = idOf(img);
     try { localStorage.setItem(MINE_KEY, img); } catch (e) { return ''; }
-    mine = id; add(id, img);
-    if (old && old !== id) save();
+    mine = id; add(id, img); readOwn();
+    if (own.indexOf(id) < 0) {
+      own.unshift(id);
+      var extra = own.slice(MAX_MINE); own = own.slice(0, MAX_MINE);
+      if (!saveOwn()) setTimeout(function () { h.toast('手機空間滿了，這張下次可能要重選'); }, 2500);
+      else if (extra.length) { extra.forEach(remove); setTimeout(function () { h.toast('照片最多存 30 張，最舊的那張刪掉了'); }, 2500); }
+    }
+    save();
     return id;
   }
 
@@ -175,5 +208,5 @@
     });
   }
   root.MJPhotos = { init: init, bind: bind, valid: valid, want: want, onMessage: onMessage, pick: pick, load: load,
-    get: function (id) { return photos[id] ? photos[id].img : ''; }, mine: function () { return mine; } };
+    get: function (id) { return photos[id] ? photos[id].img : ''; }, own: function () { return own.slice(); }, useOwn: useOwn, remove: remove };
 })(typeof self !== 'undefined' ? self : this);
