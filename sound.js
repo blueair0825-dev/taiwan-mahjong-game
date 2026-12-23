@@ -275,7 +275,7 @@
     else if (kind === 'b2-warn-one') { [1318, 1318, 1568].forEach(function (f, i) { tone(f, t + i * 0.13, 0.14, 'square', 0.16); }); }
     else if (kind.indexOf('b2-play-') === 0) {
       // 出牌依牌型遞增爆發：單張<對子<順子<同花<葫蘆<鐵支<同花順
-      var tier = { single: 0, pair: 1, straight: 2, flush: 3, fullhouse: 4, four: 5, straightflush: 6 }[kind.slice(8)] || 0;
+      var tier = { single: 0, pair: 1, trip: 2, straight: 2, flush: 3, fullhouse: 4, four: 5, straightflush: 6 }[kind.slice(8)] || 0;
       tone(700 + tier * 70, t, 0.09, 'triangle', 0.3);
       tone(1050 + tier * 90, t + 0.04, 0.1, 'sine', 0.24);
       for (var bi = 0; bi < tier; bi++)

@@ -536,7 +536,8 @@ test('牌型判斷：單張、對子、順子、葫蘆、鐵支、同花順、�
   eq(B2.classify([c(7, 0), c(7, 1), c(7, 2), c(7, 3), c(3, 0)]).type, 'four');
   eq(B2.classify([c(3, 0), c(4, 0), c(5, 0), c(6, 0), c(7, 0)]).type, 'straightflush');
   eq(B2.classify([c(3, 0), c(4, 0), c(6, 1), c(8, 2), c(9, 3)]), null, '不是五張牌型');
-  eq(B2.classify([c(3, 0), c(3, 1), c(3, 2)]), null, '三張不是牌型');
+  eq(B2.classify([c(3, 0), c(3, 1), c(3, 2)]).type, 'trip');
+  eq(B2.classify([c(3, 0), c(3, 1), c(4, 2)]), null, '三張不同點數不是牌型');
 });
 
 test('順子大小：A2345 最小、23456 最大、10JQKA 次大', function () {
@@ -562,19 +563,86 @@ test('同順比花色：看最後一張花色，23456 看老二花色', function
   assert(B2.beats(high2, low2), '23456 比老二花色，♠2 大過 ♣2');
 });
 
-test('五張牌型大小：同花順＞鐵支＞葫蘆＞順子', function () {
+test('五張牌型：順子只壓順子、葫蘆只壓葫蘆，鐵支和同花順都能壓', function () {
   var c = B2.cardId;
   var straight = B2.classify([c(3, 0), c(4, 0), c(5, 1), c(6, 2), c(7, 3)]);
   var fullhouse = B2.classify([c(5, 0), c(5, 1), c(5, 2), c(8, 0), c(8, 1)]);
   var four = B2.classify([c(7, 0), c(7, 1), c(7, 2), c(7, 3), c(3, 0)]);
   var straightflush = B2.classify([c(3, 0), c(4, 0), c(5, 0), c(6, 0), c(7, 0)]);
-  assert(B2.beats(fullhouse, straight), '葫蘆大過順子');
+  assert(!B2.beats(fullhouse, straight), '葫蘆不能壓順子');
+  assert(B2.beats(B2.classify([c(4, 0), c(5, 0), c(6, 1), c(7, 2), c(8, 3)]), straight), '大順子壓小順子');
+  assert(B2.beats(B2.classify([c(6, 0), c(6, 1), c(6, 2), c(3, 0), c(3, 1)]), fullhouse), '大葫蘆壓小葫蘆');
+  assert(!B2.beats(fullhouse, B2.classify([c(6, 0), c(6, 1), c(6, 2), c(3, 0), c(3, 1)])), '小葫蘆壓不過');
+  assert(B2.beats(four, straight) && B2.beats(straightflush, straight) && B2.beats(straightflush, fullhouse));
+  var why = B2.validateSelection(fullhouse.cards, fullhouse.cards, straight, false, '');
+  assert(!why.ok && /順子只能用更大的順子/.test(why.reason), '要說明原因');
+  var junk = [c(3, 1), c(10, 1), c(10, 3)];
+  [straight, fullhouse, four].forEach(function (cur) {
+    var bad = B2.validateSelection(junk, junk, cur, false, '妹妹');
+    assert(!bad.ok && /5 張/.test(bad.reason), '選錯張數又不成牌型，要說原因、不能當掉');
+  });
+  eq(B2.legalPlays(fullhouse.cards, straight, false).length, 0, '提示和電腦也不會拿葫蘆壓順子');
   assert(B2.beats(four, fullhouse), '鐵支大過葫蘆');
   assert(B2.beats(straightflush, four), '同花順大過鐵支');
   assert(!B2.beats(straight, fullhouse), '順子壓不過葫蘆');
 });
 
 section('大老二引擎：出牌與結算');
+
+test('三條只有最後一手能出；一般大老二、白癡大老二都一樣', function () {
+  var c = B2.cardId, trip = [c(7, 0), c(7, 1), c(7, 2)];
+  ['normal', 'idiot'].forEach(function (variant) {
+    var g = B2.createGame([trip.slice(), [c(3, 0)], [c(4, 0)], [c(5, 0)]], { variant: variant });
+    g.turn = 0; g.firstPlay = false;
+    eq(B2.aiChoose(g.hands[0], null, false, {}).type, 'trip', '電腦會用三條出完');
+    eq(B2.hintOptions(g.hands[0], null, false)[0].type, 'trip', '提示先建議三條');
+    var r = B2.applyPlay(g, 0, trip);
+    assert(r.ok && r.finished && r.winner === 0, '最後三張同點數可以出完');
+  });
+  var four = trip.concat([c(9, 0)]);
+  var early = B2.validateSelection(four, trip, null, false, null);
+  assert(!early.ok && /最後一手/.test(early.reason), '還有別的牌不能出三條');
+  assert(!B2.legalPlays(four, null, false).some(function (p) { return p.type === 'trip'; }));
+  assert(!B2.validateSelection(trip, trip, B2.classify([c(3, 0)]), false, '').ok, '三條不能壓單張');
+  assert(!B2.validateSelection(trip, trip, B2.classify([c(3, 0), c(3, 1)]), false, '').ok, '三條不能壓對子');
+});
+
+test('接成三條：只有白癡大老二、而且要剛好出完', function () {
+  var c = B2.cardId, one = B2.classify([c(7, 0)]), two = B2.classify([c(7, 0), c(7, 1)]);
+  assert(B2.validateConnect([c(7, 1), c(7, 2)], [c(7, 1), c(7, 2)], one).ok, '7 接 77 出完');
+  assert(B2.validateConnect([c(7, 2)], [c(7, 2)], two).ok, '77 接 7 出完');
+  var no = B2.validateConnect([c(7, 1), c(7, 2), c(9, 0)], [c(7, 1), c(7, 2)], one);
+  assert(!no.ok && /最後一手/.test(no.reason), '沒出完不能接成三條');
+  var pick = B2.aiChoose([c(7, 1), c(7, 2)], one, false, { canConnect: true });
+  assert(pick.connect && pick.type === 'trip', '電腦會接成三條出完');
+  var g = B2.createGame([[c(3, 0)], [c(7, 1), c(7, 2)], [c(4, 0)], [c(5, 0)]], { variant: 'normal' });
+  g.current = one; g.currentSeat = 0; g.turn = 1;
+  assert(!B2.applyPlay(g, 1, [c(7, 1), c(7, 2)], { connect: true }).ok, '一般大老二不能接');
+});
+
+test('鐵支、同花順可以壓任何單張和對子（含對 2）；順子、葫蘆不行', function () {
+  var c = B2.cardId;
+  var four = [c(4, 0), c(4, 1), c(4, 2), c(4, 3), c(9, 0)];
+  var sf = [c(5, 1), c(6, 1), c(7, 1), c(8, 1), c(9, 1)];
+  var house = [c(5, 0), c(5, 1), c(5, 2), c(8, 0), c(8, 1)];
+  var straight = [c(3, 0), c(4, 0), c(5, 1), c(6, 2), c(7, 3)];
+  var pair2 = B2.classify([c(15, 2), c(15, 3)]), single2 = B2.classify([c(15, 3)]);
+  [pair2, single2].forEach(function (cur) {
+    assert(B2.validateSelection(four, four, cur, false, '').ok, '鐵支壓得過');
+    assert(B2.validateSelection(sf, sf, cur, false, '').ok, '同花順壓得過');
+    assert(!B2.validateSelection(house, house, cur, false, '').ok, '葫蘆不行');
+    assert(!B2.validateSelection(straight, straight, cur, false, '').ok, '順子不行');
+    eq(B2.hintOptions(four, cur, false).length, 1, '提示找得到鐵支');
+  });
+  assert(!B2.beats(pair2, B2.classify(four)), '對 2 壓不回鐵支');
+  assert(!B2.beats(B2.classify(house), B2.classify(four)), '葫蘆壓不過鐵支');
+  assert(B2.beats(B2.classify(sf), B2.classify(four)), '同花順壓得過鐵支');
+  var hand = four.concat([c(10, 0), c(11, 1), c(12, 2)]);
+  var hints = B2.hintOptions(hand, B2.classify([c(3, 0)]), false);
+  eq(hints[0].count, 1, '提示先給單張'); eq(hints[hints.length - 1].type, 'four', '鐵支排最後');
+  eq(B2.aiChoose(hand, pair2, false, {}), null, '早盤電腦不亂丟鐵支');
+  eq(B2.aiChoose(hand, pair2, false, { oppMinRemaining: 1 }).type, 'four', '有人快出完就用鐵支壓');
+});
 
 test('第一手要帶梅花 3；跟牌要同張數且要大過', function () {
   var c = B2.cardId;
@@ -709,14 +777,14 @@ test('白癡大老二接牌：不到 5 張就能接，不管哪家出的、中�
   assert(!B2.applyPlay(g, 2, [c(4, 0), c(5, 1), c(6, 2), c(7, 3)], { connect: true }).ok, '一般大老二不能接');
 });
 
-test('白癡大老二：四家電腦照新接牌規則整局打完，牌不會多也不會少', function () {
-  for (var n = 0; n < 60; n++) {
-    var g = B2.createGame(B2.deal(seeded(900 + n)), { variant: 'idiot' }), steps = 0;
+test('兩種大老二：四家電腦整局打完，牌不會多也不會少', function () {
+  for (var n = 0; n < 200; n++) {
+    var g = B2.createGame(B2.deal(seeded(900 + n)), { variant: n % 2 ? 'normal' : 'idiot' }), steps = 0;
     while (!g.finished && steps++ < 400) {
       var s = g.turn, left = g.hands.map(function (h) { return h.length; });
       var pick = B2.aiChoose(g.hands[s], g.current, g.firstPlay, {
         oppMinRemaining: Math.min.apply(null, left.filter(function (_, i) { return i !== s; })),
-        nextRemaining: left[(s + 1) % 4], canConnect: B2.connectAllowed(g.current, g.currentSeat, s) });
+        nextRemaining: left[(s + 1) % 4], canConnect: g.variant === 'idiot' && B2.connectAllowed(g.current, g.currentSeat, s) });
       var r = !pick ? B2.applyPass(g, s) : pick.connect
         ? B2.applyPlay(g, s, pick.connect.added, { connect: true }) : B2.applyPlay(g, s, pick.cards);
       assert(r.ok, r.reason);
@@ -751,6 +819,27 @@ test('大老二觀戰換位：要休息的先下來、照排隊先後坐電腦�
   eq(ids(r), 'A,ai1,C,D', '排隊的人斷線就先不上場');
 });
 
+test('大老二換房主：打牌的人優先、代打其次、再來觀戰；離開、斷線、電腦、舊版都不接', function () {
+  var S = function (id, o) { return Object.assign({ clientId: id, ai: false, connected: true }, o); };
+  var able = { A: 1, B: 1, C: 1, D: 1, E: 1, F: 1 };
+  eq(B2.heirOrder([S('A'), S('B', { auto: true }), S('C'), S('D')], [S('E'), S('F', { connected: false })], 'A', able),
+    ['C', 'D', 'B', 'E']);
+  eq(B2.heirOrder([S('A'), S('B', { left: true }), S('C', { connected: false }), S('ai', { ai: true })], [], 'A', able), []);
+  eq(B2.heirOrder([S('A'), S('B'), S('X'), null], [], 'A', able), ['B'], '舊版手機不接');
+  eq(B2.heirOrder([S('B'), S('C')], [S('A')], 'A', able), ['B', 'C'], '房主在觀戰也一樣');
+});
+test('大老二再來一局：只等在線上、自己打、還沒按的真人', function () {
+  var S = function (o) { return Object.assign({ ai: false, connected: true }, o); };
+  eq(B2.nextWaiting([S(), S({ ready: true }), S({ auto: true }), S({ ai: true })]), [0]);
+  eq(B2.nextWaiting([S({ ready: true }), S({ connected: false }), S({ left: true }), null]), []);
+  eq(B2.nextWaiting([S(), S(), S(), S({ empty: true })]), [0, 1, 2]);
+});
+test('大老二整桌資料（含每家手牌）只在結算時給客人，打牌中不能給', function () {
+  var src = require('fs').readFileSync(path.join(__dirname, '..', 'big2.js'), 'utf8');
+  eq(/snap: B2\.mode === 'host' && B2\.phase === 'settled' \? roomSnap\(\) : null/.test(src), true);
+  eq(src.split('roomSnap()').length - 1, 3, '只有定義、結算畫面、離開交接三處');
+});
+
 /* ============================================================
    聲音（sound.js）與檔案清單
    ============================================================ */
@@ -759,6 +848,13 @@ section('聲音與檔案');
 var fs = require('fs'), vm = require('vm');
 var ROOT = path.join(__dirname, '..');
 function read(f) { return fs.readFileSync(path.join(ROOT, f), 'utf8'); }
+
+test('大老二：輪到誰的提示在牌桌外面，不會蓋到棄牌', function () {
+  var html = read('index.html');
+  var table = html.slice(html.indexOf('id="b2-table"'), html.indexOf('class="b2-actions"'));
+  assert(table.length > 0 && table.indexOf('b2-status') < 0, '提示列不能放回牌桌裡');
+  assert(html.indexOf('id="b2-status"') > html.indexOf('id="b2-me-row"'), '提示列在自己頭像旁邊');
+});
 /* 假的瀏覽器聲音環境：只數有沒有真的排出聲音 */
 function loadSound(state) {
   var log = { started: 0, contexts: 0 };

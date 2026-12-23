@@ -3,6 +3,11 @@
    - 2 最大，花色 ♠>♥>♦>♣；梅花 3 先出、第一手要帶梅花 3。
    - 順子沒有 JQKA2：12345 最小，34567…10JQKA，23456 最大；
      同順比最後一張花色，只有 23456 比老二（2）的花色。
+   - 三條只有最後一手能出：手上剛好剩 3 張同點數，領出時一次出完
+     （白癡大老二也可以用接牌接成三條出完）。
+   - 順子只能壓順子、葫蘆只能壓葫蘆，兩種不能互壓。
+   - 鐵支、同花順什麼都能壓：單張、對子（含對 2）、順子、葫蘆，不限張數；
+     壓下去後桌上就是 5 張，要更大的鐵支或同花順才能再壓。
    - 有人出完立刻結算：一張 1 分，剩 8 張加倍、剩 10 張再加倍、
      老二每張再加倍；大頭 50／中頭 30／小頭 20，同分平分，
      三人同分每人付 33、贏家得 99。 */
@@ -80,6 +85,11 @@
         key: [ranks[0], Math.max(suits[0], suits[1]), Math.min(suits[0], suits[1])],
         label: '對' + rankLabel(ranks[0]), detail: '對' + rankLabel(ranks[0]) };
     }
+    if (cs.length === 3) { // 只有最後一手能出，能不能出由 validate*/legal* 把關
+      if (ranks[0] !== ranks[1] || ranks[0] !== ranks[2]) return null;
+      return { type: 'trip', count: 3, cards: cs.sort(cmpCardDesc), key: [ranks[0]],
+        label: '三條', detail: '三條' + rankLabel(ranks[0]) };
+    }
     if (cs.length !== 5) return null;
     var counts = {};
     ranks.forEach(function (r) { counts[r] = (counts[r] || 0) + 1; });
@@ -132,8 +142,15 @@
     }
     return 0;
   }
+  function isBomb(combo) {
+    return !!combo && (combo.type === 'four' || combo.type === 'straightflush');
+  }
   function beats(combo, current) {
+    if (!combo) return false; // 選的牌不成牌型
     if (!current) return true;
+    if (isBomb(combo) && current.count <= 2) return true; // 鐵支/同花順壓單張、對子
+    // 順子只能壓順子、葫蘆只能壓葫蘆；鐵支/同花順照大小壓
+    if (current.count === 5 && !isBomb(combo) && combo.type !== current.type) return false;
     var d = compareCombo(combo, current);
     return d != null && d > 0;
   }
@@ -151,6 +168,8 @@
      first=true 表示本局第一手，必須帶梅花 3。 */
   function legalPlays(hand, current, first) {
     var sizes = current ? [current.count] : [1, 2, 5];
+    if (current && current.count <= 2) sizes.push(5); // 鐵支/同花順
+    if (!current && hand.length === 3) sizes.push(3); // 最後一手三條
     var out = [], seen = {};
     sizes.forEach(function (n) {
       combinations(hand, n).forEach(function (cards) {
@@ -182,7 +201,8 @@
   function hintOptions(hand, current, first) {
     var plays = legalPlays(hand, current, first);
     if (current) {
-      plays.sort(function (a, b) { return compareCombo(a, b); });
+      // 張數不同時（鐵支/同花順壓單張、對子）排在最後
+      plays.sort(function (a, b) { return a.count - b.count || compareCombo(a, b); });
     } else {
       plays.sort(function (a, b) {
         var d = comboCost(a, hand.length) - comboCost(b, hand.length);
@@ -233,6 +253,8 @@
       return { ok: false, reason: '接完最多 5 張，桌上已經 ' + current.count +
         ' 張，你最多只能接 ' + (5 - current.count) + ' 張' };
     var combo = classify(current.cards.concat(selected));
+    if (combo && combo.type === 'trip' && selected.length !== hand.length)
+      return { ok: false, reason: '三條只有最後一手才能出' };
     if (!combo)
       return { ok: false, reason: total === 2
         ? '這張跟桌上的牌接不成一對'
@@ -246,6 +268,7 @@
   function legalConnects(hand, current) {
     if (!current || current.count >= 5) return [];
     var needs = current.count === 1 ? [1, 4] : [5 - current.count];
+    if (hand.length === 3 - current.count) needs.push(hand.length); // 接成三條出完
     var out = [], seen = {};
     needs.forEach(function (n) {
       if (n > hand.length) return;
@@ -278,15 +301,22 @@
     if (!inHand) return { ok: false, reason: '選的牌不在手牌裡' };
     if (first && selected.indexOf(CLUB3) < 0)
       return { ok: false, reason: '第一手要帶梅花 3' };
-    if (current && selected.length !== current.count)
-      return { ok: false, reason: '要出跟' + (currentName || '上一家') +
-        '一樣張數的牌（' + current.count + ' 張）' };
     var combo = classify(selected);
+    if (current && selected.length !== current.count && !beats(combo, current))
+      return { ok: false, reason: '要出跟' + (currentName || '上一家') +
+        '一樣張數的牌（' + current.count + ' 張）' +
+        (current.count <= 2 ? '，或用鐵支、同花順壓' : '') };
+    if (combo && combo.type === 'trip' && hand.length !== 3)
+      return { ok: false, reason: '三條只有最後一手才能出' };
     if (!combo)
       return { ok: false, reason: selected.length === 5
         ? '這 5 張不是順子、葫蘆、鐵支或同花順'
         : selected.length === 2 ? '這兩張不是一對'
         : '只能出 1 張、1 對，或 5 張的組合' };
+    if (current && current.count === 5 && !isBomb(combo) && !isBomb(current) &&
+        combo.type !== current.type)
+      return { ok: false, reason: current.label + '只能用更大的' + current.label +
+        '壓，或用鐵支、同花順' };
     if (current && !beats(combo, current))
       return { ok: false, reason: '這組沒有大過' + current.detail };
     return { ok: true, combo: combo };
@@ -396,6 +426,24 @@
     return { seats: next, up: up, down: down,
       specs: specs.filter(function (x) { return seated.indexOf(x.clientId) < 0; }).concat(out) };
   }
+  /* 結算後還在等誰按「再來一局」：電腦、離開、斷線、開代打的都不用等（傳回座位號碼） */
+  function nextWaiting(seats) {
+    return [0, 1, 2, 3].filter(function (i) {
+      var s = seats[i];
+      return s && !s.ai && !s.empty && s.connected && !s.left && !s.auto && !s.ready;
+    });
+  }
+  /* 房主不在時由誰接手：先打牌的人（自己在打的優先、開代打的其次），再來觀戰的人。
+     able 是新版手機的名單（舊版不會當房主）；所有人用同一份資料算，順序一定一樣。 */
+  function heirOrder(seats, specs, hostId, able) {
+    function ok(s) {
+      return s && !s.ai && s.connected && !s.left && s.clientId !== hostId && !!(able || {})[s.clientId];
+    }
+    var on = seats.filter(ok);
+    return on.filter(function (s) { return !s.auto; })
+      .concat(on.filter(function (s) { return s.auto; }), specs.filter(ok))
+      .map(function (s) { return s.clientId; });
+  }
   function asSpectator(s, seat, want) {
     return { clientId: s.clientId, name: s.name, avatar: s.avatar, connected: !!s.connected,
       watch: seat, want: want, money: s.money || 0 };
@@ -490,6 +538,8 @@
     });
     var best = ok[0], added = best.connect.added;
     if (!normal) return best;
+    // 接得起來就先接，不急著拿鐵支/同花順壓單張、對子
+    if (!danger && isBomb(normal) && current.count <= 2) return best;
     // 接牌出的張數比較多就接；一樣多就看哪個用的牌比較小
     if (added.length > normal.cards.length) return best;
     if (added.length === normal.cards.length &&
@@ -509,13 +559,13 @@
       });
       return (soft.length ? soft : leads)[0];
     }
-    plays.sort(function (a, b) { return compareCombo(a, b); });
+    plays.sort(function (a, b) { return a.count - b.count || compareCombo(a, b); });
     var best = plays[0];
     var oppMin = opts.oppMinRemaining == null ? 13 : opts.oppMinRemaining;
     var nextRemaining = opts.nextRemaining == null ? 13 : opts.nextRemaining;
     var danger = oppMin <= 2 || nextRemaining <= 2;
     var usesTwo = best.cards.some(function (c) { return rankOf(c) === 15; });
-    var bomb = best.type === 'four' || best.type === 'straightflush';
+    var bomb = isBomb(best);
     if (!danger && hand.length > 6) {
       if (bomb) return null; // 早盤保留大牌型
       if (usesTwo && current.count === 1 && rankOf(current.cards[0]) <= 13)
@@ -563,7 +613,7 @@
     comboCallName: comboCallName, connectAllowed: connectAllowed,
     validateConnect: validateConnect, legalConnects: legalConnects,
     connectHintOptions: connectHintOptions,
-    openSeatOrder: openSeatOrder, rotateSeats: rotateSeats, asSpectator: asSpectator,
+    openSeatOrder: openSeatOrder, rotateSeats: rotateSeats, heirOrder: heirOrder, nextWaiting: nextWaiting, asSpectator: asSpectator,
     sortHand: sortHand
   };
 });

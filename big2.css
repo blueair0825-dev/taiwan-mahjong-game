@@ -364,3 +364,119 @@
   .b2-takeover{padding:1px 14px;font-size:15px}
   .b2-spec .b2-actions{margin-left:330px}
 }
+
+/* ---------- 紙牌放大、輪到誰更清楚（兩種大老二共用） ----------
+   提示列 b2-status 在牌桌外、自己頭像旁邊，不可以蓋到棄牌。 */
+.b2-me-row{display:flex;align-items:center;gap:10px;height:60px;padding-left:5px;margin-bottom:2px}
+.b2-me-row .b2-me-plate{position:static;margin:0;flex:none}
+.b2-me-row .b2-status{position:static;flex:1;min-width:0;height:100%;padding:2px 6px;overflow:hidden;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;
+  border-color:#8a7a50;font-size:16px}
+.b2-status>div{max-width:100%}
+.b2-status .big{font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b2-status .sm{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b2-status .b2-takeover{padding:3px 16px}
+.b2-me-row .b2-status.mine{background:linear-gradient(180deg,#ffe76a,#ffb91f);border:3px solid #fff;
+  color:#4a2300;animation:b2TurnGlow 1s ease-in-out infinite alternate}
+.b2-me-row .b2-status.warn{background:#8e1b1b;border-color:#ffb3b3;color:#fff;animation:none}
+@keyframes b2TurnGlow{from{box-shadow:0 0 6px #ffd83d}to{box-shadow:0 0 18px 4px #ffd83d}}
+/* 輪到的人：頭像金圈＋名牌變金色；說話中仍是綠圈 */
+#big2 .b2-seat.turn .b2-face,#big2 .b2-me-row.turn .b2-face{filter:none;
+  box-shadow:0 0 0 5px #ffd83d,0 0 18px 10px rgba(255,216,61,.85)}
+#big2 .b2-seat.turn .b2-face:not(.speaking),#big2 .b2-me-row.turn .b2-face:not(.speaking){outline:none}
+.b2-seat.turn .b2-plate{background:#ffd83d;border-color:#fff}
+.b2-seat.turn .b2-plate>*,.b2-seat.turn .b2-plate .money.neg{color:#4a2300}
+.b2-face .b2-pass{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);z-index:5;
+  font-size:14px;line-height:1.35;padding:0 8px}
+.b2-seat.passed .b2-face.speaking::after{bottom:17px}
+.b2-hand-card .corner .r{font-size:26px}
+.b2-hand-card .corner .s{font-size:21px}
+@media (orientation:portrait) and (max-width:620px){
+  .b2-hand{height:184px}
+  .b2-hand-card{width:72px;height:100px}
+  .b2-hand-card.sel{transform:translateY(-15px)}
+  .b2-center{top:auto;bottom:8px;transform:translateX(-50%);padding:0 6px;gap:4px}
+  .b2-center .cards{gap:5px}
+  .b2-center-card{width:calc((100vw - 82px)/5);height:calc((100vw - 82px)*.285)}
+  .b2-sellabel{display:none}
+  .b2-abtn{font-size:21px;white-space:nowrap;padding-left:2px;padding-right:2px}
+}
+@media (orientation:portrait) and (max-width:620px) and (max-height:700px){
+  .b2-hand{height:168px}
+  .b2-hand-card{width:66px;height:92px}
+  .b2-center{bottom:4px}
+  .b2-backs{display:none}
+}
+@media (orientation:portrait) and (max-width:360px){
+  .b2-abtn{font-size:18px}
+  #b2-btn-play{font-size:22px}
+  .b2-title{font-size:16px;letter-spacing:0}
+  .b2-hbtn{padding:5px 7px}
+  .b2-head{gap:5px}
+  #voice-bar-big2 .voice-overview{max-width:27vw;font-size:12px;padding:4px 6px}
+  .b2-amounts-chip{font-size:11px;padding:2px 6px}
+}
+@media (orientation:landscape) and (max-height:560px){
+  #big2{--b2hh:105px}
+  .b2-hand{height:var(--b2hh)}
+  .b2-hand-card{width:70px;height:92px}
+  .b2-hand-card.sel{transform:translateY(-11px)}
+  .b2-me-row{position:absolute;left:max(47px,env(safe-area-inset-left));bottom:calc(var(--b2hh) + 9px);
+    width:285px;height:50px;margin:0;z-index:6}
+  .b2-status .big{font-size:21px}
+  .b2-status .sm{font-size:13px}
+  .b2-me-row .b2-status{font-size:13px}
+  .b2-status .b2-takeover{padding:0 14px;font-size:15px}
+  .b2-spec .b2-actions{margin-left:295px}
+  .b2-seat-top{top:4px}
+  .b2-seat-top .b2-plate{display:flex;gap:8px;align-items:center}
+  .b2-center{top:auto;bottom:4px;transform:translateX(-50%);padding:0 6px;gap:4px}
+  .b2-center .who{line-height:1.1}
+}
+@media (orientation:landscape) and (max-height:400px){
+  #big2{--b2hh:92px}
+  .b2-hand-card{width:68px;height:80px}
+  .b2-me-row{width:250px;height:46px;bottom:calc(var(--b2hh) + 9px)}
+  .b2-spec .b2-actions{margin-left:260px}
+  .b2-backs,.b2-center .who small{display:none}
+}
+@media (orientation:landscape) and (max-height:355px){
+  #big2{--b2hh:84px}
+  .b2-hand-card{width:62px;height:72px}
+}
+@media (prefers-reduced-motion:reduce){.b2-me-row .b2-status.mine{animation:none;box-shadow:0 0 14px #ffd83d}}
+
+/* 電腦代打中：真人開代打、離開或斷線，頭像變暗＋橘色標籤 */
+.b2-seat.proxied .b2-face>svg{filter:grayscale(.3) brightness(.75)}
+.b2-proxy{position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);z-index:5;
+  background:linear-gradient(180deg,#ff9d2e,#d84c00);color:#fff;border:2px solid #fff3cf;border-radius:999px;
+  font-size:12px;line-height:1.3;font-weight:900;padding:0 6px;white-space:nowrap}
+.b2-seat.proxied .b2-face.speaking::after{bottom:15px}
+/* 同時「不要」：移到頭像外側，兩個標籤不重疊 */
+.b2-seat.proxied .b2-pass{left:auto;right:calc(100% - 5px);bottom:18px;transform:none}
+.b2-seat-right.proxied .b2-pass,.b2-seat-top.proxied .b2-pass{right:auto;left:calc(100% - 5px)}
+.b2-status .big{display:flex;justify-content:center;align-items:baseline}
+.b2-status .big span{overflow:hidden;text-overflow:ellipsis}
+.b2-status .big small{flex:none;font-size:.6em}
+@media (orientation:landscape) and (max-height:560px){
+  .b2-seat-top.proxied{gap:24px}
+  .b2-seat-left.proxied .b2-pass{right:auto;left:calc(100% + 26px);bottom:-6px}
+  .b2-seat-right.proxied .b2-pass{left:auto;right:calc(100% + 26px);bottom:-6px}
+  .b2-seat-top.proxied .b2-pass{left:auto;right:calc(100% + 2px)}
+}
+
+/* 結算上面那句話要看得清楚：放大、可換行（房主斷線、換房主、馬上開下一局） */
+#b2-settle .b2-panel-head{flex-wrap:wrap}
+#b2-settle-note{font-size:16px;font-weight:900;color:#a8320c;white-space:pre-line}
+.b2-ready{display:inline-block;flex:none;width:24px;height:24px;line-height:24px;text-align:center;border-radius:50%;background:#1f8a4c;color:#fff;font-size:15px;font-weight:900}
+#b2-btn-next.on{background:linear-gradient(#49b06f,#1f8a4c);border-color:#14663a;color:#fff}
+#b2-settle-note:empty{display:none}
+#b2-btn-next:disabled{opacity:.5}
+@media (orientation:portrait) and (max-width:620px){
+  .b2-settle-btns{flex-wrap:wrap}
+  .b2-settle-btns .b2-big-btn{flex:1 0 100%}
+  .b2-settle-btns .b2-cream-btn{white-space:nowrap;padding-left:4px;padding-right:4px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .b2-settle-btns button{flex:1 1 auto;padding:10px 6px;font-size:15px;white-space:nowrap}
+}
