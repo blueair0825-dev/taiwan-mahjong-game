@@ -15,16 +15,16 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261223-94">
-<link rel="stylesheet" href="big2.css?v=20261223-94">
-<link rel="stylesheet" href="stairs.css?v=20261223-94">
+<link rel="stylesheet" href="style.css?v=20261223-95">
+<link rel="stylesheet" href="big2.css?v=20261223-95">
+<link rel="stylesheet" href="stairs.css?v=20261223-95">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新（-73）：在大廳/麻將館/大老二館（不在對局中）檢查 version.txt，
    有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
    檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20261223-94';
+  var CURRENT='20261223-95';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -115,7 +115,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261223-94</p>
+    <p class="version-tag">版本 20261223-95</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -318,7 +318,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261223-94</p>
+  <p class="version-tag">版本 20261223-95</p>
   </section>
 
   <!-- LOBBY -->
@@ -395,7 +395,6 @@
       </div>
       <p class="waiting-note hidden" id="guest-wait-note">你已經進房間了，等房主開始比賽喔。</p>
       <div class="voice-bar" id="voice-bar-lobby"></div>
-      <button class="btn btn-pink" id="btn-lobby-callfamily">📣 叫家人進來</button>
       <button class="btn btn-blue" id="btn-lobby-chat">💬 跟大廳聊天<span class="badge hidden" id="lobby-chat-badge">0</span></button>
       <button class="btn btn-cream" id="btn-leave-lobby">離開房間，回大廳</button>
     </div>
@@ -531,7 +530,6 @@
         <p class="b2-lobby-note" id="b2-lobby-note"></p>
         <button class="b2-big-btn hidden" id="b2-btn-start">開始遊戲</button>
         <div class="b2-lobby-talk">
-          <button class="b2-cream-btn" id="b2-btn-callfamily">📣 叫家人進來</button>
           <button class="b2-cream-btn" id="b2-btn-hallchat">💬 跟大廳聊天<span class="badge hidden" id="b2-hallchat-badge">0</span></button>
         </div>
         <button class="b2-cream-btn" id="b2-btn-lobby-role">👀 改成觀戰</button>
@@ -679,6 +677,21 @@
     <p class="avatar-help">點一張大圖就選好了，選中的會有金色框框；下次打開會記住。</p>
     <div id="avatar-grid" aria-label="頭像選項"></div>
     <button class="btn btn-pink" id="btn-close-avatar">選好了</button>
+  </div>
+</div>
+<input type="file" id="photo-file" accept="image/*" hidden>
+<!-- 用我的照片：拖曳、縮放、裁成圓形 -->
+<div class="overlay hidden" id="photo-overlay" role="dialog" aria-modal="true" aria-label="調整照片">
+  <div class="overlay-card photo-card">
+    <h2>把臉放進圓圈裡</h2>
+    <canvas id="photo-canvas" width="480" height="480"></canvas>
+    <div class="photo-side">
+      <p>手指拖動照片，拉下面這條放大</p>
+      <label class="photo-zoom-row"><span>小</span><input type="range" id="photo-zoom" min="1" max="5" step="0.01" value="1" aria-label="放大縮小"><span>大</span></label>
+      <button class="btn btn-pink" id="btn-photo-use">✓ 用這張</button>
+      <div class="photo-row"><button class="btn btn-cream" id="btn-photo-again">換一張</button><button class="btn btn-cream" id="btn-photo-cancel">取消</button></div>
+      <small>照片不會放上網站，但會經過公開的連線傳給一起玩的家人，太私人的照片不要用。</small>
+    </div>
   </div>
 </div>
 
@@ -873,23 +886,25 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261223-94"></script>
-<script src="tiles-data.js?v=20261223-94"></script>
-<script src="voice-config.js?v=20261223-94"></script>
-<script src="sound.js?v=20261223-94"></script>
-<script src="leaderboard.js?v=20261223-94"></script>
-<script src="announcer.js?v=20261223-94"></script>
-<script src="voice-map.js?v=20261223-94"></script>
-<script src="birds.js?v=20261223-94"></script>
-<script src="app.js?v=20261223-94"></script>
-<script src="big2-engine.js?v=20261223-94"></script>
-<script src="big2.js?v=20261223-94"></script>
-<script src="stairs-engine.js?v=20261223-94"></script>
-<script src="stairs-voice.js?v=20261223-94"></script>
-<script src="stairs-board.js?v=20261223-94"></script>
-<script src="stairs-sync.js?v=20261223-94"></script>
-<script src="stairs-net.js?v=20261223-94"></script>
-<script src="stairs.js?v=20261223-94"></script>
+<script src="engine.js?v=20261223-95"></script>
+<script src="tiles-data.js?v=20261223-95"></script>
+<script src="voice-config.js?v=20261223-95"></script>
+<script src="sound.js?v=20261223-95"></script>
+<script src="leaderboard.js?v=20261223-95"></script>
+<script src="announcer.js?v=20261223-95"></script>
+<script src="voice-map.js?v=20261223-95"></script>
+<script src="birds.js?v=20261223-95"></script>
+<script src="dogs.js?v=20261223-95"></script>
+<script src="photos.js?v=20261223-95"></script>
+<script src="app.js?v=20261223-95"></script>
+<script src="big2-engine.js?v=20261223-95"></script>
+<script src="big2.js?v=20261223-95"></script>
+<script src="stairs-engine.js?v=20261223-95"></script>
+<script src="stairs-voice.js?v=20261223-95"></script>
+<script src="stairs-board.js?v=20261223-95"></script>
+<script src="stairs-sync.js?v=20261223-95"></script>
+<script src="stairs-net.js?v=20261223-95"></script>
+<script src="stairs.js?v=20261223-95"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
     <div class="leave-confirm-card">

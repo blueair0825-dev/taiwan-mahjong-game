@@ -26,14 +26,17 @@
 
   /* ---------- 人物：沿用大廳頭像的頭，身體另外畫 ---------- */
   var ANIMAL_SHIRT = { cat: '#00897b', dog: '#c62828', panda: '#43a047', rabbit: '#ec407a' };
+  var PHOTO_SHIRT = ['#e05545', '#1565c0', '#2e7d32', '#ef8a17', '#7b4bb3', '#00897b'];
   var looks = {}; // 頭像 id → {head, shirt}
   function look(id, ready) {
     var k = looks[id];
+    var photo = window.MJPhotos && MJPhotos.valid(id) ? MJPhotos.get(id) : null; // null＝不是照片、''＝圖還沒到
+    if (k && k.noPhoto && photo) k = null; // 照片到了，換上去
     if (k) { if (!k.head && ready) k.wait.push(ready); return k; }
-    k = looks[id] = { head: null, wait: ready ? [ready] : [] };
+    k = looks[id] = { head: null, wait: ready ? [ready] : [], noPhoto: photo === '' };
     var bird = window.MJBirds && window.MJBirds[id];
     var svg = BR.avatarSVG(id, 100), shirt = /<path d="M13 100[^>]*fill="(#[0-9a-fA-F]+)"/.exec(svg);
-    k.shirt = (bird && bird.shirt) || ANIMAL_SHIRT[id] || (shirt && shirt[1]) || '#e05545';
+    k.shirt = (bird && bird.shirt) || ANIMAL_SHIRT[id] || (photo !== null && PHOTO_SHIRT[id.charCodeAt(id.length - 1) % PHOTO_SHIRT.length]) || (shirt && shirt[1]) || '#e05545';
     // 拿掉圓形底色與反光，只留頭
     svg = svg.replace(/<circle cx="50" cy="50" r="48"[^>]*\/>/, '')
       .replace(/<ellipse cx="38" cy="28" rx="25" ry="16"[^>]*\/>/, '')
@@ -42,10 +45,15 @@
     var img = new Image();
     img.onload = function () {
       var c = document.createElement('canvas'); c.width = c.height = 168; // 先轉成點陣，手機每格重畫才快
-      c.getContext('2d').drawImage(img, 0, 0, 168, 168);
+      var g = c.getContext('2d');
+      if (photo) { // 自己的照片：裁成圓形、加白邊當頭
+        g.fillStyle = '#fff'; g.beginPath(); g.arc(84, 84, 82, 0, 7); g.fill();
+        g.beginPath(); g.arc(84, 84, 77, 0, 7); g.clip();
+      }
+      g.drawImage(img, 0, 0, 168, 168);
       k.head = c; k.wait.splice(0).forEach(function (fn) { fn(); });
     };
-    img.src = bird ? bird.img : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    img.src = photo ? photo : bird ? bird.img : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     return k;
   }
 

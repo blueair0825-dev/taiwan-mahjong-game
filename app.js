@@ -168,8 +168,7 @@
     moneySettings: null, roomMoney: null, // 金額設定：底/一台（預設50/20），每人初始1000元
     voice: {
       on: false, muted: false, stream: null, rawStream: null, sid: null, peers: {},
-      // 每次進大廳、進房間都從「自由聊天」開始（主人指定）；
-      // 家人坐太近回音尖叫時可以臨時切「按住說話」，不記到下一次
+      // 固定「自由聊天」：家人常誤點「切換按住說話」就以為不能講話，按鈕先藏起來（SHOW_PTT）
       mode: 'free',
       pttHeld: false,
       // 連線圖：大家回報的狀態、剛重接過的時間、收不到聲音自動重接的次數
@@ -1522,6 +1521,7 @@
      大廳、擲骰、對局名牌、資訊面板、聊天與結算都用同一個 id 顯示。
      AI 角色：媽媽 aunt、弟弟 brother、妹妹 sister。 */
   function avatarLabel(id) {
+    if (MJ.isPhotoAvatar(id)) return '我的照片';
     var found = AVATAR_OPTIONS.filter(function (a) { return a.id === id; })[0];
     return found ? found.label : '帥哥';
   }
@@ -1665,9 +1665,16 @@
       '<use href="#img-' + id + '" clip-path="url(#bird-clip)"/>' +
       '<circle cx="50" cy="50" r="48" fill="none" stroke="#b8860b" stroke-width="3"/>';
   }
+  function photoAvatarInner(id) { // 圖還沒到之前先畫人影，到了會自己蓋上去
+    if (window.MJPhotos) MJPhotos.want(id);
+    return '<circle cx="50" cy="50" r="48" fill="#dfe7ee"/>' +
+      '<circle cx="50" cy="40" r="16" fill="#90a4ae"/><path d="M20 84 Q24 58 50 58 Q76 58 80 84 Q66 96 50 96 Q34 96 20 84Z" fill="#90a4ae"/>' +
+      '<use href="#img-' + id + '" clip-path="url(#photo-clip)"/>' +
+      '<circle cx="50" cy="50" r="48" fill="none" stroke="#b8860b" stroke-width="3"/>';
+  }
   function avatarSVG(avatar, size, name) {
     var id = resolveAvatarId(avatar, name);
-    var inner = /^bird/.test(id) ? birdAvatarInner(id)
+    var inner = MJ.isPhotoAvatar(id) ? photoAvatarInner(id) : /^(bird|dog[a-o])/.test(id) ? birdAvatarInner(id)
       : ['cat', 'dog', 'panda', 'rabbit'].indexOf(id) >= 0 ? animalAvatarInner(id) : humanAvatarInner(id);
     return '<svg class="avatar" data-avatar="' + id + '" viewBox="0 0 100 100" width="' +
       (size || 48) + '" height="' + (size || 48) + '" role="img" aria-label="' + avatarLabel(id) + '頭像">' +
@@ -1677,12 +1684,16 @@
   function renderAvatarPicker() {
     var grid = $('avatar-grid');
     if (!grid) return;
-    grid.innerHTML = AVATAR_OPTIONS.map(function (opt) {
+    var myPhoto = window.MJPhotos ? MJPhotos.mine() : '';
+    var opts = (myPhoto ? [{ id: myPhoto, label: '我的照片' }] : []).concat(AVATAR_OPTIONS);
+    grid.innerHTML = '<button type="button" class="avatar-option avatar-photo-btn" id="btn-pick-photo"><b>📷</b><span>' +
+      (myPhoto ? '換一張照片' : '用我的照片') + '</span></button>' + opts.map(function (opt) {
       var selected = opt.id === state.avatarId;
       return '<button type="button" class="avatar-option' + (selected ? ' selected' : '') +
         '" data-avatar-option="' + opt.id + '" aria-pressed="' + selected + '" aria-label="選' + opt.label + '頭像">' +
         avatarSVG(opt.id, 92) + '<span>' + opt.label + '</span></button>';
     }).join('');
+    $('btn-pick-photo').addEventListener('click', function () { ensureAudio(); sfx('click'); MJPhotos.pick(); });
     Array.prototype.forEach.call(grid.querySelectorAll('[data-avatar-option]'), function (btn) {
       btn.addEventListener('click', function () { selectAvatar(btn.getAttribute('data-avatar-option')); });
     });
@@ -3601,7 +3612,7 @@
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
     '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 是媽媽、弟弟、妹妹（名字唸起來差別大，播報好分辨）。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
-    '進大廳、進遊戲房間語音都預設打開「自由聊天」，對局中自動延續邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以切換「按住說話」模式：平常麥克風關著，按住大按鈕才說話、放開就關；' +
+    '進大廳、進遊戲房間語音都預設打開「自由聊天」，對局中自動延續邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以戴耳機，或其中一個人先按「靜音」；' +
     '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。選單播報順序：「換誰打牌播報」開關、「喊話打牌播報」開關、「如何喊話」選「名稱加動作」（先唸名字、停一下再唸動作，如「老媽…打三條」）或「只喊牌名」（快速喊「三條」），下面「喊話速度」可選很慢／慢／中／快／很快五格（中是預設，點了會試聽「換弟弟打牌」「弟弟…打三條」），再下面「每家打完停頓」可選不停／1秒／2秒／3秒（預設1秒）。停頓依房主設定全桌（單人依自己）：每家打完先停房主設定的秒數才下一個動作，不用等播報講完；房主選不停就照原來速度一直往下打，客人與觀戰者只能看房主設定的秒數、不能改（自己單人或自己開房時才能改）。兩個開關與速度各自記住、每個人自己決定；停頓由房主決定並記在房主手機。' +
     '自己聽牌時，手牌上方會大字顯示「聽牌！聽哪幾張、各剩幾張」，名牌旁也有提示，只有自己看得到，不會洩漏給連線其他人（觀戰者看你的畫面時看得到）。' +
     '手牌排列在選單第一個：萬子、餅子、條子、字牌四張卡片可以拖拉換順序（左右箭頭也可以），預設萬子→餅子→條子→字牌，會記住你的選擇，只改自己手牌顯示。' +
@@ -3897,7 +3908,7 @@
   }
   function dicePayloadFor(identity) {
     return {
-      type: 'dice', dice: state.game.diceResult, money: state.game.money,
+      type: 'dice', backup: state.mode === 'host' ? roomBackup() : undefined, dice: state.game.diceResult, money: state.game.money,
       matchId: state.matchId, yourSeat: gameSeatOfIdentity(identity),
       annGate: annGateInfoForSeat(gameSeatOfIdentity(identity)),
       seating: state.game.players.map(function (p, seat) {
@@ -4595,6 +4606,7 @@
   function topicHallRooms() { return HALL_BASE + '/rooms'; }
   function topicHallChat() { return HALL_BASE + '/chat'; }
   function topicHallVoice() { return HALL_BASE + '/voice'; }
+  function topicPhoto() { return HALL_BASE + '/photo'; } // 自己的照片：誰缺圖就問，有的人傳給他
   function syncNameInputs(name) {
     ['nickname', 'entry-nickname'].forEach(function (id) {
       var el = $(id); if (el && el.value !== name) el.value = name;
@@ -4725,15 +4737,6 @@
     if (state.hallChatSeen[id]) return true;
     state.hallChatSeen[id] = 1;
     return false;
-  }
-  var lastCallAt = 0;
-  function callFamily(roomName, game) { // 📣 叫家人進來
-    if (!hallChatOn()) { toast('進大廳開的房間才能叫大廳的家人喔'); return; }
-    if (Date.now() - lastCallAt < 8000) { toast('剛剛叫過了，等一下再叫'); return; }
-    if (!state.mqtt || !state.mqtt.connected) { toast('還在連線，請等一下再按'); return; }
-    lastCallAt = Date.now(); state.lastChatAt = 0;
-    sendChat('我在「' + roomName + '」（' + game + '），快進來！');
-    toast('已經告訴大廳的家人了');
   }
   function publishHallChat(extra) {
     var msg = { type: 'hall-chat', id: state.clientId + '-' + Date.now().toString(36) +
@@ -5146,6 +5149,7 @@
      不斷線。訂閱依目前狀態自動增減（ensureSubscriptions），重連自動補訂。 */
   function desiredSubscriptions() {
     var want = {};
+    want[topicPhoto()] = 1;
     if (state.hallJoined) {
       want[topicHallPresence()] = 0;
       want[topicHallRooms()] = 0;
@@ -5225,6 +5229,7 @@
       if (topic.indexOf('catmj-roomcode/') === 0) { hostOnRoomCodeMessage(topic, payload); return; }
       var msg;
       try { msg = JSON.parse(payload.toString()); } catch (e) { return; }
+      if (topic === topicPhoto()) { if (window.MJPhotos) MJPhotos.onMessage(msg); return; }
       if (topic === topicHallPresence() || topic === topicHallRooms() || topic === topicHallChat()) {
         hallOnMessage(topic, msg); return;
       }
@@ -5395,6 +5400,7 @@
         return s ? { name: s.name, avatar: s.avatar, connected: s.connected, isHost: i === 0, clientId: s.clientId }
                  : { name: AI_NAMES[i - 1] || 'AI', avatar: AI_AVATARS[i - 1], ai: true };
       }),
+      backup: inWaitingLobby() ? roomBackup() : undefined,
       spectators: spectatorPayloadList()
     };
   }
@@ -5775,6 +5781,11 @@
     else if (state.mode === 'guest') guestAwayTick();
     renderAwayBanner();
   }
+  function inWaitingLobby() { return state.mode === 'host' && !state.game && !state.inMatch; }
+  // 等待房間、擲骰子、打牌中、結算：房主離開都能交給別人
+  function canHandOver() {
+    return state.mode === 'host' && (inWaitingLobby() || matchRunning() || !!(state.game && state.dicePending));
+  }
   function matchRunning() {
     return !!(state.game && state.inMatch && !state.dicePending && state.game.phase !== 'idle');
   }
@@ -5882,7 +5893,7 @@
   /* ----- 換房主 ----- */
   function roomBackup() {
     return JSON.parse(JSON.stringify({ hostId: state.clientId, lobbySeats: state.lobbySeats,
-      spectators: state.spectators, game: state.game,
+      spectators: state.spectators, game: state.game || null, dice: !!state.dicePending,
       identityOfGameSeat: state.identityOfGameSeat, gameSeatOfIdentity: state.gameSeatOfIdentity,
       matchId: state.matchId, lbSeatPlayers: state.lbSeatPlayers || null,
       lbHandSeq: state.lbHandSeq || 0, lbHandScored: state.lbHandScored || {},
@@ -5892,7 +5903,7 @@
       nextReady: state.nextReady || {} }));
   }
   function handOffHost() { // 房主自己離開：直接交給下一位，交得出去回傳 true
-    if (state.mode !== 'host' || !matchRunning()) return false;
+    if (!canHandOver()) return false;
     var snap = roomBackup(), heir = MJ.hostHeirs(snap.lobbySeats, snap.hostId)[0];
     if (!heir) return false;
     return mqttPublish(topicGuest(heir), { type: 'handoff', epoch: state.hostEpoch + 1, snap: snap });
@@ -5902,7 +5913,7 @@
     state.awayTickAt = now;
     var up = state.mqtt && state.mqtt.connected;
     // 自己在背景、剛醒來或自己斷線：不能怪房主，重新計時
-    if (slept || !up || document.hidden || !state.inMatch) {
+    if (slept || !up || document.hidden || (!state.inMatch && !state.hostBackup)) {
       if (slept || !up || document.hidden) state.lastHostSeen = now;
       state.hostBgAt = 0; state.hostGoneAt = 0; return;
     }
@@ -5944,6 +5955,7 @@
     if (swapped.voiceQuality) state.roomVoiceQuality = swapped.voiceQuality;
     state.roomCode = swapped.roomCode; state.roomCodeReady = swapped.roomCodeReady;
     state.roomName = swapped.roomName; state.viewSeq = lastSeq + 1;
+    if (!swapped.game) { becomeLobbyHost(old, swapped.oldHostIdentity, left); return; }
     var g = new MJ.Game({ players: swapped.game.players, roundsTotal: swapped.game.roundsTotal,
       aiLevel: swapped.game.aiLevel, money: swapped.game.money });
     Object.assign(g, swapped.game); // 亂數函數不在備份裡，保留新建的
@@ -5967,22 +5979,40 @@
     }
     createAnnGate();
     startHostWatchdog(); startAwayWatch();
-    afterStateChange(); // 先更新自己的畫面，再接上房主的頻道
+    if (swapped.dice) { state.dicePending = true; startFirstHand(); } // 擲骰子時換人：骰子結果照舊，直接發牌
+    else afterStateChange(); // 先更新自己的畫面，再接上房主的頻道
     ensureSubscriptions(); connectHostMain(); broadcastLobby(); claimHost();
     pumpAI(); publishHallPresence(); publishHallRoomAd();
     toast((old ? old.name : '房主') + (left ? ' 離開了' : ' 斷線了') + '，現在換你當房主，牌局繼續');
   }
+  function becomeLobbyHost(old, oldIdentity, left) { // 還在等待房間就換房主
+    state.game = null; state.view = null; state.dicePending = false; state.inMatch = false;
+    state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3]; state.mySeat = 0;
+    state.lobbySeats[0].connected = true; state.lobbySeats[0].left = false;
+    if (left) state.lobbySeats[oldIdentity] = null; // 位子空出來
+    else if (old) old.connected = false;
+    clearReady();
+    $('host-tools').classList.remove('hidden'); $('guest-wait-note').classList.add('hidden');
+    $('lobby-title').textContent = state.roomName;
+    if ($('room-name-input')) $('room-name-input').value = state.roomName;
+    $('invite-link').value = inviteLink();
+    if (state.roomCodeReady) { $('room-code').textContent = state.roomCode; $('room-code-status').textContent = '輸入這 4 碼就能進來，也可以傳邀請連結'; }
+    renderLobby(); startHostWatchdog(); startAwayWatch();
+    ensureSubscriptions(); connectHostMain(); broadcastLobby(); claimHost();
+    publishHallPresence(); publishHallRoomAd();
+    toast((old ? old.name : '房主') + (left ? ' 離開了' : ' 斷線了') + '，現在換你當房主，人到齊就能開始');
+  }
   /* ----- 浮在畫面上的大字倒數（不擋按鈕） ----- */
   function awayBannerInfo() {
     var now = Date.now();
-    if (state.mode === 'guest' && state.inMatch && state.hostGoneAt) {
+    if (state.mode === 'guest' && (state.inMatch || state.hostBackup) && state.hostGoneAt) {
       var host = state.lobbySeats[0], left = Math.ceil((HOST_SWITCH_MS - (now - state.hostGoneAt)) / 1000);
       var snap = state.hostBackup;
       var heirs = snap ? MJ.hostHeirs(snap.lobbySeats, snap.hostId) : [];
       var title = '房主' + (host ? ' ' + host.name : '') + ' 離開了';
       if (!heirs.length) return { host: true, title: title, num: '', sub: '沒有人可以接手，現在離開不扣分' };
       return { host: true, title: title, num: left > 0 ? left : '',
-        sub: left > 0 ? '秒後自動換房主，牌局會繼續' : '正在換人當房主，請等一下…' };
+        sub: left > 0 ? '秒後自動換房主' + (state.inMatch ? '，牌局會繼續' : '') : '正在換人當房主，請等一下…' };
     }
     var x = state.awayList && state.awayList.filter(function (a) {
       return a.until > now && (state.spectator || a.seat !== state.mySeat);
@@ -5992,7 +6022,7 @@
   }
   function renderAwayBanner() {
     var el = $('away-banner'); if (!el) return;
-    var info = state.screen === 'game' ? awayBannerInfo() : null;
+    var info = state.screen === 'game' || state.screen === 'lobby' ? awayBannerInfo() : null;
     el.classList.toggle('hidden', !info);
     if (!info) return;
     el.classList.toggle('is-host', info.host);
@@ -6005,11 +6035,12 @@
      其他人離開時牌局還在打，放在牌桌正中央、四家棄牌圍起來的空位。 */
   function placeAwayBanner(el, host) {
     var box = function (id) { var e = $(id); return e ? e.getBoundingClientRect() : null; };
-    var table = box('table'), st = el.style;
-    if (!table || !table.width) return;
+    var table = box('table'), st = el.style, lobby = state.screen === 'lobby';
+    if (!lobby && (!table || !table.width)) return;
     el.classList.remove('is-strip', 'is-line');
     if (host) {
-      var top = table.bottom + 4, bottom = window.innerHeight - 4;
+      var bottom = window.innerHeight - 4;
+      var top = lobby ? bottom - Math.min(250, bottom * 0.45) : table.bottom + 4;
       st.left = '50%'; st.width = ''; st.top = top + 'px'; st.height = Math.max(90, bottom - top) + 'px';
       st.setProperty('--away-num', Math.round(Math.min(150, Math.max(54, (bottom - top) * 0.5))) + 'px');
       return;
@@ -6221,7 +6252,7 @@
         annBusy: announcerBusy(), annRemainingMs: Math.round(announcerRemainingMs()),
         annDiscardPauseMs: state.discardPauseMs, annBehind: announcerBehind(),
         annSpeed: state.announceSpeed }, 0);
-      if (!state.inMatch && Date.now() - state.lastHostSeen > 20000)
+      if (!state.inMatch && !state.hostBackup && Date.now() - state.lastHostSeen > 20000)
         toast('房主好像離線了，房間可能結束了');
     }, 3000);
   }
@@ -6248,7 +6279,7 @@
     if (msg.type === 'away') { setAwayList(msg.list); renderAwayBanner(); return; }
     if (msg.type === 'handoff') { becomeHost(msg.snap, msg.epoch, true); return; }
     if (msg.type === 'idle-auto') { toast('你還沒按，電腦先幫你打；按選單的「取消代打」就能接手'); return; }
-    if (msg.backup) { state.hostBackup = msg.backup; delete msg.backup; }
+    if (msg.backup || msg.type === 'dice') { state.hostBackup = msg.backup || null; delete msg.backup; }
     if (msg.type === 'pong') {
       if (msg.annGate) setClientAnnGate(msg.annGate);
       // 房主序號比我新 = 我漏掉 view（QoS0 遺失）：主動要求補送，不用等下一動作
@@ -6323,7 +6354,6 @@
         updateSwitchRoleUI();
       }
     } else if (msg.type === 'dice') {
-      state.hostBackup = null; // 上一場的備份不能再用
       if (msg.money) applyRoomMoney(msg.money);
       if (msg.matchId && msg.matchId !== state.matchId) {
         state.matchId = msg.matchId; state.matchHuCounts = [0, 0, 0, 0];
@@ -6982,15 +7012,16 @@
               (st === '已連通' && p.connLabel ? '（' + p.connLabel + '）' : '') + '</span>';
           }).join('') + '</span>';
         }
-        var buttonsHtml = '';
+        var buttonsHtml = '', modeBtn = !SHOW_PTT && v.mode !== 'ptt' ? ''
+          : '<button class="voice-btn voice-mode" data-voice-act="mode">' +
+            (v.mode === 'ptt' ? '切換自由聊天' : '切換按住說話') + '</button>';
         if (v.on && v.audioBlocked)
           buttonsHtml += '<button class="voice-btn voice-unblock" data-voice-act="unblock">點這裡開啟聲音</button>';
         if (!v.on) {
           {
             buttonsHtml += '<button class="voice-btn" data-voice-act="enable">' +
               (inHall ? '🎙 開啟語音聊天' : '開啟語音') + '</button>';
-            buttonsHtml += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
-              (v.mode === 'ptt' ? '切換自由聊天' : '切換按住說話') + '</button>';
+            buttonsHtml += modeBtn;
           }
         } else {
           if (v.mode === 'ptt')
@@ -7000,8 +7031,7 @@
           else
             buttonsHtml += '<button class="voice-btn voice-mute' + (v.muted ? ' voice-muted-on' : '') +
               '" data-voice-act="mute">' + (v.muted ? '取消靜音' : '靜音') + '</button>';
-          buttonsHtml += '<button class="voice-btn voice-mode" data-voice-act="mode">' +
-            (v.mode === 'ptt' ? '切換自由聊天' : '切換按住說話') + '</button>';
+          buttonsHtml += modeBtn;
           buttonsHtml += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
         }
         html += buttonsHtml;
@@ -7098,7 +7128,7 @@
         v.remoteVolume = fb.volume; v.micGain = fb.micGain;
         v.feedbackGuardUntil = Date.now() + 2500;
         applyMicState(); applyRemoteVolume();
-        v.note = '回音太大，已自動降低音量。家人坐太近建議切換「按住說話」或戴耳機';
+        v.note = '回音太大，已自動降低音量。家人坐太近建議戴耳機，或其中一個人先靜音';
         v.uiSig = ''; updateVoiceUI();
         guardActive = true;
       }
@@ -7156,9 +7186,10 @@
     v.micGainNode = null;
     return rawStream;
   }
+  var SHOW_PTT = false; // 要恢復「切換按住說話」按鈕，改成 true
   function setVoiceMode(mode) {
     var v = state.voice;
-    v.mode = MJ.normalizeVoiceMode(mode);
+    v.mode = SHOW_PTT ? MJ.normalizeVoiceMode(mode) : 'free';
     v.pttHeld = false;
     applyMicState();
     v.uiSig = ''; updateVoiceUI();
@@ -8029,6 +8060,12 @@
     $('vq-quality').addEventListener('click', function () { setVoiceQuality('quality'); });
     $('vq-balance').addEventListener('click', function () { setVoiceQuality('balance'); });
     $('vq-speed').addEventListener('click', function () { setVoiceQuality('speed'); });
+    if (window.MJPhotos) {
+      MJPhotos.init({ toast: toast, connected: function () { return !!(state.mqtt && state.mqtt.connected); },
+        publish: function (msg) { mqttPublish(topicPhoto(), msg); }, arrived: function () {},
+        chosen: function (id) { selectAvatar(id); renderAvatarPicker(); $('avatar-grid').scrollIntoView({ block: 'start' }); toast('換成你的照片了'); } });
+      MJPhotos.bind();
+    }
     $('btn-avatar-select').addEventListener('click', openAvatarPicker);
     $('btn-entry-avatar').addEventListener('click', openAvatarPicker);
     $('btn-enter-hall').addEventListener('click', function () {
@@ -8362,10 +8399,6 @@
       if (e.key === 'Enter') { sendChat($('chat-panel-input').value); $('chat-panel-input').value = ''; }
     });
     $('btn-lobby-chat').addEventListener('click', openChat);
-    $('btn-lobby-callfamily').addEventListener('click', function () {
-      ensureAudio();
-      callFamily(state.roomName || '麻將房間', '麻將' + (state.roomCode ? '，房號 ' + state.roomCode : ''));
-    });
     $('btn-hall-chat').addEventListener('click', openChat);
     $('btn-hall-chat-mahjong').addEventListener('click', openChat);
     $('btn-hall-chat-big2').addEventListener('click', openChat);
@@ -8533,7 +8566,7 @@
     window.addEventListener('beforeunload', function () {
       if (state.voice.on) publishVoice({ kind: 'bye' });
       if (state.mode === 'host') { if (!handOffHost()) publishHallRoomClosed(); stopRoomCodeChannel(); }
-      if (window.Big2 && Big2.isHost()) { Big2.onBeforeUnload(); publishHallRoomClosed(); }
+      if (window.Big2 && Big2.isHost() && !Big2.onBeforeUnload()) publishHallRoomClosed();
     });
     updateVoiceUI();
     // invite link in URL -> guest join screen prefilled
@@ -9390,7 +9423,7 @@
     mqttConnect: mqttConnect, mqttPublish: mqttPublish,
     switchVoiceScope: switchVoiceScope, ensureSubscriptions: ensureSubscriptions,
     renderHall: renderHall, setHallView: setHallView,
-    publishHallPresence: publishHallPresence, callFamily: callFamily,
+    publishHallPresence: publishHallPresence,
     openHallChat: function () { window.__openChat(); },
     closeHallChat: function () { // 開打：收起來、清掉大廳的未讀
       window.__closeChat(); state.unread = 0;
@@ -9417,7 +9450,7 @@
     playSound: SND.playSound, toggleMusic: toggleMusic, toggleSfx: toggleSfx,
     closeTestMenu: closeTestMenu, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
     backToHall: function () { showScreen('hall'); setHallView('games'); publishHallPresence(); maybeAutoEnableHallVoice(); },
-    AVATAR_IDS: MJ.AVATAR_IDS, randomToken: randomToken, mqttPublish: mqttPublish,
+    AVATAR_IDS: MJ.AVATAR_IDS, normalizeAvatarId: MJ.normalizeAvatarId, randomToken: randomToken, mqttPublish: mqttPublish,
     topicToHost: topicToHost, topicGuest: topicGuest, topicHallRooms: topicHallRooms,
     iceServers: voiceIceServers, loadTurnServers: loadTurnServers,
     // 進出下樓梯房間：房間訊息與語音都跟著 token 走

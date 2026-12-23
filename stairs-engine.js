@@ -252,7 +252,7 @@
   var WHYS = ['top', 'spike', 'fall', 'left'];
   function num(v, a, b) { v = Math.round(Number(v)); return isFinite(v) ? clamp(v, a, b) : a; }
   function cleanName(n) { return String(n == null ? '' : n).trim().slice(0, 10); }
-  function cleanId(a) { return /^[a-z]{2,12}$/.test(a) ? a : 'handsome'; }
+  function cleanId(a) { return /^([a-z]{2,12}|ph-[0-9a-z]{6,14})$/.test(a) ? a : 'handsome'; }
   /* 雲端資料不一定可信：數字夾範圍、種類不對就丟掉 */
   function normSnap(s) {
     if (!s || typeof s !== 'object' || !Array.isArray(s.plats)) return null;

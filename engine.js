@@ -33,11 +33,29 @@
     { id: 'birdl', label: '藍頭鳥', voice: 'dog' },
     { id: 'birdm', label: '鴨子', voice: 'panda' },
     { id: 'birdn', label: '晚安鳥', voice: 'rabbit' },
-    { id: 'birdo', label: '八色鳥', voice: 'cat' }
+    { id: 'birdo', label: '八色鳥', voice: 'cat' },
+    // 主人家的狗狗：圖在 dogs.js
+    { id: 'doga', label: '舞獅狗', voice: 'dog' },
+    { id: 'dogb', label: '福氣狗', voice: 'dog' },
+    { id: 'dogc', label: '紅帽狗', voice: 'dog' },
+    { id: 'dogd', label: '趴趴狗', voice: 'dog' },
+    { id: 'doge', label: '大笑狗', voice: 'dog' },
+    { id: 'dogf', label: '乖乖狗', voice: 'dog' },
+    { id: 'dogg', label: '藍帽狗', voice: 'dog' },
+    { id: 'dogh', label: '橘子狗', voice: 'dog' },
+    { id: 'dogi', label: '圍巾狗', voice: 'dog' },
+    { id: 'dogj', label: '睡覺狗', voice: 'dog' },
+    { id: 'dogk', label: '草地狗', voice: 'dog' },
+    { id: 'dogl', label: '麋鹿狗', voice: 'dog' },
+    { id: 'dogm', label: '娃娃狗', voice: 'dog' },
+    { id: 'dogn', label: '夕陽狗', voice: 'dog' },
+    { id: 'dogo', label: '微笑狗', voice: 'dog' }
   ];
   var AVATAR_IDS = AVATARS.map(function (a) { return a.id; });
+  // 自己的照片：代號 ph-xxxx，圖由 photos.js 管理
+  function isPhotoAvatar(id) { return typeof id === 'string' && /^ph-[0-9a-z]{6,14}$/.test(id); }
   function normalizeAvatarId(id, fallback) {
-    if (AVATAR_IDS.indexOf(id) >= 0) return id;
+    if (AVATAR_IDS.indexOf(id) >= 0 || isPhotoAvatar(id)) return id;
     if (AVATAR_IDS.indexOf(fallback) >= 0) return fallback;
     return 'handsome';
   }
@@ -2122,7 +2140,7 @@
   function swapHostIdentity(snap, clientId) {
     var s = JSON.parse(JSON.stringify(snap)), k = -1;
     (s.lobbySeats || []).forEach(function (x, i) { if (x && x.clientId === clientId) k = i; });
-    if (k <= 0 || !s.game) return null;
+    if (k <= 0) return null; // 還在等待房間時沒有 game，一樣可以換
     var sw = function (i) { return i === 0 ? k : i === k ? 0 : i; };
     var t = s.lobbySeats[0]; s.lobbySeats[0] = s.lobbySeats[k]; s.lobbySeats[k] = t;
     s.identityOfGameSeat = s.identityOfGameSeat.map(sw);
@@ -2700,6 +2718,6 @@
     normalizeRoomName: normalizeRoomName, normalizeHallRoom: normalizeHallRoom,
     hallRoomJoinAction: hallRoomJoinAction, sortHallRooms: sortHallRooms,
     AVATARS: AVATARS, AVATAR_IDS: AVATAR_IDS,
-    normalizeAvatarId: normalizeAvatarId, defaultAvatarForName: defaultAvatarForName
+    normalizeAvatarId: normalizeAvatarId, isPhotoAvatar: isPhotoAvatar, defaultAvatarForName: defaultAvatarForName
   };
 });

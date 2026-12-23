@@ -14,7 +14,7 @@
   /* 小鳥沒有自己的叫聲，借用 engine.js 裡 voice 指定的人物，後台也跟著那個人物 */
   function voiceOf(id) {
     var a = AVATARS.filter(function (x) { return x.id === id; })[0];
-    return (a && a.voice) || id;
+    return (a && a.voice) || (a ? id : 'handsome'); // 自己的照片沒有叫聲，借帥哥的
   }
   function config() {
     var c = LB.lbRaw()[CONFIG_ID] || {}, cry = {};

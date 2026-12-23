@@ -21,7 +21,7 @@
   function myInfo() { return { id: myId(), name: String(BR.state.nickname || '家人').slice(0, 10), avatar: BR.state.avatarId }; }
   function cleanInfo(m) {
     return { id: String(m.id || '').slice(0, 60), name: String(m.name || '').trim().slice(0, 10) || '家人',
-      avatar: BR.AVATAR_IDS.indexOf(m.avatar) >= 0 ? m.avatar : 'handsome' };
+      avatar: BR.normalizeAvatarId(m.avatar, 'handsome') };
   }
   function seatOf(id) { return N.seats.filter(function (s) { return s.id === id; })[0]; }
   function playerOf(id) { for (var i = 0; i < N.who.length; i++) if (N.who[i].id === id) return i; return -1; }

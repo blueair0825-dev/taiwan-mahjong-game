@@ -875,10 +875,11 @@ test('麻將換房主：順序只算上場、連線中、新版手機；對調�
   eq(snap.lobbySeats[0].clientId, 'H', '原備份不能被改');
   eq(MJ.swapHostIdentity(snap, 'Z'), null);
 });
-test('大老二整桌資料（含每家手牌）只在結算時給客人，打牌中不能給', function () {
+test('大老二整桌備份只由房主送、只給換房主用，畫面不會拿來顯示', function () {
   var src = require('fs').readFileSync(path.join(__dirname, '..', 'big2.js'), 'utf8');
-  eq(/snap: B2\.mode === 'host' && B2\.phase === 'settled' \? roomSnap\(\) : null/.test(src), true);
-  eq(src.split('roomSnap()').length - 1, 3, '只有定義、結算畫面、離開交接三處');
+  eq(/snap: B2\.mode === 'host' \? roomSnap\(\) : null/.test(src), true);
+  eq(src.split('roomSnap()').length - 1, 3, '只有定義、送給客人、離開交接三處');
+  eq(/snap\.game\.hands|snap\.game\.history/.test(src), false, '畫面不能讀備份裡的牌');
 });
 
 /* ============================================================
@@ -1476,7 +1477,7 @@ section('小朋友下樓梯：叫聲與排行榜');
 var voices = MJ.AVATARS.filter(function (a) { return !a.voice; }).map(function (a) { return a.id; });
 test('小鳥頭像：15 隻都有圖、借得到叫聲、代號能通過下樓梯的檢查', function () {
   var imgs = require(path.join(__dirname, '..', 'birds.js')).MJBirds;
-  var birds = MJ.AVATARS.filter(function (a) { return a.voice; });
+  var birds = MJ.AVATARS.filter(function (a) { return /^bird/.test(a.id); });
   eq(birds.length, 15); eq(Object.keys(imgs), birds.map(function (a) { return a.id; }));
   birds.forEach(function (a) {
     assert(/^data:image\/webp;base64,/.test(imgs[a.id].img), a.id + ' 沒有圖');
@@ -1484,6 +1485,24 @@ test('小鳥頭像：15 隻都有圖、借得到叫聲、代號能通過下樓�
     eq(MJ.normalizeAvatarId(a.id), a.id);
     eq(ST.normRecord({ game: 'stairs', type: 'solo', speed: 'normal', name: '主人', avatar: a.id, floor: 5, ts: 1 }).avatar, a.id);
   });
+});
+test('狗狗頭像：15 張都有圖、借得到叫聲、代號能通過檢查', function () {
+  var imgs = require(path.join(__dirname, '..', 'dogs.js')).MJDogs;
+  var dogs = MJ.AVATARS.filter(function (a) { return /^dog[a-o]$/.test(a.id); });
+  eq(dogs.length, 15); eq(Object.keys(imgs), dogs.map(function (a) { return a.id; }));
+  dogs.forEach(function (a) {
+    assert(/^data:image\/webp;base64,/.test(imgs[a.id].img), a.id + ' 沒有圖');
+    eq(MJ.normalizeAvatarId(a.id), a.id); eq(a.voice, 'dog');
+    eq(ST.normRecord({ game: 'stairs', type: 'solo', speed: 'normal', name: '主人', avatar: a.id, floor: 5, ts: 1 }).avatar, a.id);
+  });
+});
+test('自己的照片：代號跟內容綁在一起，亂寫的代號和圖都不收', function () {
+  var PH = require(path.join(__dirname, '..', 'photos.js')), img = 'data:image/jpeg;base64,/9j/4AAQ', id = PH.idOf(img);
+  assert(PH.valid(id) && MJ.isPhotoAvatar(id), id); eq(MJ.normalizeAvatarId(id), id);
+  assert(PH.idOf(img + 'A') !== id, '內容不同代號就不同');
+  eq(ST.normRecord({ game: 'stairs', type: 'solo', speed: 'normal', name: '主人', avatar: id, floor: 5, ts: 1 }).avatar, id);
+  ['ph-"><script>', 'ph-', 'PH-abcdefgh', 5, null].forEach(function (x) { eq(MJ.normalizeAvatarId(x, 'cat'), 'cat'); });
+  eq([PH.okImage(img), PH.okImage('data:image/svg+xml;base64,AAAA'), PH.okImage(img + '"'), PH.okImage('data:image/jpeg;base64,' + new Array(40002).join('A'))], [true, false, false, false]);
 });
 test('叫聲：12 個人物都有 2×3 種真人叫聲，解得開、不破音、長度合理', function () {
   var cries = require(path.join(__dirname, '..', 'stairs-cries.js'));
@@ -1637,7 +1656,7 @@ test('離線快取有包含下樓梯的檔案，版號全部一致', function ()
   var fs = require('fs'), root = path.join(__dirname, '..');
   var rd = function (f) { return fs.readFileSync(path.join(root, f), 'utf8'); };
   var v = rd('version.txt').trim(), sw = rd('sw.js'), html = rd('index.html');
-  ['birds.js', 'stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs-sync.js', 'stairs-net.js', 'stairs.js'].forEach(function (f) {
+  ['birds.js', 'dogs.js', 'photos.js', 'stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs-sync.js', 'stairs-net.js', 'stairs.js'].forEach(function (f) {
     assert(sw.indexOf("'./" + f + "?v='") >= 0, 'sw.js 少了 ' + f);
     assert(sw.indexOf("'./stairs-cries.js?v='") >= 0, 'sw.js 少了叫聲資料');
     assert(html.indexOf(f + '?v=' + v) >= 0, 'index.html 少了 ' + f);
