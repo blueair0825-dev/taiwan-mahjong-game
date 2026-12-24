@@ -499,12 +499,10 @@
     B2.seats.forEach(function (s) { if (s) s.ready = false; });
     rotateNow(); // 排隊的上場、要休息的下來，剩下的空位電腦補
     fillAI();
-    var first = B2.round === 0;
-    if (first) { // 每場開始抓一次位，之後「再來一局」座位不變（跟麻將一樣）
-      var drawn = B.drawSeats(B2.seats, B2.specs, BR.MJ.shuffleOrder(Math.random, 4));
-      B2.seats = drawn.seats; B2.specs = drawn.specs;
-      syncHostRole();
-    }
+    // 每一局開始都重新抓位（輸贏跟著人走）
+    var drawn = B.drawSeats(B2.seats, B2.specs, BR.MJ.shuffleOrder(Math.random, 4));
+    B2.seats = drawn.seats; B2.specs = drawn.specs;
+    syncHostRole();
     B2.amounts = B.sanitizeAmounts(B2.pendingAmounts);
     B2.round++;
     // 雲端排行榜快照：座位身分以開局為準；id 固定重送不重複計分
@@ -520,20 +518,17 @@
     B2.selected = {}; B2.hintIdx = -1; B2.lastTurnSeat = -1;
     B2.warnedOne = {};
     stopDraw();
-    if (first) {
-      B2.drawing = true;
-      B2.drawTimer = setTimeout(endDraw, DRAW_MS);
-    }
+    B2.drawing = true;
+    B2.drawTimer = setTimeout(endDraw, DRAW_MS);
     refreshView(); render(); broadcast();
-    soloSaveWrite();
-    if (!first) beginPlay();
+    soloSaveWrite(); // 抓完位由 endDraw 開打
   }
   function beginPlay() {
     toast('第 ' + B2.round + ' 局開始，' + B2.seats[B2.game.turn].name + ' 有梅花3，先出！');
     BR.sfx('b2-deal');
     scheduleAI();
   }
-  /* ---------- 開場抓位：大家看完座位才開始打 ---------- */
+  /* ---------- 每局抓位：大家看完座位才開始打 ---------- */
   var DRAW_MS = 4000, DRAW_ROLL_MS = 1200;
   function stopDraw() { clearTimeout(B2.drawTimer); B2.drawTimer = null; B2.drawing = false; }
   function endDraw() { // 時間到，或房主／單人點一下畫面
