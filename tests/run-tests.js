@@ -453,6 +453,28 @@ test('槓：聽牌後不能槓別人打的牌，自己摸到的可以暗槓、�
   eq(h.selfOptions(0).addkong, [0], '碰過的摸到第四張可以加槓');
 });
 
+test('自動摸牌：吃碰後能胡的牌一樣多或更多張就停下來問', function () {
+  var src = require('fs').readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  var from = src.indexOf('  function tingSeenCounts'), to = src.indexOf('  function tingWaitsHTML');
+  assert(from > 0 && to > from, '找得到程式');
+  function ask(hand, tile, options, discards) {
+    var ctx = { MJ: MJ, state: { mySeat: 0, peek: {}, autoDraw: true } };
+    require('vm').runInNewContext(src.slice(from, to) + '\nthis.run = claimKeepsTing;', ctx);
+    var blank = function (d) { return { melds: [], discards: d }; };
+    var v = { phase: 'claim', claimTile: tile, claimOptions: options, myHand: hand,
+      players: [blank([]), blank([tile].concat(discards || [])), blank([]), blank([])] };
+    v.players[0].melds = [0, 1, 2].map(function (t) { return { type: 'pong', tiles: [t, t, t] }; });
+    return ctx.run(v);
+  }
+  var HAND = [21, 22, 23, 23, 25, 32, 32]; // 發發 45668 條，聽 7 條
+  eq(ask(HAND, 32, { pong: true }), true, '碰發打 8 條改聽 3、6 條');
+  eq(ask(HAND, 32, { pong: true }, [20, 20, 20, 23, 23]), false, '3、6 條快打光了，變少就不問');
+  eq(ask(HAND, 32, { pong: true }, [20, 20]), true, '7 條剩 4 張、3、6 條也剩 4 張，一樣多要問');
+  eq(ask(HAND, 32, { pong: true }, [20, 20, 20]), false, '只剩 3 張，少一張就不問');
+  eq(ask(HAND, 23, { pong: true }), true, '碰 6 條打 8 條也是聽 3、6 條');
+  eq(ask([21, 22, 9, 10, 11, 32, 32], 32, { pong: true }), false, '本來聽 3、6 條，碰發後只能單吊，變少不問');
+});
+
 test('流局：結算 type draw、沒有輸贏、phase over', function () {
   var g = newGame({ seed: 5 });
   g.startHand();

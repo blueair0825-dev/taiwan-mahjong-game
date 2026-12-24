@@ -2261,7 +2261,7 @@
   var tingClaimCache = { key: '', info: null };
   function tingClaimInfo(v) {
     if (!v || !v.claimOptions || v.phase !== 'claim' || v.claimTile == null ||
-        state.spectator || state.myAutoplay || state.autoDraw || state.peek.active) return null;
+        state.spectator || state.myAutoplay || state.peek.active) return null;
     var me = v.players[state.mySeat], o = v.claimOptions, c = v.claimTile;
     if (!me) return null;
     var seen = tingSeenCounts(v), m = me.melds.length;
@@ -2289,6 +2289,13 @@
     any = !!(info.pong || info.kong || info.chiBest);
     tingClaimCache = { key: key, info: any ? info : null };
     return tingClaimCache.info;
+  }
+  // 已經聽牌時：吃或碰之後還是聽牌，而且能胡的牌一樣多或更多張（自動摸牌遇到這種要停下來問）
+  function claimKeepsTing(v) {
+    var info = tingClaimInfo(v);
+    if (!info) return false;
+    var now = tingWaitInfo(MJ.waitingTiles(v.myHand, v.players[state.mySeat].melds.length), tingSeenCounts(v)).total;
+    return [info.pong, info.chiBest].some(function (e) { return !!e && e.total >= now; });
   }
   function tingWaitsHTML(waits) {
     var shown = waits.slice(0, 5);
@@ -2360,7 +2367,7 @@
 
 
   /* ---------------- 自動摸牌（66，聽牌時） ----------------
-     開啟後：吃/碰/槓自動不要（不跳操作打斷）、自己回合摸牌瞇牌照常、
+     開啟後：吃/碰/槓自動不要（不跳操作打斷），但吃碰後還聽牌、能胡的牌沒變少時停下來問；自己回合摸牌瞇牌照常、
      沒自摸就自動打出摸到的那張。可以胡（放槍/自摸）一律停下來
      顯示胡/不要，絕不自動放過。隨時可取消（含瞇牌中）；
      不再聽牌或這局結束自動關閉。觀戰/代打中不顯示。 */
@@ -2368,7 +2375,7 @@
     state.autoDraw = !!on;
     state.autoDrawKey = null;
     clearTimeout(state.autoDrawTimer);
-    if (!silent) toast(on ? '🤖 自動摸牌開啟：吃碰自動不要、摸到自動打' : '自動摸牌取消');
+    if (!silent) toast(on ? '🤖 自動摸牌開啟，可轉聽時會問你' : '自動摸牌取消');
     if (state.view) render();
   }
   window.__autoDrawTest = function () { return state.autoDraw; };
@@ -2392,6 +2399,8 @@
     // 可以胡就停：不自動不要、不自動打出，顯示胡/不要給玩家決定
     if (v.claimOptions && v.claimOptions.hu) return;
     if (v.myTurn && v.selfOptions && v.selfOptions.hu) return;
+    // 吃碰後能胡的牌一樣多或更多：停下來讓玩家選，按「不要」就繼續自動摸牌
+    if (v.claimOptions && claimKeepsTing(v)) { clearTimeout(state.autoDrawTimer); return; }
     var action = null, key = null;
     if (v.claimOptions) { action = { kind: 'pass' }; key = 'pass|' + v.wallRemaining + '|' + v.claimTile; }
     else if (v.myTurn && v.phase === 'discard' && v.drawnTile != null && !state.peek.active) {
