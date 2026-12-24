@@ -22,6 +22,8 @@
     awayTimer: null, awayTickAt: 0, hostGoneAt: 0, selfHiddenAt: 0,
     // 大家都按「再來一局」才開始：myReady=我按了沒；forceOk=等超過 60 秒，可以先開始
     myReady: false, readyTimer: null, forceOk: false,
+    // 開場抓位：drawing=房主／單人正在抓位（不能出牌）；drawAt、drawRoll、drawHide 是畫面用的
+    drawing: false, drawTimer: null, drawAt: 0, drawRoll: null, drawHide: null,
     variant: 'big2' // big2 一般大老二 | idiot 白癡大老二（可以接桌上的牌）
   };
   function isIdiot(v) { return (v || B2.variant) === 'idiot'; }
@@ -180,7 +182,7 @@
         money: s.money || 0, count: g ? g.hands[i].length : 0 };
     });
     return {
-      phase: B2.phase, round: B2.round, roomName: B2.roomName, mySeat: seatIdx,
+      phase: B2.phase, round: B2.round, roomName: B2.roomName, mySeat: seatIdx, draw: B2.drawing,
       variant: B2.variant,
       amounts: B2.amounts.slice(), pendingAmounts: B2.pendingAmounts.slice(),
       seats: seats,
@@ -443,7 +445,7 @@
     B2.variant = variant;
     if (isIdiot(variant)) data.game.variant = 'idiot';
     B2.mode = 'single'; B2.token = null; B2.roomName = '單人遊玩';
-    B2.specs = []; setMyRole(false, true);
+    B2.specs = []; setMyRole(false, true); stopDraw();
     B2.mySeat = data.mySeat || 0;
     B2.seats = data.seats; B2.seats.forEach(function (s) { s.auto = false; }); // 回來就是自己打
     B2.game = data.game; B2.phase = data.phase;
@@ -497,6 +499,12 @@
     B2.seats.forEach(function (s) { if (s) s.ready = false; });
     rotateNow(); // 排隊的上場、要休息的下來，剩下的空位電腦補
     fillAI();
+    var first = B2.round === 0;
+    if (first) { // 每場開始抓一次位，之後「再來一局」座位不變（跟麻將一樣）
+      var drawn = B.drawSeats(B2.seats, B2.specs, BR.MJ.shuffleOrder(Math.random, 4));
+      B2.seats = drawn.seats; B2.specs = drawn.specs;
+      syncHostRole();
+    }
     B2.amounts = B.sanitizeAmounts(B2.pendingAmounts);
     B2.round++;
     // 雲端排行榜快照：座位身分以開局為準；id 固定重送不重複計分
@@ -510,11 +518,73 @@
     B2.phase = 'playing'; B2.settle = null;
     if (B2.mode === 'host') BR.syncVoiceScope(); // 開打了：語音只剩同房間
     B2.selected = {}; B2.hintIdx = -1; B2.lastTurnSeat = -1;
+    B2.warnedOne = {};
+    stopDraw();
+    if (first) {
+      B2.drawing = true;
+      B2.drawTimer = setTimeout(endDraw, DRAW_MS);
+    }
     refreshView(); render(); broadcast();
-    toast('第 ' + B2.round + ' 局開始，' + B2.seats[B2.game.turn].name + ' 有梅花3，先出！');
-    B2.warnedOne = {}; BR.sfx('b2-deal');
     soloSaveWrite();
+    if (!first) beginPlay();
+  }
+  function beginPlay() {
+    toast('第 ' + B2.round + ' 局開始，' + B2.seats[B2.game.turn].name + ' 有梅花3，先出！');
+    BR.sfx('b2-deal');
     scheduleAI();
+  }
+  /* ---------- 開場抓位：大家看完座位才開始打 ---------- */
+  var DRAW_MS = 4000, DRAW_ROLL_MS = 1200;
+  function stopDraw() { clearTimeout(B2.drawTimer); B2.drawTimer = null; B2.drawing = false; }
+  function endDraw() { // 時間到，或房主／單人點一下畫面
+    if (!B2.drawing) return;
+    stopDraw();
+    if (B2.mode === 'guest' || B2.phase !== 'playing' || !B2.game) return;
+    refreshView(); render(); broadcast();
+    beginPlay();
+  }
+  function hideDraw() {
+    clearInterval(B2.drawRoll); clearTimeout(B2.drawHide); B2.drawRoll = B2.drawHide = null;
+    $('b2-draw').classList.add('hidden');
+  }
+  function drawSeatsHTML(v, order) {
+    var pos = v.spectator ? ['正在看・下方', '下家・右邊', '對家・上方', '上家・左邊']
+      : ['你・下方', '下家・右邊', '對家・上方', '上家・左邊'];
+    return [0, 1, 2, 3].map(function (rel) {
+      var s = v.seats[(v.mySeat + order[rel]) % 4];
+      return '<div class="b2-draw-seat p' + rel + '"><span class="pos">' + pos[rel] + '</span>' +
+        '<span class="av">' + BR.avatarSVG(s.avatar, 54, s.name) + '</span>' +
+        '<span class="nm">' + esc(s.name) + (s.ai ? '（電腦）' : '') + '</span></div>';
+    }).join('');
+  }
+  // 每次更新畫面都會呼叫：抓位剛開始就播動畫，抓完就收掉
+  function renderDraw(v) {
+    var on = !!v && v.phase === 'playing' && !!v.draw;
+    if (!on) { if (B2.drawAt) { B2.drawAt = 0; hideDraw(); } return; }
+    if (B2.drawAt) return;
+    B2.drawAt = Date.now();
+    var box = $('b2-draw-seats'), msg = $('b2-draw-msg'), still = [0, 1, 2, 3];
+    $('b2-draw-title').textContent = '抓位中…';
+    msg.textContent = '看看誰坐哪裡';
+    $('b2-draw-note').textContent = B2.mode === 'guest' ? '看完座位就自動開始' : '點一下畫面馬上開始，不點也會自動開始';
+    box.classList.add('rolling');
+    box.innerHTML = drawSeatsHTML(v, still);
+    $('b2-draw').classList.remove('hidden');
+    BR.sfx('b2-deal');
+    B2.drawRoll = setInterval(function () {
+      var cur = B2.view;
+      if (!cur || !cur.draw) return;
+      var done = Date.now() - B2.drawAt >= DRAW_ROLL_MS;
+      box.innerHTML = drawSeatsHTML(cur, done ? still : BR.MJ.shuffleOrder(Math.random, 4));
+      if (!done) return;
+      clearInterval(B2.drawRoll); B2.drawRoll = null;
+      box.classList.remove('rolling');
+      $('b2-draw-title').textContent = '座位抓好了！';
+      msg.textContent = cur.seats[cur.turn].name + ' 有梅花3，先出';
+      BR.sfx('turn-mine');
+    }, 110);
+    // 房主剛好斷線、沒收到「抓完了」：自己收掉，不要一直蓋著
+    if (B2.mode === 'guest') B2.drawHide = setTimeout(hideDraw, DRAW_MS + 5000);
   }
   function finishRound() {
     var g = B2.game;
@@ -656,6 +726,7 @@
     });
   }
   function doPlay(seat, cards, connect) {
+    if (B2.drawing) return { ok: false, error: '抓位中，等一下就開始' };
     var r = B.applyPlay(B2.game, seat, cards, connect ? { connect: true } : null);
     if (!r.ok) return r;
     playSfx(B2.game.current ? B2.game.current.cards : cards);
@@ -678,6 +749,7 @@
     if (BR.speak) BR.speak(name + '，接成' + detail.replace(/-/g, '到'));
   }
   function doPass(seat) {
+    if (B2.drawing) return { ok: false, error: '抓位中，等一下就開始' };
     var r = B.applyPass(B2.game, seat);
     if (!r.ok) return r;
     BR.sfx('b2-pass');
@@ -686,7 +758,7 @@
   }
   function scheduleAI() {
     clearTimeout(B2.aiTimer);
-    if (B2.mode === 'guest' || B2.phase !== 'playing' || !B2.game || B2.game.finished) return;
+    if (B2.mode === 'guest' || B2.phase !== 'playing' || B2.drawing || !B2.game || B2.game.finished) return;
     var seat = B2.game.turn, s = B2.seats[seat];
     if (!s) return;
     var aiPlays = s.ai || !s.connected || s.auto;
@@ -866,6 +938,7 @@
   function leaveToHall(msg) {
     clearTimeout(B2.aiTimer); clearReady(); clearInterval(B2.pingTimer);
     clearInterval(B2.joinTimer); clearInterval(B2.watchdog); stopAway();
+    stopDraw(); renderDraw(null);
     if (B2.mode === 'host') {
       if (!handOff()) { // 離開會交給別人；沒人能接才關房間
         guestIds().forEach(function (id) {
@@ -1005,7 +1078,7 @@
     if (!snap || !(snap.seats.some(mine) || snap.specs.some(mine))) return;
     var phase = snap.phase || 'settled';
     clearInterval(B2.pingTimer); clearInterval(B2.joinTimer); clearTimeout(B2.aiTimer);
-    stopAway();
+    stopAway(); stopDraw(); // 抓位抓到一半換房主：座位照舊，直接開始
     B2.mode = 'host'; B2.epoch = epoch; B2.hostMiss = 0;
     clearTimeout(B2.readyTimer); B2.readyTimer = null; B2.forceOk = !!(B2.view && B2.view.forceOk);
     B2.seats = snap.seats; B2.specs = snap.specs; B2.wantSeq = snap.wantSeq || 0;
@@ -1052,7 +1125,7 @@
     var e = msg.epoch || 0;
     if (e < B2.epoch || (e === B2.epoch && msg.clientId > BR.state.clientId)) { claimHost(); return; }
     // 我斷線時已經有人接手：退回一般玩家，重新加入
-    clearTimeout(B2.aiTimer); clearReady(); clearInterval(B2.watchdog);
+    clearTimeout(B2.aiTimer); clearReady(); clearInterval(B2.watchdog); stopDraw();
     hideOverlays();
     joinRoom({ roomId: B2.token, name: B2.roomName, variant: B2.variant, amounts: B2.amounts },
       B2.spectator);
@@ -1277,7 +1350,7 @@
     var wasMissing = B2.hostMiss >= HOST_MISS_MAX;
     B2.hostMiss = 0;
     if (msg.type === 'b2-view' && msg.view) {
-      var wasPhase = B2.phase, firstView = !B2.view;
+      var wasPhase = B2.phase, firstView = !B2.view, wasDraw = !!(B2.view && B2.view.draw);
       if (!Array.isArray(msg.view.specs)) msg.view.specs = []; // 房主是舊版
       B2.view = msg.view;
       setMyRole(!!msg.view.spectator, firstView);
@@ -1309,7 +1382,8 @@
       }
       render();
       var curSig = msg.view.current ? msg.view.currentSeat + ':' + msg.view.current.cards.join(',') : '';
-      if (B2.phase === 'playing' && wasPhase !== 'playing') { B2.warnedOne = {}; BR.sfx('b2-deal'); }
+      if (msg.view.draw) B2.warnedOne = {}; // 抓位中：聲音由抓位畫面播
+      else if (B2.phase === 'playing' && (wasPhase !== 'playing' || wasDraw)) { B2.warnedOne = {}; BR.sfx('b2-deal'); }
       else if (curSig && curSig !== B2.lastCurrentSig && (B2.spectator || msg.view.currentSeat !== B2.mySeat))
         playSfx(msg.view.current.cards);
       if (curSig && curSig !== B2.lastCurrentSig && msg.view.current.connect &&
@@ -1329,9 +1403,9 @@
           setTimeout(function () { BR.lbFetch(true); }, 5000);
         }
       }
-      if (!B2.spectator && B2.phase === 'playing' && B2.view.turn === B2.mySeat &&
+      if (!B2.spectator && B2.phase === 'playing' && !msg.view.draw && B2.view.turn === B2.mySeat &&
           B2.lastTurnSeat !== B2.mySeat && !myAuto()) BR.sfx('turn-mine');
-      B2.lastTurnSeat = B2.view.turn;
+      B2.lastTurnSeat = msg.view.draw ? -1 : B2.view.turn;
       if (B2.phase === 'settled' && wasPhase === 'settled' && (newHost || wasMissing)) showSettle();
     } else if (msg.type === 'b2-pong') {
       if (wasMissing && B2.phase === 'settled') showSettle();
@@ -1447,6 +1521,7 @@
         (!sameAmounts(cur, pend) ? '（下一局 ' + amountsShort(pend) + '）' : '');
       chip.title = amountsText(cur);
     }
+    renderDraw(v);
     var inLobby = !v || v.phase === 'lobby';
     $('b2-lobby').classList.toggle('hidden', !inLobby);
     $('b2-game').classList.toggle('hidden', inLobby);
@@ -1942,6 +2017,9 @@
     B2.amounts = B2.draftAmounts.slice();
     B2.pendingAmounts = B2.draftAmounts.slice();
     renderDraftAmounts();
+    $('b2-draw').addEventListener('click', function () { // 客人點了不會怎樣，等房主
+      if (Date.now() - B2.drawAt > 800) endDraw(); // 連點「開始遊戲」不算
+    });
     // 大老二畫面任何點按都在手勢內解鎖音訊（iOS context 卡住時重建），
     // 避免進大老二後完全沒聲；語音通話中 ensureAudio 內部只 resume 不重建。
     $('big2').addEventListener('pointerdown', function () { BR.ensureAudio(true); }, true);

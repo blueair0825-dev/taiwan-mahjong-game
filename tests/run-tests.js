@@ -1927,6 +1927,28 @@ test('離線快取有包含下樓梯的檔案，版號全部一致', function ()
   (html.match(/\?v=\d+-\d+/g) || []).forEach(function (m) { eq(m, '?v=' + v); });
 });
 
+section('大老二：開場抓位');
+
+test('抓位：人、輸贏跟著走，觀戰的人繼續看同一個人，電腦代號不重複', function () {
+  for (var n = 0; n < 200; n++) {
+    var seats = ['a', 'b', 'x', 'y'].map(function (id, i) {
+      return { clientId: i > 1 ? 'ai-seat-' + i : id, name: id, ai: i > 1, money: i * 10 };
+    });
+    var specs = [0, 1, 2, 3].map(function (w) { return { clientId: 's' + w, watch: w, sees: seats[w].name }; });
+    var r = B2.drawSeats(seats, specs, MJ.shuffleOrder(Math.random, 4));
+    eq(r.seats.map(function (s) { return s.name; }).sort(), ['a', 'b', 'x', 'y']);
+    r.seats.forEach(function (s) { eq(s.money, ['a', 'b', 'x', 'y'].indexOf(s.name) * 10); });
+    r.specs.forEach(function (x) { eq(r.seats[x.watch].name, x.sees); });
+    eq(new Set(r.seats.map(function (s) { return s.clientId; })).size, 4);
+  }
+});
+
+test('抓位：每個人坐到四個位子的機會差不多', function () {
+  var hit = [0, 0, 0, 0];
+  for (var n = 0; n < 8000; n++) hit[MJ.shuffleOrder(Math.random, 4).indexOf(0)]++;
+  hit.forEach(function (h) { assert(h > 1500 && h < 2500, hit.join()); });
+});
+
 /* ============================================================
    結果
    ============================================================ */

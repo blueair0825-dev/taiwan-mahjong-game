@@ -511,3 +511,28 @@
   #b2-watch-label small{display:inline;font-size:15px}
   #b2-watch-label b{font-size:20px}
 }
+
+/* 開場抓位：四家照牌桌的方向擺（上=對家、左=上家、右=下家、下=自己） */
+#b2-draw{align-items:center;justify-content:center;gap:12px;text-align:center;cursor:pointer}
+.b2-draw-title{font-size:30px;font-weight:900;color:#0d4d2e}
+.b2-draw-seats{display:grid;grid-template:"t t" auto "l r" auto "b b" auto/1fr 1fr;gap:12px;width:min(420px,100%);justify-items:center}
+.b2-draw-seat{display:flex;flex-direction:column;align-items:center;width:min(150px,100%);padding:8px 6px;border-radius:16px;background:#fff;border:3px solid #d9a441;min-width:0}
+.b2-draw-seat.p0{grid-area:b;background:#fff0b8;border-color:#d84315}
+.b2-draw-seat.p1{grid-area:r}.b2-draw-seat.p2{grid-area:t}.b2-draw-seat.p3{grid-area:l}
+.b2-draw-seat .pos{font-size:15px;font-weight:800;color:#8a5a1e}
+.b2-draw-seat .av svg,.b2-draw-seat .av .avatar{display:block;width:54px;height:54px}
+.b2-draw-seat .nm{font-size:19px;font-weight:900;color:#263238;line-height:1.25;max-width:100%;overflow-wrap:anywhere}
+.b2-draw-seats.rolling .b2-draw-seat{opacity:.8}
+.b2-draw-msg{font-size:23px;font-weight:900;color:#b3201d}
+.b2-draw-note{font-size:15px;font-weight:700;color:#7a5a1e}
+@media (orientation:landscape) and (max-height:560px){
+  #b2-draw{gap:4px}
+  .b2-draw-title{font-size:20px}
+  .b2-draw-seats{grid-template:"l t r" auto "l b r" auto/1fr 1fr 1fr;align-items:center;width:min(620px,100%);gap:6px}
+  .b2-draw-seat{padding:3px 6px;border-width:2px}
+  .b2-draw-seat .pos{font-size:13px}
+  .b2-draw-seat .av svg,.b2-draw-seat .av .avatar{width:38px;height:38px}
+  .b2-draw-seat .nm{font-size:16px}
+  .b2-draw-msg{font-size:18px}
+  .b2-draw-note{font-size:13px}
+}

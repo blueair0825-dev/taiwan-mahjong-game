@@ -447,6 +447,17 @@
       .concat(on.filter(function (s) { return s.auto; }), specs.filter(ok))
       .map(function (s) { return s.clientId; });
   }
+  /* 開場抓位：order[新座位]=舊座位。人、頭像、輸贏整個搬過去，觀戰的人繼續看原本那個人 */
+  function drawSeats(seats, specs, order) {
+    return {
+      seats: order.map(function (old, i) {
+        var s = seats[old];
+        if (s && s.ai) s.clientId = 'ai-seat-' + i; // 電腦的代號跟著座位，之後補電腦才不會重複
+        return s;
+      }),
+      specs: specs.map(function (x) { x.watch = Math.max(0, order.indexOf(x.watch)); return x; })
+    };
+  }
   function asSpectator(s, seat, want) {
     return { clientId: s.clientId, name: s.name, avatar: s.avatar, connected: !!s.connected,
       watch: seat, want: want, money: s.money || 0 };
@@ -610,7 +621,7 @@
     comboCallName: comboCallName, connectAllowed: connectAllowed,
     validateConnect: validateConnect, legalConnects: legalConnects,
     connectHintOptions: connectHintOptions,
-    openSeatOrder: openSeatOrder, rotateSeats: rotateSeats, heirOrder: heirOrder, nextWaiting: nextWaiting, asSpectator: asSpectator,
+    openSeatOrder: openSeatOrder, rotateSeats: rotateSeats, drawSeats: drawSeats, heirOrder: heirOrder, nextWaiting: nextWaiting, asSpectator: asSpectator,
     sortHand: sortHand
   };
 });

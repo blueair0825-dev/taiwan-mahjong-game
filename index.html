@@ -15,16 +15,16 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261224-101">
-<link rel="stylesheet" href="big2.css?v=20261224-101">
-<link rel="stylesheet" href="stairs.css?v=20261224-101">
+<link rel="stylesheet" href="style.css?v=20261224-102">
+<link rel="stylesheet" href="big2.css?v=20261224-102">
+<link rel="stylesheet" href="stairs.css?v=20261224-102">
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
 <script>
 /* 自動更新（-73）：在大廳/麻將館/大老二館（不在對局中）檢查 version.txt，
    有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
    檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20261224-101';
+  var CURRENT='20261224-102';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -116,7 +116,7 @@
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261224-101</p>
+    <p class="version-tag">版本 20261224-102</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -319,7 +319,7 @@
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261224-101</p>
+  <p class="version-tag">版本 20261224-102</p>
   </section>
 
   <!-- LOBBY -->
@@ -564,6 +564,12 @@
         </div>
         <div class="b2-hand" id="b2-hand"></div>
       </div>
+    </div>
+    <div class="b2-overlay hidden" id="b2-draw" role="status" aria-label="抓位">
+      <div class="b2-draw-title" id="b2-draw-title">抓位中…</div>
+      <div class="b2-draw-seats" id="b2-draw-seats"></div>
+      <div class="b2-draw-msg" id="b2-draw-msg"></div>
+      <div class="b2-draw-note" id="b2-draw-note"></div>
     </div>
     <div class="b2-overlay hidden" id="b2-history">
       <div class="b2-panel-head">
@@ -888,26 +894,26 @@
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261224-101"></script>
-<script src="tiles-data.js?v=20261224-101"></script>
-<script src="voice-config.js?v=20261224-101"></script>
-<script src="sound.js?v=20261224-101"></script>
-<script src="leaderboard.js?v=20261224-101"></script>
-<script src="announcer.js?v=20261224-101"></script>
-<script src="hall.js?v=20261224-101"></script>
-<script src="voice-map.js?v=20261224-101"></script>
-<script src="birds.js?v=20261224-101"></script>
-<script src="dogs.js?v=20261224-101"></script>
-<script src="photos.js?v=20261224-101"></script>
-<script src="app.js?v=20261224-101"></script>
-<script src="big2-engine.js?v=20261224-101"></script>
-<script src="big2.js?v=20261224-101"></script>
-<script src="stairs-engine.js?v=20261224-101"></script>
-<script src="stairs-voice.js?v=20261224-101"></script>
-<script src="stairs-board.js?v=20261224-101"></script>
-<script src="stairs-sync.js?v=20261224-101"></script>
-<script src="stairs-net.js?v=20261224-101"></script>
-<script src="stairs.js?v=20261224-101"></script>
+<script src="engine.js?v=20261224-102"></script>
+<script src="tiles-data.js?v=20261224-102"></script>
+<script src="voice-config.js?v=20261224-102"></script>
+<script src="sound.js?v=20261224-102"></script>
+<script src="leaderboard.js?v=20261224-102"></script>
+<script src="announcer.js?v=20261224-102"></script>
+<script src="hall.js?v=20261224-102"></script>
+<script src="voice-map.js?v=20261224-102"></script>
+<script src="birds.js?v=20261224-102"></script>
+<script src="dogs.js?v=20261224-102"></script>
+<script src="photos.js?v=20261224-102"></script>
+<script src="app.js?v=20261224-102"></script>
+<script src="big2-engine.js?v=20261224-102"></script>
+<script src="big2.js?v=20261224-102"></script>
+<script src="stairs-engine.js?v=20261224-102"></script>
+<script src="stairs-voice.js?v=20261224-102"></script>
+<script src="stairs-board.js?v=20261224-102"></script>
+<script src="stairs-sync.js?v=20261224-102"></script>
+<script src="stairs-net.js?v=20261224-102"></script>
+<script src="stairs.js?v=20261224-102"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
     <div class="leave-confirm-card">
