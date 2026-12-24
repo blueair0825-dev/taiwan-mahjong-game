@@ -54,13 +54,18 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
 #misses { margin: 0; padding-left: 22px; font-size: 16px; }
 #report { width: 100%; height: 130px; font: 14px/1.4 monospace; border-radius: 10px; padding: 8px; }
 .note { font-size: 15px; color: #cfe3d8; margin: 0; }
-#problem { background: #fff1d6; color: #4a2a00; border-radius: 12px; padding: 12px; }
+#diag-text { width: 100%; height: 120px; font: 14px/1.4 monospace; border-radius: 10px; padding: 8px; }
+#problem { font-weight: 700; background: #fff1d6; color: #4a2a00; border-radius: 12px; padding: 12px; }
 </style>
 </head>
 <body>
 <main>
   <header><h1>語音打牌測試</h1><span id="progress"></span></header>
   <div id="problem" class="hidden" role="alert"></div>
+  <div id="diag" class="hidden">
+    <textarea id="diag-text" readonly aria-label="完整原因"></textarea>
+    <button id="diag-copy" style="width:100%;margin-top:6px">複製完整原因</button>
+  </div>
 
   <section id="play" style="display:flex;flex-direction:column;gap:12px;flex:1">
     <div class="modes">
@@ -190,7 +195,7 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var questions, idx, log, mode = 'tap', run = null, nextTimer = null, holding = false;
 
-  function problem(msg) { $('problem').textContent = msg; $('problem').classList.toggle('hidden', !msg); }
+  function problem(msg) { $('problem').textContent = msg; $('problem').classList.toggle('hidden', !msg); $('diag').classList.add('hidden'); }
   function wordClass(w) {
     if (w === '紅中') return 'red';
     if (w === '發財') return 'green';
@@ -230,14 +235,41 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
     'language-not-supported': '這個瀏覽器不支援中文語音辨識，請換 Safari 或 Chrome。'
   };
   function now() { return performance.now(); }
-  function start() {
+  function fail(r) {
+    problem(ERRORS[r.error] || '語音辨識沒有啟動，原因：' + r.error + '。請把下面的完整原因複製給 Claude。');
+    showDiag(r.error); showQuestion();
+  }
+  /* 完整原因：每次嘗試發生了哪些事、各在第幾毫秒 */
+  var attempts = [], micState = '查不到';
+  try {
+    navigator.permissions.query({ name: 'microphone' }).then(function (x) {
+      micState = x.state; x.onchange = function () { micState = x.state; };
+    }, function () {});
+  } catch (e) {}
+  function isApp() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
+  function showDiag(code) {
+    $('diag-text').value = ['語音啟動失敗（測試頁第 2 版）', '原因代碼：' + code]
+      .concat(attempts.map(function (r, i) { return '第 ' + (i + 1) + ' 次：' + (r.events.join(' → ') || '沒有任何反應'); }))
+      .concat(['按法：' + (mode === 'hold' ? '按住' : '點一下'), '麥克風權限：' + micState,
+        '開啟方式：' + (isApp() ? '主畫面 App' : '瀏覽器'), '網路：' + (navigator.onLine ? '有' : '沒有'),
+        '已完成題數：' + log.length, '裝置：' + navigator.userAgent]).join('\n');
+    $('diag').classList.remove('hidden');
+  }
+  function start(isRetry) {
     if (run || nextTimer || !SR || idx >= questions.length) return;
     problem('');
     showVerdict('', '', '');
+    if (!isRetry) attempts = [];
     var rec = new SR();
-    var r = run = { rec: rec, t0: now(), endSpeech: null, tResult: null, texts: [], error: null, stopping: false, timers: [], mode: mode };
+    var r = run = { rec: rec, t0: now(), endSpeech: null, tResult: null, texts: [], error: null, started: false, ended: false,
+      stopping: false, timers: [], mode: mode, retry: !!isRetry, events: [] };
+    attempts.push(r);
+    var note = function (name) { r.events.push(name + '@' + Math.round(now() - r.t0)); };
     rec.lang = 'zh-TW'; rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 5;
-    rec.onspeechend = function () { if (r.endSpeech === null) r.endSpeech = now(); };
+    rec.onstart = function () { r.started = true; note('start'); };
+    rec.onaudiostart = function () { r.started = true; note('audiostart'); };
+    rec.onspeechstart = function () { note('speechstart'); };
+    rec.onspeechend = function () { note('speechend'); if (r.endSpeech === null) r.endSpeech = now(); };
     rec.onresult = function (e) {
       if (run !== r) return;
       var last = e.results[e.results.length - 1], texts = [];
@@ -245,16 +277,21 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
       if (texts.length) { r.texts = texts; r.tResult = now(); $('detail').textContent = '聽到：' + texts[0]; }
       if (last.isFinal && texts.length) done(r);
     };
-    rec.onerror = function (e) { r.error = e.error; };
-    rec.onend = function () { done(r); };
-    try { rec.start(); } catch (err) { r.error = 'start-failed'; done(r); return; }
+    rec.onerror = function (e) { r.error = e.error || 'unknown'; note('error:' + r.error + (e.message ? '(' + e.message + ')' : '')); };
+    rec.onend = function () { r.ended = true; note('end'); done(r); };
+    try { rec.start(); } catch (err) {
+      r.error = 'start-failed'; r.ended = true; note('例外:' + (err && err.name) + '(' + (err && err.message) + ')');
+      done(r); return;
+    }
     r.timers.push(setTimeout(function () { stop(); }, 8000));
     talkLabel();
   }
-  function stop() {
+  function stop(byUser) {
     var r = run;
     if (!r || r.stopping) return;
     r.stopping = true;
+    r.events.push((byUser ? '使用者停止' : '時間到') + '@' + Math.round(now() - r.t0));
+    if (byUser && !r.started) r.tooShort = true;
     if (r.endSpeech === null) r.endSpeech = now();
     try { r.rec.stop(); } catch (e) {}
     r.timers.push(setTimeout(function () { done(r); }, 4000)); // 有的手機不會回報結束
@@ -264,12 +301,27 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
     if (run !== r) return;
     run = null;
     r.timers.forEach(clearTimeout);
-    try { r.rec.abort(); } catch (e) {}
-    var fatal = r.error && r.error !== 'no-speech' && r.error !== 'aborted';
-    if (!r.texts.length && (fatal || r.error === 'aborted')) {
+    // 已經自己結束的就不要再強制關，有些手機會因此影響下一次啟動
+    if (!r.ended) { try { if (r.texts.length) r.rec.stop(); else r.rec.abort(); } catch (e) {} }
+    // 沒有報錯、但從來沒真的開始聽，也算啟動失敗
+    if (!r.texts.length && !r.error && !r.started) r.error = 'no-start';
+    if (!r.texts.length && r.error && r.error !== 'no-speech') {
       // 系統問題不算錯題
-      problem(ERRORS[r.error] || '語音辨識沒有啟動（' + r.error + '），請再按一次。');
-      showQuestion();
+      if (r.tooShort) {
+        problem('還沒開始聽就停了。請按下後停一下再唸；用「按住說」時不要太快放開。');
+        showDiag(r.error); showQuestion(); return;
+      }
+      if (!ERRORS[r.error] && !r.retry && !r.stopping) {
+        showVerdict('', '沒啟動成功，自動再試一次…', '');
+        $('talk').disabled = true; $('undo').disabled = true; talkLabel();
+        nextTimer = setTimeout(function () {
+          nextTimer = null; $('talk').disabled = false;
+          if (r.mode === 'tap' || holding) start(true);
+          else { showVerdict('', '', ''); fail(r); }
+        }, 800);
+        return;
+      }
+      showVerdict('', '', ''); fail(r);
       return;
     }
     var q = questions[idx];
@@ -287,7 +339,13 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
     else if (item.hand === item.word) showVerdict('ok', '✓ 對照手牌後認出「' + item.word + '」', '聽到：' + item.heard[0] + sec);
     else showVerdict('bad', item.all ? '✗ 認成「' + item.all + '」' : '✗ 沒聽懂', '聽到：' + item.heard[0] + sec);
     $('talk').disabled = true; talkLabel();
-    nextTimer = setTimeout(function () { nextTimer = null; idx++; showQuestion(); }, 1500);
+    var waited = 0;
+    var next = function () {
+      if (!r.ended && waited < 3000) { waited += 200; nextTimer = setTimeout(next, 200); return; }
+      if (!r.ended) { try { r.rec.abort(); } catch (e) {} }
+      nextTimer = null; idx++; showQuestion();
+    };
+    nextTimer = setTimeout(next, 1500);
   }
 
   /* ---------- 結果 ---------- */
@@ -326,10 +384,9 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
       $('misses').appendChild(li);
     });
     $('miss-title').classList.toggle('hidden', !misses.length);
-    var app = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
     $('report').value = ['語音打牌測試結果']
       .concat(rows.map(function (r) { return r[0] + '：' + r[1]; }))
-      .concat(['開啟方式：' + (app ? '主畫面 App' : '瀏覽器'), '裝置：' + navigator.userAgent, '明細：'])
+      .concat(['開啟方式：' + (isApp() ? '主畫面 App' : '瀏覽器'), '裝置：' + navigator.userAgent, '明細：'])
       .concat(log.map(function (x) {
         return x.word + ' | ' + (x.heard.join('/') || '沒聲音') + ' | ' + seconds(x.total) + ' | ' + (x.mode === 'hold' ? '按住' : '點一下');
       })).join('\n');
@@ -349,7 +406,7 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
   $('mode-hold').onclick = function () { setMode('hold'); };
   $('talk').addEventListener('click', function () {
     if (mode !== 'tap') return;
-    if (run) stop(); else start();
+    if (run) stop(true); else start();
   });
   $('talk').addEventListener('pointerdown', function (e) {
     if (mode !== 'hold' || e.button) return;
@@ -358,7 +415,7 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
     start();
   });
   ['pointerup', 'pointercancel'].forEach(function (n) {
-    $('talk').addEventListener(n, function () { if (holding) { holding = false; stop(); } });
+    $('talk').addEventListener(n, function () { if (holding) { holding = false; stop(true); } });
   });
   $('talk').addEventListener('contextmenu', function (e) { e.preventDefault(); });
   $('undo').onclick = function () {
@@ -372,11 +429,13 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
     showSummary();
   };
   $('again').onclick = restart;
-  $('copy').onclick = function () {
-    var ok = function () { $('copy').textContent = '已複製'; setTimeout(function () { $('copy').textContent = '複製結果'; }, 1500); };
-    var manual = function () { $('report').focus(); $('report').select(); $('copy').textContent = '請長按文字複製'; };
-    if (navigator.clipboard) navigator.clipboard.writeText($('report').value).then(ok, manual); else manual();
-  };
+  function copyFrom(btn, box, label) {
+    var ok = function () { btn.textContent = '已複製'; setTimeout(function () { btn.textContent = label; }, 1500); };
+    var manual = function () { box.focus(); box.select(); btn.textContent = '請長按文字複製'; };
+    if (navigator.clipboard) navigator.clipboard.writeText(box.value).then(ok, manual); else manual();
+  }
+  $('copy').onclick = function () { copyFrom($('copy'), $('report'), '複製結果'); };
+  $('diag-copy').onclick = function () { copyFrom($('diag-copy'), $('diag-text'), '複製完整原因'); };
 
   window.VT = { parse: parse, matchAll: matchAll, matchHand: matchHand, TILES: TILES, COMMANDS: COMMANDS };
   /* 遊戲的 sw.js 會把同網站開過的頁面存成離線用的大廳首頁；
