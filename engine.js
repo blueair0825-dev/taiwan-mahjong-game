@@ -460,12 +460,13 @@
     if (seasons === 4 || plants === 4) add('花槓', 2);
     // 暗刻：手裡的刻子＋暗槓才算；碰/明槓/加槓不算。
     // 胡別人打的牌湊成的刻子算明刻（胡牌前手裡已有兩張、等第三張），要扣掉；
-    // 若胡牌張是湊將眼（手裡原本一張），同牌的刻子本來就是暗刻不扣。
+    // 若胡牌張是湊將眼（手裡原本一張），同牌的刻子本來就是暗刻不扣；
+    // 手裡原本就有三張、胡的第四張是拿去湊順子，也一樣不扣。
     var ankongCount = melds.filter(function (m) { return m.type === 'ankong'; }).length;
     var concealedTriplets = d.sets.filter(function (x) { return x.type === 'triplet'; }).length + ankongCount;
     if (!opts.selfDraw && d.pair !== opts.winTile &&
         d.sets.some(function (x) { return x.type === 'triplet' && x.tile === opts.winTile; }) &&
-        before.filter(function (t) { return t === opts.winTile; }).length >= 2)
+        before.filter(function (t) { return t === opts.winTile; }).length === 2)
       concealedTriplets--;
     if (concealedTriplets >= 5) add('五暗刻', 8);
     else if (concealedTriplets === 4) add('四暗刻', 5);

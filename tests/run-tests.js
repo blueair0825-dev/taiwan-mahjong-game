@@ -199,6 +199,15 @@ test('莊家台：沒連莊 1 台、連一 3 台、連二 5 台；莊家連一�
   eq(itemMap(r)['莊家連一'], 3);
 });
 
+test('暗刻：手上已有三張，胡第四張去湊順子，原本的暗刻照算', function () {
+  // 六筒×3、五筒暗槓、三條×3＋一二條，別人打三條：一二三條＋三條暗刻＝三暗刻
+  var o = { handTiles: [14, 14, 14, 15, 15, 18, 19, 20, 20, 20, 20], winTile: 20,
+    melds: [{ type: 'kong', tiles: [29, 29, 29, 29] }, { type: 'ankong', tiles: [13, 13, 13, 13] }] };
+  eq(itemMap(score(o))['三暗刻'], 2);
+  // 對照：手上只有兩張，靠別人的牌湊成三張，不算暗刻
+  eq(itemMap(score({ handTiles: [14, 14, 14, 15, 15, 18, 19, 20, 23, 23, 23], winTile: 23, melds: o.melds }))['三暗刻'], undefined);
+});
+
 test('不是胡牌的手牌 scoreHand 回 null', function () {
   // 123m 456m 789m 123p 456p＋7p 單張：不是 5 面子＋1 對
   eq(score({ handTiles: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], winTile: 16 }), null);
