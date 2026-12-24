@@ -1265,6 +1265,123 @@ test('播報：還沒點螢幕先記著，點了才唸；擲骰、結算、縮�
 });
 
 /* ============================================================
+   共同大廳（hall.js）：假的網頁與假的連線，不碰家人真正的大廳
+   ============================================================ */
+section('共同大廳');
+
+function loadHall(over) {
+  var now = 1000000, els = {}, sent = [], toasts = [], chats = [], calls = [], timers = [], store = {};
+  function el() {
+    var cls = {}, on = {};
+    return { value: '', textContent: '', innerHTML: '', dataset: {}, on: on,
+      classList: { add: function (c) { cls[c] = 1; }, remove: function (c) { delete cls[c]; },
+        contains: function (c) { return !!cls[c]; },
+        toggle: function (c, f) { if (f === undefined ? !cls[c] : f) cls[c] = 1; else delete cls[c]; } },
+      addEventListener: function (k, f) { on[k] = f; }, click: function () { on.click && on.click.call(this, {}); },
+      querySelector: function () { return null; }, querySelectorAll: function () { return []; },
+      appendChild: function () {}, focus: function () {} };
+  }
+  function $(id) { return els[id] || (els[id] = Object.assign(el(), { parentNode: { insertBefore: function () {} } })); }
+  function D() {} D.now = function () { return now; };
+  function call(n) { return function () { calls.push([n].concat([].slice.call(arguments))); }; }
+  var state = Object.assign({ clientId: 'me', nickname: '主人', avatarId: 'handsome', screen: 'hall', hallJoined: true,
+    hallView: 'games', hallPeople: {}, hallRooms: {}, hallChatSeen: {}, hallTimer: null, mode: null, token: null,
+    lobbySeats: [], spectators: [], voice: { on: false, scope: 'hall', auto: true } }, over);
+  var win = { MJ: MJ, MJSound: { sfx: function () {}, ensureAudio: function () {} }, MJLeaderboard: { lbFetch: call('lbFetch') } };
+  vm.runInNewContext(read('hall.js'), { window: win, Date: D,
+    sessionStorage: { setItem: function (k, v) { store[k] = v; } },
+    document: { getElementById: $, querySelector: function () { return null; }, addEventListener: function () {} },
+    setInterval: function (f) { timers.push(f); return timers.length; } });
+  var hooks = { currentName: function () { return state.nickname; }, saveNickname: function (n) { state.nickname = n; },
+    showScreen: function (s) { state.screen = s; }, mqttConnect: function (cb) { cb(); }, esc: String,
+    mqttPublish: function (t, m, q) { sent.push({ topic: t, msg: m, qos: q }); },
+    toast: function (t) { toasts.push(t); }, appendChat: function (m) { chats.push(m); },
+    stickerById: function () { return null; }, avatarSVG: function () { return ''; }, matchSettingsText: function () { return '一風'; } };
+  ['syncNameInputs', 'resetVoiceMode', 'ensureSubscriptions', 'maybeAutoEnableHallVoice', 'updateVoiceUI', 'startHost',
+    'startGuest', 'cancelJoinSearch', 'openSingleSetup', 'openTestMenu', 'refreshToggles'].forEach(function (n) { hooks[n] = call(n); });
+  win.MJHall.init(state, hooks);
+  win.MJHall.bindUI();
+  return { H: win.MJHall, state: state, $: $, sent: sent, toasts: toasts, chats: chats, store: store, timers: timers,
+    later: function (ms) { now += ms; }, called: function (n) { return calls.filter(function (c) { return c[0] === n; }); } };
+}
+function hallRoomMsg(over) {
+  return Object.assign({ type: 'room', game: 'mahjong', roomId: 'r1', roomCode: '1234', name: '媽媽的房間', hostName: '媽媽',
+    hostClientId: 'mom', humans: 1, spectators: 0, status: 'waiting', roundsTotal: 4, aiLevel: 'normal', ts: 1 }, over);
+}
+
+test('大廳：主程式有把 hall.js 需要的功能全部接上', function () {
+  var need = (read('hall.js').match(/= h\.(\w+);/g) || []).map(function (x) { return x.slice(4, -1); });
+  var given = /HALL\.init\(state, \{([\s\S]*?)\}\);/.exec(read('app.js'))[1];
+  assert(need.length > 15);
+  need.forEach(function (n) { assert(new RegExp('\\b' + n + ': ' + n + '\\b').test(given), 'app.js 沒接 ' + n); });
+});
+
+test('大廳：進大廳會告訴家人我在線上，每 4 秒報一次，計時器不重複', function () {
+  var a = loadHall({ screen: 'entry', hallJoined: false });
+  a.$('btn-enter-hall').click();
+  eq([a.state.screen, a.state.hallJoined, a.state.hallView], ['hall', true, 'games']);
+  eq([a.sent[0].topic, a.sent[0].msg.name, a.sent[0].msg.status], [a.H.topicHallPresence(), '主人', 'hall']);
+  a.H.startHallTimer(); eq(a.timers.length, 1);
+  a.timers[0](); eq(a.sent.length, 2);
+  eq([a.called('lbFetch').length, a.called('maybeAutoEnableHallVoice').length], [1, 1]);
+});
+
+test('大廳：在線名單以自己手機的時間算，15 秒沒消息才消失', function () {
+  var a = loadHall(), p = a.H.topicHallPresence();
+  a.H.hallOnMessage(p, { type: 'presence', clientId: 'mom', name: '媽媽', status: 'hall', ts: 1 }); // 對方時鐘很慢
+  a.H.hallOnMessage(p, { type: 'presence', clientId: 'me', name: '自己', ts: 1 });
+  eq(Object.keys(a.state.hallPeople), ['mom'], '自己的不收');
+  assert(a.$('hall-people').innerHTML.indexOf('媽媽') >= 0);
+  a.later(14000); a.H.pruneHall(); eq(Object.keys(a.state.hallPeople).length, 1);
+  a.later(2000); a.H.pruneHall(); eq(Object.keys(a.state.hallPeople).length, 0);
+  assert(a.$('hall-people').innerHTML.indexOf('媽媽') < 0, '畫面也要拿掉');
+});
+
+test('大廳：房間出現、關掉；麻將、大老二、白癡大老二各算各的', function () {
+  var a = loadHall({ hallView: 'mahjong' }), r = a.H.topicHallRooms();
+  a.H.hallOnMessage(r, hallRoomMsg());
+  a.H.hallOnMessage(r, hallRoomMsg({ roomId: 'b1', game: 'big2', name: '大老二房' }));
+  a.H.hallOnMessage(r, hallRoomMsg({ roomId: 'i1', game: 'big2', variant: 'idiot', name: '白癡房' }));
+  eq(a.$('hall-rooms').dataset.count, 1);
+  assert(/媽媽的房間/.test(a.$('hall-rooms').innerHTML) && !/大老二房|白癡房/.test(a.$('hall-rooms').innerHTML));
+  eq(['mahjong', 'big2', 'idiot2'].map(function (g) { return /^1 間房間/.test(a.$('hall-' + g + '-meta').textContent); }), [true, true, true]);
+  a.H.hallOnMessage(r, { type: 'room-closed', roomId: 'r1', hostClientId: 'mom' });
+  assert(/還沒有房間/.test(a.$('hall-rooms').innerHTML));
+});
+
+test('大廳：聊天只在大廳和等待房間收，開打後不打擾，同一句只顯示一次', function () {
+  var a = loadHall(), c = a.H.topicHallChat(), m = { type: 'hall-chat', id: 'x1', clientId: 'mom', name: '媽媽', text: '吃飯了' };
+  a.H.hallOnMessage(c, m); a.H.hallOnMessage(c, m);
+  eq([a.chats.length, a.chats[0].text, a.toasts.length], [1, '吃飯了', 1]);
+  a.state.mode = 'guest'; a.state.screen = 'lobby'; assert(a.H.hallChatOn(), '等待房間要收');
+  a.state.screen = 'game'; a.state.game = {};
+  a.H.hallOnMessage(c, Object.assign({}, m, { id: 'x2' })); eq(a.chats.length, 1);
+  var b = loadHall(); eq(b.H.chatSeen(b.H.publishHallChat({ text: '好' })), true);
+  eq([b.sent[0].topic, b.sent[0].msg.text, b.sent[0].qos], [c, '好', 1]);
+});
+
+test('大廳：房主才廣播房間，關房間要通知大家', function () {
+  var g = loadHall({ mode: 'guest', token: 't1' }); g.H.publishHallRoomAd(); g.H.publishHallRoomClosed(); eq(g.sent.length, 0);
+  var a = loadHall({ mode: 'host', token: 't1', roomName: '主人的房間', lobbySeats: [{}, {}, null, null], roomRounds: 4, roomAiLevel: 'hard' });
+  a.H.publishHallRoomAd();
+  eq([a.sent[0].msg.roomId, a.sent[0].msg.humans, a.sent[0].msg.status], ['t1', 2, 'waiting']);
+  a.state.inMatch = true; a.H.publishHallRoomAd(); eq(a.sent[1].msg.status, 'playing');
+  a.H.publishHallRoomClosed(); eq([a.sent[2].msg.type, a.sent[2].qos], ['room-closed', 1]);
+});
+
+test('大廳：選遊戲、返回、開房間、選單按鈕都有作用，會記住在哪一層', function () {
+  var a = loadHall();
+  [['btn-enter-mahjong', 'mahjong'], ['btn-enter-big2', 'big2'], ['btn-enter-idiot2', 'idiot2'], ['btn-hall-back', 'games']].forEach(function (x) {
+    a.$(x[0]).click(); eq([a.state.hallView, a.store['catmj-hall-view']], [x[1], x[1]]);
+  });
+  a.$('hall-room-name').value = '一起玩'; a.$('btn-hall-create').click();
+  eq(a.called('startHost')[0][1], { fromHall: true, roomName: '一起玩' });
+  a.$('hall-menu').classList.add('hidden');
+  a.$('btn-hall-menu').click(); assert(!a.$('hall-menu').classList.contains('hidden'));
+  a.H.closeHallMenu(); assert(a.$('hall-menu').classList.contains('hidden'));
+});
+
+/* ============================================================
    排行榜（leaderboard.js）：假的雲端與假的手機儲存，不碰真資料
    ============================================================ */
 section('排行榜');
