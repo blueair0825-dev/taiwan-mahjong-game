@@ -26,8 +26,6 @@ button {
 }
 button:focus-visible { outline: 3px solid #f2cf7a; outline-offset: 2px; }
 button:disabled { opacity: .55; }
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.modes button[aria-pressed="true"] { background: #f2cf7a; color: #2b2107; font-weight: 700; }
 #card {
   flex: 1; min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: #fffaf0; color: #1d2b25; border-radius: 16px; padding: 12px; text-align: center;
@@ -48,6 +46,8 @@ button:disabled { opacity: .55; }
 }
 #talk.listening { background: #e2574c; color: #fff; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.three { grid-template-columns: 1fr 1fr 1fr; }
+.three button { padding: 8px 4px; font-size: 16px; }
 table { width: 100%; border-collapse: collapse; }
 td { padding: 8px 0; border-bottom: 1px solid #2f7559; }
 td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -65,18 +65,16 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
   <div id="diag" class="hidden">
     <textarea id="diag-text" readonly aria-label="完整原因"></textarea>
     <button id="diag-copy" style="width:100%;margin-top:6px">複製完整原因</button>
+    <button id="reload" style="width:100%;margin-top:6px">重新整理，接著測</button>
   </div>
 
   <section id="play" style="display:flex;flex-direction:column;gap:12px;flex:1">
-    <div class="modes">
-      <button id="mode-tap" aria-pressed="true">點一下說</button>
-      <button id="mode-hold" aria-pressed="false">按住說</button>
-    </div>
     <div id="card"><div id="ask">請唸</div><div id="word"></div></div>
     <div id="result" aria-live="polite"><div id="verdict"></div><div id="detail"></div></div>
     <button id="talk"></button>
-    <div class="row">
+    <div class="row three">
       <button id="undo" disabled>上一題重來</button>
+      <button id="skip">跳過這題</button>
       <button id="finish">看結果</button>
     </div>
     <p class="note">聲音由瀏覽器的語音辨識處理，可能會傳到 Apple 或 Google。這個頁面不會存錄音。</p>
@@ -193,20 +191,40 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
   /* ---------- 畫面 ---------- */
   var $ = function (id) { return document.getElementById(id); };
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var questions, idx, log, mode = 'tap', run = null, nextTimer = null, holding = false;
+  var questions, idx, log, stats;
+  var active = false;   // 使用者按了開始、還沒暫停
+  var live = null;      // 目前開著的那一次辨識
+  var sessions = [];    // 每次開麥克風發生了什麼事
+  var base = [], cur = []; // 已經用掉的文字／目前收到的文字（照辨識結果的編號）
+  var texts = [], lastText = '';
+  var shownAt = 0, stalls = 0, fails = 0, everHeard = false;
+  var nextTimer = null, pendTimer = null, stallTimer = null, openTimer = null;
 
-  function problem(msg) { $('problem').textContent = msg; $('problem').classList.toggle('hidden', !msg); $('diag').classList.add('hidden'); }
+  function now() { return performance.now(); }
+  function isApp() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
+  function problem(msg) {
+    $('problem').textContent = msg; $('problem').classList.toggle('hidden', !msg); $('diag').classList.add('hidden');
+  }
   function wordClass(w) {
     if (w === '紅中') return 'red';
     if (w === '發財') return 'green';
     return { '萬': 'wan', '筒': 'tong', '條': 'tiao' }[w[1]] || '';
   }
   function talkLabel() {
-    $('talk').textContent = run ? (run.stopping ? '辨識中…' : (mode === 'hold' ? '正在聽，說完放開' : '正在聽…'))
-      : (mode === 'hold' ? '🎤 按住說' : '🎤 點一下說');
-    $('talk').classList.toggle('listening', !!run && !run.stopping);
+    $('talk').textContent = !active ? (log.length ? '🎤 繼續' : '🎤 開始')
+      : (live && live.started ? '正在聽，直接唸（按一下暫停）' : '正在開麥克風…');
+    $('talk').classList.toggle('listening', active && !!live && live.started);
+    $('talk').style.fontSize = active ? '20px' : '';
   }
+  function showVerdict(cls, title, detail) {
+    $('verdict').className = cls; $('verdict').textContent = title; $('detail').textContent = detail || '';
+  }
+  function save() {
+    try { sessionStorage.setItem('voice-test', JSON.stringify({ questions: questions, idx: idx, log: log, stats: stats })); } catch (e) {}
+  }
+  function clearPending() { clearTimeout(pendTimer); pendTimer = null; texts = []; lastText = ''; }
   function showQuestion() {
+    save();
     if (idx >= questions.length) { showSummary(); return; }
     var w = questions[idx].word;
     $('word').textContent = w; $('word').className = wordClass(w);
@@ -214,19 +232,55 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
     $('progress').textContent = '第 ' + (idx + 1) + ' / ' + questions.length + ' 題';
     $('undo').disabled = !log.length;
     $('talk').disabled = !SR;
-    talkLabel();
-  }
-  function showVerdict(cls, title, detail) {
-    $('verdict').className = cls; $('verdict').textContent = title; $('detail').textContent = detail || '';
+    base = cur.slice(); clearPending(); // 前一題的文字不能算到這一題
+    shownAt = now();
+    armStall(); talkLabel();
   }
   function restart() {
-    clearTimeout(nextTimer); nextTimer = null;
-    questions = makeQuestions(); idx = 0; log = [];
+    pause();
+    questions = makeQuestions(); idx = 0; log = []; stats = { breaks: 0, stalls: 0 }; sessions = [];
+    showPlay();
+  }
+  function showPlay() {
     $('summary').classList.add('hidden'); $('play').classList.remove('hidden'); $('play').style.display = 'flex';
     showVerdict('', '', ''); showQuestion();
   }
 
-  /* ---------- 聽 ---------- */
+  /* ---------- 只取這一題新出現的文字 ----------
+     手機的做法不一樣：有的每句一個結果，有的整段一直接在同一個結果後面，
+     還會回頭改字，所以用「上一題結束時的樣子」去扣掉舊的。 */
+  function norm(t) { return String(t || '').replace(/\s/g, ''); }
+  function fresh(t, i) {
+    var b = base[i];
+    if (b === undefined) {
+      b = base.length ? base[base.length - 1] : '';
+      return b && t.indexOf(b) === 0 ? t.slice(b.length) : t;
+    }
+    if (!b) return t;
+    var at = t.indexOf(b), rest;
+    if (at >= 0) return t.slice(at + b.length);
+    rest = t.slice(b.length);
+    return parse(rest) && parse(rest) !== parse(b) ? rest : '';
+  }
+  function readResults(results) {
+    var parts = [], alts = [], allFinal = true, i, j, f;
+    cur = [];
+    for (i = 0; i < results.length; i++) {
+      var t = norm(results[i][0] && results[i][0].transcript);
+      cur.push(t);
+      f = fresh(t, i);
+      if (!clean(f)) continue;
+      parts.push(f);
+      if (!results[i].isFinal) allFinal = false;
+      if (base[i] === undefined)
+        for (j = 1; j < results[i].length; j++) alts.push(norm(results[i][j].transcript));
+    }
+    var out = parts.length ? [parts.join('')] : [];
+    if (parts.length === 1) out = out.concat(alts.filter(Boolean));
+    return { texts: out, allFinal: allFinal };
+  }
+
+  /* ---------- 聽：麥克風開一次就一直聽 ---------- */
   var ERRORS = {
     'not-allowed': '麥克風沒有開放。請到瀏覽器設定允許這個網站使用麥克風；iPhone 也要允許語音辨識。',
     'service-not-allowed': '這支手機不讓網頁使用語音辨識。iPhone 請到「設定 → 一般 → 鍵盤」打開「啟用聽寫」，並改用 Safari 開這一頁。',
@@ -234,118 +288,131 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
     'network': '語音辨識連不上網路，請檢查網路後再試。',
     'language-not-supported': '這個瀏覽器不支援中文語音辨識，請換 Safari 或 Chrome。'
   };
-  function now() { return performance.now(); }
-  function fail(r) {
-    problem(ERRORS[r.error] || '語音辨識沒有啟動，原因：' + r.error + '。請把下面的完整原因複製給 Claude。');
-    showDiag(r.error); showQuestion();
-  }
-  /* 完整原因：每次嘗試發生了哪些事、各在第幾毫秒 */
-  var attempts = [], micState = '查不到';
+  var micState = '查不到';
   try {
     navigator.permissions.query({ name: 'microphone' }).then(function (x) {
       micState = x.state; x.onchange = function () { micState = x.state; };
     }, function () {});
   } catch (e) {}
-  function isApp() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
-  function showDiag(code) {
-    $('diag-text').value = ['語音啟動失敗（測試頁第 2 版）', '原因代碼：' + code]
-      .concat(attempts.map(function (r, i) { return '第 ' + (i + 1) + ' 次：' + (r.events.join(' → ') || '沒有任何反應'); }))
-      .concat(['按法：' + (mode === 'hold' ? '按住' : '點一下'), '麥克風權限：' + micState,
-        '開啟方式：' + (isApp() ? '主畫面 App' : '瀏覽器'), '網路：' + (navigator.onLine ? '有' : '沒有'),
-        '已完成題數：' + log.length, '裝置：' + navigator.userAgent]).join('\n');
+  function sessionLines() {
+    return sessions.slice(-8).map(function (r) { return '第 ' + r.no + ' 次開麥克風：' + (r.events.join(' → ') || '沒有任何反應'); });
+  }
+  function deviceLines() {
+    return ['麥克風權限：' + micState, '開啟方式：' + (isApp() ? '主畫面 App' : '瀏覽器'),
+      '網路：' + (navigator.onLine ? '有' : '沒有'), '裝置：' + navigator.userAgent];
+  }
+  function fail(code) {
+    pause();
+    problem(ERRORS[code] || (code === 'silent'
+      ? '麥克風開著，但一直沒收到聲音。請按「重新整理，接著測」，做過的題目會留著；並把完整原因複製給 Claude。'
+      : '語音辨識沒有啟動，原因：' + code + '。請把下面的完整原因複製給 Claude。'));
+    $('diag-text').value = ['語音中斷（測試頁第 3 版）', '原因代碼：' + code, '已完成題數：' + log.length]
+      .concat(sessionLines(), deviceLines()).join('\n');
     $('diag').classList.remove('hidden');
   }
-  function start(isRetry) {
-    if (run || nextTimer || !SR || idx >= questions.length) return;
-    problem('');
-    showVerdict('', '', '');
-    if (!isRetry) attempts = [];
+  function openSession() {
+    clearTimeout(openTimer); openTimer = null;
+    if (!active || live) return;
+    base = []; cur = [];
     var rec = new SR();
-    var r = run = { rec: rec, t0: now(), endSpeech: null, tResult: null, texts: [], error: null, started: false, ended: false,
-      stopping: false, timers: [], mode: mode, retry: !!isRetry, events: [] };
-    attempts.push(r);
-    var note = function (name) { r.events.push(name + '@' + Math.round(now() - r.t0)); };
-    rec.lang = 'zh-TW'; rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 5;
-    rec.onstart = function () { r.started = true; note('start'); };
-    rec.onaudiostart = function () { r.started = true; note('audiostart'); };
+    var r = live = { rec: rec, no: (sessions.length ? sessions[sessions.length - 1].no : 0) + 1, t0: now(), started: false, ended: false, heard: false, error: null, events: [] };
+    sessions.push(r); if (sessions.length > 30) sessions.shift();
+    var note = function (n) { if (r.events.length < 14) r.events.push(n + '@' + ((now() - r.t0) / 1000).toFixed(1) + 's'); };
+    r.note = note;
+    var began = function (n) { return function () { note(n); r.started = true; if (live === r) talkLabel(); }; };
+    rec.lang = 'zh-TW'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 5;
+    rec.onstart = began('start'); rec.onaudiostart = began('audiostart');
     rec.onspeechstart = function () { note('speechstart'); };
-    rec.onspeechend = function () { note('speechend'); if (r.endSpeech === null) r.endSpeech = now(); };
+    rec.onspeechend = function () { note('speechend'); };
     rec.onresult = function (e) {
-      if (run !== r) return;
-      var last = e.results[e.results.length - 1], texts = [];
-      for (var i = 0; i < last.length; i++) if (last[i].transcript.trim()) texts.push(last[i].transcript.trim());
-      if (texts.length) { r.texts = texts; r.tResult = now(); $('detail').textContent = '聽到：' + texts[0]; }
-      if (last.isFinal && texts.length) done(r);
+      if (live !== r) return;
+      if (!r.heard) { r.heard = true; note('第一個字'); }
+      r.started = true; everHeard = true; stalls = 0; fails = 0;
+      onText(readResults(e.results));
     };
     rec.onerror = function (e) { r.error = e.error || 'unknown'; note('error:' + r.error + (e.message ? '(' + e.message + ')' : '')); };
-    rec.onend = function () { r.ended = true; note('end'); done(r); };
+    rec.onend = function () { r.ended = true; note('end'); ended(r); };
     try { rec.start(); } catch (err) {
       r.error = 'start-failed'; r.ended = true; note('例外:' + (err && err.name) + '(' + (err && err.message) + ')');
-      done(r); return;
+      ended(r); return;
     }
-    r.timers.push(setTimeout(function () { stop(); }, 8000));
+    armStall(); talkLabel();
+  }
+  // 瀏覽器自己把麥克風關掉：接著再開
+  function ended(r) {
+    if (live !== r) return;
+    live = null;
+    if (ERRORS[r.error]) { fail(r.error); return; }
+    if (texts.length && !nextTimer) judge(texts);
+    if (!active) return;
+    if (!r.started) {
+      if (++fails >= 3) { fail(r.error || 'no-start'); return; }
+    } else stats.breaks++;
+    talkLabel();
+    openTimer = setTimeout(openSession, r.started ? 250 : 800);
+  }
+  function closeLive() {
+    var r = live; live = null;
+    if (r && !r.ended) { try { r.rec.abort(); } catch (e) {} }
+    return r;
+  }
+  // 開著卻收不到聲音：整個換一個新的
+  function armStall() {
+    clearTimeout(stallTimer); stallTimer = null;
+    if (!active || nextTimer || !live) return;
+    stallTimer = setTimeout(function () {
+      if (!active || !live) return;
+      stats.stalls++; live.note('沒收到聲音，重開');
+      if (++stalls >= 3) { fail('silent'); return; }
+      showVerdict('', '沒收到聲音，重新開麥克風…', '等按鈕變紅再唸一次');
+      var old = closeLive(), waited = 0;
+      talkLabel();
+      (function again() {
+        // 等舊的真的關好，最多等 1.5 秒
+        if (old && !old.ended && waited < 1500) { waited += 150; openTimer = setTimeout(again, 150); return; }
+        openTimer = setTimeout(openSession, 300);
+      })();
+    }, everHeard ? 8000 : 15000); // 第一次可能還在按允許
+  }
+  function begin() {
+    if (active || !SR) return;
+    problem(''); showVerdict('', '', '');
+    active = true; stalls = 0; fails = 0; shownAt = now();
+    openSession(); talkLabel();
+  }
+  function pause() {
+    active = false;
+    clearTimeout(stallTimer); clearTimeout(openTimer); stallTimer = openTimer = null;
+    clearPending(); closeLive();
+    if (nextTimer) { clearTimeout(nextTimer); nextTimer = null; idx++; showQuestion(); }
     talkLabel();
   }
-  function stop(byUser) {
-    var r = run;
-    if (!r || r.stopping) return;
-    r.stopping = true;
-    r.events.push((byUser ? '使用者停止' : '時間到') + '@' + Math.round(now() - r.t0));
-    if (byUser && !r.started) r.tooShort = true;
-    if (r.endSpeech === null) r.endSpeech = now();
-    try { r.rec.stop(); } catch (e) {}
-    r.timers.push(setTimeout(function () { done(r); }, 4000)); // 有的手機不會回報結束
-    talkLabel();
+
+  function onText(got) {
+    if (nextTimer || !got.texts.length) return; // 正在顯示上一題結果
+    armStall();
+    if (got.texts[0] === lastText && !got.allFinal) return;
+    lastText = got.texts[0]; texts = got.texts;
+    $('detail').textContent = '聽到：' + texts[0]; $('verdict').textContent = '';
+    clearTimeout(pendTimer);
+    // 像牌名就等字穩定一下；不像牌名多等一點，可能還沒講完
+    var ms = matchAll(texts) ? (got.allFinal ? 100 : 600) : 1800;
+    pendTimer = setTimeout(function () { judge(texts); }, ms);
   }
-  function done(r) {
-    if (run !== r) return;
-    run = null;
-    r.timers.forEach(clearTimeout);
-    // 已經自己結束的就不要再強制關，有些手機會因此影響下一次啟動
-    if (!r.ended) { try { if (r.texts.length) r.rec.stop(); else r.rec.abort(); } catch (e) {} }
-    // 沒有報錯、但從來沒真的開始聽，也算啟動失敗
-    if (!r.texts.length && !r.error && !r.started) r.error = 'no-start';
-    if (!r.texts.length && r.error && r.error !== 'no-speech') {
-      // 系統問題不算錯題
-      if (r.tooShort) {
-        problem('還沒開始聽就停了。請按下後停一下再唸；用「按住說」時不要太快放開。');
-        showDiag(r.error); showQuestion(); return;
-      }
-      if (!ERRORS[r.error] && !r.retry && !r.stopping) {
-        showVerdict('', '沒啟動成功，自動再試一次…', '');
-        $('talk').disabled = true; $('undo').disabled = true; talkLabel();
-        nextTimer = setTimeout(function () {
-          nextTimer = null; $('talk').disabled = false;
-          if (r.mode === 'tap' || holding) start(true);
-          else { showVerdict('', '', ''); fail(r); }
-        }, 800);
-        return;
-      }
-      showVerdict('', '', ''); fail(r);
-      return;
-    }
+  function judge(heard) {
+    if (nextTimer || idx >= questions.length) return;
     var q = questions[idx];
-    var item = {
-      word: q.word, heard: r.texts.slice(), mode: r.mode,
-      all: matchAll(r.texts), hand: matchHand(r.texts, q.hand),
-      total: r.tResult === null ? null : Math.round(r.tResult - r.t0),
-      // 結果比「說完」還早出來就算 0
-      wait: r.tResult === null || r.endSpeech === null ? null : Math.max(0, Math.round(r.tResult - r.endSpeech))
-    };
+    var item = { word: q.word, heard: heard.slice(), all: matchAll(heard), hand: matchHand(heard, q.hand),
+      total: heard.length ? Math.round(now() - shownAt) : null };
     log.push(item);
-    var sec = item.total === null ? '' : '，按下到認出 ' + (item.total / 1000).toFixed(1) + ' 秒';
-    if (item.all === item.word) showVerdict('ok', '✓ 認出「' + item.word + '」', '聽到：' + item.heard[0] + sec);
-    else if (!item.heard.length) showVerdict('bad', '沒聽到聲音', '這題記為沒認出');
-    else if (item.hand === item.word) showVerdict('ok', '✓ 對照手牌後認出「' + item.word + '」', '聽到：' + item.heard[0] + sec);
-    else showVerdict('bad', item.all ? '✗ 認成「' + item.all + '」' : '✗ 沒聽懂', '聽到：' + item.heard[0] + sec);
-    $('talk').disabled = true; talkLabel();
-    var waited = 0;
-    var next = function () {
-      if (!r.ended && waited < 3000) { waited += 200; nextTimer = setTimeout(next, 200); return; }
-      if (!r.ended) { try { r.rec.abort(); } catch (e) {} }
-      nextTimer = null; idx++; showQuestion();
-    };
-    nextTimer = setTimeout(next, 1500);
+    clearPending(); clearTimeout(stallTimer);
+    var sec = item.total === null ? '' : '，' + (item.total / 1000).toFixed(1) + ' 秒';
+    if (!heard.length) showVerdict('bad', '跳過', '這題記為沒認出');
+    else if (item.all === item.word) showVerdict('ok', '✓ 認出「' + item.word + '」', '聽到：' + heard[0] + sec);
+    else if (item.hand === item.word) showVerdict('ok', '✓ 對照手牌後認出「' + item.word + '」', '聽到：' + heard[0] + sec);
+    else showVerdict('bad', item.all ? '✗ 認成「' + item.all + '」' : '✗ 沒聽懂', '聽到：' + heard[0] + sec);
+    $('undo').disabled = false;
+    nextTimer = setTimeout(function () { nextTimer = null; idx++; showQuestion(); }, 1000);
   }
 
   /* ---------- 結果 ---------- */
@@ -358,17 +425,18 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
   function seconds(ms) { return ms === null ? '量不到' : (ms / 1000).toFixed(1) + ' 秒'; }
   function rate(n, d) { return d ? n + ' / ' + d + '（' + Math.round(n / d * 100) + '%）' : '沒有資料'; }
   function showSummary() {
-    clearTimeout(nextTimer); nextTimer = null;
+    if (nextTimer) { clearTimeout(nextTimer); nextTimer = null; idx++; }
+    pause(); save();
     var n = log.length;
-    var nums = function (k) { return log.map(function (x) { return x[k]; }).filter(function (x) { return x !== null; }); };
-    var totals = nums('total');
+    var totals = log.map(function (x) { return x.total; }).filter(function (x) { return x !== null; });
     var rows = [
       ['比對全部牌', rate(log.filter(function (x) { return x.all === x.word; }).length, n)],
       ['只比對手牌', rate(log.filter(function (x) { return x.hand === x.word; }).length, n)],
       ['會誤打別張', rate(log.filter(function (x) { return x.hand && x.hand !== x.word; }).length, n)],
-      ['按下到認出（中位數）', seconds(median(totals))],
-      ['說完到認出（中位數）', seconds(median(nums('wait')))],
-      ['最慢一次', seconds(totals.length ? Math.max.apply(null, totals) : null)]
+      ['看到牌到認出（中位數）', seconds(median(totals))],
+      ['最慢一次', seconds(totals.length ? Math.max.apply(null, totals) : null)],
+      ['麥克風自己斷掉', stats.breaks + ' 次'],
+      ['聽不到聲音重開', stats.stalls + ' 次']
     ];
     $('stats').innerHTML = '';
     rows.forEach(function (r) {
@@ -380,55 +448,32 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
     $('misses').innerHTML = '';
     misses.forEach(function (x) {
       var li = document.createElement('li');
-      li.textContent = x.word + ' → 聽到「' + (x.heard[0] || '沒聲音') + '」' + (x.hand === x.word ? '（對照手牌後正確）' : '');
+      li.textContent = x.word + ' → 聽到「' + (x.heard[0] || '跳過') + '」' + (x.hand === x.word ? '（對照手牌後正確）' : '');
       $('misses').appendChild(li);
     });
     $('miss-title').classList.toggle('hidden', !misses.length);
-    $('report').value = ['語音打牌測試結果']
-      .concat(rows.map(function (r) { return r[0] + '：' + r[1]; }))
-      .concat(['開啟方式：' + (isApp() ? '主畫面 App' : '瀏覽器'), '裝置：' + navigator.userAgent, '明細：'])
-      .concat(log.map(function (x) {
-        return x.word + ' | ' + (x.heard.join('/') || '沒聲音') + ' | ' + seconds(x.total) + ' | ' + (x.mode === 'hold' ? '按住' : '點一下');
-      })).join('\n');
+    $('report').value = ['語音打牌測試結果（第 3 版，連續聽）']
+      .concat(rows.map(function (r) { return r[0] + '：' + r[1]; }), deviceLines(), sessionLines(), ['明細：'])
+      .concat(log.map(function (x) { return x.word + ' | ' + (x.heard.join('/') || '跳過') + ' | ' + seconds(x.total); })).join('\n');
     $('progress').textContent = '測了 ' + n + ' 題';
     $('play').classList.add('hidden'); $('summary').classList.remove('hidden');
   }
 
   /* ---------- 按鈕 ---------- */
-  function setMode(m) {
-    if (run) return;
-    mode = m;
-    $('mode-tap').setAttribute('aria-pressed', String(m === 'tap'));
-    $('mode-hold').setAttribute('aria-pressed', String(m === 'hold'));
-    talkLabel();
-  }
-  $('mode-tap').onclick = function () { setMode('tap'); };
-  $('mode-hold').onclick = function () { setMode('hold'); };
-  $('talk').addEventListener('click', function () {
-    if (mode !== 'tap') return;
-    if (run) stop(true); else start();
-  });
-  $('talk').addEventListener('pointerdown', function (e) {
-    if (mode !== 'hold' || e.button) return;
-    holding = true;
-    try { $('talk').setPointerCapture(e.pointerId); } catch (err) {}
-    start();
-  });
-  ['pointerup', 'pointercancel'].forEach(function (n) {
-    $('talk').addEventListener(n, function () { if (holding) { holding = false; stop(true); } });
-  });
-  $('talk').addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  $('talk').onclick = function () { if (active) { pause(); showVerdict('', '已暫停', ''); } else begin(); };
   $('undo').onclick = function () {
-    if (run || !log.length) return;
+    if (!log.length) return;
     // 剛答完還沒換題時，idx 還停在那一題
     if (nextTimer) { clearTimeout(nextTimer); nextTimer = null; } else idx--;
     log.pop(); showVerdict('', '', ''); showQuestion();
   };
-  $('finish').onclick = function () {
-    if (run) { var r = run; run = null; r.timers.forEach(clearTimeout); try { r.rec.abort(); } catch (e) {} }
-    showSummary();
-  };
-  $('again').onclick = restart;
+  $('skip').onclick = function () { if (!nextTimer) judge([]); };
+  $('finish').onclick = showSummary;
+  $('again').onclick = function () { problem(''); restart(); };
+  $('reload').onclick = function () { save(); location.reload(); };
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && active) { pause(); showVerdict('', '已暫停', '離開過這一頁，請按「繼續」'); }
+  });
   function copyFrom(btn, box, label) {
     var ok = function () { btn.textContent = '已複製'; setTimeout(function () { btn.textContent = label; }, 1500); };
     var manual = function () { box.focus(); box.select(); btn.textContent = '請長按文字複製'; };
@@ -452,7 +497,15 @@ td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabul
   if (window.caches)
     [300, 1500, 5000].forEach(function (ms) { setTimeout(function () { restoreLobbyCache().catch(function () {}); }, ms); });
 
-  restart();
+  // 重新整理後接著測
+  questions = null;
+  try {
+    var kept = JSON.parse(sessionStorage.getItem('voice-test'));
+    if (kept && kept.log.length && kept.idx < kept.questions.length) {
+      questions = kept.questions; idx = kept.idx; log = kept.log; stats = kept.stats;
+    }
+  } catch (e) { questions = null; }
+  if (questions) showPlay(); else { log = []; restart(); }
   if (!window.isSecureContext) problem('這個網址不是 https，手機不會開放麥克風。請用 https 網址開啟。');
   else if (!SR) problem('這個瀏覽器不支援語音辨識。如果是從 LINE 點開的，請改用 Safari（iPhone）或 Chrome（Android）開啟。');
 })();
