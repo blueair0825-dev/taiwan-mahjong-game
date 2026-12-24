@@ -1279,7 +1279,7 @@ test('播報：還沒點螢幕先記著，點了才唸；擲骰、結算、縮�
 section('共同大廳');
 
 function loadHall(over) {
-  var now = 1000000, els = {}, sent = [], toasts = [], chats = [], calls = [], timers = [], store = {};
+  var now = 1000000, els = {}, sent = [], toasts = [], chats = [], calls = [], timers = [], waits = [], store = {};
   function el() {
     var cls = {}, on = {};
     return { value: '', textContent: '', innerHTML: '', dataset: {}, on: on,
@@ -1300,18 +1300,20 @@ function loadHall(over) {
   vm.runInNewContext(read('hall.js'), { window: win, Date: D,
     sessionStorage: { setItem: function (k, v) { store[k] = v; } },
     document: { getElementById: $, querySelector: function () { return null; }, addEventListener: function () {} },
-    setInterval: function (f) { timers.push(f); return timers.length; } });
-  var hooks = { currentName: function () { return state.nickname; }, saveNickname: function (n) { state.nickname = n; },
+    setInterval: function (f) { timers.push(f); return timers.length; }, clearInterval: function () {},
+    setTimeout: function (f, ms) { waits.push({ f: f, at: now + ms }); return waits.length; },
+    clearTimeout: function (i) { if (waits[i - 1]) waits[i - 1].f = null; } });
+  var hooks = { currentName: function () { return state.screen === 'entry' && $('entry-nickname').value || state.nickname; }, saveNickname: function (n) { state.nickname = n; },
     showScreen: function (s) { state.screen = s; }, mqttConnect: function (cb) { cb(); }, esc: String,
-    mqttPublish: function (t, m, q) { sent.push({ topic: t, msg: m, qos: q }); },
+    mqttPublish: function (t, m, q) { sent.push({ topic: t, msg: m, qos: q }); return true; },
     toast: function (t) { toasts.push(t); }, appendChat: function (m) { chats.push(m); },
     stickerById: function () { return null; }, avatarSVG: function () { return ''; }, matchSettingsText: function () { return '一風'; } };
   ['syncNameInputs', 'resetVoiceMode', 'ensureSubscriptions', 'maybeAutoEnableHallVoice', 'updateVoiceUI', 'startHost',
-    'startGuest', 'cancelJoinSearch', 'openSingleSetup', 'openTestMenu', 'refreshToggles'].forEach(function (n) { hooks[n] = call(n); });
+    'startGuest', 'cancelJoinSearch', 'openSingleSetup', 'openTestMenu', 'refreshToggles', 'stopVoice'].forEach(function (n) { hooks[n] = call(n); });
   win.MJHall.init(state, hooks);
   win.MJHall.bindUI();
   return { H: win.MJHall, state: state, $: $, sent: sent, toasts: toasts, chats: chats, store: store, timers: timers,
-    later: function (ms) { now += ms; }, called: function (n) { return calls.filter(function (c) { return c[0] === n; }); } };
+    later: function (ms) { now += ms; waits.forEach(function (w) { if (w.f && w.at <= now) { var f = w.f; w.f = null; f(); } }); }, called: function (n) { return calls.filter(function (c) { return c[0] === n; }); } };
 }
 function hallRoomMsg(over) {
   return Object.assign({ type: 'room', game: 'mahjong', roomId: 'r1', roomCode: '1234', name: '媽媽的房間', hostName: '媽媽',
@@ -1328,11 +1330,108 @@ test('大廳：主程式有把 hall.js 需要的功能全部接上', function ()
 test('大廳：進大廳會告訴家人我在線上，每 4 秒報一次，計時器不重複', function () {
   var a = loadHall({ screen: 'entry', hallJoined: false });
   a.$('btn-enter-hall').click();
+  eq([a.sent.length, a.sent[0].msg.type, a.state.screen], [1, 'name-check', 'entry'], '先問有沒有同名');
+  a.sent.length = 0; a.later(1500);
   eq([a.state.screen, a.state.hallJoined, a.state.hallView], ['hall', true, 'games']);
   eq([a.sent[0].topic, a.sent[0].msg.name, a.sent[0].msg.status], [a.H.topicHallPresence(), '主人', 'hall']);
   a.H.startHallTimer(); eq(a.timers.length, 1);
   a.timers[0](); eq(a.sent.length, 2);
   eq([a.called('lbFetch').length, a.called('maybeAutoEnableHallVoice').length], [1, 1]);
+});
+
+/* 同名：幾支假手機接在同一條假連線上 */
+function hallPhones() {
+  var phones = [];
+  function flush() {
+    for (var again = true, n = 0; again && n < 50; n++) {
+      again = false;
+      phones.forEach(function (p) {
+        p.sent.splice(0).forEach(function (s) {
+          again = true;
+          if (s.topic !== p.H.topicHallPresence()) return;
+          phones.forEach(function (q) { if (q !== p && !q.off && !p.off) q.H.hallOnMessage(s.topic, JSON.parse(JSON.stringify(s.msg))); });
+        });
+      });
+    }
+  }
+  return {
+    add: function (id, name, over) {
+      var p = loadHall(Object.assign({ clientId: id, nickname: name, screen: 'entry', hallJoined: false }, over));
+      phones.push(p); return p;
+    },
+    enter: function (p) { p.$('btn-enter-hall').click(); flush(); },
+    wait: function (ms) {
+      for (var t = 0; t < ms; t += 500) phones.forEach(function (p) {
+        p.later(500); p.clock = (p.clock || 0) + 500;
+        if (p.clock % 4000 === 0 && !p.off && p.state.hallJoined) p.H.publishHallPresence();
+        flush();
+      });
+    }, flush: flush };
+}
+function where(p) { return [p.state.screen, p.state.hallJoined]; }
+var IN = ['hall', true], OUT = ['entry', false];
+
+test('同名：大廳已經有人用的名字，第二個人進不去，改名後才能進', function () {
+  var net = hallPhones(), a = net.add('a', '媽媽'), b = net.add('b', ' 媽 媽');
+  net.enter(a); net.wait(2000); eq(where(a), IN);
+  net.enter(b); eq(where(b), OUT);
+  assert(/已經有人在用/.test(b.$('entry-name-error').textContent));
+  eq(b.$('btn-enter-hall').disabled, false, '按鈕要能再按');
+  net.wait(8000); eq([where(a), where(b)], [IN, OUT]);
+  b.$('entry-nickname').value = '阿姨'; net.enter(b); net.wait(2000);
+  eq([where(a), where(b), b.state.nickname], [IN, IN, '阿姨']);
+});
+
+test('同名：正在打牌的人名字也不能被用，而且不會被打斷', function () {
+  var net = hallPhones(), a = net.add('a', '媽媽'), b = net.add('b', '媽媽');
+  net.enter(a); net.wait(2000);
+  a.state.mode = 'host'; a.state.screen = 'game';
+  net.enter(b); net.wait(6000);
+  eq([a.state.screen, where(b)], ['game', OUT]);
+});
+
+test('同名：打開網頁自動回大廳，後來的退回姓名頁，先來的不受影響', function () {
+  ['a', 'z'].forEach(function (first) { // 跟代號大小無關
+    var net = hallPhones(), a = net.add(first, '媽媽'), b = net.add('m', '媽媽');
+    net.enter(a); net.wait(9000);
+    b.H.enterHall({ auto: true }); net.flush(); net.wait(5000);
+    eq([where(a), where(b)], [IN, OUT]);
+    eq(b.called('stopVoice').length, 1, '退出時語音要關');
+  });
+});
+
+test('同名：兩個人同時進來，最後剛好留一個', function () {
+  [['a', 'b'], ['b', 'a']].forEach(function (ids) {
+    var net = hallPhones(), a = net.add(ids[0], '媽媽'), b = net.add(ids[1], '媽媽');
+    a.H.enterHall({ auto: true }); b.H.enterHall({ auto: true }); net.flush(); net.wait(20000);
+    eq([a, b].filter(function (p) { return p.state.hallJoined; }).length, 1);
+  });
+});
+
+test('同名：關掉的手機過 15 秒就不算；離開很久才回來的要讓給現在用的人', function () {
+  var net = hallPhones(), a = net.add('a', '媽媽'), b = net.add('b', '媽媽');
+  net.enter(a); net.wait(4000); a.off = true; net.wait(20000);
+  net.enter(b); net.wait(6000); eq(where(b), IN);
+  a.off = false; net.wait(6000); eq([where(a), where(b)], [OUT, IN]);
+});
+
+test('同名：自己重新整理、舊版手機、連不上線', function () {
+  var net = hallPhones(), a = net.add('a', '媽媽'); net.enter(a); net.wait(9000);
+  a.H.enterHall(); net.wait(5000); eq(where(a), IN, '同一支手機不會擋自己');
+  // 舊版沒有 nameAge：剛進來就遇到算他先；我用很久了他才出現就不讓
+  var old = { type: 'presence', clientId: 'old', name: '媽媽', status: 'hall' }, p = a.H.topicHallPresence();
+  a.H.hallOnMessage(p, old); eq(where(a), IN);
+  var c = loadHall({ nickname: '爸爸', screen: 'entry', hallJoined: false });
+  c.H.enterHall({ auto: true }); c.later(3000);
+  c.H.hallOnMessage(p, Object.assign({}, old, { name: '爸爸' })); eq(where(c), OUT);
+});
+
+test('同名：在大廳改名字，不能改成別人的', function () {
+  var net = hallPhones(), a = net.add('a', '媽媽'), b = net.add('b', '阿姨');
+  net.enter(a); net.wait(2000); net.enter(b); net.wait(5000);
+  b.state.screen = 'entry'; b.$('entry-nickname').value = '媽媽'; net.enter(b);
+  eq([b.state.screen, b.state.nickname], ['entry', '阿姨']);
+  b.$('entry-nickname').value = '阿姨'; net.enter(b); eq(b.state.screen, 'hall');
 });
 
 test('大廳：在線名單以自己手機的時間算，15 秒沒消息才消失', function () {

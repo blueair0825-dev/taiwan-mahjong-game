@@ -12,7 +12,7 @@
   var currentName, saveNickname, syncNameInputs, resetVoiceMode, showScreen, mqttConnect,
     ensureSubscriptions, maybeAutoEnableHallVoice, toast, mqttPublish, stickerById, appendChat,
     avatarSVG, esc, updateVoiceUI, matchSettingsText, startHost, startGuest, cancelJoinSearch,
-    openSingleSetup, openTestMenu, refreshToggles;
+    openSingleSetup, openTestMenu, refreshToggles, stopVoice;
   function init(s, h) {
     state = s;
     currentName = h.currentName;
@@ -37,6 +37,7 @@
     openSingleSetup = h.openSingleSetup;
     openTestMenu = h.openTestMenu;
     refreshToggles = h.refreshToggles;
+    stopVoice = h.stopVoice;
   }
 
   /* ---------------- 共同大廳（20261219-37） ----------------
@@ -57,10 +58,124 @@
     state.hallRenderSig = null; // 切層強制重繪標題/面板/房間數
     if (state.screen === 'hall') renderHall();
   }
+  /* ---------- 同名不能進大廳（20261224-101） ----------
+     排行榜用名字認人，兩個人同名成績會混在一起，所以在線上的人不能同名。
+     沒有伺服器，由大家的手機互相確認：
+     1. 進大廳前先問「有沒有人叫這個名字」，用這個名字的人馬上回報，就留在姓名頁請他改。
+     2. 兩人同時進來、或打開網頁自動回大廳：先用這個名字的人留著，後來的退回姓名頁。
+     只在大廳／主畫面才會請人改名，打到一半不打斷。連不上線時照樣能進（單人可以玩）。 */
+  var NAME_ASK_MS = 1500, NAME_OFFLINE_MS = 4000, NAME_GONE_MS = 15000;
+  var nameKeyNow = '', nameSince = 0, lastPresenceAt = 0, lastNameReplyAt = 0, nameClash = null, nameAsk = null;
+  function nameKey(name) {
+    return String(name || '').normalize('NFKC').replace(/\s/g, '').toLowerCase();
+  }
+  // 這個名字我用了多久。太久沒回報，別人已經當我離開，就要重新算
+  function nameAge() {
+    var now = Date.now(), key = nameKey(state.nickname);
+    if (key !== nameKeyNow || (lastPresenceAt && now - lastPresenceAt > NAME_GONE_MS)) {
+      nameKeyNow = key; nameSince = now; nameClash = null;
+    }
+    return now - nameSince;
+  }
+  function nameHolder(name) {
+    var key = nameKey(name), now = Date.now(), found = null;
+    Object.keys(state.hallPeople).forEach(function (id) {
+      var x = state.hallPeople[id];
+      if (now - x.ts <= NAME_GONE_MS && nameKey(x.name) === key) found = x;
+    });
+    return found;
+  }
+  function showNameError(name) {
+    var el = $('entry-name-error');
+    el.textContent = name ? '「' + name + '」已經有人在用了，請換一個名字。如果是你自己的另一支手機，先把那邊關掉，等 15 秒再進來。' : '';
+    el.classList.toggle('hidden', !name);
+  }
+  function askNewName(name) {
+    showScreen('entry');
+    $('entry-nickname').value = name;
+    showNameError(name);
+    $('entry-nickname').focus();
+  }
+  function endNameAsk() {
+    if (!nameAsk) return;
+    clearTimeout(nameAsk.timer);
+    var btn = $('btn-enter-hall');
+    btn.disabled = false; btn.textContent = nameAsk.label;
+    nameAsk = null; state.nameAsking = false;
+  }
+  // 名字可以用才執行 go；被用走就留在姓名頁
+  function withFreeName(name, go) {
+    if (nameAsk) return; // 正在確認，連按不重來
+    showNameError('');
+    if (state.hallJoined) { // 已經在大廳：名單是現成的
+      if (nameKey(name) !== nameKey(state.nickname) && nameHolder(name)) askNewName(name); else go();
+      return;
+    }
+    var btn = $('btn-enter-hall'), ask = nameAsk = { name: name, label: btn.textContent, timer: null, sent: false };
+    btn.disabled = true; btn.textContent = '確認名字中…';
+    state.nameAsking = true;
+    function free() { if (nameAsk === ask) { endNameAsk(); go(); } }
+    ask.timer = setTimeout(free, NAME_OFFLINE_MS);
+    mqttConnect(function () {
+      if (nameAsk !== ask || ask.sent) return;
+      ask.sent = true;
+      ensureSubscriptions();
+      mqttPublish(topicHallPresence(), { type: 'name-check', clientId: state.clientId, name: name }, 1);
+      clearTimeout(ask.timer); ask.timer = setTimeout(free, NAME_ASK_MS);
+    });
+  }
+  // 收到別人的在線回報：同名的話決定誰留下
+  function checkSameName(x, theirAge) {
+    if (nameAsk) {
+      if (nameKey(x.name) === nameKey(nameAsk.name)) { var n = nameAsk.name; endNameAsk(); askNewName(n); }
+      return;
+    }
+    if (!state.hallJoined) return;
+    if (nameKey(x.name) !== nameKey(state.nickname)) {
+      if (nameClash && nameClash.id === x.clientId) nameClash = null;
+      return;
+    }
+    var now = Date.now(), mine = nameAge();
+    if (!nameClash || nameClash.id !== x.clientId) nameClash = { id: x.clientId, at: now };
+    var clashed = now - nameClash.at, yields;
+    // 舊版沒有回報用了多久：我剛進來就看到他，算他先
+    if (theirAge == null) yields = mine - clashed < 6000;
+    else {
+      yields = theirAge > mine;
+      // 幾乎同時進來、兩邊都覺得自己先：10 秒後用代號決定
+      if (!yields && clashed > 10000 && mine - theirAge < 3000) yields = state.clientId > x.clientId;
+    }
+    if (yields) {
+      if (state.mode || (state.screen !== 'hall' && state.screen !== 'home')) return; // 打到一半不打斷
+      var name = state.nickname;
+      state.hallJoined = false;
+      clearInterval(state.hallTimer); state.hallTimer = null;
+      nameClash = null; nameKeyNow = '';
+      cancelJoinSearch(); closeHallMenu();
+      stopVoice(true);
+      ensureSubscriptions();
+      askNewName(name);
+    } else if (now - lastNameReplyAt > 1500) { // 馬上告訴對方這個名字有人用
+      lastNameReplyAt = now;
+      publishHallPresence();
+    }
+  }
+  // 從主畫面開局／加入時改成別人正在用的名字：換回原本的
+  function keepOwnName() {
+    var name = currentName('');
+    if (!state.hallJoined || !state.nickname || nameKey(name) === nameKey(state.nickname) || !nameHolder(name)) return;
+    syncNameInputs(state.nickname);
+    toast('「' + name + '」已經有人在用，先用你原本的「' + state.nickname + '」');
+  }
+
   function enterHall(opts) {
     opts = opts || {};
     if (!opts.auto) ensureAudio();
     var name = currentName('主人');
+    if (opts.auto) { goInHall(name, opts); return; } // 自動回大廳不用等；同名會再請他改
+    withFreeName(name, function () { goInHall(name, opts); });
+  }
+  function goInHall(name, opts) {
     saveNickname(name); syncNameInputs(name);
     state.hallJoined = true;
     // 手動進大廳先選遊戲；頁面重載自動回來時，回到重載前的大廳層級
@@ -98,12 +213,14 @@
   }
   function publishHallPresence() {
     if (!state.hallJoined) return;
-    mqttPublish(topicHallPresence(), {
-      type: 'presence', clientId: state.clientId, name: state.nickname || '家人',
+    var age = nameAge();
+    var sent = mqttPublish(topicHallPresence(), {
+      type: 'presence', nameAge: age, clientId: state.clientId, name: state.nickname || '家人',
       avatar: state.avatarId, status: hallStatus(), roomName: state.roomName || '',
       voiceOn: !!state.voice.on && state.voice.scope === 'hall',
       speaking: !!state.voice.speakingSelf, ts: Date.now()
     }, 0);
+    if (sent) lastPresenceAt = Date.now();
   }
   function publishHallRoomAd() {
     if (window.Big2 && Big2.isHost()) { Big2.publishRoomAd(); return; }
@@ -176,6 +293,10 @@
         voiceOn: !!msg.voiceOn, speaking: !!msg.speaking, ts: receivedAt
       };
       if (state.screen === 'hall') renderHall();
+      checkSameName(state.hallPeople[msg.clientId],
+        typeof msg.nameAge === 'number' && isFinite(msg.nameAge) ? msg.nameAge : null);
+    } else if (topic === topicHallPresence() && msg.type === 'name-check') {
+      if (state.hallJoined && nameKey(msg.name) === nameKey(state.nickname)) publishHallPresence();
     } else if (topic === topicHallRooms()) {
       if (/^stairs-/.test(msg.type)) { if (window.StairsNet) StairsNet.onRoom(msg); return; }
       if (msg.type === 'room-closed') {
@@ -326,6 +447,7 @@
   }
   function createRoomFromHall() {
     ensureAudio();
+    keepOwnName();
     var name = currentName('主人'); saveNickname(name); syncNameInputs(name);
     var roomName = MJ.normalizeRoomName($('hall-room-name').value, name);
     startHost({ fromHall: true, roomName: roomName });
@@ -334,6 +456,7 @@
     var room = state.hallRooms[roomId];
     if (!room) { toast('這間房間好像結束了，請看其他房間'); renderHall(); return; }
     ensureAudio();
+    keepOwnName();
     var name = currentName(''); saveNickname(name); syncNameInputs(name);
     startGuest(room.roomId, room.roomCode, !!spectator, room.name);
   }
@@ -344,16 +467,19 @@
     $('btn-enter-hall').addEventListener('click', function () {
       ensureAudio(); sfx('click');
       if (state.pendingInvite) {
-        var inv = state.pendingInvite; state.pendingInvite = null;
-        state.hallJoined = true; // 離開邀請房間後回共同大廳
-        startHallTimer();
-        startGuest(inv.token, inv.roomCode, false);
+        withFreeName(currentName('老婆'), function () {
+          var inv = state.pendingInvite; state.pendingInvite = null;
+          state.hallJoined = true; // 離開邀請房間後回共同大廳
+          startHallTimer();
+          startGuest(inv.token, inv.roomCode, false);
+        });
       } else enterHall();
     });
     $('entry-nickname').addEventListener('keydown', function (e) {
       if (e.key === 'Enter') $('btn-enter-hall').click();
     });
     $('entry-nickname').addEventListener('input', function () {
+      showNameError('');
       var rn = $('hall-room-name');
       if (rn && !rn.dataset.edited) rn.value = MJ.defaultRoomName(this.value.trim() || '家人');
     });
@@ -407,7 +533,7 @@
     init: init, bindUI: bindUI,
     topicHallPresence: topicHallPresence, topicHallRooms: topicHallRooms,
     topicHallChat: topicHallChat, topicHallVoice: topicHallVoice, topicPhoto: topicPhoto,
-    setHallView: setHallView, enterHall: enterHall, startHallTimer: startHallTimer,
+    setHallView: setHallView, enterHall: enterHall, keepOwnName: keepOwnName, startHallTimer: startHallTimer,
     publishHallPresence: publishHallPresence, publishHallRoomAd: publishHallRoomAd,
     publishHallRoomClosed: publishHallRoomClosed, hallChatOn: hallChatOn, chatSeen: chatSeen,
     publishHallChat: publishHallChat, pruneHall: pruneHall, hallOnMessage: hallOnMessage,

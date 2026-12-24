@@ -606,7 +606,7 @@
     avatarSVG: avatarSVG, esc: esc, updateVoiceUI: updateVoiceUI,
     matchSettingsText: matchSettingsText, startHost: startHost, startGuest: startGuest,
     cancelJoinSearch: cancelJoinSearch, openSingleSetup: openSingleSetup,
-    openTestMenu: openTestMenu, refreshToggles: refreshToggles
+    openTestMenu: openTestMenu, refreshToggles: refreshToggles, stopVoice: stopVoice
   });
   var topicHallPresence = HALL.topicHallPresence, topicHallRooms = HALL.topicHallRooms,
     topicHallChat = HALL.topicHallChat, topicHallVoice = HALL.topicHallVoice,
@@ -4515,6 +4515,7 @@
     state.hostDiscardPauseMs = null; refreshDiscardPause();
     state.identityOfGameSeat = [0, 1, 2, 3];
     state.gameSeatOfIdentity = [0, 1, 2, 3];
+    HALL.keepOwnName();
     var name = currentName('主人');
     saveNickname(name); syncNameInputs(name);
     state.chatHistory = []; $('chat-history').innerHTML = '';
@@ -4995,8 +4996,8 @@
   function desiredSubscriptions() {
     var want = {};
     want[topicPhoto()] = 1;
+    if (state.hallJoined || state.nameAsking) want[topicHallPresence()] = 0; // 進大廳前先問有沒有同名
     if (state.hallJoined) {
-      want[topicHallPresence()] = 0;
       want[topicHallRooms()] = 0;
       want[topicHallChat()] = 1;
     }
@@ -5107,6 +5108,7 @@
     if (!money.ok) { toast(money.error); return; }
     state.roomMoney = saveMoneySettings(money);
     ensureAudio();
+    HALL.keepOwnName();
     var name = currentName('主人');
     saveNickname(name); syncNameInputs(name);
     state.roomName = MJ.normalizeRoomName(opts.roomName, name);
@@ -6038,6 +6040,7 @@
   }
   function startGuest(token, roomCode, spectator, roomName) {
     ensureAudio();
+    HALL.keepOwnName();
     var name = currentName('');
     if (!name) name = spectator ? '觀戰者' : '老婆'; // 姓名頁輸入的名字照用（含「主人」），不擅自改名
     saveNickname(name); syncNameInputs(name);
@@ -7763,6 +7766,11 @@
       return;
     }
     await turnReady;
+    if (!state.hallJoined && !state.mode && !state.token) { // 等允許的時候因為同名退回姓名頁
+      if (stream) stream.getTracks().forEach(function (track) { track.stop(); });
+      v.enabling = false; v.uiSig = ''; updateVoiceUI();
+      return;
+    }
     v.on = true; v.enabling = false;
     v.auto = true;
     try { localStorage.removeItem('catmj-voice-blocked'); } catch (e) {}
