@@ -85,6 +85,7 @@
   .st-card .btn{min-height:44px}
   .st-card .st-sub button{min-height:42px}
   .st-card .st-who{flex-direction:row}
+  .st-card .st-who .avatar,.st-card .st-who svg{width:42px!important;height:42px!important}
 }
 /* 最後畫面、後台（要蓋在排行榜上面） */
 #st-board-overlay{z-index:130}
@@ -102,6 +103,10 @@
 .st-choices{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
 .st-choices button{min-height:46px;padding:4px 6px;border-radius:12px;border:2px solid #d9a441;background:#fff;color:#5a3418;font-size:16px;font-weight:700}
 .st-choices button[aria-pressed=true]{background:#1d7a4c;color:#fff}
+.st-speed{width:100%;display:flex;align-items:center;gap:10px}
+.st-speed>b{flex:none;font-size:18px;color:#8a4b08}
+.st-speed .st-choices{flex:1}
+.st-speed .st-choices button{font-size:18px;font-weight:900}
 .lb-tabs-4 button{font-size:clamp(.82rem,3.6vw,1.1rem);white-space:nowrap}
 .st-party{width:100%;display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 .st-cries{width:100%;display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}

@@ -472,7 +472,7 @@
       if (!btn) return;
       if (btn.dataset.lbGame) { lbAutoBoard = false;
         lbUI.game = btn.dataset.lbGame; lbUI.person = null;
-        if (lbUI.game === 'stairs') { lbUI.type = 'solo'; lbUI.speed = root.StairsBoard.config().speed; }
+        if (lbUI.game === 'stairs') { lbUI.type = 'solo'; lbUI.speed = root.StairsBoard.mySpeed(); }
         ensureAudio(); sfx('click'); renderLb();
       } else if (btn.dataset.lbType) { lbAutoBoard = false;
         lbUI.type = btn.dataset.lbType; lbUI.person = null;

@@ -65,7 +65,7 @@
   function create() {
     var me = myInfo();
     enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16));
-    N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true;
+    N.hostId = me.id; N.speed = BD.mySpeed(); N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true;
     publishAd(); N.onChange();
   }
   function join(room) {
@@ -134,12 +134,17 @@
     if (N.seats.length < 2) { changed(); return false; }
     N.who = N.seats.slice(0, 4).map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar }; });
     N.me = playerOf(myId()); var c = BD.config();
-    N.speed = c.speed; N.hearts = c.hearts; N.heal = c.heal; N.round++; N.result = null; N.phase = 'playing';
+    N.hearts = c.hearts; N.heal = c.heal; N.round++; N.result = null; N.phase = 'playing';
     N.host = Y.createHost({ players: N.who.length, speed: N.speed, hearts: N.hearts, heal: N.heal }); N.acc = 0; N.frames = 0; N.emoAt = {};
     var grace = performance.now() + 3000;                  // 剛開始多給幾秒接上
     N.host.inputs.forEach(function (q) { q.seen = grace; });
     changed(); BR.syncVoiceScope();             // 開始玩：語音只剩同房間
     return true;
+  }
+  /* 房主選速度，馬上告訴房間裡的人；開始玩以後不能改 */
+  function setSpeed(s) {
+    if (N.mode !== 'host' || N.phase === 'playing' || N.speed === E.normSpeed(s)) return;
+    N.speed = E.normSpeed(s); changed();
   }
   function hostMessage(m) {
     var id = String(m.id || ''), s = seatOf(id);
@@ -433,7 +438,7 @@
   });
 
   window.StairsNet = {
-    EMOS: EMOS, state: N, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, updateMe: updateMe,
+    EMOS: EMOS, state: N, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, setSpeed: setSpeed, updateMe: updateMe,
     frame: frame, emo: emo, tail: function () { var e = N.tail || []; N.tail = []; return e; },
     active: function () { return !!N.mode; }, isHost: function () { return N.mode === 'host'; },
     game: function () { return N.mode === 'host' ? N.host && N.host.g : N.guest && N.guest.g; },

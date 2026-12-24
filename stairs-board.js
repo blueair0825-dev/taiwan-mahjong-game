@@ -22,9 +22,15 @@
       var v = c.cry && c.cry[a.id];
       cry[a.id] = typeof v === 'string' && /^[1-3][1-3]$/.test(v) ? v : '11';
     });
-    return { game: 'stairs-config', cry: cry, speed: E.normSpeed(c.speed),
-      hearts: E.normHearts(c.hearts), heal: E.normHeal(c.heal), pin: typeof c.pin === 'string' ? c.pin : '' };
+    return { game: 'stairs-config', cry: cry, hearts: E.normHearts(c.hearts), heal: E.normHeal(c.heal), pin: typeof c.pin === 'string' ? c.pin : '' };
   }
+  /* 速度：玩之前自己選，記在自己的手機；沒選過是「快」。跟家人玩時用房主選的 */
+  var SPEED_KEY = 'catmj-stairs-speed';
+  function mySpeed() {
+    var s = null; try { s = localStorage.getItem(SPEED_KEY); } catch (e) {}
+    return E.SPEEDS.hasOwnProperty(s) ? s : 'fast';
+  }
+  function setSpeed(s) { try { localStorage.setItem(SPEED_KEY, E.normSpeed(s)); } catch (e) {} }
   function loadCries() { return V.load('stairs-cries.js?v=' + VERSION); }
   /* 重新拿一次雲端資料；剛好有別的更新在跑就等一下再試 */
   function refresh() {
@@ -139,8 +145,6 @@
     var top = $('st-board-card').scrollTop, d = draft;
     show('<h2>🔧 後台：下樓梯</h2><p>點一下就試聽，按「套用給大家」才會換。</p>' +
       (BR.state.sfxOn ? '' : '<p class="st-err">音效目前是關的，所以聽不到</p>') +
-      '<h3>遊戲速度（排行榜分開算）</h3><div class="st-choices">' + Object.keys(E.SPEEDS).map(function (s) {
-        return choice('speed', s, E.SPEED_LABELS[s], d.speed === s); }).join('') + '</div>' +
       '<h3>愛心數量</h3><div class="st-choices five">' + [1, 2, 3, 4, 5].map(function (n) {
         return choice('hearts', n, n + ' 顆', d.hearts === n); }).join('') + '</div>' +
       '<h3>補愛心（每次補半顆）</h3><div class="st-choices two">' + E.HEALS.map(function (h, i) {
@@ -187,7 +191,7 @@
     else if (act === 'setpin') setPin();
     else if (act === 'login') login();
     else if (act === 'apply') apply();
-    else if (act === 'set') { draft[b.dataset.k] = b.dataset.k === 'speed' ? b.dataset.v : Number(b.dataset.v); renderAdmin(); }
+    else if (act === 'set') { draft[b.dataset.k] = Number(b.dataset.v); renderAdmin(); }
     else if (act === 'party') { quiet(); party(PARTY[b.dataset.v]); }
     else if (act === 'cry') {
       var id = b.dataset.k, i = Number(b.dataset.i), old = draft.cry[id];
@@ -208,6 +212,6 @@
     var k = kind === 'hurt' ? 0 : 1, no = (c || config()).cry[avatar] || '11';
     BR.playSound(function (ctx, dest, t) { V.play(ctx, dest, t, avatar, V.KINDS[k][0], no[k], dup, who); });
   }
-  window.StairsBoard = { config: config, refresh: refresh, rows: rows, rankOf: rankOf, submit: submit,
+  window.StairsBoard = { config: config, mySpeed: mySpeed, setSpeed: setSpeed, refresh: refresh, rows: rows, rankOf: rankOf, submit: submit,
     listHTML: listHTML, openLast: openLast, scream: scream, voiceOf: voiceOf, loadCries: loadCries, quiet: quiet, WHY: WHY };
 })();

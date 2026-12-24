@@ -309,7 +309,7 @@
     S.who = [{ name: myName(), avatar: BR.state.avatarId }];
     if (S.test) [0, 1, 2].forEach(function (i) { S.who.push({ name: BR.AI_NAMES[i], avatar: BR.AI_AVATARS[i] }); });
     S.who.forEach(function (w) { look(w.avatar, function () { if (S.active) draw(); }); });
-    S.game = E.create({ players: S.who.length, speed: BD.config().speed, hearts: BD.config().hearts, heal: BD.config().heal });
+    S.game = E.create({ players: S.who.length, speed: BD.mySpeed(), hearts: BD.config().hearts, heal: BD.config().heal });
     $('stairs').classList.toggle('multi', S.who.length > 1);
     S.hudSig = ''; S.walk = 0; hud(); resize();
   }
@@ -331,14 +331,26 @@
     var mine = BD.rows('solo', speed).filter(function (r) { return r.name === myName(); })[0];
     return Math.max(best(speed), mine ? mine.floor : 0);
   }
+  /* 慢／普通／快三個按鈕，開始玩之前選 */
+  function speedHTML(now) {
+    return '<div class="st-speed"><b>速度</b><div class="st-choices">' + Object.keys(E.SPEEDS).map(function (s) {
+      return '<button data-st="speed" data-v="' + s + '" aria-pressed="' + (s === now) + '">' + E.SPEED_LABELS[s] + '</button>';
+    }).join('') + '</div></div>';
+  }
+  function pickSpeed(b) {
+    var s = b.dataset.v; BD.setSpeed(s);
+    if (S.net) { NET.setSpeed(s); return; }          // 名單有變會自己重畫
+    if (S.phase === 'ready') { newGame(); showReady(); return; }
+    b.parentNode.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
+  }
   function rulesText(c) { return '愛心 ' + c.hearts + ' 顆，' + (c.heal ? '每 ' + c.heal + ' 層補半顆' : '不會補'); }
   function showReady() {
     S.phase = 'ready'; S.page = '';
-    var speed = BD.config().speed, top = BD.rows('solo', speed)[0], n = myBest(speed);
+    var speed = BD.mySpeed(), top = BD.rows('solo', speed)[0], n = myBest(speed);
     showPanel('<h2>小朋友下樓梯</h2>' + whoHTML(76) +
       (S.test ? '<p>測試四人互推：你是 1 號，跟三個電腦一起玩，不計入排行榜。</p>' :
         '<p>我的最高紀錄：<b>' + (n ? '地下 ' + n + ' 層' : '還沒有') + '</b><br>全家第一：<b>' +
-        (top ? BR.esc(top.name) + ' ' + top.floor + ' 層' : '還沒有人') + '</b><br>目前速度：' + E.SPEED_LABELS[speed] + '<br>' + rulesText(BD.config()) + '</p>') +
+        (top ? BR.esc(top.name) + ' ' + top.floor + ' 層' : '還沒有人') + '</b><br>' + rulesText(BD.config()) + '</p>' + speedHTML(speed)) +
       (S.test ? '<button class="btn btn-pink" data-st="start">開始遊戲</button>' :
         '<button class="btn btn-pink" data-st="start">自己玩</button><button class="btn btn-mint" data-st="rooms">跟家人玩</button>') + SUB, true);
   }
@@ -387,7 +399,7 @@
         '<p>最高紀錄：地下 ' + Math.max(n, old) + ' 層' + (rank ? '<br><b>全家第 ' + rank + ' 名</b>（' + E.SPEED_LABELS[g.speed] + '）' : '') + '</p>';
     }
     S.timer = setTimeout(function () { if (S.phase === 'over' && S.active) BR.sfx(record ? 'st-record' : 'st-over'); }, 1300); // 等慘叫完
-    showPanel(html + '<button class="btn btn-pink" data-st="start">再玩一次</button>' + SUB);
+    showPanel(html + (S.test ? '' : speedHTML(BD.mySpeed())) + '<button class="btn btn-pink" data-st="start">再玩一次</button>' + SUB);
   }
   function open(test) {
     S.active = true; S.landscape = null; S.test = test === true; S.me = 0;
@@ -439,8 +451,8 @@
   function startHTML(text) {
     var st = NET.state, n = st.seats.filter(function (s) { return s.on; }).length;
     if (st.gone) return '<p>房主不見了，這個房間不能再玩了。</p>';
-    if (!NET.isHost()) return '<p class="st-wait">' + (st.result && st.result.local ? '等房主回來…' : st.joined ? '等房主按開始' : '正在進房間…') + '</p>';
-    return '<button class="btn btn-pink" data-st="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text + '（' + n + ' 人）') + '</button>';
+    if (!NET.isHost()) return (st.joined ? '<p>速度：<b>' + E.SPEED_LABELS[st.speed] + '</b>（房主選的）</p>' : '') + '<p class="st-wait">' + (st.result && st.result.local ? '等房主回來…' : st.joined ? '等房主按開始' : '正在進房間…') + '</p>';
+    return speedHTML(st.speed) + '<button class="btn btn-pink" data-st="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text + '（' + n + ' 人）') + '</button>';
   }
   var ROOM_SUB = '<div class="st-voice"></div><div class="st-sub"><button data-st="avatar">換人物</button><button data-st="hall">離開房間</button></div>';
   function showRoom() {
@@ -579,6 +591,7 @@
       if (act === 'music') { BR.toggleMusic(); menu(); return; }
       if (act === 'sfx') { BR.toggleSfx(); menu(); return; }
       BR.ensureAudio(); BR.sfx('click');
+      if (act === 'speed') { pickSpeed(b); return; }
       if (netAct(act, b)) return;
       if (act === 'start') { stop(); newGame(); countdown(3); }
       else if (act === 'resume') countdown(3);
