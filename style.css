@@ -3923,6 +3923,8 @@ html,body{height:var(--app-h)}
 #action-bar .act-btn:disabled,#chi-options .chi-opt:disabled{
   opacity:.58;filter:grayscale(.35) brightness(.82);cursor:wait;
   box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 2px 5px rgba(0,0,0,.35)}
+/* 停頓中先按好的按鈕：金框，其他的退後一點 */
+#action-bar .act-btn.early-picked{outline:5px solid #ffeb3b;outline-offset:1px;filter:brightness(1.12)}
 #game[data-ann-gate="waiting"] #status-line{outline:2px solid rgba(255,213,79,.75)}
 @media (orientation:landscape) and (max-height:520px){
   /* 自己門前牌靠右排在按鈕左邊的保留區內；吃碰多顆時縮小並可換兩行，

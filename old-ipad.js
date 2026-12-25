@@ -37,10 +37,11 @@
     for (var c = el.firstElementChild; c; c = c.nextElementSibling) collect(c, boxes);
   }
   /* ::before／::after 畫的小圓點也算一個元件，間距加在它自己身上 */
+  // 舊 Safari 沒有 ::before 時 content 回空字串，不是 none；真的有畫圓點才會有寬度
   function pseudo(box) {
     var g = box.col ? box.rg : box.cg, many = box.items.length || box.lead;
     [['::before', 'old-pb'], ['::after', 'old-pa']].forEach(function (p) {
-      var cs = g && many ? gcs(box.el, p[0]) : null, on = !!cs && cs.content !== 'none' && cs.content !== 'normal' && cs.display !== 'none' && !/absolute|fixed/.test(cs.position);
+      var cs = g && many ? gcs(box.el, p[0]) : null, on = !!cs && cs.content !== 'none' && cs.content !== 'normal' && (cs.content !== '' || parseFloat(cs.width) > 0) && cs.display !== 'none' && !/absolute|fixed/.test(cs.position);
       [p[1], p[1] + 'c'].forEach(function (c, i) { var want = on && i === +box.col; if (want !== box.el.classList.contains(c)) box.el.classList.toggle(c, want); });
       if (on) box.el.style.setProperty('--oldg', g + 'px');
     });

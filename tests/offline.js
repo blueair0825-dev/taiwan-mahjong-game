@@ -25,6 +25,17 @@ async function voice(phone) {
   ok(!(await V()).on, '自己按離開語音的：連上也不會自動打開', await V());
   ok(!(await P.ev('__errs.length')), '沒有程式錯誤', await P.ev('__errs'));
 }
+/* 一開始就沒網路才進來：dead=true 是飛航，false 是有 Wi-Fi 但上不了網 */
+async function enterOffline(phone, dead) {
+  var P = await phone('沒網路進來', 768, 1004, 8, true), tag = dead ? '一開始就沒網路進來：' : '有 Wi-Fi 但上不了網進來：', V = function () { return P.ev('__voiceDebug()'); };
+  await P.pre('localStorage.removeItem("catmj-voice-blocked");' + (dead ? 'Object.defineProperty(navigator,"onLine",{get:function(){return !!window.__on}});' : '') + 'window.__startOffline=true');
+  await P.go(); await P.ev('__T.enter("' + (dead ? '阿公' : '阿嬤') + '")'); await T.until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000);
+  if (dead) { await T.sleep(1500); ok(!(await V()).on, tag + '語音不會打開'); }
+  var t = Date.now(); ok(await T.until(async function () { var v = await V(); return !v.on && !v.enabling && /沒有網路/.test(await P.ev('document.getElementById("voice-bar-hall").innerText')); }, 13000), tag + '語音是關的、有寫沒有網路（' + Math.round((Date.now() - t) / 1000) + ' 秒）', await V());
+  ok(!(await V()).micTracks.length, tag + '麥克風沒開');
+  await P.ev('window.__on=true;__T.net(true);window.dispatchEvent(new Event("online"))'); ok(await T.until(async function () { return (await V()).on; }, 12000), tag + '連上後自動打開', await V());
+  ok(!(await P.ev('__errs.length')), tag + '沒有程式錯誤', await P.ev('__errs'));
+}
 async function play(phone, w, h) {
   var P = await phone('離線', w, h, 8, true), tag = '離線單人麻將 ' + w + '×' + h + '：';
   await P.pre('window.EventSource=function(){this.close=function(){}};Object.defineProperty(navigator,"onLine",{get:function(){return false}})'); await P.go(); await P.ev('__T.enter("媽媽")');
@@ -46,4 +57,31 @@ async function play(phone, w, h) {
   await P.slow(1); ok(n >= 3, tag + '連續打出 ' + n + ' 張牌', n); console.log('    慢速處理器（慢 4 倍）單次操作最久 ' + Math.round(worst) + ' 毫秒');
   await P.shot('play-' + w); ok(!(await P.ev('__errs.length')), tag + '沒有程式錯誤', await P.ev('__errs'));
 }
-T.main(async function (phone) { await Promise.all([voice(phone), play(phone, 1024, 748), play(phone, 768, 1004)]); }).then(function () { console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0); }, function (e) { console.error(e); process.exit(1); });
+/* 每家打完停 3 秒：停頓中按鈕要是亮的、可以先按，停完自動送出 */
+async function early(phone) {
+  var P = await phone('先按', 1024, 748, 4, true), done = 0, bad1 = null, seen = 0, lost = [];
+  await P.pre('localStorage.setItem("catmj-discard-pause","3000")'); await P.go(); await P.ev('__T.enter("媽媽")'); await T.until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000);
+  await P.ev('["btn-enter-mahjong","btn-hall-single","btn-single-start"].forEach(function(i){document.getElementById(i).click()})'); await T.until(function () { return P.ev('__mjPerf.state.screen==="game"'); }, 9000);
+  for (var t0 = Date.now(); Date.now() - t0 < 45000 && done < 4 && !bad1;) {
+    var r = await P.ev(`(function(){var s=__mjPerf.state,v=s.view,b=document.querySelector('#action-bar .act-pass'),d=document.querySelector('#action-bar .act-discard');if(!v)return 0;
+      if(v.claimOptions&&b){if(document.getElementById('game').dataset.annGate==='waiting'){s.annGate.pauseUntil=Date.now()+6000;var c=getComputedStyle(b);return {wait:1,lit:!b.disabled&&c.opacity==='1',key:v.wallRemaining+'|'+v.claimTile+'|'+v.current}}b.click();return 0}
+      var st=document.getElementById('settle-overlay');if(!st.classList.contains('hidden')){var n=st.querySelector('button');if(n)n.click();return 0}
+      if(d)d.click();else if(v.myTurn){var h=document.querySelectorAll('#hand .tile');h[Math.floor(Math.random()*h.length)].click()}return 0})()`);
+    if (r && r.wait) {
+      seen++;
+      if (!r.lit) { bad1 = '按鈕是暗的'; break; } await T.sleep(130);
+      var q = await P.ev('(function(){var g=document.getElementById("game").dataset.annGate,b=document.querySelector("#action-bar .act-pass");if(g!=="waiting"||!b)return null;b.click();return {picked:document.querySelector("#action-bar .act-pass").classList.contains("early-picked"),text:document.getElementById("status-line").innerText,early:!!__mjPerf.state.earlyAction}})()');
+      if (!q || q.err) { lost.push(q); continue; } if (!q.picked || !q.early || !/好，馬上跳過/.test(q.text)) { bad1 = q; break; }
+      var gone = await T.until(function () { return P.ev('(function(){var v=__mjPerf.state.view;return !v.claimOptions||(v.wallRemaining+"|"+v.claimTile+"|"+v.current)!==' + JSON.stringify(r.key) + '})()'); }, 6000);
+      if (!gone) { bad1 = '停完沒有自動送出'; break; } done++;
+    }
+    await T.sleep(40);
+  }
+  ok(!bad1 && done >= 1, '停頓中先按「不要」：按鈕亮著、停完自動送出（' + done + ' 次）', bad1 || [done, seen, lost.slice(0, 3), await P.ev('(function(){var s=__mjPerf.state,v=s.view||{};return {phase:v.phase,my:v.myTurn,wall:v.wallRemaining,dice:!!s.dicePending,peek:s.peek.active,auto:s.myAutoplay,bar:document.getElementById("action-bar").innerText,gate:__speechDebug().gate}})()')]);
+  ok(!(await P.ev('__errs.length')), '先按：沒有程式錯誤', await P.ev('__errs'));
+  /* 聽牌：自動摸牌按鈕要在，重畫幾次也不能不見 */
+  var Q = await phone('聽牌', 1024, 748, 1, true); await Q.go('?demo=tenpai'); await T.sleep(700); await Q.ev('for(var i=0;i<3;i++)__mjPerf.render()'); await T.sleep(200); await Q.ev('__mjPerf.render()');
+  ok(await Q.ev('document.getElementById("btn-autodraw").offsetHeight>30'), '聽牌：重畫幾次後自動摸牌按鈕還在');
+  await Q.ev('document.getElementById("btn-autodraw").click()'); await T.sleep(200); await Q.ev('__mjPerf.render();__mjPerf.render()'); ok(await Q.ev('__autoDrawTest()') === true, '聽牌：打開自動摸牌後不會自己關掉');
+}
+T.main(async function (phone) { await Promise.all([early(phone), voice(phone).then(function () { return Promise.all([enterOffline(phone, true), enterOffline(phone, false)]); }), play(phone, 1024, 748), play(phone, 768, 1004)]); }).then(function () { console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0); }, function (e) { console.error(e); process.exit(1); });

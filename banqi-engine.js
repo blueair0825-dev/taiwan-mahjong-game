@@ -104,6 +104,11 @@
       if (now.indexOf(HID) < 0 && !allMoves(now, g.colors[g.turn]).length) g.over = { winner: seat, why: 'stuck' };
     }
   }
+  /* 以前「可連吃」存下來的局改成一般玩法接著下（畫面已經不能選連吃） */
+  function plain(g) {
+    if (g.run >= 0 && !g.over) play(g, g.turn, { stop: 1 });
+    g.chain = false; g.run = -1; return g;
+  }
   function resign(g, seat, why) {
     if (g.over) return false;
     g.over = { winner: 1 - seat, why: why || 'resign' }; return true;
@@ -374,7 +379,7 @@
   }
 
   var api = { HID: HID, QUIET_MAX: QUIET_MAX, NAMES: NAMES, COUNT: COUNT, LEVELS: LEVELS, colorOf: colorOf, rankOf: rankOf, beats: beats, targets: targets, allMoves: allMoves,
-    capsFrom: capsFrom, newGame: newGame, play: play, resign: resign, view: view, viewCells: viewCells, aliveOf: aliveOf, hiddenCounts: hiddenCounts, choose: choose, normLevel: normLevel };
+    capsFrom: capsFrom, newGame: newGame, play: play, resign: resign, plain: plain, view: view, viewCells: viewCells, aliveOf: aliveOf, hiddenCounts: hiddenCounts, choose: choose, normLevel: normLevel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BanqiEngine = api;
   /* 當背景執行緒用：電腦想棋時畫面不會卡 */

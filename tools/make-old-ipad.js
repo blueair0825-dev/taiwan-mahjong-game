@@ -93,6 +93,7 @@ function build() {
   has = [];
   var css = FILES.map(function (f) { return '/* ' + f + ' */\n' + emit(parse(fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, ''))); }).join('\n');
   css = '/* 自動產生，不要直接改。請改原本的 css 再執行 node tools/make-old-ipad.js */\n' +
+    'html{background-color:#2f1a10}\n' + // 主畫面 App 底部多出來的一條不要是白色
     '*{--ar:0px;--mt:0;--mr:0;--mb:0;--ml:0}\n.tile::before{content:"";flex:none;width:0;padding-top:calc(var(--ar) + .6px)}\n.tile.sz-hand::before{padding-top:calc(var(--ar) - 2.2px)}\n' + // 扣掉牌的邊框
     '.old-pb::before{margin-right:var(--oldg)!important}.old-pbc::before{margin-bottom:var(--oldg)!important}.old-pa::after{margin-left:var(--oldg)!important}.old-pac::after{margin-top:var(--oldg)!important}\n' + css + '\n';
   var js = fs.readFileSync(path.join(ROOT, 'old-ipad.js'), 'utf8').replace(/\r\n/g, '\n')

@@ -2395,7 +2395,7 @@
   function renderAutoDraw(v) {
     var btn = $('btn-autodraw');
     if (!btn) return;
-    var tenpai = $('wait-hint') && $('wait-hint').className === 'tenpai-hint';
+    var tenpai = $('wait-hint') && $('wait-hint').classList.contains('tenpai-hint');
     if (state.autoDraw && (!tenpai || v.phase === 'over' || v.phase === 'matchOver' ||
         state.spectator || state.myAutoplay)) {
       state.autoDraw = false; state.autoDrawKey = null;
@@ -3106,7 +3106,7 @@
     }
     if ((!annGateOpenForAction() || annGateAnyWaiting()) &&
         (v.phase === 'discard' || v.phase === 'claim' || v.phase === 'robkong'))
-      status += '・' + esc(annGateWaitingText());
+      status += '・' + esc(earlyAction(v) ? '好，馬上' + ({ chi: '吃', pong: '碰', kong: '槓', hu: '胡', pass: '跳過', discard: '打出', selfhu: '自摸' }[state.earlyAction.kind] || '槓') : annGateWaitingText());
     var tingClaimSt = tingClaimInfo(v);
     if (tingClaimSt && !tingLandscapePhone()) // 直向：吃碰槓後能聽什麼寫在狀態列下面幾行
       status += '<span class="ting-claim ting-claim-status">' + tingClaimLines(tingClaimSt).map(function (l) {
@@ -3132,6 +3132,7 @@
     setHTMLIfChanged($('own-melds'), me.melds.map(function (m) { return meldHTML(m, state.mySeat); }).join('') + flowersHTML(me.flowers));
     renderTenpaiHint(v);
     renderAutoDraw(v);
+    flushEarlyAction(v);
     maybeStartPeek(v);
     renderHand(v);
     renderActions(v);
@@ -3457,14 +3458,13 @@
     if (barChanged) Array.prototype.forEach.call(bar.querySelectorAll('button'), function (btn) {
       btn.addEventListener('click', function () { onActionButton(btn); });
     });
-    var gateOpen = annGateOpenForAction();
+    // 停頓中按鈕照樣亮著、可以先按（sendAction 會記住，停完自動送出）；以前變暗，老人家會以為壞掉
+    if (barChanged) state.actionBarAt = Date.now();
+    var gateOpen = annGateOpenForAction(), early = earlyAction(v);
     $('game').dataset.annGate = gateOpen ? 'open' : 'waiting';
     Array.prototype.forEach.call(bar.querySelectorAll('button'), function (btn) {
       var act = btn.getAttribute('data-act');
-      btn.disabled = !gateOpen && act !== 'cancel-select' && act !== 'cancel-kong' &&
-        act !== 'takeover' && act !== 'toai';
-      btn.classList.toggle('ann-waiting', btn.disabled);
-      btn.title = btn.disabled ? annGateWaitingText() : '';
+      btn.classList.toggle('early-picked', !!early && act === early.kind);
     });
   }
   // 踢掉觀戰者：手機直向、橫向都收進「☰ 選單」最下面；
@@ -3498,7 +3498,7 @@
     if (!v || !v.myTurn || state.myAutoplay || state.peek.active) return;
     // 取消連點打出（防老人家誤觸）：點牌只選牌，
     // 一定要按黃色「打出這張」才會打出去；再點同一張也只是保持選中。
-    state.selectedTileIdx = idx;
+    state.selectedTileIdx = idx; state.earlyAction = null;
     render();
   }
   function onActionButton(btn) {
@@ -3518,6 +3518,7 @@
     var act = btn.getAttribute('data-act'), v = state.view;
     if (act === 'cancel-select') {
       // 取消選牌：牌放回去，重新點一張（防老人家選錯牌）
+      state.earlyAction = null;
       state.selectedTileIdx = -1;
       render();
     } else if (act === 'cancel-kong') {
@@ -3546,7 +3547,6 @@
             '</button>';
         }).join('');
         Array.prototype.forEach.call(box.children, function (el) {
-          el.disabled = !annGateOpenForAction();
           el.addEventListener('click', function () {
             sendAction({ kind: 'chi', chiTiles: options[Number(el.getAttribute('data-i'))] });
           });
@@ -4200,14 +4200,36 @@
       schedulePendingCheck();
     }, state.pendingAction && state.pendingAction.tries ? 2000 : 1200);
   }
+  /* 停頓中先按的動作：同一張牌、同一個回合才算數，情況變了就作廢 */
+  function earlyKey(v) {
+    return v ? [v.matchId, v.phase, v.current, v.wallRemaining, v.claimTile, v.drawnTile, state.mySeat].join('|') : '';
+  }
+  function earlyAction(v) {
+    var e = state.earlyAction;
+    if (e && (state.spectator || state.myAutoplay || e.key !== earlyKey(v))) e = state.earlyAction = null;
+    return e;
+  }
+  function flushEarlyAction(v) {
+    var e = earlyAction(v);
+    if (!e || !annGateOpenForAction()) return;
+    setTimeout(function () { // 等這次畫完再送
+      if (state.earlyAction !== e || earlyAction(state.view) !== e || !annGateOpenForAction()) return;
+      state.earlyAction = null;
+      if (e.kind === 'discard') state.selectedTileIdx = -1;
+      sendAction(e.action);
+    }, 0);
+  }
   function sendAction(action) {
     if (state.spectator) return; // 觀戰者不能出牌操作（房主端也會擋）
     if (state.layoutTest) { toast('測試版面只看畫面，不能真的出牌'); return; }
     if (!annGateOpenForAction()) {
-      toast(annGateWaitingText() + (annGateLagging() ? '，馬上就好' : '，停頓完才能動作'));
+      // 停頓中先記住，停完自動送出；按鈕剛跳出來 0.35 秒內不算，免得連點誤碰
+      if (Date.now() - (state.actionBarAt || 0) < 350) return;
+      state.earlyAction = { action: action, kind: action.kind, key: earlyKey(state.view) };
       if (state.view) render();
       return;
     }
+    state.earlyAction = null;
     if (state.mode === 'guest') {
       if (state.pendingAction) return; // 上一個動作還沒確認，防連點/重複送
       var id = 'a' + (++state.actionSeq) + '-' + Date.now().toString(36);
@@ -4769,19 +4791,21 @@
       (state.hallJoined && state.screen === 'hall');
   }
   /* 沒網路就自動關語音（麥克風一起關），連上再自動打開。
-     飛航／沒 Wi-Fi 等 4 秒，連不到伺服器又沒有人通話中等 20 秒，短暫斷一下不會關。
+     飛航／沒 Wi-Fi 等 4 秒，連不到伺服器又沒有人通話中等 20 秒（一進來就連不上等 8 秒），短暫斷一下不會關。
      自己按「離開語音」的不會自動打開；關掉前是靜音，打開後還是靜音。 */
-  var voiceNet = { down: false, since: 0, muted: false };
+  var voiceNet = { down: false, since: 0, muted: false, seen: false }; // seen：這次打開網頁有連上過
+
   function voiceNetTick() {
     var v = state.voice, off = navigator.onLine === false;
     var cut = !!state.mqtt && !state.mqtt.connected && !voiceCounts().connected;
+    if (state.mqtt && state.mqtt.connected) voiceNet.seen = true;
     if (!off && !cut) {
       voiceNet.since = 0;
       if (voiceNet.down) { voiceNet.down = false; v.uiSig = ''; updateVoiceUI(); maybeAutoEnableHallVoice(); }
       return;
     }
     if (!voiceNet.since) voiceNet.since = Date.now();
-    if (!voiceNet.down && Date.now() - voiceNet.since >= (off ? 4000 : 20000)) { voiceNet.down = true; v.uiSig = ''; updateVoiceUI(); }
+    if (!voiceNet.down && Date.now() - voiceNet.since >= (off ? 4000 : voiceNet.seen ? 20000 : 8000)) { voiceNet.down = true; v.uiSig = ''; updateVoiceUI(); }
     if (voiceNet.down && v.on) {
       voiceNet.muted = v.muted;
       stopVoice(false);

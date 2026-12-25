@@ -2003,6 +2003,11 @@ test('一般玩法：吃一顆就換人', function () {
   var g = bqBoard({ 0: RED.俥, 1: BLK.卒, 2: BLK.卒, 31: BLK.將 });
   assert(BQ.play(g, 0, { a: 0, b: 1 })); eq([g.run, g.turn], [-1, 1]);
 });
+test('暗棋：舊的連吃存檔改成一般玩法', function () {
+  var g = bqBoard({ 0: RED.俥, 1: BLK.卒, 2: BLK.馬, 8: RED.帥, 31: BLK.將 }, { chain: true });
+  assert(BQ.play(g, 0, { a: 0, b: 1 })); eq(g.run, 1);
+  BQ.plain(g); eq([g.chain, g.run, g.turn], [false, -1, 1]); eq(BQ.play(g, 0, { a: 1, b: 2 }), false);
+});
 test('連吃：同一顆可以接著吃、可以停手，不能換別顆、不能翻棋、不能只走路', function () {
   var put = { 0: RED.俥, 1: BLK.卒, 2: BLK.馬, 8: RED.帥, 12: BLK.士, 20: -BLK.卒, 31: BLK.將 }, g = bqBoard(put, { chain: true });
   assert(BQ.play(g, 0, { a: 0, b: 1 })); eq([g.run, g.turn], [1, 0]);

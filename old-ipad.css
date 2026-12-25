@@ -1,4 +1,5 @@
 /* 自動產生，不要直接改。請改原本的 css 再執行 node tools/make-old-ipad.js */
+html{background-color:#2f1a10}
 *{--ar:0px;--mt:0;--mr:0;--mb:0;--ml:0}
 .tile::before{content:"";flex:none;width:0;padding-top:calc(var(--ar) + .6px)}
 .tile.sz-hand::before{padding-top:calc(var(--ar) - 2.2px)}
@@ -3151,6 +3152,7 @@ html,body{height:var(--app-h)}
 #game[data-action-placement="right"] #action-bar .act-btn{height:36px}
 }
 #action-bar .act-btn:disabled,#chi-options .chi-opt:disabled{opacity:.58;filter:grayscale(.35) brightness(.82);cursor:wait;box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 2px 5px rgba(0,0,0,.35)}
+#action-bar .act-btn.early-picked{outline:5px solid #ffeb3b;outline-offset:1px;filter:brightness(1.12)}
 #game[data-ann-gate="waiting"] #status-line{outline:2px solid rgba(255,213,79,.75)}
 @media (orientation:landscape) and (max-height:520px){
 #own-melds{justify-content:flex-end;flex-wrap:wrap;align-content:center;row-gap:2px;overflow:visible}
@@ -4584,8 +4586,8 @@ to{transform:translateX(5px)}
 /* banqi.css */
 #banqi{flex:1;min-height:0;position:relative;display:grid;gap:0 6px;padding:4px;overflow:hidden;color:#fff;justify-content:center;align-content:center;background:linear-gradient(180deg,#5a3418,#3d2110 60%,#2e180b);border-radius:14px;-webkit-user-select:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #banqi.hidden{display:none!important}
-#banqi.bq-side{grid-template:"b o" auto "b s" 1fr "b t" auto "b m" auto / auto minmax(84px,170px);height:100%}
-#banqi.bq-bars{grid-template:"o t" 60px "b b" auto "m s" 60px / minmax(0,1fr) auto;gap:2px 6px}
+#banqi.bq-side{grid-template:"b r" auto "b o" auto "b s" 1fr "b t" auto "b m" auto / auto minmax(84px,170px);height:100%}
+#banqi.bq-bars{grid-template:"o t r" 60px "b b b" auto "m s s" 60px / minmax(0,1fr) auto auto;gap:2px 6px}
 #bq-board{grid-area:b;display:grid;grid-template-columns:repeat(4,var(--cell));grid-auto-rows:var(--cell);width:max-content;height:max-content;border:5px solid #d9a441;border-radius:10px;background:#e9b96b;overflow:hidden;place-self:center}
 #bq-board.bq-wide{grid-template-columns:none;grid-template-rows:repeat(4,var(--cell));grid-auto-columns:var(--cell);grid-auto-flow:column}
 .bq-cell{position:relative;padding:0;margin:0;--mt:0;--mr:0;--mb:0;--ml:0;background:none;box-shadow:inset 0 0 0 1px #8a5a20;display:flex;align-items:center;justify-content:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -4624,7 +4626,11 @@ to{transform:scale(.88)}
 .bq-tools{grid-area:t}
 .bq-status{font-size:18px;font-weight:900;line-height:1.25;text-align:center;word-break:break-word;overflow-wrap:anywhere;white-space:pre-line}
 .bq-status.mine{color:#ffe100}
-.bq-say button,.bq-tools button{min-height:44px;padding:4px 2px;border-radius:12px;border:2px solid #b9822e;background:linear-gradient(180deg,#fff3cf,#f3d488);color:#5a3418;font-size:18px;font-weight:900;white-space:nowrap}
+#bq-again{grid-area:r;margin-bottom:4px;--mb:0}
+#bq-again.bq-new{color:#fff;background:linear-gradient(180deg,#2eb82e,#0b7a1c);border-color:#fff}
+#bq-again.bq-new.sure{color:#fff;background:linear-gradient(180deg,#ff8f00,#d84300);border-color:#fff}
+.bq-bars #bq-again{margin:0;--mt:0;--mr:0;--mb:0;--ml:0;align-self:center;padding:4px 9px;min-height:50px}
+.bq-say button,.bq-tools button,#bq-again{min-height:44px;padding:4px 2px;border-radius:12px;border:2px solid #b9822e;background:linear-gradient(180deg,#fff3cf,#f3d488);color:#5a3418;font-size:18px;font-weight:900;white-space:nowrap}
 .bq-tools button:disabled{opacity:.5}
 .bq-say #bq-stop{min-height:60px;font-size:22px;color:#fff;background:linear-gradient(180deg,#ff8f00,#d84300);border-color:#fff}
 .bq-say #bq-abort{color:#fff;background:#b71c1c;white-space:normal}
@@ -4641,7 +4647,7 @@ to{transform:scale(.88)}
 #banqi[data-tight="2"] .bq-who>.avatar,#banqi[data-tight="2"] .bq-who>svg,#banqi[data-tight="3"] .bq-who>.avatar,#banqi[data-tight="3"] .bq-who>svg{display:none!important}
 #banqi[data-tight="2"] .bq-plate,#banqi[data-tight="3"] .bq-plate{padding:1px 2px;gap:1px;border-width:2px}
 #banqi[data-tight="2"] .bq-say,#banqi[data-tight="3"] .bq-say,#banqi[data-tight="2"] .bq-tools,#banqi[data-tight="3"] .bq-tools{gap:3px;padding:1px 0}
-#banqi[data-tight="2"] button:not(.bq-cell):not(#bq-stop),#banqi[data-tight="3"] .bq-tools button{min-height:36px}
+#banqi[data-tight="2"] button:not(.bq-cell):not(#bq-stop),#banqi[data-tight="3"] .bq-tools button,#banqi[data-tight="3"] #bq-again{min-height:36px}
 #banqi[data-tight="3"] .bq-chips{display:none}
 @media (min-width:640px) and (min-height:600px){
 .bq-name{font-size:22px}
@@ -4651,7 +4657,7 @@ to{transform:scale(.88)}
 .bq-chips{--cell:44px;gap:5px 7px}
 .bq-chip{width:38px;height:38px}
 .bq-chip i{font-size:16px;line-height:20px;min-width:20px}
-.bq-say button,.bq-tools button{font-size:22px;min-height:56px}
+.bq-say button,.bq-tools button,#bq-again{font-size:22px;min-height:56px}
 .bq-say #bq-stop{font-size:28px}
 }
 @media (max-height:480px){
@@ -4660,7 +4666,7 @@ to{transform:scale(.88)}
 .bq-name{font-size:15px}
 .bq-color{font-size:14px}
 .bq-status{font-size:16px}
-.bq-tools button{min-height:36px;font-size:16px}
+.bq-tools button,#bq-again{min-height:36px;font-size:16px}
 .bq-say #bq-stop{min-height:42px;font-size:19px}
 .bq-chip{width:21px;height:21px}
 .bq-chips{--cell:24px;gap:2px 3px}

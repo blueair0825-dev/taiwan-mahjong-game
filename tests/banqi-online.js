@@ -12,6 +12,7 @@ var bad = 0, wire = [];
 function ok(cond, name, more) { console.log((cond ? '  ✓ ' : '  ✗ ') + name + (cond || more == null ? '' : ' — ' + JSON.stringify(more))); if (!cond) bad++; }
 
 function inject(K, old) {
+  if (old) { var gcs0 = window.getComputedStyle; window.getComputedStyle = function (e, p) { var c = gcs0.call(window, e, p); return p && /^(none|normal)$/.test(c.content) ? new Proxy(c, { get: function (t, k) { var v = k === 'content' ? '' : t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) : c; }; } // 舊 Safari：沒有 ::before 時 content 是空字串
   if (old) { var sup = CSS.supports.bind(CSS); CSS.supports = function (a, b) { return /aspect-ratio|inset|:has|dvh/.test(a + ' ' + b) ? false : b == null ? sup(a) : sup(a, b); }; }
   var rs = window.setTimeout.bind(window), ri = window.setInterval.bind(window), RD = Date, T = RD.now(), up = true, C = null, errs = window.__errs = [];
   function VD() { return arguments.length ? Reflect.construct(RD, arguments, new.target || RD) : new RD(VD.now()); }
@@ -29,7 +30,7 @@ function inject(K, old) {
     function em(k, a, b) { (h[k] || []).forEach(function (f) { f(a, b); }); }
     c.go = function () { subs = {}; es = new EventSource('/sub'); es.onopen = function () { c.connected = true; em('connect'); };
       es.onmessage = function (e) { if (up) JSON.parse(e.data).forEach(function (m) { if (subs[m[0]]) em('message', m[0], m[1]); }); }; };
-    c.drop = function () { es.close(); c.connected = false; em('close'); }; c.go(); return c;
+    c.drop = function () { es.close(); c.connected = false; em('close'); }; if (window.__startOffline) up = false; else c.go(); return c; // __startOffline：一開始就連不上
   } };
   var $ = function (i) { return document.getElementById(i); }, vis = function (e) { return !!e && e.offsetParent !== null; };
   /* 一路監看：畫面高度突然跑掉、被捲動就記下來 */
@@ -55,11 +56,12 @@ function inject(K, old) {
       cell(m[m.length - 1]).click(); return m;
     },
     fit: function () { // 版面檢查：沒有東西跑出畫面、互相蓋到、字被切掉
-      var r = function (e) { return e.getBoundingClientRect(); }, W = innerWidth, H = innerHeight, out = [], b = r($('bq-board')), els = ['bq-board', 'bq-opp', 'bq-mine', 'bq-menu', 'bq-status', 'bq-hint', 'bq-stop'];
+      var r = function (e) { return e.getBoundingClientRect(); }, W = innerWidth, H = innerHeight, out = [], b = r($('bq-board')), els = ['bq-board', 'bq-opp', 'bq-mine', 'bq-menu', 'bq-status', 'bq-hint', 'bq-stop', 'bq-again'];
       els.forEach(function (i) { var e = $(i), q; if (!vis(e)) return; q = r(e); if (q.left < -1 || q.top < -1 || q.right > W + 1 || q.bottom > H + 1) out.push(i + ' 超出畫面 ' + [q.left, q.top, q.right, q.bottom].map(Math.round));
         if (i !== 'bq-board' && q.width && q.left < b.right - 1 && q.right > b.left + 1 && q.top < b.bottom - 1 && q.bottom > b.top + 1) out.push(i + ' 蓋到棋盤'); });
-      [['bq-opp', 'bq-menu'], ['bq-opp', 'bq-status'], ['bq-mine', 'bq-menu'], ['bq-mine', 'bq-status'], ['bq-mine', 'bq-stop'], ['bq-stop', 'bq-status'], ['bq-hint', 'bq-status'], ['bq-stop', 'bq-hint']].forEach(function (p) { if (!vis($(p[0])) || !vis($(p[1]))) return; var x = r($(p[0])), y = r($(p[1])); if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) out.push(p.join(' 疊到 ')); });
+      [['bq-again', 'bq-opp'], ['bq-again', 'bq-menu'], ['bq-again', 'bq-hint'], ['bq-again', 'bq-status'], ['bq-opp', 'bq-menu'], ['bq-opp', 'bq-status'], ['bq-mine', 'bq-menu'], ['bq-mine', 'bq-status'], ['bq-mine', 'bq-stop'], ['bq-stop', 'bq-status'], ['bq-hint', 'bq-status'], ['bq-stop', 'bq-hint']].forEach(function (p) { if (!vis($(p[0])) || !vis($(p[1]))) return; var x = r($(p[0])), y = r($(p[1])); if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) out.push(p.join(' 疊到 ')); });
       var de = document.scrollingElement; if (innerWidth >= 390 && innerHeight >= 600 && !document.querySelector('.bq-chip').offsetHeight) out.push('吃掉的棋沒顯示');
+      ['bq-opp', 'bq-mine'].forEach(function (i) { if (r($(i)).width < 78) out.push(i + ' 太窄 ' + Math.round(r($(i)).width)); });
       if (de.scrollHeight > H + 1 || de.scrollWidth > W + 1) out.push('整頁可以捲動');
       if (!document.querySelector('#bq-panel.hidden') && r($('bq-panel')).height < r($('banqi')).height - 8) out.push('面板沒有蓋滿');
       var bx = $('banqi'), pn = $('bq-panel'); if (bx.scrollTop || r(bx).top > 20) out.push('遊戲畫面被捲動 ' + bx.scrollTop + ' ' + Math.round(r(bx).top));
@@ -139,20 +141,30 @@ async function main(custom) {
 
 /* ---------- 單人 ---------- */
 async function solo(phone) {
-  await Promise.all([0, 1].map(async function (chain) {
-    var tag = '單人（' + (chain ? '可連吃' : '一般') + '）：', P = await phone('單人' + chain);
-    await P.press('chain', chain); await P.press('level', 'easy'); ok(await P.press('solo'), tag + '按得到「單人遊玩」');
+  await Promise.all([0, 1].map(async function (old) { // old：手機裡存著以前「可連吃」的局
+    var tag = '單人（' + (old ? '舊的連吃存檔' : '新局') + '）：', P = await phone('單人' + old);
+    ok(!/連吃/.test((await P.info()).panel), tag + '首頁沒有連吃可以選'); await P.press('level', 'easy');
+    if (old) {
+      await P.ev('(function(){var E=BanqiEngine,g=E.newGame(0,null,true),b={0:4,1:8,2:10,8:7,31:14},left=E.hiddenCounts([],[]);g.board=g.board.map(function(p,i){return b[i]||0});g.up=g.board.map(function(p){return p?1:0});g.colors=[0,1];g.ply=9;Object.keys(b).forEach(function(i){left[b[i]]--});left.forEach(function(n,p){while(n-->0)g.dead.push(p)});E.play(g,0,{a:0,b:1});window.__run=g.run;localStorage.setItem(Object.keys(localStorage).filter(function(k){return /banqi/.test(k)&&/solo/.test(k)})[0]||"catmj-banqi-solo",JSON.stringify({g:g,level:"easy",ai:2}))})()');
+      ok(await P.ev('__run') === 1, tag + '存檔停在連吃一半'); await P.go(); await P.open(); ok(await P.press('resume'), tag + '有「繼續上一局」'); var o = (await P.info()).v; ok(o && !o.chain && o.run < 0, tag + '改成一般玩法接著下', o);
+    } else ok(await P.press('solo'), tag + '按得到「單人遊玩」');
+    ok(await P.ev('Banqi.debug().who[1].name') === '張飛', tag + '電腦叫張飛');
     var reloaded = false, plies = 0, x = await until(async function () {
       var i = await P.info(); if (i.phase === 'over') return i; if (i.v) plies = i.v.ply;
       if (!reloaded && i.v && i.v.ply > 16) { // 中途重新整理，回來接著下
         reloaded = true; var before = (await P.info()).v; await P.go(); await P.open(); var r = await P.press('resume'), a = (await P.info()).v;
-        ok(r && a.ply >= before.ply && a.chain === !!chain, tag + '重新整理後可以繼續上一局', [r, before.ply, a.ply]);
+        ok(r && a.ply >= before.ply && !a.chain, tag + '重新整理後可以繼續上一局', [r, before.ply, a.ply]);
       }
       await P.ev('__T.step(true)'); return null;
     }, 60000);
     ok(x && x.v.over, tag + '從頭下到結束（' + plies + ' 步）', x || await P.info());
     var p = await until(async function () { var i = await P.info(); return /再玩一局/.test(i.panel) && i.panel; }); ok(!!p, tag + '顯示結果', p); if (p) console.log('     ' + p.replace(/\s+/g, ' ').slice(0, 60));
     await P.press('solo'); var n = await P.info(); ok(n.phase === 'playing' && n.v.ply <= 1, tag + '再玩一局');
+    var tapAgain = function () { return P.ev('document.getElementById("bq-again").click(),document.getElementById("bq-again").innerText'); };
+    await until(async function () { await P.ev('__T.step(true)'); return (await P.info()).v.ply >= 6; });
+    var a0 = (await P.info()).v.ply; ok(await tapAgain() === '再按一次' && (await P.info()).v.ply >= a0, tag + '重新開始：下到一半第一下先問');
+    ok(await until(function () { return P.ev('document.getElementById("bq-again").innerText==="重新開始"'); }, 6000), tag + '重新開始：沒再按就恢復'); await tapAgain(); await tapAgain(); n = await P.info(); ok(n.phase === 'playing' && n.v.ply <= 1 && !n.panel, tag + '重新開始：再按一次馬上下一盤', n);
+    await P.ev('Banqi.debug().thinkNo;for(var z=0;z<6;z++){document.getElementById("bq-again").click()}'); await sleep(400); n = await P.info(); ok(n.v.ply <= 3 && n.phase === 'playing', tag + '重新開始：連按不會亂', n);
     await until(async function () { return (await P.info()).myTurn; }); await P.ev('document.getElementById("bq-hint").click()');
     ok(await until(function () { return P.ev('document.querySelectorAll(".bq-cell.hint").length'); }), tag + '提示會標出建議');
     await P.ev('document.getElementById("bq-menu").click()'); await P.press('resign'); await P.press('resign'); ok(await until(async function () { return /認輸/.test((await P.info()).panel); }), tag + '認輸');
@@ -163,9 +175,9 @@ async function solo(phone) {
 /* ---------- 連線 ---------- */
 async function net(phone) {
   var A = await phone('阿公'), B = await phone('阿嬤'), C = await phone('小孫'), all = [A, B, C], i;
-  await A.press('chain', 1); await A.press('rooms'); await A.press('create');
+  await A.press('rooms'); await A.press('create');
   await B.press('rooms'); ok(await until(function () { return B.press('join'); }), '連線：第二個人看得到房間、進得去');
-  ok(await until(async function () { return (await B.info()).joined; }), '連線：進房成功'); ok(/可連吃/.test((await B.info()).panel) && !/data-bq="chain"/.test(await B.ev('document.getElementById("bq-panel").innerHTML')), '連線：客人看得到房主選的玩法，不能改');
+  ok(await until(async function () { return (await B.info()).joined; }), '連線：進房成功'); ok(!/連吃/.test((await B.info()).panel + (await A.info()).panel), '連線：房間裡沒有連吃'); ok(!(await A.ev('document.getElementById("bq-again").offsetHeight')), '連線：沒有重新開始按鈕');
   await C.press('rooms'); await until(function () { return C.press('join'); }); await until(async function () { return (await A.info()).seats.length === 3; });
   await A.shot('room'); ok(await A.press('net-start'), '連線：房主開始');
   await until(async function () { return (await C.info()).phase === 'playing'; }); i = await Promise.all(all.map(function (p) { return p.info(); }));
@@ -184,8 +196,8 @@ async function net(phone) {
   await playTo(9999, 60000); ok((await A.info()).phase === 'over' && await same(), '連線：下到結束，三支手機結果一樣');
   ok(await until(async function () { return /再玩一局/.test((await A.info()).panel) && /房主按開始/.test((await B.info()).panel); }), '連線：顯示結果、等房主開下一局'); await B.shot('net-over');
   for (var q of all) { var f = await q.ev('__T.fit()'); ok(f && !f.err && !f.bad.length, '連線：結束時 ' + q.name + ' 的版面正常', f.bad || f); }
-  ok(await B.press('back'), '連線：可以換下一位上場'); await until(async function () { return (await A.info()).seats.join() === '阿公,小孫,阿嬤'; }); await A.press('chain', 0); await A.press('net-start');
-  ok(await until(async function () { var c = await C.info(), b = await B.info(); return c.phase === 'playing' && c.me === 1 && b.me === -1 && !c.v.chain; }), '連線：第二局換小孫上場、玩法改成一般');
+  ok(await B.press('back'), '連線：可以換下一位上場'); await until(async function () { return (await A.info()).seats.join() === '阿公,小孫,阿嬤'; }); await A.press('net-start');
+  ok(await until(async function () { var c = await C.info(), b = await B.info(); return c.phase === 'playing' && c.me === 1 && b.me === -1 && !c.v.chain; }), '連線：第二局換小孫上場、是一般玩法');
   await until(async function () { return (await A.info()).myTurn || (await C.info()).myTurn; }); await A.ev('document.getElementById("bq-menu").click()'); await A.shot('net-menu'); await A.press('close');
   await C.ev('document.getElementById("bq-menu").click()'); await C.press('hall'); ok(await until(async function () { return /離開了/.test((await A.info()).panel); }), '連線：下到一半離開算輸');
   await A.press('hall'); ok(await until(async function () { return (await B.info()).phase === 'ready' && !(await B.info()).net; }), '連線：房主關房間，客人回到暗棋首頁');
@@ -199,7 +211,7 @@ async function views(phone, part) {
   var P = await phone('很長的名字測試看看', 390, 760, 1), list = [['iPhone 直', 393, 659], ['iPhone 直 115%', 342, 573], ['iPhone 主畫面 App', 393, 759], ['iPhone 主畫面 App 115%', 342, 660], ['小手機', 360, 560], ['小手機 115%', 320, 500], ['大手機', 440, 780],
     ['手機橫', 852, 345], ['手機橫 115%', 741, 300], ['小手機橫', 667, 320], ['iPad 直', 768, 954], ['iPad 橫', 1024, 698], ['iPad 直 115%', 668, 830], ['電腦', 1366, 768], ['iPad Air 2 全螢幕直', 768, 1004], ['iPad Air 2 全螢幕橫', 1024, 748]];
   list = list.filter(function (x, i) { return i % 4 === part; });
-  await P.shot('ready'); await P.press('chain', 1); await P.press('solo');
+  await P.shot('ready'); await P.press('solo');
   // 擺一個資訊最多的盤面：雙方都吃了很多種棋、連吃中、快和局
   var setup = '(function(){var s=Banqi.debug(),E=BanqiEngine,g=E.newGame(0,null,true),keep={1:4,2:8,5:14,9:2,13:11,17:13,20:7,21:1,24:9,30:12};s.thinkNo=1e6;var all=[];for(var c=0;c<2;c++)for(var r=1;r<8;r++)for(var k=0;k<E.COUNT[r];k++)all.push(r+c*7);' +
     'g.board=g.board.map(function(){return 0});g.colors=[0,1];Object.keys(keep).forEach(function(i){g.board[i]=keep[i];g.up[i]=1;all.splice(all.indexOf(keep[i]),1)});[3,4,8,26].forEach(function(i,n){g.board[i]=all.splice(n*3,1)[0]});g.dead=all;g.run=RUN;g.quiet=QUIET;s.g=g;s.me=0;s.v=E.view(g);s.sel=1;s.phase="playing";document.getElementById("bq-panel").classList.add("hidden");' +
