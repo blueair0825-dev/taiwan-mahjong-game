@@ -1949,6 +1949,135 @@ test('離線快取有包含下樓梯的檔案，版號全部一致', function ()
   (html.match(/\?v=\d+-\d+/g) || []).forEach(function (m) { eq(m, '?v=' + v); });
 });
 
+section('暗棋');
+
+var BQ = require(path.join(__dirname, '..', 'banqi-engine.js'));
+/* 擺一個指定的盤面：{格子:棋子}，紅棋是 0 號玩家、輪到他；翻面朝下的棋寫負數 */
+function bqBoard(put, opt) {
+  var g = BQ.newGame(0, seeded(1), opt && opt.chain), left = BQ.hiddenCounts([], []);
+  g.board = g.board.map(function () { return 0; }); g.up = g.up.map(function () { return 0; }); g.colors = [0, 1]; g.turn = opt && opt.turn || 0;
+  Object.keys(put).forEach(function (i) { var p = put[i]; g.board[i] = Math.abs(p); g.up[i] = p > 0 ? 1 : 0; left[Math.abs(p)]--; });
+  left.forEach(function (n, p) { while (n-- > 0) g.dead.push(p); });
+  return g;
+}
+var RED = { 兵: 1, 炮: 2, 傌: 3, 俥: 4, 相: 5, 仕: 6, 帥: 7 }, BLK = { 卒: 8, 包: 9, 馬: 10, 車: 11, 象: 12, 士: 13, 將: 14 };
+
+test('發棋：32 顆、紅黑各 16、每種張數正確、全部蓋著', function () {
+  var g = BQ.newGame(0, seeded(3)), n = {};
+  g.board.forEach(function (p) { n[p] = (n[p] || 0) + 1; });
+  eq([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(function (p) { return n[p]; }), [5, 2, 2, 2, 2, 2, 1, 5, 2, 2, 2, 2, 2, 1]);
+  assert(BQ.view(g).cells.every(function (p) { return p === BQ.HID; }), '傳出去的盤面不能洩漏');
+});
+test('大小：49 種相鄰吃子全部照規則', function () {
+  var red = '兵炮傌俥相仕帥', blk = '卒包馬車象士將';
+  var ok = { 兵: '卒將', 炮: '', 傌: '卒包馬', 俥: '卒包馬車', 相: '卒包馬車象', 仕: '卒包馬車象士', 帥: '包馬車象士將' };
+  red.split('').forEach(function (a) { blk.split('').forEach(function (b) {
+    var put = {}; put[5] = RED[a]; put[6] = BLK[b];
+    eq(BQ.targets(BQ.viewCells(bqBoard(put)), 5).indexOf(6) >= 0, ok[a].indexOf(b) >= 0, a + ' 吃 ' + b);
+    put[5] = BLK[blk[red.indexOf(a)]]; put[6] = RED[red[blk.indexOf(b)]]; // 顏色對調也一樣
+    eq(BQ.targets(BQ.viewCells(bqBoard(put)), 5).indexOf(6) >= 0, ok[a].indexOf(b) >= 0, '黑方 ' + a + ' 吃 ' + b);
+  }); });
+});
+test('走路：只能上下左右一格，不能繞過棋盤邊、不能走到有棋的格子', function () {
+  eq(BQ.targets(BQ.viewCells(bqBoard({ 0: RED.俥, 31: BLK.卒 })), 0).sort(), [1, 4]);
+  eq(BQ.targets(BQ.viewCells(bqBoard({ 3: RED.俥, 31: BLK.卒 })), 3).sort(), [2, 7]);
+  eq(BQ.targets(BQ.viewCells(bqBoard({ 5: RED.俥, 1: RED.兵, 4: -BLK.卒, 31: BLK.卒 })), 5).sort(), [6, 9]);
+});
+test('炮：隔剛好一顆才能吃，隔的那顆蓋著也可以，不能吃蓋著的、自己的、隔兩顆的', function () {
+  function can(put, t) { return BQ.targets(BQ.viewCells(bqBoard(put)), 0).indexOf(t) >= 0; }
+  assert(can({ 0: RED.炮, 4: BLK.卒, 8: BLK.將 }, 8)); assert(can({ 0: RED.炮, 4: -BLK.卒, 28: BLK.將 }, 28), '隔暗棋、遠遠的');
+  assert(!can({ 0: RED.炮, 1: BLK.卒 }, 1), '隔壁'); assert(!can({ 0: RED.炮, 8: BLK.卒 }, 8), '中間沒棋');
+  assert(!can({ 0: RED.炮, 4: BLK.卒, 8: BLK.卒, 12: BLK.將 }, 12), '隔兩顆'); assert(!can({ 0: RED.炮, 4: BLK.卒, 8: -BLK.將 }, 8), '蓋著的');
+  assert(!can({ 0: RED.炮, 4: BLK.卒, 8: RED.兵, 31: BLK.將 }, 8), '自己的'); assert(!can({ 0: RED.炮, 3: RED.兵, 4: BLK.將 }, 4), '不能轉彎');
+});
+test('第一顆翻到什麼顏色就是什麼顏色；不合規則的動作不會改變盤面', function () {
+  for (var s = 1; s < 30; s++) {
+    var g = BQ.newGame(s % 2, seeded(s)), me = g.turn; eq(BQ.play(g, me, { a: 0, b: 1 }), false); eq(BQ.play(g, 1 - me, { f: 0 }), false);
+    assert(BQ.play(g, me, { f: 9 })); eq(g.colors[me], BQ.colorOf(g.board[9])); eq(g.colors[0] + g.colors[1], 1); eq(g.turn, 1 - me);
+    var was = JSON.stringify(g);
+    [null, {}, { f: 9 }, { f: -1 }, { f: 32 }, { f: '1x' }, { a: 9, b: 9 }, { a: 9, b: 31 }, { a: 'a', b: 1 }, { stop: 1 }].forEach(function (m) { eq(BQ.play(g, g.turn, m), false, JSON.stringify(m)); });
+    eq(JSON.stringify(g), was);
+  }
+});
+test('一般玩法：吃一顆就換人', function () {
+  var g = bqBoard({ 0: RED.俥, 1: BLK.卒, 2: BLK.卒, 31: BLK.將 });
+  assert(BQ.play(g, 0, { a: 0, b: 1 })); eq([g.run, g.turn], [-1, 1]);
+});
+test('連吃：同一顆可以接著吃、可以停手，不能換別顆、不能翻棋、不能只走路', function () {
+  var put = { 0: RED.俥, 1: BLK.卒, 2: BLK.馬, 8: RED.帥, 12: BLK.士, 20: -BLK.卒, 31: BLK.將 }, g = bqBoard(put, { chain: true });
+  assert(BQ.play(g, 0, { a: 0, b: 1 })); eq([g.run, g.turn], [1, 0]);
+  [{ a: 8, b: 12 }, { f: 20 }, { a: 1, b: 0 }, { a: 1, b: 5 }].forEach(function (m) { eq(BQ.play(g, 0, m), false, JSON.stringify(m)); });
+  eq(BQ.play(g, 1, { stop: 1 }), false, '別人不能幫我停手');
+  assert(BQ.play(g, 0, { a: 1, b: 2 })); eq([g.run, g.turn], [-1, 1], '沒得吃了自動換人');
+  g = bqBoard(put, { chain: true }); BQ.play(g, 0, { a: 0, b: 1 }); assert(BQ.play(g, 0, { stop: 1 })); eq([g.run, g.turn], [-1, 1]);
+  g = bqBoard({ 0: RED.炮, 1: RED.兵, 2: BLK.將, 3: BLK.士, 6: BLK.卒, 10: BLK.卒, 31: BLK.車 }, { chain: true });
+  assert(BQ.play(g, 0, { a: 0, b: 2 })); assert(BQ.play(g, 0, { a: 2, b: 10 }), '炮連吃也要隔一顆');
+});
+test('輸贏：吃光、不能動、認輸；50 步沒翻沒吃和局', function () {
+  var g = bqBoard({ 0: RED.俥, 1: BLK.卒 }, { chain: true }); BQ.play(g, 0, { a: 0, b: 1 }); eq(g.over, { winner: 0, why: 'all' }); eq(BQ.play(g, 1, { a: 1, b: 0 }), false);
+  g = bqBoard({ 5: RED.俥, 0: BLK.卒, 1: RED.相 }); BQ.play(g, 0, { a: 5, b: 4 }); eq(g.over, { winner: 0, why: 'stuck' });
+  g = bqBoard({ 5: RED.俥, 0: BLK.卒, 1: RED.相, 31: -RED.兵 }); BQ.play(g, 0, { a: 5, b: 4 }); eq(g.over, null, '還能翻棋就不算');
+  g = bqBoard({ 0: RED.俥, 31: BLK.車 }); for (var i = 0; i < 50; i++) { eq(g.over, null); assert(BQ.play(g, i % 2, i % 2 ? (i % 4 === 1 ? { a: 31, b: 30 } : { a: 30, b: 31 }) : (i % 4 === 0 ? { a: 0, b: 1 } : { a: 1, b: 0 }))); }
+  eq(g.over, { winner: -1, why: 'quiet' });
+  g = BQ.newGame(0, seeded(1)); BQ.resign(g, 0); eq(g.over.winner, 1);
+});
+test('隨便亂下 600 局：棋子不會多不會少，一定會結束，畫面資料永遠不洩漏暗棋', function () {
+  for (var n = 0; n < 600; n++) {
+    var r = seeded(n + 1), g = BQ.newGame(n % 2, r, n % 4 > 1), steps = 0;
+    while (!g.over) {
+      var v = BQ.view(g), ms = [];
+      v.cells.forEach(function (p, i) { if (p === BQ.HID) { if (v.run < 0) ms.push({ f: i }); } else eq(p, g.board[i]); if (g.board[i] && !g.up[i]) eq(p, BQ.HID); });
+      if (v.run >= 0) { BQ.capsFrom(v.cells, v.run).forEach(function (b) { ms.push({ a: v.run, b: b }); }); assert(ms.length); ms.push({ stop: 1 }); }
+      else if (v.colors) BQ.allMoves(v.cells, v.colors[v.turn]).forEach(function (m) { ms.push({ a: m[0], b: m[1] }); });
+      assert(ms.length, '輪到的人沒有動作卻沒結束'); assert(BQ.play(g, g.turn, ms[Math.floor(r() * ms.length)])); assert(++steps < 3000);
+      eq(g.board.filter(Boolean).length + g.dead.length, 32);
+      eq(BQ.hiddenCounts(BQ.viewCells(g), g.dead).reduce(function (a, b) { return a + b; }), BQ.viewCells(g).filter(function (p) { return p === BQ.HID; }).length);
+    }
+  }
+});
+test('電腦：不偷看（暗棋換掉，決定一樣）', function () {
+  for (var n = 1; n < 12; n++) {
+    var r = seeded(n), g = BQ.newGame(0, r); for (var i = 0; i < 14 && !g.over; i++) { var v = BQ.view(g), m = BQ.choose(v, g.turn, { depth: 1, ms: 1e6, rng: r }); BQ.play(g, g.turn, m); }
+    var a = BQ.choose(BQ.view(g), g.turn, { depth: 2, ms: 1e6, rng: seeded(5) }), h = [];
+    g.board.forEach(function (p, i) { if (p && !g.up[i]) h.push(i); });
+    var first = g.board[h[0]]; h.forEach(function (i, k) { g.board[i] = k + 1 < h.length ? g.board[h[k + 1]] : first; });
+    eq(BQ.choose(BQ.view(g), g.turn, { depth: 2, ms: 1e6, rng: seeded(5) }), a);
+  }
+});
+test('電腦：會吃、會逃、會連吃、不送棋', function () {
+  function ai(put, opt) { return BQ.choose(BQ.view(bqBoard(put, opt)), 0, { depth: 4, ms: 1e6 }); }
+  eq(ai({ 5: RED.俥, 6: BLK.車, 31: BLK.卒, 28: BLK.卒 }), { a: 5, b: 6 }, '白吃一台車');
+  var m = ai({ 0: RED.仕, 1: BLK.將, 31: BLK.卒, 20: RED.兵 }); eq(m.a, 0, '仕被將盯上要跑'); assert(m.b === 4);
+  m = ai({ 5: RED.俥, 6: BLK.卒, 7: BLK.士, 30: BLK.卒, 24: RED.兵 }); assert(m.b !== 6, '吃卒會被士吃掉，不划算');
+  var g = bqBoard({ 0: RED.俥, 1: BLK.卒, 2: BLK.馬, 3: BLK.包, 31: BLK.將, 28: RED.兵 }, { chain: true }), eaten = 0;
+  while (g.turn === 0) { assert(BQ.play(g, 0, BQ.choose(BQ.view(g), 0, { depth: 3, ms: 1e6 }))); eaten++; }
+  eq(eaten, 3, '三顆都要連吃');
+});
+test('電腦：厲害的 6 局裡至少贏「看到就吃」5 局（兩種玩法）', function () {
+  var win = 0;
+  for (var n = 0; n < 6; n++) {
+    var r = seeded(n + 50), g = BQ.newGame(n % 2, r, n % 2 === 1);
+    while (!g.over) {
+      var v = BQ.view(g), m;
+      if (g.turn === 0) m = BQ.choose(v, 0, { level: 'hard', depth: 4, ms: 1e6, rng: r });
+      else {
+        var ms = v.colors ? BQ.allMoves(v.cells, v.colors[1]).filter(function (x) { return v.run < 0 || x[0] === v.run; }) : [], caps = ms.filter(function (x) { return v.cells[x[1]]; }).sort(function (a, b) { return BQ.rankOf(v.cells[b[1]]) - BQ.rankOf(v.cells[a[1]]); });
+        var fl = v.cells.map(function (p, i) { return p === BQ.HID ? i : -1; }).filter(function (i) { return i >= 0; });
+        m = caps.length ? { a: caps[0][0], b: caps[0][1] } : fl.length && r() < 0.6 || !ms.length ? { f: fl[Math.floor(r() * fl.length)] } : (function (x) { return { a: x[0], b: x[1] }; })(ms[Math.floor(r() * ms.length)]);
+      }
+      assert(BQ.play(g, g.turn, m), JSON.stringify(m));
+    }
+    if (g.over.winner === 0) win++;
+  }
+  assert(win >= 5, '只贏 ' + win + ' 局');
+});
+test('暗棋：檔案都有掛上，卡片在大老二正下方，離線快取有包含', function () {
+  var html = read('index.html'), sw = read('sw.js');
+  ['banqi.css', 'banqi-engine.js', 'banqi-net.js', 'banqi.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  var at = ['btn-enter-mahjong', 'btn-enter-big2', 'btn-enter-banqi', 'btn-enter-idiot2', 'btn-enter-stairs'].map(function (x) { return html.indexOf('id="' + x + '"'); });
+  eq(at.slice().sort(function (a, b) { return a - b; }), at);
+});
+
 section('大老二：開場抓位');
 
 test('抓位：人、輸贏跟著走，觀戰的人繼續看同一個人，電腦代號不重複', function () {
@@ -1969,6 +2098,20 @@ test('抓位：每個人坐到四個位子的機會差不多', function () {
   var hit = [0, 0, 0, 0];
   for (var n = 0; n < 8000; n++) hit[MJ.shuffleOrder(Math.random, 4).indexOf(0)]++;
   hit.forEach(function (h) { assert(h > 1500 && h < 2500, hit.join()); });
+});
+
+/* ============================================================
+   舊 iPad（iPadOS 14）
+   ============================================================ */
+test('舊 iPad：old-ipad.css 有跟著最新的樣式重新產生', function () {
+  var fs = require('fs'), root = path.join(__dirname, '..'), r = require('../tools/make-old-ipad.js')();
+  var now = function (f) { return fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n'); };
+  assert(now('old-ipad.css') === r.css && now('old-ipad.js') === r.js, '改過樣式要重跑：node tools/make-old-ipad.js');
+  assert(!/[;{]\s*(inset|aspect-ratio|translate):|:has\(|\ddvh/.test(r.css), '還有舊 Safari 不認得的寫法');
+});
+test('舊 iPad：頁面會換樣式、離線快取有收', function () {
+  var fs = require('fs'), root = path.join(__dirname, '..'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), v = fs.readFileSync(path.join(root, 'version.txt'), 'utf8').trim();
+  ['old-ipad.css', 'old-ipad.js'].forEach(function (f) { assert(html.indexOf(f + '?v=' + v) > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
 });
 
 /* ============================================================

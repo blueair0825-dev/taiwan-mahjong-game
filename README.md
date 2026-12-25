@@ -13,7 +13,17 @@
 代打（託管）：對局上方有明顯的「開啟代打／取消代打」按鈕，暫時離開位置時開啟，電腦用既有 AI 邏輯幫忙出牌、吃碰槓胡判定（不偷看別人的牌），名牌旁顯示藍色「代打中」徽章，自己與其他玩家都看得到；回來按「取消代打」立即接手（正輪到自己就由自己出牌）。單人與連線都支援：客人開啟代打會通知房主、由房主端 AI 代打該座位，客人畫面同步觀看；房主自己也可代打（結算停留 4 秒自動下一局）。代打跨局持續，直到取消為止。
 吃牌時被吃的那張牌會放在三張的中間並以金框標記，碰/槓被碰的那張依來源家位置擺放（上家最左、對家中間、下家最右）同樣金框標記。點任意一家棄牌池或牌桌中央，滿屏面板直接顯示四家打過的牌（由左至右依順序編號、被吃碰拿走的會標記）；點玩家的頭像、名牌或門前牌，滿屏面板顯示該家的手牌張數（大字「手牌 N 張」＋N 張綠色牌背，只顯示張數不洩漏牌面；自己的面板顯示自己牌面）、吃碰槓與花牌，面板內點名字可切換；四家棄牌面板右上角「四家門前牌」切到四家吃碰槓＋花牌一次看完，再點「四家棄牌」切回。別人的暗槓只顯示蓋牌，不會洩漏牌面。三位對手的牌背張數與實際剩餘手牌一致（16 張起、摸牌 17、吃碰槓後減少）。吃碰槓胡等動作按鈕只顯示真的能做的（沒有的動作不顯示灰按鈕），按鈕做得很大、字大好按，動作多時自動排兩排，不擋手牌；「打出這張」是寬大按鈕。
 
-本批（20261224-104，已上傳）：麻將「自動摸牌」遇到吃或碰之後還是聽牌、而且能胡的牌一樣多或更多張時，會停下來讓玩家選（可以轉聽）；變少就照舊自動不要（`app.js` 的 `claimKeepsTing`）。
+本批（20261225-105，已上傳）：新遊戲「暗棋」，大廳卡片在大老二下面。單人（簡單／普通／厲害）或連線（兩人下棋、其他人觀戰，最多 8 人），開局前選「一般」或「可連吃」，連線由房主選。
+- 規則與電腦在 `banqi-engine.js`（電腦在背景執行緒想棋，只拿得到看得見的盤面，不偷看暗棋）；房間在 `banqi-net.js`；畫面在 `banqi.js`、`banqi.css`，自動選棋子最大的排法。
+- 規則：將帥＞士仕＞象相＞車俥＞馬傌＞包炮＞卒兵，兵卒可吃將帥、將帥不能吃兵卒，炮包隔一顆吃；連續 50 步沒翻沒吃算和局。可連吃：同一顆吃完還能吃就能接著吃，也可以停手。不計入排行榜。
+- 重新整理或斷線可以回來接著下（單人、客人、房主都可以，房主 15 分鐘內）。
+- 測試：`tests/run-tests.js` 的暗棋 13 項，和 `tests/banqi-online.js`（開 Chrome 模擬多支手機，實際操作單人、連線、各種螢幕）。
+- 舊 iPad（iPadOS 14）能用了：這版 Safari 不認得 `inset`、`aspect-ratio`、`:has()`、`dvh`、flex 的 `gap`，視窗會畫到螢幕外、麻將牌會壓扁。`index.html` 發現太舊才改載 `old-ipad.css`＋`old-ipad.js`，新手機不受影響。**改過任何 css 要重跑 `node tools/make-old-ipad.js`**（忘記跑，`run-tests.js` 會失敗）。
+- 平板直拿的麻將：左右兩家加寬，牌不再被桌邊切掉或壓到棄牌，棄牌和中央徽章放大；手機寬度不變。
+- 沒網路時語音自動關（麥克風一起關），連上自動打開；自己按離開的不會自動開，原本靜音的打開後還是靜音。
+- 測試：`tests/old-ipad.js`（新瀏覽器和模擬舊 iPad 逐一比對約 90 個畫面）、`tests/offline.js`（離線打單人麻將、語音自動開關）。模擬的，不是真的 Safari。
+
+前批（20261224-104，已上傳）：麻將「自動摸牌」遇到吃或碰之後還是聽牌、而且能胡的牌一樣多或更多張時，會停下來讓玩家選（可以轉聽）；變少就照舊自動不要（`app.js` 的 `claimKeepsTing`）。
 
 前批（20261224-103，已上傳）：大老二、白癡大老二改成每一局開始都重新抓位（包含「再來一局」），輸贏金額跟著人走。
 
@@ -251,7 +261,7 @@
 
 流暢度（20261219-18）：客人打牌/按吃碰槓胡立刻在自己畫面反應（樂觀更新），不等房主回覆；動作沒收到確認會自動重送（房主去重，不會打兩次），卡住超過約 1 秒顯示大字「連線中…」提示，不會像當機；斷線重連後房主/客人會自動補送最新畫面。連線訊息分級：打牌動作、加入、聊天維持可靠傳送（QoS1），全量畫面同步、心跳、語音招呼改用輕量傳送（QoS0，遺失會自動補同步）；只是登記「不要/吃/碰」還沒結案時不再廣播全量畫面給所有人，語音招呼也不再互相回覆塞爆通道。按了「不要」按鈕不會再跳回來。出牌特寫 2 秒與聽牌瞇牌 2.5 秒是故意節奏，維持不變。
 
-**改版上傳清單（每次都要一起，共 30 個文字檔）**：`index.html`、`style.css`、`big2.css`、`engine.js`、`big2-engine.js`、`tiles-data.js`、`voice-config.js`、`sound.js`、`announcer.js`、`hall.js`、`voice-map.js`、`leaderboard.js`、`birds.js`、`dogs.js`、`photos.js`、`app.js`、`big2.js`、`stairs-engine.js`、`stairs-voice.js`、`stairs-cries.js`、`stairs-board.js`、`stairs-sync.js`、`stairs-net.js`、`stairs.js`、`stairs.css`、`README.md`、`version.txt`、`manifest.webmanifest`、`sw.js`、`icon.svg`。另外 4 個 PNG 圖示（`icon-192.png`、`icon-512.png`、`icon-maskable-512.png`、`apple-touch-icon.png`）上傳工具只接受文字檔、無法用 push-files 上傳，需用 GitHub 網頁另外上傳（圖示沒變就不用重傳；沒傳時 sw.js 內嵌 base64 圖示備援）。每次改版必須同步更新五處同一個版本號：index.html 內的版本參數（style/big2.css/engine/big2-engine/tiles-data/voice-config/app/big2.js 的 `?v=`）、版本標示、自動更新檢查的內嵌版本、`version.txt` 內容、以及 `sw.js` 開頭的 `VERSION`（service worker 快取版號，漏改會讓家人卡在舊版）。
+**改版上傳清單（每次都要一起，共 36 個文字檔）**：`index.html`、`style.css`、`big2.css`、`old-ipad.css`、`old-ipad.js`、`engine.js`、`big2-engine.js`、`tiles-data.js`、`voice-config.js`、`sound.js`、`announcer.js`、`hall.js`、`voice-map.js`、`leaderboard.js`、`birds.js`、`dogs.js`、`photos.js`、`app.js`、`big2.js`、`stairs-engine.js`、`stairs-voice.js`、`stairs-cries.js`、`stairs-board.js`、`stairs-sync.js`、`stairs-net.js`、`stairs.js`、`stairs.css`、`banqi-engine.js`、`banqi-net.js`、`banqi.js`、`banqi.css`、`README.md`、`version.txt`、`manifest.webmanifest`、`sw.js`、`icon.svg`。另外 4 個 PNG 圖示（`icon-192.png`、`icon-512.png`、`icon-maskable-512.png`、`apple-touch-icon.png`）上傳工具只接受文字檔、無法用 push-files 上傳，需用 GitHub 網頁另外上傳（圖示沒變就不用重傳；沒傳時 sw.js 內嵌 base64 圖示備援）。每次改版必須同步更新五處同一個版本號：index.html 內的版本參數（style/big2.css/engine/big2-engine/tiles-data/voice-config/app/big2.js 的 `?v=`）、版本標示、自動更新檢查的內嵌版本、`version.txt` 內容、以及 `sw.js` 開頭的 `VERSION`（service worker 快取版號，漏改會讓家人卡在舊版）。
 
 ## 怎麼玩
 

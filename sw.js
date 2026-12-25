@@ -4,7 +4,7 @@
      帶 ?v=版號 的靜態檔走快取優先；MQTT 連線、語音中繼（Metered）等 API 永遠不快取。
    - 圖示 PNG 另外內嵌 base64：上傳工具只接受文字檔，PNG 檔若還沒上傳到 GitHub，
      service worker 會直接把內嵌圖示送出去，安裝圖示不缺圖。 */
-var VERSION = '20261224-104';
+var VERSION = '20261225-105';
 var CACHE = 'family-hall-' + VERSION;
 var SHELL = [
   './',
@@ -38,7 +38,13 @@ var SHELL = [
   './stairs-board.js?v=' + VERSION,
   './stairs-sync.js?v=' + VERSION,
   './stairs-net.js?v=' + VERSION,
-  './stairs.js?v=' + VERSION
+  './stairs.js?v=' + VERSION,
+  './banqi.css?v=' + VERSION,
+  './old-ipad.css?v=' + VERSION,
+  './old-ipad.js?v=' + VERSION,
+  './banqi-engine.js?v=' + VERSION,
+  './banqi-net.js?v=' + VERSION,
+  './banqi.js?v=' + VERSION
 ];
 /* 連線元件與字型是固定版號的公開靜態檔，快取起來離線也能開單人；
    真正的 MQTT 連線與語音 API 不經過這裡、永遠不快取。 */

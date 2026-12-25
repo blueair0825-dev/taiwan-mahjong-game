@@ -1,0 +1,106 @@
+/* 暗棋 banqi.css — 棋盤越大越好；紅棋白底紅字、黑棋黑底白字，一眼分得出來 */
+#banqi{flex:1;min-height:0;position:relative;display:grid;gap:0 6px;padding:4px;overflow:hidden;color:#fff;justify-content:center;align-content:center;
+  background:linear-gradient(180deg,#5a3418,#3d2110 60%,#2e180b);border-radius:14px;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#banqi.hidden{display:none!important}
+#banqi.bq-side{grid-template:"b o" auto "b s" 1fr "b t" auto "b m" auto / auto minmax(84px,170px);height:100%}
+#banqi.bq-bars{grid-template:"o t" 60px "b b" auto "m s" 60px / minmax(0,1fr) auto;gap:2px 6px}
+#bq-board{grid-area:b;display:grid;grid-template-columns:repeat(4,var(--cell));grid-auto-rows:var(--cell);width:max-content;height:max-content;
+  border:5px solid #d9a441;border-radius:10px;background:#e9b96b;overflow:hidden;place-self:center}
+#bq-board.bq-wide{grid-template-columns:none;grid-template-rows:repeat(4,var(--cell));grid-auto-columns:var(--cell);grid-auto-flow:column}
+.bq-cell{position:relative;padding:0;margin:0;background:none;box-shadow:inset 0 0 0 1px #8a5a20;display:flex;align-items:center;justify-content:center;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.bq-p{width:92%;height:92%;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative;z-index:1;pointer-events:none;box-shadow:0 2px 3px rgba(0,0,0,.45)}
+.bq-p b{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-weight:900;line-height:1;font-size:calc(var(--cell)*.62)}
+.bq-red{background:#fffaf0;color:#d00000;border:max(2px,calc(var(--cell)*.055)) solid #d00000}
+.bq-black{background:#1b1b1b;color:#fff;border:max(2px,calc(var(--cell)*.055)) solid #fff;box-shadow:0 0 0 1.5px #000,0 2px 3px rgba(0,0,0,.45)}
+.bq-hid{background:radial-gradient(circle at 38% 32%,#5fae86,#1f7a50 70%);border:max(2px,calc(var(--cell)*.055)) solid #0f5c36}
+.bq-hid::after{content:"";width:52%;height:52%;border-radius:50%;border:2px solid rgba(255,255,255,.35)}
+.bq-cell.last{background:#fff2a8}
+.bq-cell.was{background:#f7d98a}
+.bq-cell.sel{background:#ffe100;box-shadow:inset 0 0 0 4px #e65100}
+.bq-cell.go::after{content:"";width:38%;height:38%;border-radius:50%;background:#1565c0;border:3px solid #fff}
+.bq-cell.eat{background:#ff8a80;box-shadow:inset 0 0 0 5px #d50000}
+.bq-cell.eat .bq-p{animation:bqEat .7s infinite alternate}
+.bq-cell.hint{background:#80deea;box-shadow:inset 0 0 0 5px #00838f}
+@keyframes bqEat{to{transform:scale(.88)}}
+/* 兩邊的人 */
+#bq-opp{grid-area:o}#bq-mine{grid-area:m}
+.bq-plate{min-width:0;border:3px solid #7a5a34;border-radius:12px;background:#1c0e06;padding:4px;display:flex;flex-direction:column;gap:3px;align-items:center}
+.bq-plate.turn{border-color:#ffd23f;background:#5a3a00;box-shadow:0 0 12px rgba(255,210,63,.7)}
+.bq-who{display:flex;flex-direction:column;align-items:center;gap:1px;max-width:100%;min-width:0}
+.bq-who>div{display:flex;flex-direction:column;align-items:center;max-width:100%;min-width:0}
+.bq-name{font-size:17px;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bq-color{font-size:16px;font-weight:900;line-height:1.3;padding:0 9px;border-radius:999px;background:#6b6355;white-space:nowrap}
+.bq-color.red{background:#fffaf0;color:#d00000}
+.bq-color.black{background:#000;color:#fff;box-shadow:0 0 0 1.5px #fff}
+.bq-chips{display:flex;flex-wrap:wrap;gap:3px 4px;justify-content:center;--cell:30px}
+.bq-chip{position:relative;width:26px;height:26px;display:flex}
+.bq-chip .bq-p{width:100%;height:100%;box-shadow:none}
+.bq-chip i{position:absolute;right:-4px;bottom:-4px;z-index:2;font-style:normal;font-size:12px;font-weight:900;line-height:15px;min-width:15px;text-align:center;border-radius:8px;background:#ffd23f;color:#2b1a08}
+.bq-say,.bq-tools{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:3px 0}
+.bq-say{grid-area:s}.bq-tools{grid-area:t}
+.bq-status{font-size:18px;font-weight:900;line-height:1.25;text-align:center;overflow-wrap:anywhere;white-space:pre-line}
+.bq-status.mine{color:#ffe100}
+.bq-say button,.bq-tools button{min-height:44px;padding:4px 2px;border-radius:12px;border:2px solid #b9822e;background:linear-gradient(180deg,#fff3cf,#f3d488);color:#5a3418;font-size:18px;font-weight:900;white-space:nowrap}
+.bq-tools button:disabled{opacity:.5}
+.bq-say #bq-stop{min-height:60px;font-size:22px;color:#fff;background:linear-gradient(180deg,#ff8f00,#d84300);border-color:#fff}
+.bq-say #bq-abort{color:#fff;background:#b71c1c;white-space:normal}
+#bq-watch{font-size:16px;font-weight:900;text-align:center;color:#9fd8ff}
+/* 資料放上下（高的螢幕） */
+.bq-bars .bq-plate{flex-direction:row;padding:2px 6px;min-height:0;overflow:hidden}
+.bq-bars .bq-who{flex-direction:row;gap:6px;flex:none;max-width:44%}
+.bq-bars .bq-chips{flex:1;justify-content:flex-start;max-height:56px;overflow:hidden}
+.bq-bars #bq-opp{margin-right:0}
+.bq-bars .bq-say,.bq-bars .bq-tools{flex-direction:row;align-items:center;padding:0}
+.bq-bars .bq-say{max-width:min(46vw,420px);min-width:92px}
+.bq-bars .bq-status{font-size:17px;min-width:0}
+.bq-bars .bq-say button,.bq-bars .bq-tools button{padding:4px 9px;min-height:50px;flex:none}
+/* 旁邊放不下時逐級縮小 */
+#banqi[data-tight="1"] .bq-plate .avatar,#banqi[data-tight="1"] .bq-who>svg{width:26px!important;height:26px!important}
+#banqi[data-tight="2"] .bq-who>.avatar,#banqi[data-tight="2"] .bq-who>svg,#banqi[data-tight="3"] .bq-who>.avatar,#banqi[data-tight="3"] .bq-who>svg{display:none!important}
+#banqi[data-tight="2"] .bq-plate,#banqi[data-tight="3"] .bq-plate{padding:1px 2px;gap:1px;border-width:2px}
+#banqi[data-tight="2"] .bq-say,#banqi[data-tight="3"] .bq-say,#banqi[data-tight="2"] .bq-tools,#banqi[data-tight="3"] .bq-tools{gap:3px;padding:1px 0}
+#banqi[data-tight="2"] button:not(.bq-cell):not(#bq-stop),#banqi[data-tight="3"] .bq-tools button{min-height:36px}
+#banqi[data-tight="3"] .bq-chips{display:none}
+/* 平板、電腦：旁邊的字也放大 */
+@media (min-width:640px) and (min-height:600px){
+  .bq-name{font-size:22px}.bq-color{font-size:20px}.bq-status,.bq-bars .bq-status{font-size:24px}#bq-watch{font-size:20px}
+  .bq-chips{--cell:44px;gap:5px 7px}.bq-chip{width:38px;height:38px}.bq-chip i{font-size:16px;line-height:20px;min-width:20px}
+  .bq-say button,.bq-tools button{font-size:22px;min-height:56px}.bq-say #bq-stop{font-size:28px}
+}
+/* 橫拿的手機：高度小 */
+@media (max-height:480px){
+  .bq-side .bq-who .avatar,.bq-side .bq-who svg{width:28px!important;height:28px!important}
+  .bq-side .bq-plate{padding:2px;gap:2px}
+  .bq-name{font-size:15px}.bq-color{font-size:14px}
+  .bq-status{font-size:16px}
+  .bq-tools button{min-height:36px;font-size:16px}.bq-say #bq-stop{min-height:42px;font-size:19px}
+  .bq-chip{width:21px;height:21px}.bq-chips{--cell:24px;gap:2px 3px}.bq-chip i{font-size:11px;line-height:13px;min-width:13px}
+}
+/* 面板沿用下樓梯的樣式 */
+#bq-panel .st-card{width:min(400px,100%)}
+.bq-pick{width:100%;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center}
+.bq-pick>b{font-size:20px;color:#8a4b08}
+.bq-pick p{grid-column:1/-1;font-size:16px!important}
+.bq-pick .st-choices button{font-size:20px;font-weight:900;min-height:50px}
+.bq-choices-2{grid-template-columns:1fr 1fr}
+.bq-help p{font-size:18px}
+#bq-panel .st-sub button{font-size:18px}
+@media (orientation:landscape) and (max-height:600px){#bq-panel .st-card{width:min(560px,100%)}}
+.hall-game-tile-banqi .hall-game-tile-top{color:#d00000}
+.hall-game-tile-banqi .hall-game-tile-bottom{color:#1b1b1b}
+/* 選遊戲的卡片變多：底板跟著內容變長，不要只蓋到一半 */
+.hall-card[data-view="games"]{max-height:none;flex:none}
+/* 舊 iPad（iPadOS 14.0～14.4）不認得 inset 和 flex 的 gap：改用 top/left 和 margin */
+@supports not (inset:0){
+  #bq-panel{top:0;right:0;bottom:0;left:0}
+  .bq-plate>*+*,.bq-say>*+*,.bq-tools>*+*{margin-top:6px}
+  .bq-bars .bq-plate>*+*,.bq-bars .bq-say>*+*,.bq-bars .bq-tools>*+*{margin-top:0;margin-left:7px}
+  .bq-bars .bq-who>div{margin-left:6px}
+  .bq-chip{margin:2px}
+  #bq-panel .st-card>*+*{margin-top:10px}
+  #bq-panel .st-sub>*+*{margin-left:8px}
+  #bq-panel .st-help>*+*,#bq-panel .st-rooms>*+*{margin-top:8px}
+  #bq-panel .st-rooms button{margin-left:10px}
+}

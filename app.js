@@ -115,7 +115,7 @@
     mqtt: null, token: null, roomCode: null, roomName: '',
     // 共同大廳（20261219-37）：姓名頁 -> 共同大廳（語音/打字）-> 麻將房間列表
     screen: 'entry', hallJoined: false, hallPeople: {}, hallRooms: {},
-    hallView: 'games', big2Active: false, stairsRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
+    hallView: 'games', big2Active: false, stairsRoom: false, banqiRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
     hallTimer: null, hallChatSeen: {}, pendingInvite: null, mqttReadyCallbacks: [],
     subscribedTopics: {},
     roomCodeReady: false, // 4 碼房號：請求頻道已定案可加入
@@ -1763,6 +1763,7 @@
     var lb = $('lb-overlay');
     if (lb && !lb.classList.contains('hidden')) renderLb();
     if (window.Stairs) window.Stairs.onAvatarChange();
+    if (window.Banqi) window.Banqi.onAvatarChange();
     ensureAudio(); sfx('click');
   }
   function openAvatarPicker() {
@@ -1950,7 +1951,7 @@
     var v = state.voice;
     // 縮起狀態小牌只顯示短狀態文字（20261219-58）：未開啟／開啟／
     // 靜音／按住說話／重連／聲音被擋一眼看懂，不只剩圖示。
-    if (!v.on) return v.enabling ? '🎙 語音開啟中' : '🎙 語音未開啟';
+    if (!v.on) return voiceNet.down ? '🎙 沒有網路' : v.enabling ? '🎙 語音開啟中' : '🎙 語音未開啟';
     if (v.audioBlocked) return '🎙 聲音被擋';
     if (v.muted) return '🎙 已靜音';
     if (v.mode === 'ptt') return v.pttHeld ? '🎙 說話中' : '🎙 按住說話';
@@ -1972,7 +1973,7 @@
      short 給橫向「按住說話」模式用（小牌旁還要放說話按鈕）。 */
   function voiceChip() {
     var v = state.voice;
-    if (!v.on) return v.enabling ? { cat: 'warn', full: '語音開啟中', short: '開啟中' }
+    if (!v.on) return voiceNet.down ? { cat: 'off', full: '沒有網路', short: '沒網路' } : v.enabling ? { cat: 'warn', full: '語音開啟中', short: '開啟中' }
       : { cat: 'off', full: '語音未開啟', short: '未開啟' };
     if (v.audioBlocked) return { cat: 'bad', full: '聲音被擋', short: '被擋' };
     var counts = voiceCounts(), bad = Object.keys(v.peers).some(function (id) {
@@ -2506,7 +2507,7 @@
   }
   function showScreen(id) {
     state.screen = id;
-    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs'].forEach(function (s) {
+    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs', 'banqi'].forEach(function (s) {
       var el = $(s); if (el) el.classList.toggle('hidden', s !== id);
     });
     updateVoiceUI();
@@ -2644,7 +2645,7 @@
       var rowWidth = 4 + rowTiles * w + (rowTiles - 1) * gap; // 自己／對家左靠固定起點 4px
       return height <= fr.height && width + 4 <= fr.width && rowWidth + 8 <= fr.width;
     };
-    var w = fr.width >= 420 ? 34 : 30;
+    var w = window.innerWidth > 700 ? 46 : fr.width >= 420 ? 34 : 30; // 平板直拿地方大，牌放大
     while (w > 13 && !fits(w)) w -= 0.5;
     ids.forEach(function (id) { set(id, w); });
     $('field').dataset.poolTileW = w.toFixed(1);
@@ -4752,13 +4753,36 @@
   // 改按「開啟語音聊天」手動開，成功後又會記住自動開。
   function voiceAllowed() { // 大廳，或任何一種連線房間（單人不行）
     return state.mode === 'host' || state.mode === 'guest' ||
-      (!!state.token && (state.big2Active || state.stairsRoom)) ||
+      (!!state.token && (state.big2Active || state.stairsRoom || state.banqiRoom)) ||
       (state.hallJoined && state.screen === 'hall');
   }
+  /* 沒網路就自動關語音（麥克風一起關），連上再自動打開。
+     飛航／沒 Wi-Fi 等 4 秒，連不到伺服器又沒有人通話中等 20 秒，短暫斷一下不會關。
+     自己按「離開語音」的不會自動打開；關掉前是靜音，打開後還是靜音。 */
+  var voiceNet = { down: false, since: 0, muted: false };
+  function voiceNetTick() {
+    var v = state.voice, off = navigator.onLine === false;
+    var cut = !!state.mqtt && !state.mqtt.connected && !voiceCounts().connected;
+    if (!off && !cut) {
+      voiceNet.since = 0;
+      if (voiceNet.down) { voiceNet.down = false; v.uiSig = ''; updateVoiceUI(); maybeAutoEnableHallVoice(); }
+      return;
+    }
+    if (!voiceNet.since) voiceNet.since = Date.now();
+    if (!voiceNet.down && Date.now() - voiceNet.since >= (off ? 4000 : 20000)) { voiceNet.down = true; v.uiSig = ''; updateVoiceUI(); }
+    if (voiceNet.down && v.on) {
+      voiceNet.muted = v.muted;
+      stopVoice(false);
+      toast('沒有網路，語音先關掉，連上會自動打開');
+    }
+  }
+  setInterval(voiceNetTick, 1000);
   function maybeAutoEnableHallVoice() {
     var v = state.voice;
     if (!v.auto || v.on || v.enabling) return;
     if (!voiceAllowed()) return;
+    if (navigator.onLine === false) voiceNet.down = true;
+    if (voiceNet.down) { v.uiSig = ''; updateVoiceUI(); return; } // 連上時 voiceNetTick 會再開
     // 重載自動回大廳時還沒點過畫面：等第一次點按再開麥克風，不一載入就跳允許視窗
     if (window.navigator && navigator.userActivation && !navigator.userActivation.hasBeenActive) {
       if (!v.autoUnlockBound) {
@@ -4789,12 +4813,13 @@
      一開打每個人各自切到房間語音，只剩同房間的人聽得到。離開房間才回大廳。
      中途進來的人先待在大廳語音，收到牌局畫面就切過去。 */
   function inOnlineRoom() {
-    return state.mode === 'host' || state.mode === 'guest' || (!!state.token && !!(state.big2Active || state.stairsRoom));
+    return state.mode === 'host' || state.mode === 'guest' || (!!state.token && !!(state.big2Active || state.stairsRoom || state.banqiRoom));
   }
   function roomPlaying() {
     if (state.mode === 'host' || state.mode === 'guest') return !!(state.inMatch || state.game || state.dicePending);
     if (!state.token) return false;
     if (state.big2Active) return !!window.Big2 && !Big2.inWaitingRoom();
+    if (state.banqiRoom) return !!window.BanqiNet && BanqiNet.state.round > 0;
     return !!state.stairsRoom && !!window.StairsNet && StairsNet.state.round > 0;
   }
   function syncVoiceScope() {
@@ -5024,6 +5049,10 @@
       if (StairsNet.isHost()) want[topicToHost()] = 1;
       else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
     }
+    if (state.banqiRoom && window.BanqiNet) {
+      if (BanqiNet.isHost()) want[topicToHost()] = 1;
+      else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
+    }
     if (state.big2Active && window.Big2) {
       if (Big2.isHost()) want[topicToHost()] = 1;
       else if (state.token) want[topicGuest(state.clientId)] = 1;
@@ -5071,6 +5100,7 @@
       if (state.hallJoined) { publishHallPresence(); if (state.mode === 'host' || (window.Big2 && Big2.isHost())) publishHallRoomAd(); }
       if (window.Big2 && Big2.isActive()) Big2.onMqttConnect();
       if (state.stairsRoom && window.StairsNet) StairsNet.onConnect();
+      if (state.banqiRoom && window.BanqiNet) BanqiNet.onConnect();
       if (state.voice.on) publishVoiceHello();
       state.mqttReadyCallbacks.slice().forEach(function (cb) { try { cb(); } catch (e) {} });
     });
@@ -5095,6 +5125,7 @@
       }
       if (msg.game === 'big2' && window.Big2) { Big2.onMessage(topic, msg); return; }
       if (msg.game === 'stairs') { if (window.StairsNet) StairsNet.onMessage(topic, msg); return; }
+      if (msg.game === 'banqi') { if (window.BanqiNet) BanqiNet.onMessage(topic, msg); return; }
       if (state.mode === 'host') hostOnMessage(msg);
       else if (state.mode === 'guest') guestOnMessage(msg);
     });
@@ -6720,7 +6751,7 @@
       var x = state.hallPeople[id];
       if ((x.status === 'hall' || x.voiceOn) && now - x.ts <= 15000) roster[id] = x;
     });
-    if ((!hall || inOnlineRoom()) && !state.big2Active && !state.stairsRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
+    if ((!hall || inOnlineRoom()) && !state.big2Active && !state.stairsRoom && !state.banqiRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
       if (s && s.clientId && s.connected !== false && !s.converted) roster[s.clientId] = s;
     });
     Object.keys(v.reports).forEach(function (id) {
@@ -6832,23 +6863,24 @@
   }
   function updateVoiceUI() {
     var v = state.voice, voiceChanged = false;
-    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2'), $('voice-bar-stairs')].filter(Boolean);
+    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2'), $('voice-bar-stairs'), $('voice-bar-banqi')].filter(Boolean);
     if (!bars.length) return;
     var inHall = state.screen === 'hall' && state.hallJoined && !state.mode;
-    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active || state.stairsRoom;
+    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active || state.stairsRoom || state.banqiRoom;
     var counts = voiceCounts();
     var peerSig = Object.keys(v.peers).sort().map(function (id) {
       var p = v.peers[id];
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
-    var sig = [state.mode, state.big2Active, state.stairsRoom, state.screen, v.scope, state.spectator, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
+    var sig = [state.mode, state.big2Active, state.stairsRoom, state.banqiRoom, state.screen, v.scope, state.spectator, voiceNet.down, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
       v.audioBlocked, v.barExpanded, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig; voiceChanged = true;
       var html = '';
       if (inRoom) {
         var status;
-        if (!v.on) status = inHall && v.enabling ? '語音開啟中…第一次請允許麥克風'
+        if (!v.on) status = voiceNet.down ? (v.auto ? '沒有網路，語音先關著，連上會自動打開' : '沒有網路，語音未開啟')
+          : inHall && v.enabling ? '語音開啟中…第一次請允許麥克風'
           : inHall ? '大廳語音未開啟，開啟後大家就能聊天'
           : state.spectator ? '觀戰語音未開啟'
           : '語音未開啟' + (v.mode === 'ptt' ? '（按住說話模式）' : '');
@@ -7742,6 +7774,13 @@
       toast('單人模式沒有語音，進大廳或開房間跟大家玩才能語音喔');
       return;
     }
+    if (voiceNet.down || navigator.onLine === false) {
+      voiceNet.down = true; v.auto = true; voiceNet.muted = false;
+      try { localStorage.removeItem('catmj-voice-blocked'); } catch (e) {}
+      v.uiSig = ''; updateVoiceUI();
+      toast('現在沒有網路，連上後語音會自動打開');
+      return;
+    }
     if (!window.RTCPeerConnection || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       v.auto = false;
       try { localStorage.setItem('catmj-voice-blocked', '1'); } catch (e) {}
@@ -7783,7 +7822,7 @@
     v.on = true; v.enabling = false;
     v.auto = true;
     try { localStorage.removeItem('catmj-voice-blocked'); } catch (e) {}
-    v.muted = false;
+    v.muted = voiceNet.muted; voiceNet.muted = false;
     v.pttHeld = false;
     v.feedbackStreak = 0; v.feedbackGuardUntil = 0;
     v.stream = stream ? processMicStream(stream) : null;
@@ -8263,7 +8302,7 @@
     $('voice-bar-game').addEventListener('click', function (e) { if (e.target.closest('#btn-hint')) onHintClick(); });
     $('hint-box').addEventListener('click', function () { if (state.hint) { state.hint.open = false; render(); } });
     window.__openPlayerInfo = openPlayerInfo; window.__closePlayerInfo = closePlayerInfo;
-    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs'].forEach(function (id) {
+    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs', 'voice-bar-banqi'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;
         if (!btn) {
@@ -9273,6 +9312,16 @@
       ensureSubscriptions(); updateVoiceUI(); publishHallPresence();
     }
   };
+
+  /* 暗棋橋接：功能跟下樓梯一樣，只有房間各自一間 */
+  window.__banqiBridge = Object.assign({}, window.__stairsBridge, {
+    updateVoiceUI: updateVoiceUI,
+    enterRoom: function (token, name) {
+      state.banqiRoom = true; state.token = token; state.roomName = name;
+      mqttConnect(); waitingRoomVoice();
+    },
+    leaveRoom: function () { state.banqiRoom = false; window.__stairsBridge.leaveRoom(); }
+  });
 
   /* ---------- PWA：service worker 註冊＋加到主畫面 ---------- */
   var deferredInstallPrompt = null;

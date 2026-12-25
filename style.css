@@ -5210,3 +5210,17 @@ html,body{height:var(--app-h)}
 .own-photo-ask b{font-size:min(.95rem,3.9vw);letter-spacing:-.03em;white-space:nowrap}
 .own-photo-ask button{min-height:38px;padding:2px;border-radius:12px;border:2px solid #d4a017;background:#fffdf4;color:#6d3b12;font:900 1rem sans-serif;cursor:pointer}
 .own-photo-ask .own-photo-yes{background:#c62828;border-color:#8e1b1b;color:#fff}
+
+/* ===== 平板直拿（iPad）=====
+   上面的直向版面是照手機寬度排的，左右兩家只留 64px，平板的字和牌比較大會被桌邊切掉、壓到棄牌。
+   平板寬度夠，左右兩家加寬、中央徽章和頭像放大。手機（700px 以下）不受影響。 */
+@media (orientation:portrait) and (min-width:701px){
+  #mid-row{grid-template-columns:118px minmax(0,1fr) 118px}
+  .side-opp .avatar{width:58px;height:58px}
+  .side-opp .nameplate{max-width:114px;padding:4px 10px;font-size:.92rem}
+  #field{column-gap:4px}
+  #field .pool-top,#field .pool-bottom{margin-left:0}
+  #center-badge{width:124px;height:124px}
+  #center-badge .pw{font-size:1.75rem}
+  #center-badge .remain{font-size:1.05rem}
+}
