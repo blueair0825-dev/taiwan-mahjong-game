@@ -293,13 +293,13 @@
     showPanel('<h2>連線跟家人玩</h2><p>兩個人下棋，其他人可以進來看。</p><div class="st-rooms">' + (list.length ? list.map(function (r) {
       return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '下棋中' : '等人加入') + '</span>' +
         '<button data-bq="join" data-room="' + BR.esc(r.roomId) + '"' + (r.humans >= 8 ? ' disabled' : '') + '>' + (r.humans >= 8 ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
-    }).join('') : '<p>現在沒有房間，開一間等家人進來吧。</p>') + '</div><button class="btn btn-pink" data-bq="create">開新房間</button><div class="st-sub"><button data-bq="ready">返回</button></div>');
+    }).join('') : (BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>' : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>')) + '</div><button class="btn btn-pink" data-bq="create">開新房間</button><div class="st-sub"><button data-bq="ready">返回</button></div>');
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-banqi-meta');
     if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '跟電腦下，或跟家人連線';
     if (!S.active || S.page !== 'rooms' || S.net) return;
-    var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }));
+    var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }).concat(BR.linked()));
     if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
   }
   function seatsHTML() {
@@ -397,7 +397,7 @@
     $('bq-panel').addEventListener('click', function (e) { var b = e.target.closest('[data-bq]'); if (b) onPanel(b); });
     window.addEventListener('resize', function () { requestAnimationFrame(layout); });
     if (window.ResizeObserver) new ResizeObserver(function () { layout(); }).observe($('banqi'));
-    setInterval(function () { if (!S.net) onRooms(); }, 5000); // 房間關掉很久的要從清單拿掉
+    setInterval(function () { if (!S.net) onRooms(); }, 2000); // 房間關掉很久的要從清單拿掉
     NET.state.onChange = onNet; NET.state.onRooms = onRooms;
   }
   bind();

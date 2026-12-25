@@ -5383,6 +5383,23 @@
       }
     });
   }
+  /* 手機關過螢幕、切去別的 App 回來，連線常常已經死了，程式卻還以為連著（最久 45 秒），
+     這段時間看不到房間、別人也看不到我開的房間。
+     在大廳時每 4 秒會報一次在線，自己也會收到；太久什麼都沒收到就是假連線，馬上重連。 */
+  var linkAt = 0, linkTick = Date.now(), linkBack = false, linkCutAt = 0;
+  function checkLink() {
+    var now = Date.now(), slept = now - linkTick > 6000, c = state.mqtt;
+    linkTick = now;
+    if (document.hidden) { linkBack = true; return; }
+    if (slept || linkBack) { linkBack = false; linkAt = now - 8000; publishHallPresence(); return; } // 剛回來：5 秒內要有回音
+    if (!state.hallJoined || !c || !c.connected || !c.stream) return;
+    if (now - linkAt < 13000 || now - linkCutAt < 15000) return;
+    linkCutAt = linkAt = now;
+    try { c.stream.destroy(); } catch (e) {} // 斷掉後會自己重連、補訂閱
+  }
+  setInterval(checkLink, 1500);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) linkBack = true; else checkLink(); });
+  window.addEventListener('online', function () { linkBack = true; checkLink(); });
   function mqttConnect(onReady) {
     if (typeof mqtt === 'undefined') { toast('連線元件載入失敗，請檢查網路後重新整理'); return; }
     if (onReady) state.mqttReadyCallbacks.push(onReady);
@@ -5402,7 +5419,7 @@
     var client = mqtt.connect(BROKER, opts);
     state.mqtt = client;
     client.on('connect', function () {
-      hideConnecting();
+      hideConnecting(); linkAt = Date.now();
       state.subscribedTopics = {};
       ensureSubscriptions();
       if (state.hallJoined) { publishHallPresence(); if (state.mode === 'host' || (window.Big2 && Big2.isHost())) publishHallRoomAd(); }
@@ -5421,6 +5438,7 @@
       });
     });
     client.on('message', function (topic, payload) {
+      linkAt = Date.now();
       if (topic.indexOf('catmj-roomcode/') === 0) { hostOnRoomCodeMessage(topic, payload); return; }
       var msg;
       try { msg = JSON.parse(payload.toString()); } catch (e) { return; }
@@ -9632,6 +9650,7 @@
 
   /* 暗棋橋接：功能跟下樓梯一樣，只有房間各自一間 */
   window.__banqiBridge = Object.assign({}, window.__stairsBridge, {
+    linked: function () { return !!(state.mqtt && state.mqtt.connected); },
     updateVoiceUI: updateVoiceUI,
     enterRoom: function (token, name) {
       state.banqiRoom = true; state.token = token; state.roomName = name;

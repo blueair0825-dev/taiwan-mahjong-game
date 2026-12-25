@@ -4,7 +4,7 @@
      帶 ?v=版號 的靜態檔走快取優先；MQTT 連線、語音中繼（Metered）等 API 永遠不快取。
    - 圖示 PNG 另外內嵌 base64：上傳工具只接受文字檔，PNG 檔若還沒上傳到 GitHub，
      service worker 會直接把內嵌圖示送出去，安裝圖示不缺圖。 */
-var VERSION = '20261225-117';
+var VERSION = '20261225-118';
 var CACHE = 'family-hall-' + VERSION;
 var SHELL = [
   './',
@@ -60,7 +60,8 @@ var SHELL = [
 /* 連線元件與字型是固定版號的公開靜態檔，快取起來離線也能開單人；
    真正的 MQTT 連線與語音 API 不經過這裡、永遠不快取。 */
 var CDN_STATIC = [
-  'https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js'
+  'https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js',
+  'https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js' // 舊 iPad 用
 ];
 var ICON_B64 = {
   'icon-192.png': 'iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAMAAABlApw1AAABgFBMVEX///////7+//////3+/v3///v///n+//v//vf9/Pf//PT+' +
