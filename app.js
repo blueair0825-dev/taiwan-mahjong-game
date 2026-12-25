@@ -3544,6 +3544,62 @@
     state.selectedTileIdx = idx; state.earlyAction = null;
     render();
   }
+  /* 手指點擊（20261225-109）：瀏覽器的 click 要「按得短、沒滑動、只有一根手指」才算，
+     老人家按得久一點、扶著平板就整個沒反應，尤其舊 iPad。改成自己判斷：
+     手牌：手指一碰到就選（只是選，還要按「打出這張」）；按到牌的邊緣、下面也算最近的那張。
+     按鈕、大老二的牌、暗棋的棋：放開就算，按多久都可以，稍微滑動也可以。
+     自己處理過的就擋掉瀏覽器的 click，不會按到兩次；滑動捲選單照舊。 */
+  var TAP_BUTTONS = 'button,.b2-hand-card,#bq-board [data-i]';
+  var TAP_SKIP = '[data-voice-act],.voice-ptt,#stairs,#btn-test-stairs';
+  function handTileAt(target, x, y) {
+    var hand = $('hand');
+    if (state.screen !== 'game' || !hand || !target.closest) return null;
+    var direct = target.closest('#hand .tile');
+    if (direct) return direct;
+    if (!target.closest('#game') || target.closest('button,input,#game-menu,#chat-panel,#player-info,#table,#own-bar,#action-bar')) return null;
+    var best = null, bestD = 24;
+    Array.prototype.forEach.call(hand.children, function (el) {
+      var r = el.getBoundingClientRect();
+      var dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom);
+      if (y < r.top) dy *= 2; // 上面離按鈕近，抓緊一點
+      var d = Math.max(dx, dy);
+      if (d < bestD) { bestD = d; best = el; }
+    });
+    return best;
+  }
+  function bindFingerTaps() {
+    var scrolledAt = 0;
+    document.addEventListener('scroll', function () { scrolledAt = Date.now(); }, { capture: true, passive: true });
+    document.addEventListener('touchstart', function (e) {
+      Array.prototype.forEach.call(e.changedTouches, function (t) {
+        var target = t.target, x = t.clientX, y = t.clientY, id = t.identifier, began = Date.now();
+        if (!target.closest || began - scrolledAt < 120) return;
+        var tile = handTileAt(target, x, y);
+        var btn = tile ? null : target.closest(TAP_BUTTONS);
+        if (!tile && (!btn || btn.closest(TAP_SKIP))) return;
+        var label = btn && btn.textContent;
+        // 監聽加在碰到的元件上：中途畫面重畫、元件被換掉，放開時一樣收得到
+        function done(ev) {
+          var up = Array.prototype.filter.call(ev.changedTouches, function (c) { return c.identifier === id; })[0];
+          if (!up) return;
+          target.removeEventListener('touchend', done); target.removeEventListener('touchcancel', done);
+          if (ev.type !== 'touchend') return;
+          if (tile) { if (ev.cancelable) ev.preventDefault(); return; }
+          if (!ev.cancelable || scrolledAt >= began) return;
+          if (Math.abs(up.clientX - x) > 28 || Math.abs(up.clientY - y) > 28) return;
+          ev.preventDefault();
+          if (!document.contains(btn)) { // 按著的時候換了一批按鈕：同一個字的才算
+            var now = document.elementFromPoint(up.clientX, up.clientY);
+            btn = now && now.closest(TAP_BUTTONS);
+            if (!btn || btn.textContent !== label) return;
+          }
+          if (!btn.disabled) btn.click();
+        }
+        target.addEventListener('touchend', done, { passive: false }); target.addEventListener('touchcancel', done);
+        if (tile) onTileTap(Number(tile.getAttribute('data-idx')));
+      });
+    }, { passive: true });
+  }
   function onActionButton(btn) {
     if (btn.getAttribute('data-act') === 'takeover') {
       ensureAudio(); sfx('click');
@@ -8021,6 +8077,7 @@
     // 每次點按都喚醒播報（不只第一次）：Chrome 卡住後使用者點任何地方就能恢復
     document.addEventListener('pointerdown', function () { ensureAudio(); unlockSpeech(); });
     document.addEventListener('touchend', function () { ensureAudio(); }, { passive: true });
+    bindFingerTaps();
     document.addEventListener('keydown', function () { ensureAudio(); unlockSpeech(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) ensureAudio(); });
     window.addEventListener('pageshow', function () { ensureAudio(); });

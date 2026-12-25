@@ -7,6 +7,10 @@ html{background-color:#2f1a10}
 /* style.css */
 :root{--cream:#fff8ec;--cream2:#fff1dc;--pink:#ff8fab;--pink-d:#f06292;--pink-soft:#ffe3ec;--mint:#b8e6d5;--mint-d:#3d9b7f;--mint-table:#a8ddc9;--blue:#8ecdf0;--purple:#c3a6e8;--brown:#6b4a3a;--ink:#5a4038;--gold:#f4b942;--red:#e05252;--green:#2e9e6b;--shadow:0 4px 14px rgba(180,120,110,.25)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+button,.tile,.b2-card{touch-action:manipulation}
+#hand,#b2-hand,#bq-board{touch-action:manipulation}
+button,#game,#big2,#banqi{-webkit-user-select:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#game input,#big2 input,#banqi input{-webkit-user-select:text;-webkit-user-select:text;user-select:text}
 html,body{margin:0;--mt:0;--mr:0;--mb:0;--ml:0;padding:0;height:100%}
 body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:var(--ink);background:radial-gradient(circle at 12% 8%, #ffe3ec 0 90px, transparent 91px),
     radial-gradient(circle at 88% 14%, #d9f2e6 0 110px, transparent 111px),
