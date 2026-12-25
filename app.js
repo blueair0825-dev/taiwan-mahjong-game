@@ -8,9 +8,21 @@
   /* 網路不穩時牌面檔可能沒載到，牌會變成一片空白（-84 真機回報）：
      沒載到就自動重新下載，載好立刻補上；載到後先解碼，進牌桌不用等。 */
   var tilesPreload = null;
-  function applyTiles() {
-    document.documentElement.style.setProperty('--tiles-img', 'url("' + window.TILES_DATA + '")');
-    tilesPreload = new Image(); tilesPreload.src = window.TILES_DATA;
+  /* 牌面圖是 50 萬字的 data: 網址，直接放進樣式的話，每張牌算一次樣式就要複製一次，
+     打一張牌會卡一下（舊 iPad 卡好幾秒）：換成短的 blob: 網址；萬一讀不到就退回原本的。 */
+  function shortTilesUrl(data) {
+    try {
+      var m = /^data:([^;]+);base64,(.*)$/.exec(data), s = window.atob(m[2]), b = new Uint8Array(s.length);
+      for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+      return window.URL.createObjectURL(new window.Blob([b], { type: m[1] }));
+    } catch (e) { return data; }
+  }
+  function applyTiles(whole) {
+    var data = window.TILES_DATA, url = whole === true ? data : shortTilesUrl(data);
+    document.documentElement.style.setProperty('--tiles-img', 'url("' + url + '")');
+    tilesPreload = new Image();
+    if (url !== data) tilesPreload.onerror = function () { applyTiles(true); };
+    tilesPreload.src = url;
     if (tilesPreload.decode) tilesPreload.decode().catch(function () {});
   }
   function loadTiles(tries) {

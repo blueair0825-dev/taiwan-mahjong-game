@@ -18,16 +18,6 @@
   function setVh() { root.style.setProperty('--dvh', window.innerHeight / 100 + 'px'); }
   setVh();
 
-  /* 牌面圖是 50 萬字的 data: 網址，每張牌算一次樣式就要複製一次，舊 iPad 會卡好幾秒：換成短的 blob: 網址 */
-  var tiles; Object.defineProperty(window, 'TILES_DATA', { configurable: true, get: function () { return tiles; }, set: function (v) {
-    tiles = v;
-    try {
-      var m = /^data:([^;]+);base64,(.*)$/.exec(v), s = atob(m[2]), b = new Uint8Array(s.length);
-      for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
-      tiles = URL.createObjectURL(new Blob([b], { type: m[1] }));
-    } catch (e) {}
-  } });
-
   function clear(el) { if (el.oldGap) { for (var k in el.oldGap) el.style.removeProperty(SIDE[k]); el.oldGap = null; } }
   function put(it, side, add) {
     var el = it.el, st = it.cs;
