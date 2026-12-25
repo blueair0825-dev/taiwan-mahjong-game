@@ -259,7 +259,7 @@ h1.title .t2{color:#ff7043}
 .nameplate.turn{outline:3px solid #ffd54f;box-shadow:0 0 16px #ffd54f}
 .tile{background:linear-gradient(180deg,#fffef8,#f3ead2);border:1.5px solid #cbb98d;border-bottom:4px solid #2e7d4f}
 .tile{overflow:hidden}
-.tile-sprite{position:absolute;inset:0;border-radius:inherit;background-image:var(--tiles-img);background-size:900% 500%;background-repeat:no-repeat}
+.tile-sprite{position:absolute;inset:0;border-radius:inherit;background-size:100% 100%;background-repeat:no-repeat}
 .tile.last{outline:3px solid #ffd54f}
 .tile.drawn{box-shadow:0 0 0 2.5px #ffd54f,0 0 16px rgba(255,213,79,.85)}
 #hand .tile.selected{outline:3px solid #ff7043}
@@ -1193,7 +1193,7 @@ html,body{overflow-x:clip}
   box-shadow:0 0 0 4px rgba(255,213,79,.92),0 0 36px 9px rgba(255,190,40,.62),
     inset 0 0 0 2px rgba(255,255,255,.75),0 18px 36px rgba(0,0,0,.6)}
 .peek-stage .tile.sz-peek .tile-sprite{position:absolute;inset:0;border-radius:inherit;
-  background-image:var(--tiles-img);background-size:900% 500%;background-repeat:no-repeat}
+  background-size:100% 100%;background-repeat:no-repeat}
 .peek-fingers{position:absolute;z-index:0;left:-13%;top:17%;width:24%;height:64%;pointer-events:none}
 .peek-fingers::before,.peek-fingers::after{content:"";position:absolute;left:0;width:78%;height:42%;
   border-radius:999px;background:linear-gradient(100deg,#ffd9b8,#eda06f);

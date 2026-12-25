@@ -1110,25 +1110,27 @@ test('牌面檔沒載到會自動重新下載，載到就不再重試', function
   var src = read('app.js').replace(/\r\n/g, '\n');
   var from = src.indexOf('  var tilesPreload = null;'), to = src.indexOf('  loadTiles(1);');
   assert(from > 0 && to > from, '找不到牌面載入程式');
+  var FACES = '.tf0{background-image:url("data:x")}\n.tf1{background-image:url("data:y")}';
   function run(failTimes, ready) {
-    var urls = [], css = '', toasts = 0, win = ready ? { TILES_DATA: 'data:x' } : {}, waits = [];
-    var ctx = { window: win, Image: function () {}, toast: function () { toasts++; },
+    var urls = [], css = '', toasts = 0, win = ready ? { TILES_DATA: ['data:x', 'data:y'] } : {}, waits = [];
+    var ctx = { window: win, $: function () { return { set textContent(v) { css = v; } }; }, Image: function () {}, toast: function () { toasts++; },
       setTimeout: function (fn) { waits.push(fn); },
-      document: { documentElement: { style: { setProperty: function (k, v) { css = v; } } },
-        querySelector: function () { return { getAttribute: function () { return 'tiles-data.js?v=9'; } }; },
+      document: { querySelector: function () { return { getAttribute: function () { return 'tiles-data.js?v=9'; } }; },
         createElement: function () { return { remove: function () {} }; },
         head: { appendChild: function (el) {
           urls.push(el.src);
-          if (urls.length > failTimes) { win.TILES_DATA = 'data:x'; el.onload(); } else el.onerror();
+          if (urls.length > failTimes) { win.TILES_DATA = ['data:x', 'data:y']; el.onload(); } else el.onerror();
         } } } };
     vm.runInNewContext(src.slice(from, to) + '\nloadTiles(1);', ctx);
     for (var i = 0; i < 20 && waits.length; i++) waits.shift()();
     return { urls: urls, css: css, toasts: toasts };
   }
-  eq(run(0, true), { urls: [], css: 'url("data:x")', toasts: 0 }, '正常載到');
+  eq(run(0, true), { urls: [], css: FACES, toasts: 0 }, '正常載到');
   var a = run(2, false);
   eq(a.urls, [1, 2, 3].map(function (n) { return 'tiles-data.js?v=9&retry=' + n; }));
-  eq([a.css, a.toasts], ['url("data:x")', 2]);
+  eq([a.css, a.toasts], [FACES, 2]);
+  var w = {}; new Function('window', read('tiles-data.js'))(w);
+  eq(w.TILES_DATA.length, 42, '42 張小圖'); assert(w.TILES_DATA.every(function (s) { return s.length < 60000; }), '每張都要小');
 });
 
 test('新版提示：不貼在螢幕下面擋手牌，會自己消失', function () {

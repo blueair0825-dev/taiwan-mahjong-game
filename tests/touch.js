@@ -6,7 +6,7 @@
 var T = require('./banqi-online.js'), bad = 0;
 function ok(v, n, d) { console.log((v ? '  ✓ ' : '  ✗ ') + n + (v ? '' : ' ' + JSON.stringify(d))); if (!v) bad++; }
 T.main(async function (phone) {
-  await Promise.all([[1024, 748], [768, 1004], [390, 760], [844, 390], [339, 661]].map(async function (s) {
+  await Promise.all((process.env.SIZES ? JSON.parse(process.env.SIZES) : [[1024, 748], [768, 1004], [390, 760], [844, 390], [339, 661]]).map(async function (s) {
     var w = s[0], P = await phone('指' + w, w, s[1], 1, true), at = w + '×' + s[1] + ' ';
     var send = function (type, pts) { return P.send('Input.dispatchTouchEvent', { type: type, touchPoints: pts }); };
     var press = async function (x, y, o) { o = o || {};
@@ -30,6 +30,8 @@ T.main(async function (phone) {
     var m = await box('#btn-game-menu'), open = function () { return P.ev('!document.getElementById("game-menu").classList.contains("hidden")'); };
     await press(m.x, m.y, { hold: 900 }); ok(await open(), at + '選單・按久會打開');
     await press(m.x, m.y); ok(!(await open()), at + '選單・再按會關（沒有按到兩次）');
+    // 按著的時候別的地方捲動（聊天室來新訊息），一樣要算
+    await P.ev('setTimeout(function(){document.getElementById("chat-panel").dispatchEvent(new Event("scroll"))},300);0'); await press(m.x, m.y, { hold: 900 }); ok(await open(), at + '選單・按著時聊天室捲動也會打開'); await press(m.x, m.y);
     // 滑動選單：會捲、不會按到裡面的按鈕
     await press(m.x, m.y); var g = await P.ev('(function(){var e=document.getElementById("btn-autoplay")||document.querySelector("#game-menu button");var r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()');
     await send('touchStart', [{ x: g.x, y: g.y, id: 1 }]); for (var q = 1; q < 8; q++) await send('touchMove', [{ x: g.x, y: g.y - q * 12, id: 1 }]); await send('touchEnd', []); await T.sleep(400);
@@ -38,7 +40,8 @@ T.main(async function (phone) {
     // 打出去：按久一點也只打一張
     var h = await box('#hand .tile[data-idx="2"]'); await press(h.x, h.y); await T.sleep(400);
     await P.ev('window.__n=0;window.__h=__mjPerf.state.view.myHand.length;document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest(".act-discard"))__n++},true)');
-    var d = await box('#action-bar .act-discard'); await press(d.x, d.y, { hold: 900, dx: 6 });
-    ok(await T.until(function () { return P.ev('__mjPerf.state.view.myHand.length===__h-1||!__mjPerf.state.view.myTurn'); }, 4000), at + '打出這張・按久也打得出去'); var n = await P.ev('__n'); ok(n === 1, at + '只送出一次', n);
+    var d = await box('#action-bar .act-discard'); if (!d) { console.log(at + '沒有打出按鈕', await P.ev('JSON.stringify({sel:__mjPerf.state.selectedTileIdx,turn:__mjPerf.state.view.myTurn,phase:__mjPerf.state.view.phase,menu:!document.getElementById("game-menu").classList.contains("hidden"),bar:document.getElementById("action-bar").textContent})')); d = h; }
+    var under = await P.ev('(function(){var e=document.elementFromPoint(' + d.x + ',' + d.y + ');return e&&(e.id||e.className)+" "+e.textContent.slice(0,20)})()'); await press(d.x, d.y, { hold: 900, dx: 6 });
+    ok(await T.until(function () { return P.ev('__mjPerf.state.view.myHand.length===__h-1||!__mjPerf.state.view.myTurn'); }, 4000), at + '打出這張・按久也打得出去', [under, d]); var n = await P.ev('__n'); ok(n === 1, at + '只送出一次', n);
   }));
 }).then(function () { console.log(bad ? '有 ' + bad + ' 個問題' : '全部通過 ✔'); process.exit(bad ? 1 : 0); }, function (e) { console.log(e); process.exit(1); });

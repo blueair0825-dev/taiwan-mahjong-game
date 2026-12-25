@@ -58,7 +58,7 @@ async function child(file) {
           var r = await P.ev(VIEWS[n].replace('solo()', '0') + ';0'); if (r && r.err) console.log('  ✗ ' + n + ' 開不起來：' + r.err);
         }
         await T.sleep(1100);
-        await P.ev('(function(){var s=document.createElement("style");s.textContent="*,*::before,*::after{animation:none!important;transition:none!important}";document.head.appendChild(s);window.dispatchEvent(new Event("resize"))})()');
+        await P.ev('(function(){var s=document.createElement("style");s.textContent="*,*::before,*::after{animation:none!important;transition:none!important}";document.head.appendChild(s);[].forEach.call(document.querySelectorAll(".tile-sprite"),function(e){e.className="tile-sprite"});window.dispatchEvent(new Event("resize"))})()');
         await T.sleep(450);
         res[n + ' ' + z.join('×')] = await P.ev('(' + dump + ')()'); await P.shot(n + '-' + z.join('x') + (process.env.OLD ? '-old' : '-new')); await P.close();
       }

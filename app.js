@@ -3,14 +3,14 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var MJ = window.MJ;
-  /* 牌面 sprite 以 base64 data URI 內嵌在 tiles-data.js（上傳工具只接受文字檔），
-     啟動時寫入 CSS 變數供 .tile-sprite 使用，不依賴 tiles.jpg 檔案 */
+  /* 42 張牌面以 base64 data URI 內嵌在 tiles-data.js（上傳工具只接受文字檔），
+     啟動時寫成 .tf0～.tf41 樣式供 .tile-sprite 使用，不依賴圖檔 */
   /* 網路不穩時牌面檔可能沒載到，牌會變成一片空白（-84 真機回報）：
      沒載到就自動重新下載，載好立刻補上；載到後先解碼，進牌桌不用等。 */
   var tilesPreload = null;
-  /* 牌面圖是 50 萬字的 data: 網址，直接放進樣式的話，每張牌算一次樣式就要複製一次，
-     打一張牌會卡一下（舊 iPad 卡好幾秒）：換成短的 blob: 網址；萬一讀不到就退回原本的。 */
-  function shortTilesUrl(data) {
+  /* 牌面是 42 張小圖，每張牌只解自己那一張（以前是一整張大圖，舊 iPad 每畫一張牌就要解一次，
+     點一張牌要等一兩秒）。換成短的 blob: 網址寫成 .tf0～.tf41 的樣式；萬一讀不到就退回原本的。 */
+  function shortTileUrl(data) {
     try {
       var m = /^data:([^;]+);base64,(.*)$/.exec(data), s = window.atob(m[2]), b = new Uint8Array(s.length);
       for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
@@ -18,12 +18,17 @@
     } catch (e) { return data; }
   }
   function applyTiles(whole) {
-    var data = window.TILES_DATA, url = whole === true ? data : shortTilesUrl(data);
-    document.documentElement.style.setProperty('--tiles-img', 'url("' + url + '")');
-    tilesPreload = new Image();
-    if (url !== data) tilesPreload.onerror = function () { applyTiles(true); };
-    tilesPreload.src = url;
-    if (tilesPreload.decode) tilesPreload.decode().catch(function () {});
+    var data = window.TILES_DATA, urls = whole === true ? data : data.map(shortTileUrl);
+    var el = $('tile-faces');
+    if (!el) { el = document.createElement('style'); el.id = 'tile-faces'; document.head.appendChild(el); }
+    el.textContent = urls.map(function (u, t) { return '.tf' + t + '{background-image:url("' + u + '")}'; }).join('\n');
+    tilesPreload = urls.map(function (u, t) { // 先解好，進牌桌不用等
+      var m = new Image();
+      if (u !== data[t]) m.onerror = function () { if (!applyTiles.whole) { applyTiles.whole = true; applyTiles(true); } };
+      m.src = u;
+      if (m.decode) m.decode().catch(function () {});
+      return m;
+    });
   }
   function loadTiles(tries) {
     if (window.TILES_DATA) { applyTiles(); return; }
@@ -2065,12 +2070,10 @@
   }
 
   /* ---------------- tile faces ---------------- */
-  /* 牌面直接裁切使用者提供的傳統牌面參考圖（sprite 內嵌於 tiles-data.js 的
-     window.TILES_DATA，9欄x5列，依牌號 0-41 排列），照抄原圖不重繪。牌背維持綠色。 */
+  /* 牌面直接裁切使用者提供的傳統牌面參考圖（內嵌於 tiles-data.js 的
+     window.TILES_DATA，依牌號 0-41 一張一張排），照抄原圖不重繪。牌背維持綠色。 */
   function tileFace(t) {
-    var col = t % 9, row = Math.floor(t / 9);
-    var x = (col / 8 * 100).toFixed(3), y = (row / 4 * 100).toFixed(3);
-    return '<span class="tile-sprite" style="background-position:' + x + '% ' + y + '%"></span>';
+    return '<span class="tile-sprite tf' + t + '"></span>';
   }
   function tileHTML(t, cls, extra, inner) {
     return '<div class="tile ' + (cls || '') + '" ' + (extra || '') + ' title="' + MJ.tileName(t) + '">' + tileFace(t) + (inner || '') + '</div>';
@@ -3542,7 +3545,19 @@
     // 取消連點打出（防老人家誤觸）：點牌只選牌，
     // 一定要按黃色「打出這張」才會打出去；再點同一張也只是保持選中。
     state.selectedTileIdx = idx; state.earlyAction = null;
+    timeTap();
     render();
+  }
+  /* 點牌到畫面真的跳出來花多久：大廳點版號會顯示，家人說慢的時候直接看數字 */
+  var tapTimes = [];
+  function timeTap() {
+    var t0 = Date.now();
+    window.requestAnimationFrame(function () { setTimeout(function () {
+      tapTimes.push(Date.now() - t0); if (tapTimes.length > 8) tapTimes.shift();
+    }, 0); });
+  }
+  function showTapTimes() {
+    toast(tapTimes.length ? '最近點牌花的時間（毫秒）：' + tapTimes.join('、') : '還沒有點牌紀錄，先打幾張牌再回來點版號');
   }
   /* 手指點擊（20261225-109）：瀏覽器的 click 要「按得短、沒滑動、只有一根手指」才算，
      老人家按得久一點、扶著平板就整個沒反應，尤其舊 iPad。改成自己判斷：
@@ -3568,12 +3583,18 @@
     return best;
   }
   function bindFingerTaps() {
-    var scrolledAt = 0;
-    document.addEventListener('scroll', function () { scrolledAt = Date.now(); }, { capture: true, passive: true });
+    var scrolls = []; // 只看按鈕自己在的那一塊有沒有在捲；別的地方（聊天室）捲動不算
+    document.addEventListener('scroll', function (e) {
+      scrolls = scrolls.filter(function (s) { return s.el !== e.target; }).slice(-7);
+      scrolls.push({ el: e.target, at: Date.now() });
+    }, { capture: true, passive: true });
+    function scrolledSince(el, since) {
+      return scrolls.some(function (s) { return s.at >= since && s.el.contains && s.el.contains(el); });
+    }
     document.addEventListener('touchstart', function (e) {
       Array.prototype.forEach.call(e.changedTouches, function (t) {
         var target = t.target, x = t.clientX, y = t.clientY, id = t.identifier, began = Date.now();
-        if (!target.closest || began - scrolledAt < 120) return;
+        if (!target.closest || scrolledSince(target, began - 120)) return;
         var tile = handTileAt(target, x, y);
         var btn = tile ? null : target.closest(TAP_BUTTONS);
         if (!tile && (!btn || btn.closest(TAP_SKIP))) return;
@@ -3585,7 +3606,7 @@
           target.removeEventListener('touchend', done); target.removeEventListener('touchcancel', done);
           if (ev.type !== 'touchend') return;
           if (tile) { if (ev.cancelable) ev.preventDefault(); return; }
-          if (!ev.cancelable || scrolledAt >= began) return;
+          if (!ev.cancelable || scrolledSince(target, began)) return;
           if (Math.abs(up.clientX - x) > 28 || Math.abs(up.clientY - y) > 28) return;
           ev.preventDefault();
           if (!document.contains(btn)) { // 按著的時候換了一批按鈕：同一個字的才算
@@ -8078,6 +8099,7 @@
     document.addEventListener('pointerdown', function () { ensureAudio(); unlockSpeech(); });
     document.addEventListener('touchend', function () { ensureAudio(); }, { passive: true });
     bindFingerTaps();
+    document.querySelectorAll('.version-tag').forEach(function (el) { el.addEventListener('click', showTapTimes); });
     document.addEventListener('keydown', function () { ensureAudio(); unlockSpeech(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) ensureAudio(); });
     window.addEventListener('pageshow', function () { ensureAudio(); });
