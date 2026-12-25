@@ -1,0 +1,138 @@
+/* 傳情畫意 draw.css — 畫布越大越好；直拿：題目在上、工具在下；橫拿：畫布在左、其他在右 */
+#draw{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;padding:6px;overflow:hidden;color:#fff;border-radius:14px;
+  background:linear-gradient(180deg,#2b5876,#1d3a5f 60%,#14263f);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#draw.hidden,#draw .hidden{display:none!important}
+.dw-head{flex:none;display:flex;align-items:center;gap:8px;min-height:52px}
+.dw-task{flex:1;min-width:0;line-height:1.2}
+.dw-task small{display:block;font-size:15px;font-weight:700;color:#bfe3ff}
+.dw-task b{display:block;font-size:25px;font-weight:900;overflow-wrap:anywhere}
+.dw-clock{flex:none;font-size:22px;font-weight:900;padding:4px 10px;border-radius:999px;background:#0b1a2c;white-space:nowrap}
+.dw-clock.hot{background:#c62828}
+#dw-menu,.dw-soft,.dw-row button{min-height:46px;padding:4px 12px;border-radius:12px;border:2px solid #b9822e;background:linear-gradient(180deg,#fff3cf,#f3d488);color:#5a3418;font-size:18px;font-weight:900;white-space:nowrap}
+#dw-menu{flex:none}
+.dw-note{flex:none;text-align:center;font-size:17px;font-weight:900;border-radius:10px;background:#c62828;padding:3px 6px}
+.dw-stage{flex:1 1 0;min-height:0;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#dw-canvas{display:block;flex:none;background:#fff;border-radius:10px}
+#draw[data-mode="draw"] .dw-stage{touch-action:none}
+#draw[data-mode="draw"] #dw-canvas{touch-action:none;cursor:crosshair}
+/* 畫圖工具 */
+.dw-tools{flex:none;display:flex;flex-direction:column;gap:6px}
+.dw-colors{display:grid;grid-template-columns:repeat(9,1fr);gap:4px}
+.dw-colors button{height:42px;padding:0;border-radius:10px;border:3px solid rgba(255,255,255,.55);font-size:18px;font-weight:900}
+.dw-colors .dw-erase{background:#fff;color:#333}
+.dw-colors button[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 3px #ff8f00;position:relative;z-index:1}
+.dw-row{display:flex;gap:5px}
+.dw-widths{flex:none;display:flex;gap:4px}
+.dw-row .dw-widths button{width:42px;padding:0;background:#fff;border-color:#9fb4c8;display:flex;align-items:center;justify-content:center}
+.dw-row .dw-widths i{display:block;border-radius:50%;background:#222}
+.dw-row .dw-widths button[aria-pressed=true]{border-color:#ff8f00;box-shadow:0 0 0 2px #ff8f00}
+.dw-row button{flex:1 1 auto;padding:4px 5px}
+.dw-row button:disabled{opacity:.5}
+.dw-row .dw-go,.dw-guess button{color:#fff;background:linear-gradient(180deg,#2eb82e,#0b7a1c);border:2px solid #fff;font-size:20px;font-weight:900}
+.dw-row .dw-go{flex:2 1 auto}
+/* 猜題 */
+.dw-guess{flex:none;display:flex;gap:8px;margin:0}
+.dw-guess input{flex:1;min-width:0;height:54px;padding:0 12px;border:3px solid #ff8f00;border-radius:12px;background:#fff;color:#222;font-size:24px;font-weight:700;box-sizing:border-box;-webkit-user-select:text;user-select:text}
+.dw-guess button{flex:none;min-height:54px;padding:0 18px;border-radius:12px}
+.dw-guess button:disabled{opacity:.5}
+/* 選題目、等人 */
+.dw-body{flex:1;min-height:0;display:flex;overflow-y:auto}
+.dw-pick{margin:auto;width:min(460px,100%);display:flex;flex-direction:column;gap:18px}
+.dw-own input{height:60px}
+.dw-words,.dw-wait{margin:auto;width:min(460px,100%);display:flex;flex-direction:column;gap:14px;align-items:center}
+.dw-words .btn{width:100%;min-height:76px;font-size:29px;font-weight:900}
+.dw-wait p{margin:0;font-size:21px;font-weight:900;text-align:center}
+.dw-people{width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.dw-people>div{min-width:0;padding:6px 2px;border-radius:12px;border:2px solid #5f88ad;background:rgba(0,0,0,.28);display:flex;flex-direction:column;align-items:center}
+.dw-people>div.ok{border-color:#6fdc7a;background:#14532d}
+.dw-people>div.off{opacity:.6}
+.dw-people span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px;font-weight:900}
+.dw-people small{font-size:14px;font-weight:700}
+.dw-soft{width:min(340px,100%)}
+/* 翻本 */
+.dw-cap,.dw-ans{flex:none;text-align:center;font-size:20px;line-height:1.3;overflow-wrap:anywhere}
+.dw-cap{min-height:27px}
+.dw-ans{min-height:62px;display:flex;flex-wrap:wrap;align-items:center;align-content:center;justify-content:center;gap:0 6px}
+.dw-ans em{font-style:normal;font-size:27px;font-weight:900;color:#ffe100}
+.dw-ans small{width:100%;font-size:18px;font-weight:900;color:#ffb3c1}
+.dw-big{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center}
+.dw-big b{font-size:42px;line-height:1.2;color:#ffe100;overflow-wrap:anywhere}
+.dw-big small{font-size:22px;font-weight:900}
+.dw-show{flex:none;display:flex;flex-direction:column;gap:6px}
+.dw-vote{display:flex;gap:6px;align-items:center;justify-content:center}
+.dw-vote button{flex:1 1 auto;min-height:48px;padding:2px 6px;border-radius:12px;border:3px solid #9fb4c8;background:#fff;color:#222;font-size:19px;font-weight:900;white-space:nowrap}
+.dw-vote button[aria-pressed=true]{border-color:#ff8f00;background:#ffe9b0}
+.dw-vote span{flex:none;font-size:17px;font-weight:900;padding:4px 8px;border-radius:10px;background:rgba(0,0,0,.35);white-space:nowrap}
+.dw-vote span.yes{background:#1d7a4c}
+.dw-win{font-size:22px!important;font-weight:900;color:#c62828;overflow-wrap:anywhere}
+#dw-panel .dw-seats .win{border-color:#ff8f00;background:#fff3c4}
+#dw-panel .dw-seats b{font-size:21px;line-height:1.2;color:#c62828}
+.dw-react{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.dw-react button{height:44px;padding:0;border-radius:12px;border:2px solid #5f88ad;background:rgba(255,255,255,.14);font-size:24px;line-height:1}
+.dw-row #dw-next{flex:2 1 0;min-height:54px;color:#fff;background:linear-gradient(180deg,#ff8f00,#d84300);border-color:#fff;font-size:22px}
+.dw-row #dw-prev{flex:1 1 0;min-height:54px}
+#dw-host{flex:1;text-align:center;font-size:17px;font-weight:900;line-height:54px;color:#bfe3ff}
+#dw-emos{position:absolute;left:0;right:0;bottom:110px;height:0;pointer-events:none;z-index:4}
+#dw-emos i{position:absolute;bottom:0;font-style:normal;font-size:46px;opacity:0;animation:dwEmo 2.2s ease-out both}
+@keyframes dwEmo{0%{transform:none;opacity:0}12%{opacity:1}100%{transform:translateY(-300px);opacity:0}}
+/* 面板沿用下樓梯的樣式 */
+#dw-panel .st-card{width:min(420px,100%)}
+#dw-panel .st-sub button{font-size:18px}
+#dw-panel .dw-seats{grid-template-columns:repeat(4,1fr);gap:6px}
+#dw-panel .dw-seats>div{min-height:84px;padding:4px 2px}
+.dw-time button{font-size:19px;font-weight:900}
+.dw-help p{font-size:18px}
+.hall-game-tile-draw .hall-game-tile-top{color:#1e66e0}
+.hall-game-tile-draw .hall-game-tile-bottom{color:#e02020}
+/* 橫拿：畫布在左邊用滿高度 */
+#draw.dw-land{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,36%);grid-template-rows:auto auto auto auto 1fr auto;gap:6px 10px}
+.dw-land .dw-stage{grid-column:1;grid-row:1/7}
+.dw-land .dw-head{grid-column:2;grid-row:1;flex-wrap:wrap}
+.dw-land .dw-note{grid-column:2;grid-row:2}
+.dw-land .dw-cap{grid-column:2;grid-row:3}
+.dw-land .dw-ans{grid-column:2;grid-row:4}
+.dw-land .dw-tools,.dw-land .dw-guess,.dw-land .dw-show{grid-column:2;grid-row:6}
+.dw-land .dw-guess{flex-direction:column}
+.dw-land .dw-guess input{flex:none;width:100%}
+.dw-land .dw-vote{flex-wrap:wrap}
+.dw-land .dw-colors{grid-template-columns:repeat(5,1fr)}
+.dw-land .dw-row{flex-wrap:wrap}
+.dw-land .dw-widths{width:100%}
+.dw-land .dw-row .dw-widths button{flex:1}
+.dw-land .dw-body{grid-column:1/3;grid-row:3/7}
+.dw-land[data-mode="wait"] .dw-head,.dw-land[data-mode="pick"] .dw-head{grid-column:1/3;flex-wrap:nowrap}
+.dw-land[data-mode="wait"] .dw-note,.dw-land[data-mode="pick"] .dw-note{grid-column:1/3}
+.dw-land .dw-pick{width:min(900px,100%)}
+.dw-land .dw-words{flex-direction:row;width:100%}
+.dw-land .dw-own{flex-direction:row}
+.dw-land .dw-own input{flex:1;width:auto}
+.dw-land .dw-words .btn{flex:1;min-width:0}
+/* 小手機 */
+@media (max-width:350px){
+  .dw-vote button{font-size:16px;padding:2px 3px}.dw-vote span{font-size:15px;padding:4px 5px}
+  .dw-colors{gap:2px}
+  .dw-colors button{height:36px}.dw-row button{font-size:16px}.dw-row .dw-widths button{width:35px}.dw-task b{font-size:22px}.dw-clock{font-size:19px;padding:4px 7px}
+}
+/* 橫拿的手機：高度小 */
+@media (max-height:480px){
+  .dw-vote button{min-height:36px;font-size:16px}.dw-vote span{font-size:15px;padding:3px 6px}
+  #draw.dw-land{grid-template-columns:minmax(0,1fr) minmax(250px,50%)}
+  .dw-task b{font-size:21px}.dw-task small{font-size:13px}.dw-clock{font-size:18px;padding:2px 8px}
+  .dw-head{min-height:40px;gap:4px 6px}#dw-menu{min-height:36px;font-size:16px;padding:2px 8px}
+  .dw-tools{gap:4px}.dw-colors button{height:32px;font-size:16px;border-width:2px}.dw-row button{min-height:36px;font-size:16px}
+  .dw-row .dw-go{min-height:40px;font-size:18px}
+  .dw-cap{font-size:17px}.dw-ans{font-size:17px;min-height:0}.dw-ans em{font-size:21px}.dw-ans small{font-size:15px}
+  .dw-react{gap:3px}.dw-react button{height:36px;font-size:20px}.dw-row #dw-next,.dw-row #dw-prev{min-height:42px;font-size:18px}#dw-host{line-height:40px}
+  .dw-pick{gap:9px}.dw-own input{height:46px}.dw-words .btn{min-height:52px;font-size:22px}.dw-words,.dw-wait{gap:7px}.dw-people{grid-template-columns:repeat(8,1fr);gap:4px}.dw-wait{width:100%}.dw-wait p{font-size:18px}
+  .dw-guess button{min-height:44px}.dw-guess input{height:46px;font-size:20px}
+}
+/* 平板、電腦 */
+@media (min-width:640px) and (min-height:600px){
+  .dw-vote button{min-height:60px;font-size:25px}.dw-vote span{font-size:23px}
+  .dw-task b{font-size:34px}.dw-task small{font-size:19px}.dw-clock{font-size:28px}#dw-menu,.dw-row button,.dw-soft{font-size:22px;min-height:56px}
+  .dw-colors button{height:56px;font-size:22px}.dw-row .dw-widths button{width:58px}.dw-row .dw-go,.dw-guess button{font-size:25px}
+  .dw-cap{font-size:26px}.dw-ans{font-size:26px;min-height:82px}.dw-ans em{font-size:36px}.dw-ans small{font-size:23px}.dw-big b{font-size:64px}.dw-big small{font-size:28px}
+  .dw-react button{height:58px;font-size:32px}.dw-wait,.dw-words,.dw-pick{width:min(620px,100%)}.dw-people span{font-size:21px}.dw-people small{font-size:18px}
+}
+@media (orientation:landscape) and (max-height:600px){#dw-panel .st-card{width:min(600px,100%)}#dw-panel .dw-seats>div{min-height:64px}}
+@media (max-height:330px){.dw-cap{font-size:15px}.dw-ans{font-size:15px}.dw-ans em{font-size:18px}.dw-ans small{font-size:14px}.dw-land .dw-task b{font-size:18px}.dw-show{gap:3px}.dw-react button{height:32px}.dw-row #dw-next,.dw-row #dw-prev{min-height:36px}#dw-host{line-height:36px}}

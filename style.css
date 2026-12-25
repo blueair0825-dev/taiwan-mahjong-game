@@ -9,8 +9,8 @@
 /* 連點不要變成放大、久按不要變成選字，不然點擊會被瀏覽器吃掉（見 app.js bindFingerTaps） */
 button,.tile,.b2-card{touch-action:manipulation}
 #hand,#b2-hand,#bq-board{touch-action:manipulation}
-button,#game,#big2,#banqi{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#game input,#big2 input,#banqi input{-webkit-user-select:text;user-select:text}
+button,#game,#big2,#banqi,#draw{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#game input,#big2 input,#banqi input,#draw input{-webkit-user-select:text;user-select:text}
 html,body{margin:0;padding:0;height:100%}
 body{
   font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:var(--ink);
@@ -2378,7 +2378,8 @@ html,body{overflow-x:clip}
    高度全給牌桌（#table flex:1 自動吃滿）；直向自己門前牌自己一列
    靠右完整排列，不被聽牌列擠出螢幕右邊。 */
 #action-bar.collapsed{display:none;min-height:0;padding:0;margin:0}
-#action-bar.pick-wait .act-discard,#action-bar.pick-wait .act-cancel{visibility:hidden}
+#action-bar.pick-wait .act-discard,#action-bar.pick-wait .act-cancel,#action-bar.act-sent button:not(.act-hit){visibility:hidden}
+#action-bar .act-hit{outline:5px solid #ffeb3b;outline-offset:1px}
 @media (orientation:portrait) and (max-width:700px){
   #own-bar{flex-wrap:wrap;row-gap:3px}
   #own-melds{order:4;flex:1 1 100%;justify-content:flex-end;flex-wrap:wrap;

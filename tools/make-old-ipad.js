@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /* 產生 old-ipad.css：舊 iPad（iPadOS 14，Safari 14）專用樣式。
-   改過 style.css／big2.css／stairs.css／banqi.css 之後要重跑一次：node tools/make-old-ipad.js
+   改過 style.css／big2.css／stairs.css／banqi.css／draw.css 之後要重跑一次：node tools/make-old-ipad.js
    （忘記跑的話 tests/run-tests.js 會失敗提醒。）
    舊 Safari 不認得的寫法換成認得的；flex 的間距和 :has() 由 old-ipad.js 補。 */
 'use strict';
 var fs = require('fs'), path = require('path'), ROOT = path.resolve(__dirname, '..');
-var FILES = ['style.css', 'big2.css', 'stairs.css', 'banqi.css'];
+var FILES = ['style.css', 'big2.css', 'stairs.css', 'banqi.css', 'draw.css'];
 
 /* 依分隔字元切開，括號與引號裡的不切 */
 function split(s, sep) {
@@ -93,11 +93,16 @@ function emit(nodes, frames) {
 var TABLET = '/*TABLET*/\n@media (min-width:700px) and (min-height:600px){\n' +
   '#topbar #btn-float-chat,#topbar #btn-game-menu{font-size:25px!important;line-height:1.15;padding:7px 20px!important;border:3px solid #fff!important;color:#fff!important;text-shadow:0 2px 3px rgba(0,0,0,.55);box-shadow:0 3px 10px rgba(0,0,0,.6)}\n' +
   '#topbar #btn-float-chat{background:linear-gradient(180deg,#2f9bff,#0b4fb3)!important}\n#topbar #btn-game-menu{background:linear-gradient(180deg,#ff8a1f,#d33c00)!important;margin-left:6px}\n' +
+  // 按鈕放在手牌上方的空位（位置由 app.js 的 layoutDock 算），牌桌不縮
+  '#action-bar.own-dock:not(.collapsed){position:absolute!important;left:var(--dock-l)!important;top:var(--dock-t)!important;right:auto!important;bottom:auto!important;width:var(--dock-w)!important;height:var(--dock-h)!important;min-height:0!important;margin:0!important;padding:0!important;display:flex!important;flex-wrap:nowrap!important;justify-content:flex-end!important;align-items:stretch!important;pointer-events:none;z-index:30}\n' +
+  '#action-bar.own-dock button{flex:1 1 0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;margin-top:0!important;margin-bottom:0!important;padding:0 4px!important;font-size:var(--dock-font)!important;line-height:1.1!important;white-space:nowrap;pointer-events:auto}\n#action-bar.own-dock .act-discard{flex-grow:1.5!important}\n' +
+  '#chi-options{position:absolute!important;left:0!important;right:0!important;width:max-content;max-width:96%;margin:0 auto!important;top:auto!important;bottom:var(--dock-chi,240px)!important;transform:none!important;z-index:40;background:rgba(20,12,4,.9)!important;border-radius:14px}\n' +
+  '#own-bar .own-identity,#own-bar #own-melds{align-self:flex-start!important}\n' +
   '#topbar #btn-float-chat:active,#topbar #btn-game-menu:active{filter:brightness(1.35)}\n#game-menu{top:60px;max-height:calc(var(--app-h,100vh) - 68px)}\n}\n@media (min-width:700px) and (min-height:600px) and (orientation:portrait){#game-menu{top:72px;max-height:calc(var(--app-h,100vh) - 80px)}#game.spectating #game-menu{top:106px;max-height:calc(var(--app-h,100vh) - 114px)}}\n/*ENDTABLET*/';
 /* 舊 iPad 畫濾鏡很吃力（點一張牌就有 16 張要變暗）：改成蓋一層半透明黑，看起來一樣；名牌、代打的閃光停在亮的樣子 */
 var LIGHT = '#hand .tile,#hand .tile.selected,#hand.old-has0 .tile:not(.selected){filter:none!important;transition:none!important}\n' +
   '#hand.old-has0 .tile:not(.selected) .tile-sprite::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.16)}\n' +
-  '#hand .tile.selected,.nameplate.turn,.avatar-wrap.turn-now,.autoplay-badge{animation:none!important}\n#game .avatar{filter:none!important}';
+  '#hand .tile.selected,.nameplate.turn,.avatar-wrap.turn-now,.autoplay-badge{animation:none!important}\n#game .avatar{filter:none!important}\n.hu-rays{animation:none!important}';
 function build() {
   has = [];
   var css = FILES.map(function (f) { return '/* ' + f + ' */\n' + emit(parse(fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, ''))); }).join('\n');

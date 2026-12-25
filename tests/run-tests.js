@@ -2093,6 +2093,80 @@ test('暗棋：檔案都有掛上，卡片在大老二正下方，離線快取�
   eq(at.slice().sort(function (a, b) { return a - b; }), at);
 });
 
+section('傳情畫意');
+
+var DW = require(path.join(__dirname, '..', 'draw-engine.js')), DWW = require(path.join(__dirname, '..', 'draw-words.js'));
+function dwInk(n) { return [[0, 1, DW.enc([[n * 7 % 999, 10], [500, n * 13 % 999]])]]; }
+test('傳情畫意：3～8 人，每本先畫後猜、最後一棒是猜、同一個人不會拿到同一本兩次', function () {
+  for (var n = 3; n <= 8; n++) {
+    var st = DW.steps(n), i, b; eq(DW.kind(0), 'draw'); eq(DW.kind(st - 1), 'guess');
+    for (b = 0; b < n; b++) {
+      var who = []; for (i = 0; i < st; i++) { who.push(DW.playerOf(n, i, b)); eq(DW.bookOf(n, i, who[i]), b); }
+      eq(new Set(who).size, st); eq(who[0] === b, n % 2 === 0); // 雙數先畫自己的，單數不會拿到自己的
+    }
+    for (i = 0; i < st; i++) { var hold = []; for (b = 0; b < n; b++) hold.push(DW.bookOf(n, i, b)); eq(new Set(hold).size, n); }
+  }
+});
+test('傳情畫意：從選題目玩到翻完，內容接得起來', function () {
+  for (var n = 3; n <= 8; n++) {
+    var g = DW.newGame(n, 'normal', DW.deal(n, DWW, [], seeded(n))), i, turns = 0;
+    for (i = 0; i < n; i++) { assert(!DW.advance(g)); assert(DW.pick(g, i, i % 3)); } assert(DW.advance(g));
+    while (g.phase === 'play') {
+      var step = g.step;
+      for (i = 0; i < n; i++) {
+        var b = DW.bookOf(n, step, i), p = DW.prompt(b, step, DW.word(g, b), function (x, s) { return g.pages[x][s]; });
+        if (!step) eq(p.t, g.choices[b][b % 3]); else if (DW.kind(step) === 'guess') eq(p.d, dwInk(b * 10 + step - 1)); else eq(p.t, '猜' + b + '-' + (step - 1));
+        assert(DW.submit(g, i, DW.kind(step) === 'draw' ? { step: step, v: 1, d: dwInk(b * 10 + step) } : { step: step, v: 1, t: '猜' + b + '-' + step }));
+      }
+      assert(DW.advance(g));
+    }
+    eq(g.phase, 'show'); for (var pos = g.pos; pos; pos = DW.turn(pos, 1, n)) turns++; eq(turns, n * (DW.steps(n) + 1)); eq(DW.turn([0, 0], -1, n), null);
+  }
+});
+test('傳情畫意：沒交的往前找、重送和晚到的不會蓋掉、拿回來再改', function () {
+  var g = DW.newGame(4, 'x', DW.deal(4, DWW)), get = function (x, s) { return g.pages[x][s]; }, i; eq(g.time, 'normal');
+  for (i = 0; i < 4; i++) DW.skip(g, i); DW.advance(g);
+  assert(DW.submit(g, 0, { step: 0, v: 5, d: dwInk(1) })); assert(!DW.submit(g, 0, { step: 0, v: 5, d: dwInk(2) })); assert(!DW.submit(g, 0, { step: 1, v: 9, t: 'x' }));
+  assert(DW.reopen(g, 0, 0)); assert(!DW.submit(g, 0, { step: 0, v: 5, d: dwInk(1) }), '拿回來後，舊的那份不能再算'); assert(DW.submit(g, 0, { step: 0, v: 6, d: dwInk(3) }));
+  for (i = 1; i < 4; i++) DW.skip(g, i); DW.advance(g);
+  eq(DW.prompt(0, 1, '甲', get).d, dwInk(3)); eq(DW.prompt(1, 1, '甲', get), null);
+  for (i = 0; i < 4; i++) DW.submit(g, i, { step: 1, v: 1, t: '  ' }); DW.advance(g); eq(DW.prompt(0, 2, '甲', get), { from: -1, t: '甲' });
+  assert(!DW.submit(g, -1, { step: 2, v: 1, d: dwInk(1) })); assert(!DW.submit(g, 9, { step: 2, v: 1, d: dwInk(1) }));
+});
+test('傳情畫意：自己出題', function () {
+  var g = DW.newGame(3, 'normal', DW.deal(3, DWW));
+  assert(!DW.own(g, 0, '  ')); assert(!DW.own(g, 5, '甲')); assert(DW.own(g, 0, ' 阿公 打瞌睡 ')); eq(DW.word(g, 0), '阿公 打瞌睡'); eq(g.picks[0], 3);
+  assert(DW.own(g, 0, '換一個')); eq(g.choices[0].length, 4); eq(DW.word(g, 0), '換一個'); DW.pick(g, 1, 2); eq(DW.word(g, 1), g.choices[1][2]);
+  DW.skip(g, 2); assert(DW.advance(g)); assert(!DW.own(g, 0, '太晚了')); eq(DW.prompt(0, 0, DW.word(g, 0), function () {}).t, '換一個');
+});
+test('傳情畫意：計分，投票多數決、平手看字、當事人不能投、還沒翻到的不算', function () {
+  var g = DW.newGame(4, 'free', [['貓', 'x', 'y'], ['狗', 'x', 'y'], ['鳥', 'x', 'y'], ['魚', 'x', 'y']]), i; for (i = 0; i < 4; i++) DW.pick(g, i, 0); DW.advance(g);
+  var said = [['貓！', '豬', '鳥', '魚'], ['貓', '牛', '鳥', '海']]; // said[第幾次猜][本子]
+  while (g.phase === 'play') { for (i = 0; i < 4; i++) { var b = DW.bookOf(4, g.step, i); assert(DW.submit(g, i, DW.kind(g.step) === 'draw' ? { step: g.step, v: 1, d: b === 3 && !g.step ? [[8, 0, '0000']] : dwInk(1) } : { step: g.step, v: 1, t: said[(g.step - 1) / 2][b] })); } DW.advance(g); }
+  eq(DW.scores(g), [0, 0, 0, 0]); eq(DW.judge(g, 0, 0), null); eq(DW.judge(g, 3, 1), null, '沒有圖的不算'); eq(DW.judge(g, 0, 1).by, [0, 1]); assert(DW.judge(g, 0, 1).ok); assert(!DW.judge(g, 1, 1).ok);
+  assert(!DW.vote(g, 2, 0, 1, -1), '還沒翻到'); g.pos = [0, 2]; eq(DW.scores(g), [1, 1, 0, 0]);
+  assert(!DW.vote(g, 0, 0, 1, 1) && !DW.vote(g, 1, 0, 1, 1), '畫的、猜的不能投'); assert(!DW.vote(g, 2, 0, 1, 5) && !DW.vote(g, -1, 0, 1, 1));
+  assert(DW.vote(g, 2, 0, 1, -1)); eq(DW.scores(g), [0, 0, 0, 0]); assert(DW.vote(g, 3, 0, 1, 1)); eq(DW.scores(g), [1, 1, 0, 0], '平手看字'); assert(DW.vote(g, 2, 0, 1, 1)); eq(DW.judge(g, 0, 1).yes, 2);
+  g.phase = 'over'; eq(DW.scores(g).reduce(function (a, b) { return a + b; }), 8); // 貓×2、鳥×2 對，其他錯
+});
+test('傳情畫意：圖壓縮後形狀不變、太大會縮小、壞資料擋掉', function () {
+  var pts = [], i; for (i = 0; i <= 300; i++) pts.push([500 + 400 * Math.cos(i / 48), 500 + 400 * Math.sin(i / 48)]);
+  var t = DW.dec(DW.enc(DW.thin(pts, 1.5))); assert(t.length < 90 && t.length > 15, t.length);
+  t.forEach(function (p) { var r = Math.hypot(p[0] - 500, p[1] - 500); assert(Math.abs(r - 400) < 3, r); }); eq(DW.dec(DW.enc([[0, 999], [35, 36]])), [[0, 999], [35, 36]]);
+  var r = seeded(3), big = []; for (i = 0; i < 400; i++) { var l = []; for (var k = 0; k < 90; k++) l.push([r() * 999, r() * 999]); big.push([1, 0, DW.enc(l)]); }
+  var pk = DW.pack(big); assert(DW.inkSize(pk) <= DW.INK_MAX && pk.length && DW.goodInk(pk)); eq(DW.pack([[0, 0, '0000'], [-1, 0, ''], [1, 0, '1111']]), [[1, 0, '1111']]);
+  [null, {}, 'x', [[0, 0, '']], [[9, 0, '0000']], [[0, 3, '0000']], [[0, 0, '000']], [[0, 0, 'zzzz']], [['0"', 0, '0000']], [[0, 0, '<a>1']]].forEach(function (x) { assert(!DW.goodInk(x), JSON.stringify(x)); });
+  assert(!DW.hasInk([[DW.ERASE, 1, '0000']]), '只用橡皮擦不算有畫'); eq(DW.cleanText('  聖誕\n 老人\u200b '), '聖誕 老人'); eq(DW.cleanText('一二三四五六七八九十一二三四五六七八').length, 16);
+});
+test('傳情畫意：題庫沒有重複、不會太長；發題不重複、避開最近玩過的', function () {
+  eq(new Set(DWW).size, DWW.length); assert(DWW.length > 250); DWW.forEach(function (w) { assert(Array.from(w).length <= 8, w); });
+  var used = DWW.slice(0, 150), d = [].concat.apply([], DW.deal(8, DWW, used)); eq(new Set(d).size, 24); d.forEach(function (w) { assert(used.indexOf(w) < 0); }); eq([].concat.apply([], DW.deal(8, DWW, DWW)).length, 24);
+});
+test('傳情畫意：檔案都有掛上，離線快取有包含', function () {
+  var html = read('index.html'), sw = read('sw.js');
+  ['draw.css', 'draw-words.js', 'draw-engine.js', 'draw-net.js', 'draw.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+});
+
 section('大老二：開場抓位');
 
 test('抓位：人、輸贏跟著走，觀戰的人繼續看同一個人，電腦代號不重複', function () {

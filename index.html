@@ -15,15 +15,16 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261225-111">
-<link rel="stylesheet" href="big2.css?v=20261225-111">
-<link rel="stylesheet" href="stairs.css?v=20261225-111">
-<link rel="stylesheet" href="banqi.css?v=20261225-111">
+<link rel="stylesheet" href="style.css?v=20261225-114">
+<link rel="stylesheet" href="big2.css?v=20261225-114">
+<link rel="stylesheet" href="stairs.css?v=20261225-114">
+<link rel="stylesheet" href="banqi.css?v=20261225-114">
+<link rel="stylesheet" href="draw.css?v=20261225-114">
 <script>
 /* 舊 iPad（iPadOS 14）不認得新的排版寫法：換成專用樣式。新手機不會進來這裡。 */
 if(window.CSS&&!CSS.supports('aspect-ratio','1')){
   [].forEach.call(document.querySelectorAll('link[href*=".css?v="]'),function(l){l.parentNode.removeChild(l);});
-  document.write('<link rel="stylesheet" href="old-ipad.css?v=20261225-111"><script src="old-ipad.js?v=20261225-111"><\/script>');
+  document.write('<link rel="stylesheet" href="old-ipad.css?v=20261225-114"><script src="old-ipad.js?v=20261225-114"><\/script>');
 }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
@@ -32,7 +33,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
    有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
    檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20261225-111';
+  var CURRENT='20261225-114';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -89,7 +90,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
     setTimeout(check,300);
     if(window.MutationObserver){
       var mo=new MutationObserver(function(){ if(pending&&onHome())showPrompt(); });
-      ['entry','hall','home','game','big2','stairs','banqi','lobby'].forEach(function(id){
+      ['entry','hall','home','game','big2','stairs','banqi','draw','lobby'].forEach(function(id){
         var el=document.getElementById(id);
         if(el)mo.observe(el,{attributes:true,attributeFilter:['class']});
       });
@@ -124,7 +125,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261225-111</p>
+    <p class="version-tag">版本 20261225-114</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -197,6 +198,14 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
             <div class="hall-game-meta" id="hall-stairs-meta">自己玩，或 2～4 人互推</div>
           </div>
           <button class="btn btn-pink hall-game-enter" id="btn-enter-stairs">進入</button>
+        </div>
+        <div class="hall-game-card">
+          <div class="hall-game-tile hall-game-tile-draw" aria-hidden="true"><span class="hall-game-tile-top">畫</span><span class="hall-game-tile-bottom">猜</span></div>
+          <div class="hall-game-main">
+            <div class="hall-game-name">傳情畫意</div>
+            <div class="hall-game-meta" id="hall-draw-meta">畫圖傳給下一位猜，3～8 人連線</div>
+          </div>
+          <button class="btn btn-pink hall-game-enter" id="btn-enter-draw">進入</button>
         </div>
         <button class="btn btn-leaderboard hall-leaderboard-btn" id="btn-hall-leaderboard">🏆 排行榜</button>
         <div class="hall-small-row hall-bottom-row">
@@ -335,7 +344,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261225-111</p>
+  <p class="version-tag">版本 20261225-114</p>
   </section>
 
   <!-- LOBBY -->
@@ -549,6 +558,44 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
     <div class="bq-plate" id="bq-mine"></div>
     <div class="st-panel hidden" id="bq-panel"></div>
     <div class="hidden" id="bq-voice-home"><div class="voice-bar" id="voice-bar-banqi"></div></div>
+  </section>
+  <!-- 傳情畫意 -->
+  <section id="draw" class="hidden" data-mode="wait">
+    <div class="dw-head">
+      <div class="dw-task" id="dw-task"></div>
+      <div class="dw-clock hidden" id="dw-time"></div>
+      <button type="button" id="dw-menu">☰ 選單</button>
+    </div>
+    <div class="dw-note hidden" id="dw-note" role="status">房主斷線，等他回來…</div>
+    <div class="dw-cap hidden" id="dw-cap"></div>
+    <div class="dw-stage hidden" id="dw-stage"><canvas id="dw-canvas" width="300" height="300"></canvas><div class="dw-big hidden" id="dw-big"></div></div>
+    <div class="dw-ans hidden" id="dw-ans"></div>
+    <div class="dw-body" id="dw-body"></div>
+    <div class="dw-tools hidden" id="dw-tools">
+      <div class="dw-colors" id="dw-colors"></div>
+      <div class="dw-row">
+        <div class="dw-widths" id="dw-widths"></div>
+        <button type="button" id="dw-undo">復原</button>
+        <button type="button" id="dw-clear">清除</button>
+        <button type="button" class="dw-go" id="dw-done">畫好了</button>
+      </div>
+    </div>
+    <form class="dw-guess hidden" id="dw-guess" autocomplete="off">
+      <input id="dw-input" type="text" maxlength="16" placeholder="我猜是…" aria-label="我猜是" autocomplete="off" enterkeyhint="send">
+      <button type="submit" id="dw-send">送出</button>
+    </form>
+    <div class="dw-show hidden" id="dw-show">
+      <div class="dw-vote hidden" id="dw-vote"></div>
+      <div class="dw-react" id="dw-react"></div>
+      <div class="dw-row">
+        <button type="button" id="dw-prev">◀ 上一頁</button>
+        <button type="button" id="dw-next">下一頁 ▶</button>
+        <div id="dw-host">房主翻頁，大家一起看</div>
+      </div>
+    </div>
+    <div id="dw-emos" aria-hidden="true"></div>
+    <div class="st-panel hidden" id="dw-panel"></div>
+    <div class="hidden" id="dw-voice-home"><div class="voice-bar" id="voice-bar-draw"></div></div>
   </section>
   <!-- 大老二 -->
   <section id="big2" class="hidden">
@@ -929,29 +976,33 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261225-111"></script>
-<script src="tiles-data.js?v=20261225-111"></script>
-<script src="voice-config.js?v=20261225-111"></script>
-<script src="sound.js?v=20261225-111"></script>
-<script src="leaderboard.js?v=20261225-111"></script>
-<script src="announcer.js?v=20261225-111"></script>
-<script src="hall.js?v=20261225-111"></script>
-<script src="voice-map.js?v=20261225-111"></script>
-<script src="birds.js?v=20261225-111"></script>
-<script src="dogs.js?v=20261225-111"></script>
-<script src="photos.js?v=20261225-111"></script>
-<script src="app.js?v=20261225-111"></script>
-<script src="big2-engine.js?v=20261225-111"></script>
-<script src="big2.js?v=20261225-111"></script>
-<script src="stairs-engine.js?v=20261225-111"></script>
-<script src="stairs-voice.js?v=20261225-111"></script>
-<script src="stairs-board.js?v=20261225-111"></script>
-<script src="stairs-sync.js?v=20261225-111"></script>
-<script src="stairs-net.js?v=20261225-111"></script>
-<script src="stairs.js?v=20261225-111"></script>
-<script src="banqi-engine.js?v=20261225-111"></script>
-<script src="banqi-net.js?v=20261225-111"></script>
-<script src="banqi.js?v=20261225-111"></script>
+<script src="engine.js?v=20261225-114"></script>
+<script src="tiles-data.js?v=20261225-114"></script>
+<script src="voice-config.js?v=20261225-114"></script>
+<script src="sound.js?v=20261225-114"></script>
+<script src="leaderboard.js?v=20261225-114"></script>
+<script src="announcer.js?v=20261225-114"></script>
+<script src="hall.js?v=20261225-114"></script>
+<script src="voice-map.js?v=20261225-114"></script>
+<script src="birds.js?v=20261225-114"></script>
+<script src="dogs.js?v=20261225-114"></script>
+<script src="photos.js?v=20261225-114"></script>
+<script src="app.js?v=20261225-114"></script>
+<script src="big2-engine.js?v=20261225-114"></script>
+<script src="big2.js?v=20261225-114"></script>
+<script src="stairs-engine.js?v=20261225-114"></script>
+<script src="stairs-voice.js?v=20261225-114"></script>
+<script src="stairs-board.js?v=20261225-114"></script>
+<script src="stairs-sync.js?v=20261225-114"></script>
+<script src="stairs-net.js?v=20261225-114"></script>
+<script src="stairs.js?v=20261225-114"></script>
+<script src="banqi-engine.js?v=20261225-114"></script>
+<script src="banqi-net.js?v=20261225-114"></script>
+<script src="banqi.js?v=20261225-114"></script>
+<script src="draw-words.js?v=20261225-114"></script>
+<script src="draw-engine.js?v=20261225-114"></script>
+<script src="draw-net.js?v=20261225-114"></script>
+<script src="draw.js?v=20261225-114"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
     <div class="leave-confirm-card">

@@ -1,0 +1,376 @@
+/* 傳情畫意 draw.js — 畫面：選題目、畫圖、猜題、等人、翻本。規則在 draw-engine.js，房間在 draw-net.js，題目在 draw-words.js */
+(function () {
+  'use strict';
+  var E = window.DrawEngine, NET = window.DrawNet, BR = window.__drawBridge;
+  if (!E || !NET || !BR) return;
+  var DRAFT = 'catmj-draw-draft', PAPER = '#ffffff', NAMES = ['黑色', '紅色', '橘色', '黃色', '綠色', '藍色', '紫色', '咖啡色', '橡皮擦'], THICK = ['細', '中', '粗'];
+  var S = { active: false, net: false, page: '', mode: '', key: '', ink: [], cur: null, pid: null, color: 0, last: 0, width: 1, auto: '', look: null, seen: '', sec: -1 };
+  function $(id) { return document.getElementById(id); }
+  function esc(t) { return BR.esc(t); }
+  function html(el, h) { if (el._h !== h) { el._h = h; el.innerHTML = h; } }
+  function show(id, on) { $(id).classList.toggle('hidden', !on); }
+
+  /* ---------- 畫布 ---------- */
+  function line(c, k, s, pts) {
+    if (!pts.length) return;
+    c.strokeStyle = c.fillStyle = E.COLORS[s[0]]; c.lineCap = c.lineJoin = 'round';
+    var w = E.WIDTHS[s[1]] * (s[0] === E.ERASE ? 2.2 : 1) * k; c.lineWidth = w; c.beginPath();
+    if (pts.length < 2) { c.arc(pts[0][0] * k, pts[0][1] * k, w / 2, 0, 7); c.fill(); return; }
+    c.moveTo(pts[0][0] * k, pts[0][1] * k);
+    for (var i = 1; i < pts.length; i++) c.lineTo(pts[i][0] * k, pts[i][1] * k); // 照實連線，不要自作主張修圓：方形的角會不見
+    c.stroke();
+  }
+  function paint() {
+    var cv = $('dw-canvas'), c = cv.getContext('2d'), k = cv.width / E.SIZE, ink = S.mode === 'draw' ? S.ink : S.pic || [];
+    c.fillStyle = PAPER; c.fillRect(0, 0, cv.width, cv.height);
+    ink.forEach(function (s) { if (s[0] === -1) { c.fillStyle = PAPER; c.fillRect(0, 0, cv.width, cv.height); } else line(c, k, s, E.dec(s[2])); });
+    if (S.cur) line(c, k, S.cur, S.cur[2]);
+  }
+  function layout() {
+    var box = $('draw'); if (!S.active || !box.clientWidth) return;
+    box.classList.toggle('dw-land', box.clientWidth > box.clientHeight * 1.05);
+    var st = $('dw-stage'), cv = $('dw-canvas'), side = Math.floor(Math.min(st.clientWidth, st.clientHeight)); if (side < 20) return;
+    var px = Math.round(side * Math.min(2, window.devicePixelRatio || 1));
+    cv.style.width = cv.style.height = side + 'px';
+    if (cv.width !== px) { cv.width = cv.height = px; paint(); }
+  }
+  function draft() { try { return JSON.parse(localStorage.getItem(DRAFT)) || {}; } catch (e) { return {}; } }
+  function keepDraft() { try { localStorage.setItem(DRAFT, JSON.stringify({ key: S.key, ink: S.ink, text: $('dw-input').value })); } catch (e) {} }
+
+  function spot(e) {
+    var r = S.rect; return [Math.max(0, Math.min(999, (e.clientX - r.left) / r.width * E.SIZE)), Math.max(0, Math.min(999, (e.clientY - r.top) / r.height * E.SIZE))];
+  }
+  function down(e) {
+    if (S.mode !== 'draw' || S.pid !== null || S.panel || (e.pointerType === 'mouse' && e.button)) return;
+    e.preventDefault(); BR.ensureAudio();
+    S.pid = e.pointerId; S.rect = $('dw-canvas').getBoundingClientRect(); S.cur = [S.color, S.width, [spot(e)]];
+    try { $('dw-canvas').setPointerCapture(e.pointerId); } catch (x) {}
+    var cv = $('dw-canvas'); line(cv.getContext('2d'), cv.width / E.SIZE, S.cur, S.cur[2]);
+  }
+  function move(e) {
+    if (e.pointerId !== S.pid || !S.cur) return;
+    e.preventDefault();
+    var list = e.getCoalescedEvents ? e.getCoalescedEvents() : [], pts = S.cur[2], cv = $('dw-canvas'), c = cv.getContext('2d'), k = cv.width / E.SIZE;
+    if (!list.length) list = [e];
+    list.forEach(function (x) {
+      var p = spot(x), q = pts[pts.length - 1]; if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) < 3) return;
+      pts.push(p); line(c, k, S.cur, [q, p]);
+    });
+  }
+  function up(e) { if (e.pointerId === S.pid) finish(); }
+  function finish() {
+    var s = S.cur; S.pid = null; S.cur = null; if (!s) return;
+    S.ink.push([s[0], s[1], E.enc(E.thin(s[2], 1.5))]); paint(); keepDraft(); tools();
+  }
+  function tools() {
+    [].forEach.call($('dw-tools').querySelectorAll('[data-c]'), function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.c) === S.color)); });
+    [].forEach.call($('dw-tools').querySelectorAll('[data-w]'), function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.w) === S.width)); });
+    $('dw-undo').disabled = !S.ink.length; $('dw-clear').disabled = !E.pack(S.ink).length;
+  }
+  function buildTools() {
+    $('dw-colors').innerHTML = E.COLORS.map(function (c, i) {
+      return '<button type="button" data-c="' + i + '" aria-label="' + NAMES[i] + '"' + (i === E.ERASE ? ' class="dw-erase">擦' : ' style="background:' + c + '">') + '</button>'; }).join('');
+    $('dw-widths').innerHTML = THICK.map(function (t, i) { return '<button type="button" data-w="' + i + '" aria-label="' + t + '"><i style="width:' + [6, 13, 24][i] + 'px;height:' + [6, 13, 24][i] + 'px"></i></button>'; }).join('');
+  }
+
+  /* ---------- 這一棒要做什麼 ---------- */
+  function book() { return E.bookOf(NET.state.v.n, NET.state.v.step, NET.state.me); }
+  function find(b, step) { // 這一棒要看的東西；wait：圖還在路上
+    var g = NET.state.v, wait = false;
+    var r = E.prompt(b, step, E.word(g, b), function (x, s) { var p = NET.page(x, s); if (!p) wait = true; return wait ? null : p; });
+    return wait ? { wait: true } : r || { none: true };
+  }
+  function name(i) { return (NET.state.who[i] || {}).name || '？'; }
+  function submit(auto) {
+    if (S.cur) finish();
+    var ok = false;
+    if (S.mode === 'draw') {
+      var ink = E.pack(S.ink);
+      if (!auto && !E.hasInk(ink)) { BR.toast('還沒畫喔'); return; }
+      ok = NET.act('submit', { d: ink });
+    } else if (S.mode === 'guess') {
+      var t = E.cleanText($('dw-input').value);
+      if (!auto && !t) { BR.toast('先寫下你猜的'); $('dw-input').focus(); return; }
+      $('dw-input').blur(); ok = NET.act('submit', { t: t });
+    }
+    if (ok) { keepDraft(); if (!auto) BR.sfx('b2-select'); update(); }
+  }
+  function sendOwn(auto) {
+    var el = $('dw-own'), t = el ? E.cleanText(el.value) : '';
+    if (!t) { if (!auto) { BR.toast('先寫下你的題目'); el.focus(); } return; }
+    if (NET.act('pick', { t: t })) el.blur();
+  }
+  function tickClock() {
+    if (!S.active || !S.net) return;
+    var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && (st.phase === 'pick' || st.phase === 'play');
+    if (on && (S.mode === 'draw' || S.mode === 'guess') && Date.now() >= st.deadline && S.auto !== S.key && !S.wait) { S.auto = S.key; BR.toast('時間到，幫你交出去了'); hidePanel(); submit(true); }
+    if (on && S.mode === 'pick' && Date.now() >= st.deadline && S.auto !== S.key) { S.auto = S.key; sendOwn(true); } // 題目打到一半時間到：就用打好的
+    var t = on ? String(left) : ''; if (S.sec === t) return; S.sec = t;
+    var el = $('dw-time'); el.textContent = on ? '⏰ ' + t : ''; el.classList.toggle('hidden', !on); el.classList.toggle('hot', on && left <= 10);
+    if (on && left <= 5 && left > 0 && (S.mode === 'draw' || S.mode === 'guess')) BR.sfx('st-tick');
+  }
+
+  /* ---------- 畫面 ---------- */
+  function setMode(m) {
+    if (S.mode === 'draw' && m !== 'draw' && S.cur) { S.cur = null; S.pid = null; }
+    S.mode = m; $('draw').dataset.mode = m;
+    show('dw-stage', m === 'draw' || m === 'guess' || m === 'show'); show('dw-tools', m === 'draw'); show('dw-guess', m === 'guess');
+    show('dw-body', m === 'pick' || m === 'wait'); show('dw-show', m === 'show');
+    if (m !== 'show') { show('dw-cap', false); show('dw-ans', false); show('dw-big', false); $('dw-canvas').style.visibility = ''; }
+  }
+  function task(big, small) { html($('dw-task'), (small ? '<small>' + small + '</small>' : '') + '<b>' + big + '</b>'); }
+  function baton() { return '第 ' + (NET.state.v.step + 1) + '／' + NET.state.v.steps + ' 棒'; }
+  function update() {
+    if (!S.active || !S.net) return;
+    var st = NET.state, g = st.v; if (!g) return;
+    var key = [st.token, st.round, st.phase === 'pick' ? 'pick' : st.phase === 'play' ? g.step : 'show'].join('/'), fresh = key !== S.key;
+    if (fresh) {
+      var d = draft(); S.key = key; S.look = null; S.sure = 0;
+      S.cur = null; S.pid = null; S.ink = d.key === key && Array.isArray(d.ink) ? d.ink.filter(function (s) { return s[0] === -1 || E.goodInk([s]); }) : [];
+      $('dw-input').value = d.key === key ? d.text || '' : ''; S.pic = null;
+      if (st.phase !== 'over') hidePanel();
+    }
+    show('dw-note', st.hostOff);
+    if (st.phase === 'show' || st.phase === 'over') { showBook(); return; }
+    var mine = st.me >= 0 && !g.done[st.me] && !NET.pending(), was = S.mode; S.wait = false;
+    if (!mine) { setMode('wait'); waiting(); }
+    else if (st.phase === 'pick') {
+      setMode('pick'); task('選一個題目', '也可以自己出題，不要說出來');
+      html($('dw-body'), '<div class="dw-pick"><div class="dw-words">' + g.choices[st.me].map(function (w, i) { return '<button type="button" class="btn btn-pink" data-pick="' + i + '">' + esc(w) + '</button>'; }).join('') + '</div><form class="dw-guess dw-own" autocomplete="off"><input id="dw-own" type="text" maxlength="' + E.TEXT + '" placeholder="自己出題…" aria-label="自己出題" autocomplete="off" enterkeyhint="send"><button type="submit">用這個</button></form></div>');
+      if (fresh) $('dw-own').value = '';
+    } else {
+      var k = E.kind(g.step), p = find(book(), g.step); S.wait = !!p.wait; setMode(k);
+      if (k === 'draw') { task(p.wait ? '收題目中…' : esc(p.t), baton() + '・把它畫出來'); tools(); }
+      else {
+        S.pic = p.d || []; task(p.wait ? '收圖中…' : p.none ? '沒有圖，自己編一個！' : '這是什麼？', baton() + '・寫下你猜的');
+      }
+      $('dw-done').disabled = $('dw-send').disabled = S.wait;
+    }
+    if (mine && (fresh || was !== S.mode) && !document.hidden) BR.sfx('turn-mine');
+    layout(); paint(); S.sec = -1; tickClock();
+  }
+  function waiting() {
+    var st = NET.state, g = st.v, me = st.me, todo = st.who.filter(function (_, i) { return !g.done[i]; }), late = st.deadline && Date.now() >= st.deadline;
+    task(me < 0 ? '這一局先看' : NET.pending() ? '送出中…' : '交出去了！', st.phase === 'pick' ? '大家選題目' : baton());
+    html($('dw-body'), '<div class="dw-wait"><p>' + (me < 0 ? '下一局就會跟大家一起玩。' : '') + (todo.length ? '還在等 ' + todo.length + ' 個人' : '換下一棒…') + '</p><div class="dw-people">' + st.who.map(function (w, i) {
+      var on = NET.online(i);
+      return '<div class="' + (g.done[i] ? 'ok' : on ? '' : 'off') + '">' + BR.avatarSVG(w.avatar, 44) + '<span>' + esc(w.name) + '</span><small>' + (g.done[i] ? '✓ 好了' : !on ? '斷線' : st.phase === 'pick' ? '選題目' : E.kind(g.step) === 'draw' ? '畫圖中' : '想答案') + '</small></div>';
+    }).join('') + '</div>' + (me >= 0 && st.phase === 'play' && g.done[me] && todo.length && !late ? '<button type="button" class="dw-soft" data-dw="reopen">✏️ 我要再改一下</button>' : '') +
+      (NET.isHost() && todo.length ? '<button type="button" class="dw-soft" data-dw="hurry">' + (S.sure ? '再按一次：大家馬上交' : '不等了，進下一棒') + '</button>' : '') + '</div>');
+  }
+
+  /* ---------- 翻本 ---------- */
+  function showBook() {
+    var st = NET.state, g = st.v, pos = st.phase === 'over' ? S.look || (S.look = [0, 0]) : g.pos, b = pos[0], p = pos[1], step = p - 1, mine = st.phase === 'over' || NET.isHost();
+    setMode('show');
+    task(esc(name(b)) + ' 的本子', '第 ' + (b + 1) + '／' + g.n + ' 本');
+    var w = E.word(g, b), cap = '', ans = '', big = '', pic = null, end = p === g.steps, wait = false;
+    if (!p) big = '<small>題目是</small><b>' + esc(w) + '</b>';
+    else {
+      var k = E.kind(step), from = k === 'draw' ? step : -1, now = NET.page(b, step), f = null;
+      if (!now) wait = true;
+      else if (k === 'draw') { if (now.skip) big = '<b>' + esc(name(E.playerOf(g.n, step, b))) + '</b><small>這張沒畫到 😅</small>'; else pic = now.d; }
+      else {
+        f = find(b, step); if (f.wait) wait = true; else if (f.d) { pic = f.d; from = f.from; } else big = '<small>沒有圖，用編的</small>';
+        ans = '<b>' + esc(name(E.playerOf(g.n, step, b))) + '</b> ' + (now.skip ? '沒有猜' : '猜：<em>' + esc(now.t) + '</em>') + (end ? '<small>原本是「' + esc(w) + '」</small>' : '');
+      }
+      if (from >= 0 && !wait) { var t = find(b, from); if (!t.wait) cap = '<b>' + esc(name(E.playerOf(g.n, from, b))) + '</b> 畫「' + esc(t.t) + '」'; }
+      if (wait) { big = '<small>收圖中…</small>'; cap = ans = ''; }
+    }
+    S.pic = pic; html($('dw-cap'), cap); html($('dw-ans'), ans); html($('dw-big'), big);
+    show('dw-cap', true); show('dw-ans', true); show('dw-big', !!big); $('dw-canvas').style.visibility = big ? 'hidden' : '';
+    votes(st, g, end || p ? step : -1, wait);
+    show('dw-prev', mine); show('dw-next', mine); show('dw-host', !mine);
+    $('dw-prev').disabled = !E.turn(pos, -1, g.n);
+    var last = !E.turn(pos, 1, g.n); $('dw-next').textContent = last ? (st.phase === 'over' ? '回結果' : '看完了') : end ? '下一本 ▶' : '下一頁 ▶';
+    var at = pos.join() + st.phase + st.round + wait;
+    if (at !== S.seen) { S.seen = at; if (!wait) BR.sfx(end ? 'b2-win' : 'st-flip'); }
+    layout(); paint(); S.sec = -1; tickClock();
+    if (st.phase === 'over' && !S.panel && !S.browse) showOver();
+    else if (st.phase === 'over' && S.page === 'over') showOver();
+  }
+  /* 猜對了沒：畫的、猜的不能投，其他玩家投。看完再翻（over）就不投了 */
+  function votes(st, g, step, wait) {
+    var j = st.phase === 'show' && !wait && g.now, h = '';
+    if (j && Array.isArray(j.by)) {
+      var can = st.me >= 0 && j.by.indexOf(st.me) < 0, my = can && j.votes ? j.votes[st.me] : 0, yes = j.yes | 0, no = j.no | 0;
+      h = can ? '<button type="button" data-y="1" aria-pressed="' + (my === 1) + '">⭕ 猜對' + (yes ? ' ' + yes : '') + '</button><button type="button" data-y="-1" aria-pressed="' + (my === -1) + '">❌ 沒猜對' + (no ? ' ' + no : '') + '</button>' : '';
+      h += '<span class="' + (j.ok ? 'yes' : '') + '">' + (j.ok ? '兩人各 +1 分' : can ? '不得分' : yes + no ? '不得分' : '等大家評分') + '</span>';
+    }
+    html($('dw-vote'), h); show('dw-vote', !!h);
+  }
+  function flip(dir) {
+    var st = NET.state;
+    if (st.phase !== 'over') { NET.turn(dir); return; }
+    var p = E.turn(S.look, dir, st.v.n); if (p) { S.look = p; showBook(); } else if (dir > 0) { S.browse = false; showOver(); }
+  }
+  function onEmo(list) {
+    if (!S.active || S.mode !== 'show') return;
+    list.forEach(function (e, i) {
+      var el = document.createElement('i'); el.textContent = e; el.style.left = 8 + Math.random() * 76 + '%'; el.style.animationDelay = i * 0.12 + 's';
+      $('dw-emos').appendChild(el); setTimeout(function () { el.remove(); }, 2600 + i * 120);
+    });
+  }
+
+  /* ---------- 面板 ---------- */
+  function showPanel(h) {
+    var bar = $('voice-bar-draw'), p = $('dw-panel'); $('dw-voice-home').appendChild(bar); // 語音列只有一份，先收好再換畫面
+    p.innerHTML = '<div class="st-card">' + h + '</div>';
+    var slot = p.querySelector('.st-voice'); if (slot) slot.appendChild(bar);
+    p.classList.remove('hidden'); S.panel = true; BR.updateVoiceUI();
+  }
+  function hidePanel() { $('dw-voice-home').appendChild($('voice-bar-draw')); $('dw-panel').classList.add('hidden'); S.panel = false; S.page = ''; }
+  function showReady() { showRooms(); }
+  function showRooms() {
+    S.page = 'rooms'; S.net = false;
+    var list = NET.rooms(), back = NET.saved() ? '<button class="btn btn-mint" data-dw="resume">▶ 回到剛剛的房間</button>' : NET.savedGuest() ? '<button class="btn btn-mint" data-dw="rejoin">▶ 回到剛剛的房間</button>' : '';
+    showPanel('<h2>傳情畫意</h2><p>畫圖傳給下一位猜，看題目怎麼歪掉。<br>每個人用自己的手機，' + E.MIN + '～' + E.MAX + ' 人。</p>' + back + '<div class="st-rooms">' + (list.length ? list.map(function (r) {
+      return '<div><span><b>' + esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '玩到一半' : '等人加入') + '</span>' +
+        '<button data-dw="join" data-room="' + esc(r.roomId) + '"' + (r.humans >= E.MAX ? ' disabled' : '') + '>' + (r.humans >= E.MAX ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
+    }).join('') : '<p>現在沒有房間，開一間等家人進來吧。</p>') + '</div><button class="btn btn-pink" data-dw="create">開新房間</button>' +
+      '<div class="st-sub"><button data-dw="help">玩法說明</button><button data-dw="avatar">換人物</button></div><div class="st-sub"><button data-dw="hall">回大廳</button></div>');
+  }
+  function onRooms() {
+    var list = NET.rooms(), el = $('hall-draw-meta');
+    if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '畫圖傳給下一位猜，3～8 人連線';
+    if (!S.active || S.page !== 'rooms' || S.net) return;
+    var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }));
+    if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
+  }
+  function help() {
+    S.page = 'help';
+    showPanel('<h2>玩法說明</h2><div class="st-help dw-help"><p><b>1.</b> 每人有一本，先選一個題目，或<b>自己出題</b>，不要說出來。</p><p><b>2.</b> 照題目畫圖，傳給下一位。</p><p><b>3.</b> 下一位只看得到圖，寫下他猜的。</p>' +
+      '<p><b>4.</b> 再下一位只看得到字，照著畫。就這樣一直傳。</p><p><b>5.</b> 最後一起翻本子，看題目怎麼歪掉。</p><p><b>計分：</b>猜中他畫的東西，<b>猜的人和畫的人各得 1 分</b>。翻本時由其他人按「猜對／沒猜對」；沒人按或平手，字一樣才算對。</p>' +
+      '<p>圖裡<b>不要寫字</b>。單數人玩的時候，題目會直接給下一位畫。</p></div><button class="btn btn-pink" data-dw="' + (S.net ? 'menu' : 'rooms') + '">知道了</button>');
+  }
+  function menu() {
+    var st = NET.state, busy = NET.isHost() && (st.phase === 'pick' || st.phase === 'play'); S.page = 'menu';
+    showPanel('<h2>選單</h2><button class="btn btn-pink" data-dw="close">繼續玩</button><div class="st-voice"></div>' +
+      '<div class="st-sub"><button data-dw="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-dw="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
+      (busy ? '<div class="st-sub"><button data-dw="hurry-menu">不等了，大家馬上交</button></div>' : '') +
+      '<div class="st-sub"><button data-dw="help">玩法說明</button><button data-dw="leave">離開房間</button></div>');
+  }
+  function seatsHTML() {
+    var st = NET.state, h = '';
+    for (var i = 0; i < Math.max(E.MIN, st.seats.length); i++) {
+      var s = st.seats[i];
+      h += s ? '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 40) + '<span>' + esc(s.name) + '</span><small>' + (!s.on ? '斷線' : s.id === st.hostId ? '房主' : '準備好了') + '</small></div>' : '<div class="empty"><span>空位</span></div>';
+    }
+    return '<div class="st-seats dw-seats">' + h + '</div>';
+  }
+  function scoreHTML() { // 結算：這局分數由高到低，下面是這個房間的累計
+    var st = NET.state, sc = st.v.score, list = st.who.map(function (w, i) { return { w: w, n: sc[i] | 0, on: NET.online(i) }; }), top = Math.max.apply(null, sc.map(function (x) { return x | 0; }));
+    list.sort(function (a, b) { return b.n - a.n; });
+    var win = list.filter(function (x) { return x.n === top; }).map(function (x) { return esc(x.w.name); });
+    var late = st.seats.filter(function (s) { return !st.who.some(function (w) { return w.id === s.id; }); });
+    return '<p class="dw-win">' + (top ? '🏆 ' + win.join('、') + '　' + top + ' 分' : '這局沒有人得分') + '</p><div class="st-seats dw-seats">' + list.map(function (x) {
+      return '<div class="' + (top && x.n === top ? 'win' : '') + (x.on ? '' : ' off') + '">' + BR.avatarSVG(x.w.avatar, 40) + '<span>' + esc(x.w.name) + '</span><b>' + x.n + ' 分</b><small>' + (x.on ? '累計 ' + (st.total[x.w.id] | 0) : '離開了') + '</small></div>';
+    }).join('') + late.map(function (s) { return '<div>' + BR.avatarSVG(s.avatar, 40) + '<span>' + esc(s.name) + '</span><small>下一局加入</small></div>'; }).join('') + '</div>';
+  }
+  function startHTML(text) {
+    var st = NET.state, n = st.seats.filter(function (s) { return s.on; }).length;
+    if (!NET.isHost()) return '<p>時間：<b>' + E.TIMES[st.time].name + '</b></p><p class="st-wait">' + (!st.joined ? '正在進房間…' : st.hostOff ? '房主斷線，等他回來…' : '等房主按開始') + '</p>';
+    return '<div class="st-choices dw-time">' + Object.keys(E.TIMES).map(function (k) {
+      var t = E.TIMES[k]; return '<button data-dw="time" data-v="' + k + '" aria-pressed="' + (st.time === k) + '">' + t.name + '<small>' + (t.draw ? '畫 ' + t.draw + ' 秒' : '慢慢畫') + '</small></button>'; }).join('') + '</div>' +
+      '<button class="btn btn-pink" data-dw="start"' + (n < E.MIN ? ' disabled' : '') + '>' + (n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : text) + '</button>';
+  }
+  function showRoom() {
+    S.page = 'room'; showPanel('<h2>' + esc(NET.state.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + '<div class="st-voice"></div><div class="st-sub"><button data-dw="avatar">換人物</button><button data-dw="hall">離開房間</button></div>');
+  }
+  function showOver() {
+    S.page = 'over'; showPanel('<h2>🎨 全部看完了！</h2>' + scoreHTML() + startHTML('再玩一局') + '<button class="btn btn-blue" data-dw="look">再看一次本子</button><div class="st-voice"></div><div class="st-sub"><button data-dw="hall">離開房間</button></div>');
+  }
+  function onNet(why) {
+    if (!S.active || !S.net) return;
+    if (why === 'closed') { S.net = false; NET.leave(); idle(); showRooms(); return; }
+    var st = NET.state;
+    if (st.phase === 'room') { showRoom(); return; }
+    if (why === 'page' && S.mode === 'draw' && !S.wait) return; // 別人的圖到了，不要打擾正在畫的人
+    if (st.phase !== 'over') S.browse = false;
+    update();
+  }
+
+  /* ---------- 進出與按鈕 ---------- */
+  function idle() { S.key = S.seen = ''; S.ink = []; S.pic = null; S.look = null; S.browse = false; setMode('wait'); html($('dw-task'), '<b>傳情畫意</b>'); html($('dw-body'), ''); show('dw-time', false); show('dw-note', false); }
+  function open() { S.active = true; BR.showScreen('draw'); idle(); S.roomSig = ''; showRooms(); layout(); }
+  function leave() {
+    if (S.net) { S.net = false; NET.leave(); }
+    hidePanel(); idle(); S.active = false; BR.backToHall();
+  }
+  function startNet() { S.net = true; S.page = 'room'; idle(); }
+  function onAvatarChange() { if (S.active && S.net) NET.updateMe(); }
+  function sure(b, text) { if (b.dataset.sure) return true; b.dataset.sure = '1'; b.textContent = text; return false; }
+  function onPanel(b) {
+    var act = b.dataset.dw;
+    if (act === 'avatar') { BR.openAvatarPicker(); return; }
+    if (act === 'music') { BR.toggleMusic(); menu(); return; }
+    if (act === 'sfx') { BR.toggleSfx(); menu(); return; }
+    BR.ensureAudio(); BR.sfx('click');
+    if (act === 'create') { startNet(); NET.create(); }
+    else if (act === 'join' || act === 'rejoin') {
+      var old = act === 'rejoin' && NET.savedGuest(), room = NET.rooms().filter(function (r) { return r.roomId === (old ? old.roomId : b.dataset.room); })[0] || old;
+      if (!room) { BR.toast('這個房間剛剛關掉了'); showRooms(); } else { startNet(); NET.join(room); }
+    }
+    else if (act === 'resume') { startNet(); if (!NET.resume()) showRooms(); }
+    else if (act === 'time') NET.setTime(b.dataset.v);
+    else if (act === 'start') NET.start();
+    else if (act === 'look') { S.browse = true; S.look = [0, 0]; hidePanel(); showBook(); }
+    else if (act === 'close') { hidePanel(); if (NET.state.phase === 'over') showOver(); }
+    else if (act === 'menu') menu();
+    else if (act === 'rooms') showRooms();
+    else if (act === 'help') help();
+    else if (act === 'hurry-menu') { if (sure(b, '確定？再按一次')) { hidePanel(); NET.hurry(); } }
+    else if (act === 'leave') { if (sure(b, NET.isHost() ? '會結束這一局，再按一次' : '確定離開？再按一次')) leave(); }
+    else if (act === 'hall') leave();
+  }
+  function onBody(e) {
+    var b = e.target.closest('[data-pick],[data-dw]'); if (!b) return;
+    BR.ensureAudio(); BR.sfx('click');
+    if (b.dataset.pick) NET.act('pick', { c: Number(b.dataset.pick) });
+    else if (b.dataset.dw === 'reopen') NET.act('reopen');
+    else if (b.dataset.dw === 'hurry') {
+      if (S.sure) { S.sure = 0; NET.hurry(); return; }
+      S.sure = 1; update(); clearTimeout(S.sureTimer); S.sureTimer = setTimeout(function () { S.sure = 0; if (S.mode === 'wait') update(); }, 4000);
+    }
+  }
+  function bind() {
+    buildTools();
+    $('btn-enter-draw').addEventListener('click', function () { BR.ensureAudio(); BR.sfx('click'); open(); });
+    var cv = $('dw-canvas');
+    cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    ['touchstart', 'touchmove'].forEach(function (t) { $('dw-stage').addEventListener(t, function (e) { if (S.mode === 'draw' && e.cancelable) e.preventDefault(); }, { passive: false }); }); // 畫的時候整頁不要跟著滑
+    $('dw-tools').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b || S.mode !== 'draw') return;
+      if (b.dataset.c) S.color = Number(b.dataset.c);
+      else if (b.dataset.w) S.width = Number(b.dataset.w);
+      else if (b.id === 'dw-undo') { S.ink.pop(); paint(); keepDraft(); }
+      else if (b.id === 'dw-clear') { S.ink.push([-1, 0, '']); paint(); keepDraft(); BR.toast('清掉了，按「復原」可以救回來'); }
+      else if (b.id === 'dw-done') { submit(); return; }
+      BR.sfx('b2-deselect'); tools();
+    });
+    $('dw-guess').addEventListener('submit', function (e) { e.preventDefault(); BR.ensureAudio(); if (!S.wait) submit(); });
+    $('dw-input').addEventListener('input', keepDraft);
+    $('draw').addEventListener('focusout', function () { setTimeout(function () { window.scrollTo(0, 0); }, 60); }); // iPhone 收起鍵盤後畫面會停在被推上去的位置
+    $('dw-body').addEventListener('click', onBody);
+    $('dw-body').addEventListener('submit', function (e) { e.preventDefault(); BR.ensureAudio(); BR.sfx('click'); sendOwn(); });
+    $('dw-prev').addEventListener('click', function () { flip(-1); }); $('dw-next').addEventListener('click', function () { flip(1); });
+    $('dw-react').innerHTML = NET.EMOS.map(function (e, i) { return '<button type="button" data-e="' + i + '" aria-label="表情">' + e + '</button>'; }).join('');
+    $('dw-react').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-e]'), now = Date.now(); if (!b || now - (S.emoAt || 0) < 600) return;
+      S.emoAt = now; onEmo([NET.EMOS[b.dataset.e]]); NET.act('emo', { e: Number(b.dataset.e) });
+    });
+    $('dw-vote').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-y]'), g = NET.state.v; if (!b || !g) return;
+      BR.ensureAudio(); BR.sfx('b2-select'); NET.act('vote', { b: g.pos[0], s: g.pos[1] - 1, y: Number(b.dataset.y) });
+    });
+    $('dw-menu').addEventListener('click', function () { BR.sfx('click'); if (S.cur) finish(); if (NET.state.phase === 'over') { S.browse = false; showOver(); } else menu(); });
+    $('dw-panel').addEventListener('click', function (e) { var b = e.target.closest('[data-dw]'); if (b) onPanel(b); });
+    window.addEventListener('resize', function () { requestAnimationFrame(layout); });
+    if (window.ResizeObserver) { var ro = new ResizeObserver(function () { layout(); }); ro.observe($('draw')); ro.observe($('dw-stage')); }
+    setInterval(function () { if (!S.net) onRooms(); }, 5000); // 房間關掉很久的要從清單拿掉
+    setInterval(tickClock, 250);
+    NET.state.onChange = onNet; NET.state.onRooms = onRooms; NET.state.onEmo = onEmo;
+  }
+  bind();
+  window.DrawGame = { open: open, onAvatarChange: onAvatarChange, debug: function () { return S; } };
+})();

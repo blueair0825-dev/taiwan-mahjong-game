@@ -132,7 +132,7 @@
     mqtt: null, token: null, roomCode: null, roomName: '',
     // 共同大廳（20261219-37）：姓名頁 -> 共同大廳（語音/打字）-> 麻將房間列表
     screen: 'entry', hallJoined: false, hallPeople: {}, hallRooms: {},
-    hallView: 'games', big2Active: false, stairsRoom: false, banqiRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
+    hallView: 'games', big2Active: false, stairsRoom: false, banqiRoom: false, drawRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
     hallTimer: null, hallChatSeen: {}, pendingInvite: null, mqttReadyCallbacks: [],
     subscribedTopics: {},
     roomCodeReady: false, // 4 碼房號：請求頻道已定案可加入
@@ -549,6 +549,33 @@
      這裡只對接；要改音樂或音效請改 sound.js。 */
   var SND = window.MJSound;
   SND.init(state, { toast: toast, refreshToggles: refreshToggles });
+  /* 舊 iPad 卡住時記下是哪一段最久，點大廳版號看得到（只在舊 iPad 記） */
+  var slowest = {};
+  function watchSlow(name, fn) {
+    if (!window.__oldIpad) return fn;
+    return function () {
+      var t = performance.now();
+      try { return fn.apply(this, arguments); }
+      finally { t = Math.round(performance.now() - t); if (t > (slowest[name] || 0)) slowest[name] = t; }
+    };
+  }
+  function startSlowWatch() {
+    if (!window.__oldIpad) return;
+    render = watchSlow('重畫', render); layoutTable = watchSlow('排版', layoutTable);
+    soloSaveWrite = watchSlow('存檔', soloSaveWrite); MJ.stepAI = watchSlow('電腦', MJ.stepAI);
+    ensureAudio = watchSlow('喇叭', ensureAudio); sfx = watchSlow('音效', sfx);
+    try {
+      var sy = window.speechSynthesis;
+      ['speak', 'cancel', 'getVoices', 'resume'].forEach(function (k) { if (sy && sy[k]) sy[k] = watchSlow('唸牌', sy[k]); });
+    } catch (e) {}
+    var last = performance.now();
+    setInterval(function () { // 整個畫面停住多久（不管是誰造成的）
+      var now = performance.now(), gap = Math.round(now - last - 200);
+      last = now;
+      if (gap > (slowest['卡住'] || 0) && gap < 20000 && !document.hidden && state.screen === 'game') slowest['卡住'] = gap;
+    }, 200);
+    document.addEventListener('visibilitychange', function () { last = performance.now() + 1000; });
+  }
   var ensureAudio = SND.ensureAudio,
     sfx = SND.sfx,
     startBGM = SND.startBGM,
@@ -911,7 +938,7 @@
     return { id: gate.id, open: actorPauseRemainingMs(seat) <= 0, lag: annGateLagging(),
       waiting: annGateWaiting(), remainingMs: Math.round(remain),
       pauseMs: state.discardPauseMs, pauseRemainingMs: Math.round(remain),
-      anyWaiting: annGateAnyWaiting(), actorSeats: gateActorSeats() };
+      anyWaiting: annGateAnyWaiting(), actorSeats: gateActorSeats(), takeNow: true };
   }
   function annGateInfo() { return annGateInfoForSeat(state.mySeat); }
   function broadcastAnnGate(force) {
@@ -943,7 +970,7 @@
       if (state.annGate === gate) evaluateAnnGate();
     }, wait + 60);
   }
-  function evaluateAnnGate() {
+  function evaluateAnnGate(justRendered) { // justRendered：剛剛才整桌畫過，不用再畫一次
     var gate = state.annGate;
     if (!gate) return true;
     if (lagDeadlineRemainingMs() <= 0)
@@ -956,7 +983,7 @@
     if (gate.lastAnyWaiting !== waitKey) {
       gate.lastAnyWaiting = waitKey;
       broadcastAnnGate(true);
-      if (state.view) render();
+      if (state.view && !justRendered) render();
       pumpAI();
     }
     scheduleAnnGateCheck();
@@ -1813,6 +1840,7 @@
     if (lb && !lb.classList.contains('hidden')) renderLb();
     if (window.Stairs) window.Stairs.onAvatarChange();
     if (window.Banqi) window.Banqi.onAvatarChange();
+    if (window.DrawGame) window.DrawGame.onAvatarChange();
     ensureAudio(); sfx('click');
   }
   function openAvatarPicker() {
@@ -2401,7 +2429,7 @@
       }).join('') + '</div>';
     } else if (tingMap) {
       // 打牌：手牌上紅圈標聽幾洞；選了牌後細節顯示在狀態列，這裡只留說明
-      hint.innerHTML = Object.keys(tingMap).length && state.selectedTileIdx < 0
+      hint.innerHTML = Object.keys(tingMap).length && (state.selectedTileIdx < 0 || oldTablet()) // 舊 iPad 選牌後也留著，按鈕寬度才不會變
         ? '<span class="ting-legend"><span class="ting-badge-demo">2</span>打有紅圈的牌就能聽，數字是聽幾洞</span>'
         : '';
     } else if (v.waitHint && v.waitHint.length && v.phase === 'discard' && v.myTurn) {
@@ -2502,7 +2530,7 @@
     var selfDraw = !!s.selfDraw;
     state.huAnim.active = true; state.huAnim.key = key;
     var colors = ['#ffd54f', '#ff7043', '#4fc3f7', '#81c784', '#f48fb1', '#fff176'];
-    var count = selfDraw ? 64 : 40;
+    var count = oldTablet() ? 12 : selfDraw ? 64 : 40; // 舊 iPad 煙火少一點，不然整個卡住
     var sparks = '';
     for (var i = 0; i < count; i++) {
       var left = (i * 37 + 11) % 100, top = (i * 53 + 7) % 88;
@@ -2554,7 +2582,7 @@
   }
   function showScreen(id) {
     state.screen = id;
-    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs', 'banqi'].forEach(function (s) {
+    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs', 'banqi', 'draw'].forEach(function (s) {
       var el = $(s); if (el) el.classList.toggle('hidden', s !== id);
     });
     updateVoiceUI();
@@ -2857,7 +2885,43 @@
     chi.style.setProperty('top', Math.round(own.top - gr.top) + 'px');
     chi.style.setProperty('left', Math.round(own.left + 4 - gr.left) + 'px');
   }
+  /* 媽媽的平板：按鈕放在手牌上方、名牌右邊的空位，牌桌不用縮小讓位。
+     先放門前牌右邊（高）；門前牌太長放不下，就放門前牌下面一整排（寬）。
+     選牌前後位置一樣：算的時候一律留好選牌跳起來的高度。 */
+  function layoutDock(bar) {
+    var on = oldTablet() && !!bar.querySelector('button');
+    bar.classList.toggle('own-dock', on);
+    if (!on) return;
+    var gr = $('game').getBoundingClientRect(), own = $('own-bar').getBoundingClientRect(), hand = $('hand'), first = hand.querySelector('.tile');
+    var bottom = hand.getBoundingClientRect().top + (parseFloat(window.getComputedStyle(hand).paddingTop) || 0) - 3;
+    if (first) bottom -= Math.round(first.offsetHeight * 0.4) + 20; // 選起來的牌會跳高、變大
+    // 吃法選擇浮在牌桌最下面那行提示字上，牌桌也不縮
+    $('chi-options').style.setProperty('--dock-chi', Math.round(gr.bottom - own.top + 8) + 'px');
+    var side = own.right, low = bottom, right = own.left + 70, end = own.top;
+    Array.prototype.forEach.call(document.querySelectorAll('#voice-bar-game > *'), function (el) {
+      var r = el.getBoundingClientRect();
+      if (r.width > 2 && r.height > 2) { side = Math.min(side, r.left - 8); low = Math.min(low, r.top - 4); }
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#own-plate, #wait-hint, #btn-autodraw, #own-melds > *'), function (el) {
+      var r = el.getBoundingClientRect();
+      if (r.width > 2 && r.height > 2) { right = Math.max(right, r.right); end = Math.max(end, r.bottom); }
+    });
+    var btns = bar.querySelectorAll('button'), units = 0, gap = 10;
+    Array.prototype.forEach.call(btns, function (b) { units += b.classList.contains('act-discard') ? 1.5 : 1; });
+    var fit = function (l, t, r, b) {
+      var h = Math.min(72, b - t), u = Math.min(210, (r - l - gap * (btns.length - 1)) / units);
+      return { r: r, b: b, h: h, u: u, w: u * units + gap * (btns.length - 1), font: Math.min(34, h * 0.5, (u - 12) / 2.1, (u * 1.5 - 12) / 4.1) };
+    };
+    var a = fit(right + 14, own.top, own.right, low), b = fit(own.left + 72, end + 4, side, bottom);
+    var s = a.h >= 44 && a.font >= Math.min(24, b.font) ? a : b;
+    bar.style.setProperty('--dock-l', Math.round(s.r - s.w - gr.left) + 'px');
+    bar.style.setProperty('--dock-t', Math.round(s.b - s.h - gr.top) + 'px');
+    bar.style.setProperty('--dock-w', Math.floor(s.w) + 'px');
+    bar.style.setProperty('--dock-h', Math.floor(s.h) + 'px');
+    bar.style.setProperty('--dock-font', s.font.toFixed(1) + 'px');
+  }
   function layoutFloatActions() {
+    layoutDock($('action-bar'));
     var bar = $('action-bar'), game = $('game'), chi = $('chi-options'), hand = $('hand');
     var mic = $('float-ptt');
     if (mic) mic.classList.add('hidden');
@@ -3594,7 +3658,8 @@
     });
   }
   function showTapTimes() {
-    toast(tapTimes.length ? '最近點牌花的時間（毫秒）：' + tapTimes.join('｜') : '還沒有點牌紀錄，先打幾張牌再回來點版號', 15000);
+    var worst = Object.keys(slowest).sort(function (a, b) { return slowest[b] - slowest[a]; }).slice(0, 5).map(function (k) { return k + slowest[k]; }).join(' ');
+    toast(tapTimes.length ? '最近點牌花的時間（毫秒）：' + tapTimes.join('｜') + (tapTimes.take ? '｜吃碰胡' + tapTimes.take : '') + (worst ? '｜最久：' + worst : '') : '還沒有點牌紀錄，先打幾張牌再回來點版號', 15000);
   }
   /* 手指點擊（20261225-109）：瀏覽器的 click 要「按得短、沒滑動、只有一根手指」才算，
      老人家按得久一點、扶著平板就整個沒反應，尤其舊 iPad。改成自己判斷：
@@ -3658,6 +3723,20 @@
       });
     }, { passive: true });
   }
+  /* 舊 iPad：按了吃碰槓胡，先讓按到的按鈕亮起來、其他收掉，畫面更新後才去算 */
+  function sendFromButton(btn, action) {
+    var bar = $('action-bar'), v = state.view;
+    if (!oldTablet() || !(annGateOpenForAction() || takeNow(action)) || Date.now() - (state.actionBarAt || 0) < 350) { sendAction(action); return; }
+    if (bar.classList.contains('act-sent')) return; // 已經按過，正在處理
+    var began = performance.now();
+    bar.classList.add('act-sent'); btn.classList.add('act-hit');
+    $('chi-options').classList.add('hidden');
+    afterPaint(function () {
+      try { if (state.view === v || (state.view && earlyKey(state.view) === earlyKey(v))) sendAction(action); }
+      finally { bar.classList.remove('act-sent'); btn.classList.remove('act-hit'); }
+      afterPaint(function () { tapTimes.take = Math.round(performance.now() - began); });
+    });
+  }
   function onActionButton(btn, drawn) { // drawn：舊 iPad 收好按鈕、畫面更新後的第二趟
     if (btn.getAttribute('data-act') === 'takeover') {
       ensureAudio(); sfx('click');
@@ -3671,7 +3750,8 @@
       openKickSpectatorConfirm(btn.getAttribute('data-client')); return;
     }
     if (state.peek.active) return;
-    ensureAudio(); sfx('click');
+    if (oldTablet()) afterPaint(function () { ensureAudio(); sfx('click'); });
+    else { ensureAudio(); sfx('click'); }
     var act = btn.getAttribute('data-act'), v = state.view;
     if (act === 'cancel-select') {
       // 取消選牌：牌放回去，重新點一張（防老人家選錯牌）
@@ -3699,12 +3779,13 @@
       var tile = state.renderedHand[state.selectedTileIdx];
       if (annGateOpenForAction()) state.selectedTileIdx = -1;
       sendAction({ kind: 'discard', tile: tile });
-    } else if (act === 'selfhu') sendAction({ kind: 'selfhu' });
-    else if (act === 'ankong') sendAction({ kind: 'ankong', tile: Number(btn.getAttribute('data-tile')) });
-    else if (act === 'addkong') sendAction({ kind: 'addkong', meldIdx: Number(btn.getAttribute('data-idx')) });
+    } else if (act === 'selfhu') sendFromButton(btn, { kind: 'selfhu' });
+    else if (act === 'ankong') sendFromButton(btn, { kind: 'ankong', tile: Number(btn.getAttribute('data-tile')) });
+    else if (act === 'addkong') sendFromButton(btn, { kind: 'addkong', meldIdx: Number(btn.getAttribute('data-idx')) });
     else if (act === 'chi') {
+      if (!v.claimOptions || !v.claimOptions.chi) return; // 連點：已經吃了
       var options = v.claimOptions.chi;
-      if (options.length === 1) sendAction({ kind: 'chi', chiTiles: options[0] });
+      if (options.length === 1) sendFromButton(btn, { kind: 'chi', chiTiles: options[0] });
       else {
         var box = $('chi-options');
         box.classList.remove('hidden');
@@ -3718,14 +3799,14 @@
         }).join('');
         Array.prototype.forEach.call(box.children, function (el) {
           el.addEventListener('click', function () {
-            sendAction({ kind: 'chi', chiTiles: options[Number(el.getAttribute('data-i'))] });
+            sendFromButton(btn, { kind: 'chi', chiTiles: options[Number(el.getAttribute('data-i'))] });
           });
         });
         layoutFloatActions();
       }
     }
     else if (act === 'pong' || act === 'kong' || act === 'hu' || act === 'pass')
-      sendAction({ kind: act });
+      sendFromButton(btn, { kind: act });
     else if (act === 'toai') convertSeatToAI(Number(btn.getAttribute('data-seat')));
   }
 
@@ -4305,12 +4386,19 @@
     return (snap.phase === 'claim' || snap.phase === 'robkong') &&
       g.phase === snap.phase && g.current === snap.current && g.lastEvent === snap.lastEvent;
   }
+  /* 「每家打完停頓」是讓大家看清楚牌用的；自己已經決定要吃碰槓胡，就不用再等（「不要」和打牌照舊） */
+  function isTakeKind(kind) {
+    return ['chi', 'pong', 'kong', 'hu', 'selfhu', 'ankong', 'addkong'].indexOf(kind) >= 0;
+  }
+  function takeNow(action) { // 連線客人：房主也是新版才可以不等
+    return isTakeKind(action.kind) && (state.mode !== 'guest' || !!(state.clientAnnGate && state.clientAnnGate.takeNow));
+  }
   function applyAction(seat, action, ackIdentity, ackId) {
     var g = state.game;
     // 連線客人的按鈕在他自己畫面已依停頓／語音落後鎖住；這裡只硬擋停頓，
     // 落後回報跟按牌剛好交錯時照收，不會跳「沒送成功」。
-    if (!g || !(ackIdentity != null ? gatePauseRemainingMs() <= 0 ||
-        gateActorSeats().indexOf(seat) < 0 : annGateOpenForAction(seat))) return false;
+    if (!g || !(isTakeKind(action.kind) || (ackIdentity != null ? gatePauseRemainingMs() <= 0 ||
+        gateActorSeats().indexOf(seat) < 0 : annGateOpenForAction(seat)))) return false;
     var snap = waitingSnapshot(g), ok = false;
     if (action.kind === 'discard') ok = g.discard(seat, action.tile);
     else if (action.kind === 'selfhu') ok = g.declareSelfHu(seat);
@@ -4319,6 +4407,8 @@
     else ok = g.respondClaim(seat, action);
     if (ok) {
       var waitingOnly = isWaitingOnly(g, snap);
+      // 要等別家決定（例如別人能碰、能胡）：停頓提前結束，讓他們馬上決定
+      if (waitingOnly && isTakeKind(action.kind) && state.annGate) state.annGate.pauseUntil = Math.min(state.annGate.pauseUntil, Date.now());
       afterStateChange({ waitingOnly: waitingOnly, newAnnGate: !waitingOnly,
         pauseAfterDiscard: action.kind === 'discard',
         ackIdentity: ackIdentity, ackId: ackId });
@@ -4396,6 +4486,8 @@
       // 停頓中先記住，停完自動送出；按鈕剛跳出來 0.35 秒內不算，免得連點誤碰
       // （舊 iPad 的「打出這張」是自己選了牌才出現，不會誤碰）
       if (!(oldTablet() && action.kind === 'discard') && Date.now() - (state.actionBarAt || 0) < 350) return;
+    }
+    if (!annGateOpenForAction() && !takeNow(action)) {
       state.earlyAction = { action: action, kind: action.kind, key: earlyKey(state.view) };
       if (state.view) render();
       return;
@@ -4443,7 +4535,7 @@
             { type: 'ack', id: opts.ackId, ok: true }, 0);
       } else broadcastViews(opts.ackIdentity, opts.ackId);
     }
-    evaluateAnnGate();
+    evaluateAnnGate(true);
     // 房主/單人自己代打中：結算停留 4 秒自動下一局，不會卡在結算畫面
     clearTimeout(state.autoplayNextTimer);
     var selfAuto = function () { return state.myAutoplay || !!g.players[state.mySeat].away; };
@@ -4956,7 +5048,7 @@
   // 改按「開啟語音聊天」手動開，成功後又會記住自動開。
   function voiceAllowed() { // 大廳，或任何一種連線房間（單人不行）
     return state.mode === 'host' || state.mode === 'guest' ||
-      (!!state.token && (state.big2Active || state.stairsRoom || state.banqiRoom)) ||
+      (!!state.token && (state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom)) ||
       (state.hallJoined && state.screen === 'hall');
   }
   /* 沒網路就自動關語音（麥克風一起關），連上再自動打開。
@@ -5018,13 +5110,14 @@
      一開打每個人各自切到房間語音，只剩同房間的人聽得到。離開房間才回大廳。
      中途進來的人先待在大廳語音，收到牌局畫面就切過去。 */
   function inOnlineRoom() {
-    return state.mode === 'host' || state.mode === 'guest' || (!!state.token && !!(state.big2Active || state.stairsRoom || state.banqiRoom));
+    return state.mode === 'host' || state.mode === 'guest' || (!!state.token && !!(state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom));
   }
   function roomPlaying() {
     if (state.mode === 'host' || state.mode === 'guest') return !!(state.inMatch || state.game || state.dicePending);
     if (!state.token) return false;
     if (state.big2Active) return !!window.Big2 && !Big2.inWaitingRoom();
     if (state.banqiRoom) return !!window.BanqiNet && BanqiNet.state.round > 0;
+    if (state.drawRoom) return !!window.DrawNet && DrawNet.state.round > 0;
     return !!state.stairsRoom && !!window.StairsNet && StairsNet.state.round > 0;
   }
   function syncVoiceScope() {
@@ -5258,6 +5351,10 @@
       if (BanqiNet.isHost()) want[topicToHost()] = 1;
       else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
     }
+    if (state.drawRoom && window.DrawNet) {
+      if (DrawNet.isHost()) want[topicToHost()] = 1;
+      else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
+    }
     if (state.big2Active && window.Big2) {
       if (Big2.isHost()) want[topicToHost()] = 1;
       else if (state.token) want[topicGuest(state.clientId)] = 1;
@@ -5306,6 +5403,7 @@
       if (window.Big2 && Big2.isActive()) Big2.onMqttConnect();
       if (state.stairsRoom && window.StairsNet) StairsNet.onConnect();
       if (state.banqiRoom && window.BanqiNet) BanqiNet.onConnect();
+      if (state.drawRoom && window.DrawNet) DrawNet.onConnect();
       if (state.voice.on) publishVoiceHello();
       state.mqttReadyCallbacks.slice().forEach(function (cb) { try { cb(); } catch (e) {} });
     });
@@ -5331,6 +5429,7 @@
       if (msg.game === 'big2' && window.Big2) { Big2.onMessage(topic, msg); return; }
       if (msg.game === 'stairs') { if (window.StairsNet) StairsNet.onMessage(topic, msg); return; }
       if (msg.game === 'banqi') { if (window.BanqiNet) BanqiNet.onMessage(topic, msg); return; }
+      if (msg.game === 'draw') { if (window.DrawNet) DrawNet.onMessage(topic, msg); return; }
       if (state.mode === 'host') hostOnMessage(msg);
       else if (state.mode === 'guest') guestOnMessage(msg);
     });
@@ -6956,7 +7055,7 @@
       var x = state.hallPeople[id];
       if ((x.status === 'hall' || x.voiceOn) && now - x.ts <= 15000) roster[id] = x;
     });
-    if ((!hall || inOnlineRoom()) && !state.big2Active && !state.stairsRoom && !state.banqiRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
+    if ((!hall || inOnlineRoom()) && !state.big2Active && !state.stairsRoom && !state.banqiRoom && !state.drawRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
       if (s && s.clientId && s.connected !== false && !s.converted) roster[s.clientId] = s;
     });
     Object.keys(v.reports).forEach(function (id) {
@@ -7068,16 +7167,16 @@
   }
   function updateVoiceUI() {
     var v = state.voice, voiceChanged = false;
-    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2'), $('voice-bar-stairs'), $('voice-bar-banqi')].filter(Boolean);
+    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2'), $('voice-bar-stairs'), $('voice-bar-banqi'), $('voice-bar-draw')].filter(Boolean);
     if (!bars.length) return;
     var inHall = state.screen === 'hall' && state.hallJoined && !state.mode;
-    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active || state.stairsRoom || state.banqiRoom;
+    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom;
     var counts = voiceCounts();
     var peerSig = Object.keys(v.peers).sort().map(function (id) {
       var p = v.peers[id];
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
-    var sig = [state.mode, state.big2Active, state.stairsRoom, state.banqiRoom, state.screen, v.scope, state.spectator, voiceNet.down, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
+    var sig = [state.mode, state.big2Active, state.stairsRoom, state.banqiRoom, state.drawRoom, state.screen, v.scope, state.spectator, voiceNet.down, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
       v.audioBlocked, v.barExpanded, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig; voiceChanged = true;
@@ -8512,7 +8611,7 @@
     $('voice-bar-game').addEventListener('click', function (e) { if (e.target.closest('#btn-hint')) onHintClick(); });
     $('hint-box').addEventListener('click', function () { if (state.hint) { state.hint.open = false; render(); } });
     window.__openPlayerInfo = openPlayerInfo; window.__closePlayerInfo = closePlayerInfo;
-    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs', 'voice-bar-banqi'].forEach(function (id) {
+    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs', 'voice-bar-banqi', 'voice-bar-draw'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;
         if (!btn) {
@@ -9532,6 +9631,14 @@
     },
     leaveRoom: function () { state.banqiRoom = false; window.__stairsBridge.leaveRoom(); }
   });
+  /* 傳情畫意橋接：同上 */
+  window.__drawBridge = Object.assign({}, window.__banqiBridge, {
+    enterRoom: function (token, name) {
+      state.drawRoom = true; state.token = token; state.roomName = name;
+      mqttConnect(); waitingRoomVoice();
+    },
+    leaveRoom: function () { state.drawRoom = false; window.__stairsBridge.leaveRoom(); }
+  });
 
   /* ---------- PWA：service worker 註冊＋加到主畫面 ---------- */
   var deferredInstallPrompt = null;
@@ -9583,5 +9690,6 @@
     }).catch(function () { /* 註冊失敗就當一般網頁玩，不擋遊戲 */ });
   }
   document.addEventListener('DOMContentLoaded', initPWA);
+  document.addEventListener('DOMContentLoaded', startSlowWatch);
   document.addEventListener('DOMContentLoaded', init);
 })();
