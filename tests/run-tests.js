@@ -2167,6 +2167,38 @@ test('傳情畫意：檔案都有掛上，離線快取有包含', function () {
   ['draw.css', 'draw-words.js', 'draw-engine.js', 'draw-net.js', 'draw.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
 });
 
+section('超級猜一猜');
+
+var SK = require(path.join(__dirname, '..', 'sketch-engine.js'));
+test('超級猜一猜：3～8 人從選題目玩到看完，畫的人給分才算', function () {
+  for (var n = 3; n <= 8; n++) {
+    var g = SK.newGame(n, 'normal', SK.deal(n, DWW, [], seeded(n))), i, at, want = [], cards = 0; for (i = 0; i < n; i++) want.push(0);
+    for (i = 0; i < n; i++) { assert(!SK.advance(g)); assert(i ? SK.pick(g, i, i % 3) : SK.own(g, 0, '阿公')); } assert(SK.advance(g)); eq(g.phase, 'draw');
+    for (i = 0; i < n; i++) assert(SK.submit(g, i, { v: 1, d: dwInk(i) })); assert(SK.advance(g));
+    while (g.phase !== 'over') {
+      at = g.at; eq(g.phase, 'guess'); assert(!SK.guess(g, at, '偷猜'), '畫的人不能猜');
+      for (i = 0; i < n; i++) if (i !== at) { assert(!SK.advance(g)); assert(SK.guess(g, i, i % 2 ? SK.word(g, at) + '！' : '亂猜')); assert(!SK.guess(g, i, '改答案'), '只能猜一次'); }
+      assert(SK.advance(g)); eq(g.phase, 'judge'); eq(SK.scores(g), want, '公布前不加分'); eq(g.marks[at], g.marks[at].map(function (_, k) { return k !== at && k % 2 ? 1 : 0; }), '一樣的先勾好');
+      assert(!SK.next(g)); var m = g.marks[at].map(function (_, k) { return (k + at) % 3 ? 1 : 0; }); assert(!SK.judge(g, (at + 1) % n, m), '別人不能評分'); assert(SK.judge(g, at, m)); eq(g.marks[at][at], 0, '畫的人不得分');
+      m.forEach(function (x, k) { if (k !== at) want[k] += x; }); eq(SK.scores(g), want); cards++; assert(SK.next(g));
+    }
+    eq(cards, n); eq(SK.scores(g), want);
+  }
+  eq(SK.newGame(2, 'x', []), null); eq(SK.newGame(9, 'x', []), null);
+});
+test('超級猜一猜：沒畫、沒猜、沒評分都不會卡住，晚到的不算', function () {
+  var g = SK.newGame(3, 'x', SK.deal(3, DWW)), i; eq(g.time, 'normal'); for (i = 0; i < 3; i++) SK.skip(g, i); SK.advance(g);
+  assert(SK.submit(g, 0, { v: 5, d: dwInk(1) })); assert(!SK.submit(g, 0, { v: 5, d: dwInk(2) })); assert(SK.reopen(g, 0)); assert(!SK.submit(g, 0, { v: 5, d: dwInk(1) })); assert(SK.submit(g, 0, { v: 6, d: dwInk(3) }));
+  assert(SK.submit(g, 1, { v: 1, d: [[8, 0, '0000']] })); assert(SK.submit(g, 2, { v: 1, d: dwInk(4) })); assert(!SK.submit(g, 7, { v: 1, d: dwInk(1) })); assert(SK.advance(g));
+  SK.guess(g, 1, SK.word(g, 0)); SK.skip(g, 2); SK.advance(g); eq(g.phase, 'judge'); assert(!SK.judge(g, 0, [1])); SK.skip(g, 0); eq(g.phase, 'reveal'); eq(SK.scores(g), [0, 1, 0], '沒評分就照勾好的');
+  SK.next(g); eq(g.phase + g.at, 'reveal1', '沒畫到的直接公布'); SK.next(g); eq(g.phase + g.at, 'guess2'); SK.guess(g, 0, '  '); SK.skip(g, 1); SK.advance(g); eq(g.phase, 'reveal', '都沒人猜不用評分'); SK.next(g); eq(g.phase, 'over'); assert(!SK.next(g));
+  g = SK.newGame(3, 'x', SK.deal(3, DWW)); for (i = 0; i < 3; i++) SK.skip(g, i); SK.advance(g); for (i = 0; i < 3; i++) SK.submit(g, i, { v: 1, d: dwInk(i) }); SK.advance(g); SK.skip(g, 1); SK.guess(g, 2, '貓'); SK.advance(g); SK.judge(g, 0, [1, 1, 1]); eq(SK.scores(g), [0, 0, 1], '沒猜的不能給分');
+});
+test('超級猜一猜：檔案都有掛上，離線快取有包含', function () {
+  var html = read('index.html'), sw = read('sw.js');
+  ['sketch.css', 'sketch-engine.js', 'sketch-net.js', 'sketch.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+});
+
 section('大老二：開場抓位');
 
 test('抓位：人、輸贏跟著走，觀戰的人繼續看同一個人，電腦代號不重複', function () {

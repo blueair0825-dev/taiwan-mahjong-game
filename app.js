@@ -132,7 +132,7 @@
     mqtt: null, token: null, roomCode: null, roomName: '',
     // 共同大廳（20261219-37）：姓名頁 -> 共同大廳（語音/打字）-> 麻將房間列表
     screen: 'entry', hallJoined: false, hallPeople: {}, hallRooms: {},
-    hallView: 'games', big2Active: false, stairsRoom: false, banqiRoom: false, drawRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
+    hallView: 'games', big2Active: false, stairsRoom: false, banqiRoom: false, drawRoom: false, sketchRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
     hallTimer: null, hallChatSeen: {}, pendingInvite: null, mqttReadyCallbacks: [],
     subscribedTopics: {},
     roomCodeReady: false, // 4 碼房號：請求頻道已定案可加入
@@ -1841,6 +1841,7 @@
     if (window.Stairs) window.Stairs.onAvatarChange();
     if (window.Banqi) window.Banqi.onAvatarChange();
     if (window.DrawGame) window.DrawGame.onAvatarChange();
+    if (window.SketchGame) window.SketchGame.onAvatarChange();
     ensureAudio(); sfx('click');
   }
   function openAvatarPicker() {
@@ -2582,7 +2583,7 @@
   }
   function showScreen(id) {
     state.screen = id;
-    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs', 'banqi', 'draw'].forEach(function (s) {
+    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs', 'banqi', 'draw', 'sketch'].forEach(function (s) {
       var el = $(s); if (el) el.classList.toggle('hidden', s !== id);
     });
     updateVoiceUI();
@@ -5048,7 +5049,7 @@
   // 改按「開啟語音聊天」手動開，成功後又會記住自動開。
   function voiceAllowed() { // 大廳，或任何一種連線房間（單人不行）
     return state.mode === 'host' || state.mode === 'guest' ||
-      (!!state.token && (state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom)) ||
+      (!!state.token && (state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom)) ||
       (state.hallJoined && state.screen === 'hall');
   }
   /* 沒網路就自動關語音（麥克風一起關），連上再自動打開。
@@ -5110,7 +5111,7 @@
      一開打每個人各自切到房間語音，只剩同房間的人聽得到。離開房間才回大廳。
      中途進來的人先待在大廳語音，收到牌局畫面就切過去。 */
   function inOnlineRoom() {
-    return state.mode === 'host' || state.mode === 'guest' || (!!state.token && !!(state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom));
+    return state.mode === 'host' || state.mode === 'guest' || (!!state.token && !!(state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom));
   }
   function roomPlaying() {
     if (state.mode === 'host' || state.mode === 'guest') return !!(state.inMatch || state.game || state.dicePending);
@@ -5118,6 +5119,7 @@
     if (state.big2Active) return !!window.Big2 && !Big2.inWaitingRoom();
     if (state.banqiRoom) return !!window.BanqiNet && BanqiNet.state.round > 0;
     if (state.drawRoom) return !!window.DrawNet && DrawNet.state.round > 0;
+    if (state.sketchRoom) return !!window.SketchNet && SketchNet.state.round > 0;
     return !!state.stairsRoom && !!window.StairsNet && StairsNet.state.round > 0;
   }
   function syncVoiceScope() {
@@ -5351,6 +5353,10 @@
       if (BanqiNet.isHost()) want[topicToHost()] = 1;
       else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
     }
+    if (state.sketchRoom && window.SketchNet) {
+      if (SketchNet.isHost()) want[topicToHost()] = 1;
+      else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
+    }
     if (state.drawRoom && window.DrawNet) {
       if (DrawNet.isHost()) want[topicToHost()] = 1;
       else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
@@ -5404,6 +5410,7 @@
       if (state.stairsRoom && window.StairsNet) StairsNet.onConnect();
       if (state.banqiRoom && window.BanqiNet) BanqiNet.onConnect();
       if (state.drawRoom && window.DrawNet) DrawNet.onConnect();
+      if (state.sketchRoom && window.SketchNet) SketchNet.onConnect();
       if (state.voice.on) publishVoiceHello();
       state.mqttReadyCallbacks.slice().forEach(function (cb) { try { cb(); } catch (e) {} });
     });
@@ -5430,6 +5437,7 @@
       if (msg.game === 'stairs') { if (window.StairsNet) StairsNet.onMessage(topic, msg); return; }
       if (msg.game === 'banqi') { if (window.BanqiNet) BanqiNet.onMessage(topic, msg); return; }
       if (msg.game === 'draw') { if (window.DrawNet) DrawNet.onMessage(topic, msg); return; }
+      if (msg.game === 'sketch') { if (window.SketchNet) SketchNet.onMessage(topic, msg); return; }
       if (state.mode === 'host') hostOnMessage(msg);
       else if (state.mode === 'guest') guestOnMessage(msg);
     });
@@ -7055,7 +7063,7 @@
       var x = state.hallPeople[id];
       if ((x.status === 'hall' || x.voiceOn) && now - x.ts <= 15000) roster[id] = x;
     });
-    if ((!hall || inOnlineRoom()) && !state.big2Active && !state.stairsRoom && !state.banqiRoom && !state.drawRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
+    if ((!hall || inOnlineRoom()) && !state.big2Active && !state.stairsRoom && !state.banqiRoom && !state.drawRoom && !state.sketchRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
       if (s && s.clientId && s.connected !== false && !s.converted) roster[s.clientId] = s;
     });
     Object.keys(v.reports).forEach(function (id) {
@@ -7167,16 +7175,16 @@
   }
   function updateVoiceUI() {
     var v = state.voice, voiceChanged = false;
-    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2'), $('voice-bar-stairs'), $('voice-bar-banqi'), $('voice-bar-draw')].filter(Boolean);
+    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2'), $('voice-bar-stairs'), $('voice-bar-banqi'), $('voice-bar-draw'), $('voice-bar-sketch')].filter(Boolean);
     if (!bars.length) return;
     var inHall = state.screen === 'hall' && state.hallJoined && !state.mode;
-    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom;
+    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom;
     var counts = voiceCounts();
     var peerSig = Object.keys(v.peers).sort().map(function (id) {
       var p = v.peers[id];
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
-    var sig = [state.mode, state.big2Active, state.stairsRoom, state.banqiRoom, state.drawRoom, state.screen, v.scope, state.spectator, voiceNet.down, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
+    var sig = [state.mode, state.big2Active, state.stairsRoom, state.banqiRoom, state.drawRoom, state.sketchRoom, state.screen, v.scope, state.spectator, voiceNet.down, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
       v.audioBlocked, v.barExpanded, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig; voiceChanged = true;
@@ -8611,7 +8619,7 @@
     $('voice-bar-game').addEventListener('click', function (e) { if (e.target.closest('#btn-hint')) onHintClick(); });
     $('hint-box').addEventListener('click', function () { if (state.hint) { state.hint.open = false; render(); } });
     window.__openPlayerInfo = openPlayerInfo; window.__closePlayerInfo = closePlayerInfo;
-    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs', 'voice-bar-banqi', 'voice-bar-draw'].forEach(function (id) {
+    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs', 'voice-bar-banqi', 'voice-bar-draw', 'voice-bar-sketch'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;
         if (!btn) {
@@ -9638,6 +9646,14 @@
       mqttConnect(); waitingRoomVoice();
     },
     leaveRoom: function () { state.drawRoom = false; window.__stairsBridge.leaveRoom(); }
+  });
+  /* 超級猜一猜橋接：同上 */
+  window.__sketchBridge = Object.assign({}, window.__banqiBridge, {
+    enterRoom: function (token, name) {
+      state.sketchRoom = true; state.token = token; state.roomName = name;
+      mqttConnect(); waitingRoomVoice();
+    },
+    leaveRoom: function () { state.sketchRoom = false; window.__stairsBridge.leaveRoom(); }
   });
 
   /* ---------- PWA：service worker 註冊＋加到主畫面 ---------- */

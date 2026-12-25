@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /* 產生 old-ipad.css：舊 iPad（iPadOS 14，Safari 14）專用樣式。
-   改過 style.css／big2.css／stairs.css／banqi.css／draw.css 之後要重跑一次：node tools/make-old-ipad.js
+   改過 style.css／big2.css／stairs.css／banqi.css／draw.css／sketch.css 之後要重跑一次：node tools/make-old-ipad.js
    （忘記跑的話 tests/run-tests.js 會失敗提醒。）
    舊 Safari 不認得的寫法換成認得的；flex 的間距和 :has() 由 old-ipad.js 補。 */
 'use strict';
 var fs = require('fs'), path = require('path'), ROOT = path.resolve(__dirname, '..');
-var FILES = ['style.css', 'big2.css', 'stairs.css', 'banqi.css', 'draw.css'];
+var FILES = ['style.css', 'big2.css', 'stairs.css', 'banqi.css', 'draw.css', 'sketch.css'];
 
 /* 依分隔字元切開，括號與引號裡的不切 */
 function split(s, sep) {
