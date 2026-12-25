@@ -101,8 +101,7 @@
 .sk-hero .lb-avatar{width:64px;height:64px}
 .sk-hero b{display:block;font-size:23px;color:#ffd76e}
 .sk-hero small{display:block;font-size:16px;font-weight:700}
-.sk-more,.sk-del{display:block;width:min(360px,100%);min-height:50px;margin:12px auto 4px;border-radius:999px;border:2px solid #d9a441;background:#fff3cf;color:#5a3418;font-size:19px;font-weight:900;font-family:inherit}
-.sk-del{background:none;border-color:#ff9d9d;color:#ffc4c4;font-size:17px}
+.sk-more{display:block;width:min(360px,100%);min-height:50px;margin:12px auto 4px;border-radius:999px;border:2px solid #d9a441;background:#fff3cf;color:#5a3418;font-size:19px;font-weight:900;font-family:inherit}
 @media (max-width:350px),(max-height:480px){
   .sk-list{gap:4px}.sk-list>div,.sk-list>button{min-height:44px;padding:2px 4px;border-width:2px}.sk-list b{font-size:16px}.sk-list small{font-size:12px}.sk-list i{font-size:18px}
   #sketch .dw-cap b{font-size:20px}#sketch .dw-cap small{font-size:15px;line-height:1.15}.dw-row #sk-publish{min-height:44px;font-size:19px}

@@ -6,7 +6,7 @@
   var E = window.SketchEngine, NET = window.SketchNet, GAME = window.SketchGame, BR = window.__sketchBridge, LB = window.MJLeaderboard;
   if (!E || !NET || !GAME || !BR || !LB) return;
   var QUEUE = 'catmj-sketch-queue', CACHE = 'catmj-sketch-games', WORDS = 'catmj-sketch-words', PAGE = 6, PICS = 24;
-  var G = { open: false, view: 'list', stack: [], more: 1, sure: 0 }, games = read(CACHE), queue = read(QUEUE), own = read(WORDS), pics = {}, loading = {}, sending = null, state = '';
+  var G = { open: false, view: 'list', stack: [], more: 1 }, games = read(CACHE), queue = read(QUEUE), own = read(WORDS), pics = {}, loading = {}, sending = null, state = '';
   function $(id) { return document.getElementById(id); }
   function esc(t) { return BR.esc(t); }
   function read(k) { try { var v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }
@@ -77,8 +77,7 @@
       var g = all.filter(function (x) { return x.id === G.id; })[0], it = g && g.items[G.i]; if (!it) { back(); return; }
       var who = g.players[G.i], hit = it.m.reduce(function (a, b) { return a + b; }, 0); title = who.name + ' 畫的';
       h = '<p class="sk-day">' + day(g.ts) + '</p><div class="sk-big">' + (it.pic ? '<canvas width="700" height="700" data-g="' + esc(g.id) + '" data-i="' + G.i + '"></canvas>' : '<i>沒有圖</i>') + '</div>' + (it.pic ? '<button type="button" class="sk-more" data-a="play">▶ 看他怎麼畫的</button>' : '') + '<p class="sk-ans">題目是「<b>' + esc(it.w) + '</b>」<br>' + (GAME.artistText(who.name, it.g, it.m) || hit + ' 個人猜中') + (it.best ? '<br>🏅 最好笑獎（' + it.v + ' 票）' : '') + '</p><div class="sk-list">' +
-        g.players.map(function (p, k) { var t = it.g[k], ok = it.m[k]; return k === G.i ? '' : '<div class="' + (ok ? 'yes' : t ? '' : 'none') + '"><span><small>' + esc(p.name) + '</small><b>' + (t ? esc(t) : '沒有猜') + '</b></span>' + (t ? '<i>' + (ok ? '⭕' : '❌') + '<small>' + (ok ? '+1 分' : '沒中') + '</small></i>' : '') + '</div>'; }).join('') + '</div>' +
-        (it.pic && who.name === LB.lbMyName() ? '<button type="button" class="sk-del" data-a="del">' + (G.sure ? '刪了救不回來，再按一次就刪' : '刪掉我這張圖') + '</button>' : '');
+        g.players.map(function (p, k) { var t = it.g[k], ok = it.m[k]; return k === G.i ? '' : '<div class="' + (ok ? 'yes' : t ? '' : 'none') + '"><span><small>' + esc(p.name) + '</small><b>' + (t ? esc(t) : '沒有猜') + '</b></span>' + (t ? '<i>' + (ok ? '⭕' : '❌') + '<small>' + (ok ? '+1 分' : '沒中') + '</small></i>' : '') + '</div>'; }).join('') + '</div>';
     } else if (G.view === 'person') {
       var r = E.standings(all).filter(function (x) { return x.name === G.name; })[0], mine = []; title = G.name;
       all.forEach(function (g) { g.players.forEach(function (p, i) { if (p.name === G.name && g.items[i].pic) mine.push([g, i]); }); });
@@ -101,7 +100,7 @@
   }
   function fill(c) {
     var b = c.closest('[data-g]'), key = b.dataset.g + '/' + b.dataset.i;
-    load(b.dataset.g, b.dataset.i).then(function () { if (c.isConnected) GAME.paint(c, pics[key]); }, function () { if (c.isConnected) c.parentNode.classList.add('fail'); });
+    load(b.dataset.g, b.dataset.i).then(function () { if (c.isConnected && !c._play) GAME.paint(c, pics[key]); }, function () { if (c.isConnected) c.parentNode.classList.add('fail'); });
   }
   function load(id, i) {
     var key = id + '/' + i, q = queue[id] && queue[id].pics && queue[id].pics['p' + i]; if (q && !pics[key]) pics[key] = q;
@@ -110,33 +109,23 @@
   }
   function go(v) { // 進下一層，記住捲到哪
     G.stack.push({ view: G.view, name: G.name, id: G.id, i: G.i, more: G.more, top: $('sk-g-body').scrollTop });
-    G.view = v.view; G.name = v.name; G.id = v.id; G.i = v.i; G.more = 1; G.sure = 0; render(); $('sk-g-body').scrollTop = 0;
+    G.view = v.view; G.name = v.name; G.id = v.id; G.i = v.i; G.more = 1; render(); $('sk-g-body').scrollTop = 0;
   }
   function back() {
-    var p = G.stack.pop(); G.sure = 0; if (!p) { close(); return; }
+    var p = G.stack.pop(); if (!p) { close(); return; }
     G.view = p.view; G.name = p.name; G.id = p.id; G.i = p.i; G.more = p.more; render(); $('sk-g-body').scrollTop = p.top;
   }
   function close() { G.open = false; if (eye) eye.disconnect(); $('sk-gallery').classList.add('hidden'); $('sk-g-body').innerHTML = ''; }
   function openGallery(name) {
-    G.open = true; G.stack = []; G.view = name ? 'person' : 'list'; G.name = name; G.more = 1; G.sure = 0;
+    G.open = true; G.stack = []; G.view = name ? 'person' : 'list'; G.name = name; G.more = 1;
     $('sk-gallery').classList.remove('hidden'); state = 'wait'; render(); $('sk-g-body').scrollTop = 0;
     refresh(function () { if (G.open && G.view !== 'pic') { var t = $('sk-g-body').scrollTop; render(); $('sk-g-body').scrollTop = t; } });
-  }
-  function del() {
-    if (!G.sure) { G.sure = 1; render(); $('sk-g-body').scrollTop = 1e6; return; }
-    var id = G.id, i = G.i, at = 'games/' + id + '/items/' + i + '/pic'; G.sure = 0;
-    if (queue[id]) { BR.toast('這一局還在上傳，等一下再刪'); flush(); return; }
-    cloud('pics/' + id + '/p' + i, 'DELETE').then(function () { return cloud(at, 'PUT', 0); }).then(function () {
-      delete pics[id + '/' + i]; if (games[id] && games[id].items && games[id].items[i]) games[id].items[i].pic = 0; write(CACHE, games);
-      BR.toast('刪掉了，分數還在'); if (G.open && G.view === 'pic' && G.id === id) back();
-    }, function () { BR.toast('連不上，沒有刪成功，等一下再試'); if (G.open) render(); });
   }
   $('sk-gallery').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (e.target === $('sk-gallery')) { close(); return; } if (!b) return;
     BR.ensureAudio(); BR.sfx('click');
     if (b.id === 'sk-g-back') back();
     else if (b.dataset.a === 'more') { G.more++; var t = $('sk-g-body').scrollTop; render(); $('sk-g-body').scrollTop = t; }
-    else if (b.dataset.a === 'del') del();
     else if (b.dataset.a === 'play') { var key = G.id + '/' + G.i, c = document.querySelector('.sk-big canvas'); load(G.id, G.i).then(function () { if (c.isConnected) GAME.play(c, pics[key]); }, function () { BR.toast('圖載不到，等一下再試'); }); }
     else if (b.dataset.g) go({ view: 'pic', id: b.dataset.g, i: Number(b.dataset.i) });
   });
