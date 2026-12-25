@@ -79,6 +79,12 @@ async function early(phone) {
   }
   ok(!bad1 && done >= 1, '停頓中先按「不要」：按鈕亮著、停完自動送出（' + done + ' 次）', bad1 || [done, seen, lost.slice(0, 3), await P.ev('(function(){var s=__mjPerf.state,v=s.view||{};return {phase:v.phase,my:v.myTurn,wall:v.wallRemaining,dice:!!s.dicePending,peek:s.peek.active,auto:s.myAutoplay,bar:document.getElementById("action-bar").innerText,gate:__speechDebug().gate}})()')]);
   ok(!(await P.ev('__errs.length')), '先按：沒有程式錯誤', await P.ev('__errs'));
+  /* 開代打：每張牌不能又等 2 秒；選單隨時打得開，整個在畫面裡 */
+  var A = await phone('代打', 1024, 748, 1, true); await A.go(); await A.ev('__T.enter("代打")'); await T.until(function () { return A.ev('__mjPerf.state.screen==="hall"'); }, 9000);
+  await A.ev('["btn-enter-mahjong","btn-hall-single","btn-single-start"].forEach(function(i){document.getElementById(i).click()})'); await T.until(function () { return A.ev('__mjPerf.state.screen==="game"&&!!__mjPerf.state.view'); }, 15000);
+  await A.ev('window.__d=[];(function(){var l=0;setInterval(function(){var g=__mjPerf.state.game;if(g&&g.discardCount!==l){l=g.discardCount;__d.push(performance.now())}},20)})();document.getElementById("btn-autoplay").click()'); await T.sleep(9000);
+  var gap = await A.ev('(function(){var a=__d.slice(1).map(function(x,i){return x-__d[i]}).sort(function(x,y){return x-y});return Math.round(a[a.length>>1])})()'); ok(gap > 0 && gap < 1800, '開代打：每張牌間隔 ' + gap + ' 毫秒', gap);
+  var mn = await A.ev('(function(){document.getElementById("btn-game-menu").click();var a=document.getElementById("game-menu").getBoundingClientRect(),b=document.getElementById("btn-game-menu").getBoundingClientRect();return [a.height>100,a.bottom<=innerHeight+1,a.top>=b.bottom-6]})()'); ok(Array.isArray(mn) && mn.every(Boolean), '選單：按了就打開、整個在畫面裡、沒蓋到按鈕', mn);
   /* 聽牌：自動摸牌按鈕要在，重畫幾次也不能不見 */
   var Q = await phone('聽牌', 1024, 748, 1, true); await Q.go('?demo=tenpai'); await T.sleep(700); await Q.ev('for(var i=0;i<3;i++)__mjPerf.render()'); await T.sleep(200); await Q.ev('__mjPerf.render()');
   ok(await Q.ev('document.getElementById("btn-autodraw").offsetHeight>30'), '聽牌：重畫幾次後自動摸牌按鈕還在');

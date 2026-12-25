@@ -89,6 +89,11 @@ function emit(nodes, frames) {
     return split(n.head, ',').map(selector).join(',') + '{' + decls(n.body) + '}';
   }).filter(Boolean).join('\n');
 }
+/* 只給媽媽的平板：麻將右上角的聊天、選單放大換鮮明顏色（其他裝置不變） */
+var TABLET = '/*TABLET*/\n@media (min-width:700px) and (min-height:600px){\n' +
+  '#topbar #btn-float-chat,#topbar #btn-game-menu{font-size:25px!important;line-height:1.15;padding:7px 20px!important;border:3px solid #fff!important;color:#fff!important;text-shadow:0 2px 3px rgba(0,0,0,.55);box-shadow:0 3px 10px rgba(0,0,0,.6)}\n' +
+  '#topbar #btn-float-chat{background:linear-gradient(180deg,#2f9bff,#0b4fb3)!important}\n#topbar #btn-game-menu{background:linear-gradient(180deg,#ff8a1f,#d33c00)!important;margin-left:6px}\n' +
+  '#topbar #btn-float-chat:active,#topbar #btn-game-menu:active{filter:brightness(1.35)}\n#game-menu{top:60px;max-height:calc(var(--app-h,100vh) - 68px)}\n}\n@media (min-width:700px) and (min-height:600px) and (orientation:portrait){#game-menu{top:72px;max-height:calc(var(--app-h,100vh) - 80px)}#game.spectating #game-menu{top:106px;max-height:calc(var(--app-h,100vh) - 114px)}}\n/*ENDTABLET*/';
 function build() {
   has = [];
   var css = FILES.map(function (f) { return '/* ' + f + ' */\n' + emit(parse(fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, ''))); }).join('\n');
@@ -96,6 +101,7 @@ function build() {
     'html{background-color:#2f1a10}\n' + // 主畫面 App 底部多出來的一條不要是白色
     '*{--ar:0px;--mt:0;--mr:0;--mb:0;--ml:0}\n.tile::before{content:"";flex:none;width:0;padding-top:calc(var(--ar) + .6px)}\n.tile.sz-hand::before{padding-top:calc(var(--ar) - 2.2px)}\n' + // 扣掉牌的邊框
     '.old-pb::before{margin-right:var(--oldg)!important}.old-pbc::before{margin-bottom:var(--oldg)!important}.old-pa::after{margin-left:var(--oldg)!important}.old-pac::after{margin-top:var(--oldg)!important}\n' + css + '\n';
+  css += '\n' + TABLET + '\n';
   var js = fs.readFileSync(path.join(ROOT, 'old-ipad.js'), 'utf8').replace(/\r\n/g, '\n')
     .replace(/(\/\*HAS\*\/)[\s\S]*?(\/\*END\*\/)/, function (_, a, b) { return a + JSON.stringify(has) + b; });
   return { css: css, js: js };

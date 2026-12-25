@@ -5,7 +5,7 @@
   'use strict';
   var HAS = /*HAS*/[["#hand",".tile.selected"],["#game","#voice-bar-game:not(:empty)"],["#own-bar",".tenpai-hint"],["#topbar","#kick-spectator-bar.has-kick"],["#game","#voice-bar-game .voice-mute"],["#game","#voice-bar-game .voice-ptt"],["#game","#voice-bar-game .voice-unblock"],["#game","#voice-bar-game.voice-collapsed"],["#game","#voice-bar-game.voice-expanded"],["#own-bar","#own-melds[data-meld-groups=\"5\"]"],["#own-bar","#own-melds[data-meld-groups=\"5\"]:not([data-flowers=\"0\"])"],["#own-bar","#own-melds[data-meld-groups=\"4\"]"],[".hall-lobby-chat-row","#btn-hall-code"],["#game","#voice-bar-game.voice-has-ptt"]]/*END*/;
   var root = document.documentElement, gcs = window.getComputedStyle.bind(window);
-  var pending = [], busy = false, noGap = null, wraps = new WeakSet();
+  var pending = [], busy = false, noGap = null, wraps = new WeakSet(), outs = new WeakSet();
   var SIDE = { l: 'margin-left', r: 'margin-right', t: 'margin-top', b: 'margin-bottom' };
   var PROP = { l: 'marginLeft', r: 'marginRight', t: 'marginTop', b: 'marginBottom' };
 
@@ -51,7 +51,8 @@
     (function each(parent) { for (var n = parent.firstChild; n; n = n.nextSibling) {
       if (n.nodeType === 3) { if (n.data.trim()) { if (out.length) out[out.length - 1].text = true; else text = true; } continue; }
       if (n.nodeType !== 1) continue;
-      var cs = gcs(n); if (cs.display === 'none' || /absolute|fixed/.test(cs.position)) continue;
+      var cs = gcs(n); var out0 = /absolute|fixed/.test(cs.position); if (out0) outs.add(n); else outs.delete(n);
+      if (cs.display === 'none' || out0) continue;
       if (cs.display === 'contents') { each(n); continue; }
       out.push({ el: n, cs: cs, order: +cs.order || 0, i: out.length, base: {}, want: {} });
     } })(box.el);
@@ -98,15 +99,32 @@
       live.forEach(function (b) { write(b.items); });
     }
   }
+  /* 改了又改回一樣的不用算（量位置時常常先清掉再放回去） */
+  function real(recs) {
+    var seenAt = new Map();
+    return recs.filter(function (m) {
+      if (m.type !== 'attributes') return true;
+      var k = seenAt.get(m.target); if (!k) seenAt.set(m.target, k = {});
+      if (k[m.attributeName]) return false; // 同一個屬性只看第一筆的舊值
+      k[m.attributeName] = 1;
+      return m.oldValue !== m.target.getAttribute(m.attributeName);
+    });
+  }
+  /* 浮在上面的（選單、左右家）不影響旁邊的人，只算它自己 */
+  function rootOf(m) {
+    var t = m.target; if (m.type !== 'attributes') return t;
+    return outs.has(t) && /absolute|fixed/.test(gcs(t).position) ? t : t.parentElement || t;
+  }
   function flush(more) {
     if (busy || !document.body) return;
     var recs = seen.takeRecords(); if (more && more.length) recs = more.concat(recs);
+    if (recs.length) recs = real(recs);
     if (!recs.length && !pending.length) return;
     busy = true;
     try {
       if (noGap == null) noGap = flexGapMissing();
       var roots = pending; pending = [];
-      recs.forEach(function (m) { var t = m.type === 'attributes' ? m.target.parentElement || m.target : m.target; if (roots.indexOf(t) < 0) roots.push(t); });
+      recs.forEach(function (m) { var t = rootOf(m); if (roots.indexOf(t) < 0) roots.push(t); });
       HAS.forEach(function (h, n) {
         [].forEach.call(document.querySelectorAll(h[0]), function (e) {
           var on = !!e.querySelector(h[1]); if (on !== e.classList.contains('old-has' + n)) { e.classList.toggle('old-has' + n, on); roots.push(e); }
@@ -120,7 +138,7 @@
     } finally { seen.takeRecords(); busy = false; }
   }
   var seen = new MutationObserver(function (m) { flush(m); });
-  seen.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'data-view', 'data-tight', 'data-meld-groups', 'data-meld-tiles', 'data-action-placement', 'data-hand-count', 'data-flowers'] });
+  seen.observe(document, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'data-view', 'data-tight', 'data-meld-groups', 'data-meld-tiles', 'data-action-placement', 'data-hand-count', 'data-flowers'] });
   function everything() { if (document.body) { pending = [document.body]; flush(); } }
   window.addEventListener('resize', function () { setVh(); everything(); }, true);
   window.addEventListener('load', everything);

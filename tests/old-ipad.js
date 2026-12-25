@@ -4,6 +4,7 @@
    BASE=舊版資料夾 改成比對「舊版」和「現在」在新瀏覽器的樣子（確認手機版面沒被改到），搭配 SIZES='[[390,760]]'
    尺寸是 iPad 直拿、橫拿，用 Safari 開和加到主畫面兩種都測。 */
 'use strict';
+process.env.SAME_LOOK = '1';
 var cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
 var ONLY = process.argv[2] || '', PART = (process.env.PART || '0/1').split('/'), SIZES = process.env.SIZES ? JSON.parse(process.env.SIZES) : [[1024, 748], [768, 1004], [1024, 698], [768, 954]];
 var DEMOS = ('entry hall hallrooms hallbig2 avatar records leaderboard lb-b lb-c lb-d lb-e singlesetup lobbyvq voiceptt spectator spectatorpeek roundlabel pools20 tingdiscard tingdiscardsel tingclaim tingclaim2 selected ' +

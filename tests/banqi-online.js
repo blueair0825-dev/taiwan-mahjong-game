@@ -73,6 +73,7 @@ function inject(K, old) {
    原本的 css 拿掉它不認得的寫法；old-ipad.css 裡 flex 的 gap 也讓它失效（只有 grid 有效），看補丁有沒有真的補好。 */
 function oldSafari(f, d) {
   var n = path.basename(f); if (!/\.css$/.test(n) && n !== 'old-ipad.js') return d; d = d.toString();
+  if (process.env.SAME_LOOK) d = d.replace(/\/\*TABLET\*\/[\s\S]*?\/\*ENDTABLET\*\//, ''); // 跟新瀏覽器比對時，平板專用的按鈕樣式不算
   if (n === 'old-ipad.js') return d.replace(/cs\.columnGap/g, 'cs.scrollMarginLeft').replace(/cs\.rowGap/g, 'cs.scrollMarginTop').replace('function flexGapMissing() {', 'function flexGapMissing() { return true;');
   d = d.replace(/([;{\s])(inset|aspect-ratio|translate):/g, '$1x-no:').replace(/[^;{}]*:[^;{}]*\ddvh[^;{}]*(?=[;}])/g, 'x-no:0').replace(/([^{}]*:has\([^{}]*)\{/g, function (_, s) { return s.replace(/:has\(/g, ':x-has(') + '{'; });
   return '*{--grid:0}' + d.replace(/([;{])display:([\w-]+)(!important)?/g, function (_, a, v, m) { m = m || ''; return a + 'display:' + v + m + ';--grid:' + (/grid/.test(v) ? 1 : 0) + m; })
@@ -116,6 +117,7 @@ async function main(custom) {
       await send('Page.enable', {}, s); await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, s); P.size = function (w, h) { return send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }, s); };
       await P.size(w || 390, h || 760); await send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + inject + ')(' + (k || K) + ',' + !!process.env.OLD + ')' }, s);
       P.ev = async function (x) { var r = await send('Runtime.evaluate', { expression: x, returnByValue: true, userGesture: true, awaitPromise: true }, s); if (r.error || r.result.exceptionDetails) return { err: r.error ? r.error.message : (r.result.exceptionDetails.exception || {}).description }; return r.result.result.value; };
+      P.send = function (m, p) { return send(m, p || {}, s); };
       P.slow = function (n) { return send('Emulation.setCPUThrottlingRate', { rate: n }, s); };
       P.pre = function (x) { return send('Page.addScriptToEvaluateOnNewDocument', { source: x }, s); }; P.close = function () { return send('Target.disposeBrowserContext', { browserContextId: c }); };
       P.info = function () { return P.ev('__T.info()'); }; P.press = function (a, v) { return P.ev('__T.press(' + JSON.stringify(a) + ',' + JSON.stringify(v == null ? null : v) + ')'); };

@@ -52,15 +52,34 @@
     { id: 'dogo', label: '微笑狗', voice: 'dog' }
   ];
   var AVATAR_IDS = AVATARS.map(function (a) { return a.id; });
+  /* 所有遊戲的電腦名字與頭像都看這裡：用三國人物，老人家一聽就知道是電腦、不是家人。
+     唸起來差別大，播報好分辨；趙雲是備用的第四位。這幾個頭像不放進選頭像的清單。 */
+  var AI_IDENTITIES = [
+    { name: '張飛', avatar: 'zhangfei' }, { name: '關公', avatar: 'guangong' },
+    { name: '劉備', avatar: 'liubei' }, { name: '趙雲', avatar: 'zhaoyun' }
+  ];
+  function isAIAvatar(id) { return AI_IDENTITIES.some(function (a) { return a.avatar === id; }); }
+  // 以前存的牌局裡電腦叫媽媽、弟弟、妹妹、爸爸：接著玩時換成新名字，真人不動
+  var OLD_AI_NAMES = ['媽媽', '弟弟', '妹妹', '爸爸'];
+  function renameOldAI(players) {
+    (players || []).forEach(function (p) {
+      var k = p && (p.isAI || p.ai) ? OLD_AI_NAMES.indexOf(p.name) : -1;
+      if (k < 0) return;
+      p.name = AI_IDENTITIES[k].name; p.avatar = AI_IDENTITIES[k].avatar;
+    });
+    return players;
+  }
   // 自己的照片：代號 ph-xxxx，圖由 photos.js 管理
   function isPhotoAvatar(id) { return typeof id === 'string' && /^ph-[0-9a-z]{6,14}$/.test(id); }
   function normalizeAvatarId(id, fallback) {
-    if (AVATAR_IDS.indexOf(id) >= 0 || isPhotoAvatar(id)) return id;
-    if (AVATAR_IDS.indexOf(fallback) >= 0) return fallback;
+    if (AVATAR_IDS.indexOf(id) >= 0 || isPhotoAvatar(id) || isAIAvatar(id)) return id;
+    if (AVATAR_IDS.indexOf(fallback) >= 0 || isAIAvatar(fallback)) return fallback;
     return 'handsome';
   }
   function defaultAvatarForName(name) {
     name = String(name || '');
+    var ai = AI_IDENTITIES.filter(function (a) { return a.name === name; })[0];
+    if (ai) return ai.avatar;
     if (name.indexOf('媽媽') >= 0 || name.indexOf('阿姨') >= 0) return 'aunt';
     if (name.indexOf('弟弟') >= 0 || name.indexOf('阿弟') >= 0) return 'brother';
     if (name.indexOf('妹妹') >= 0 || name.indexOf('阿妹') >= 0) return 'sister';
@@ -633,13 +652,9 @@
   // 看真人玩家時不顯示，就算其他位置還有電腦也不顯示。
   // opts: {spectator, spectatorTest, mode, players, watchedSeat}
   // 房主把離線真人改由電腦代打（20261219-55）：名字與頭像換回電腦名
-  // （媽媽／弟弟／妹妹，唸起來差別大），不再沿用離線者的名字播報。
-  // 優先用該身分原本的電腦名（身分1媽媽、2弟弟、3妹妹）；已被其他家
-  // 用掉就依序換沒被用到的，最後備用爸爸，避免兩家同名播報分不清。
-  var AI_IDENTITIES = [
-    { name: '媽媽', avatar: 'aunt' }, { name: '弟弟', avatar: 'brother' },
-    { name: '妹妹', avatar: 'sister' }, { name: '爸爸', avatar: 'uncle' }
-  ];
+  // （張飛／關公／劉備，唸起來差別大），不再沿用離線者的名字播報。
+  // 優先用該身分原本的電腦名（身分1張飛、2關公、3劉備）；已被其他家
+  // 用掉就依序換沒被用到的，最後備用趙雲，避免兩家同名播報分不清。
   function convertedAIIdentity(players, seat, identity) {
     var used = {};
     (players || []).forEach(function (pl, i) {
@@ -2780,7 +2795,7 @@
     canKickSpectator: canKickSpectator,
     spectatorWatchSeat: spectatorWatchSeat,
     spectatorTakeoverVisible: spectatorTakeoverVisible,
-    convertedAIIdentity: convertedAIIdentity,
+    convertedAIIdentity: convertedAIIdentity, AI_IDENTITIES: AI_IDENTITIES, renameOldAI: renameOldAI,
     VOICE_MAX_RESTARTS: VOICE_MAX_RESTARTS,
     voiceRestartDelayMs: voiceRestartDelayMs,
     voiceNeedsOffer: voiceNeedsOffer,

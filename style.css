@@ -568,9 +568,9 @@ h1.title .t2{color:#ff7043}
 }
 
 /* ===== 語音播報：回合高亮、喊牌泡泡（換人不顯示文字橫幅） ===== */
-.avatar-wrap.turn-now{outline:4px solid #ffd54f;outline-offset:2px;animation:turnPulse .7s infinite alternate}
+.avatar-wrap.turn-now{outline:4px solid #ffd54f;outline-offset:2px;animation:turnPulse .7s steps(3,end) infinite alternate}
 @keyframes turnPulse{from{box-shadow:0 0 4px rgba(255,213,79,.5)}to{box-shadow:0 0 20px rgba(255,213,79,1)}}
-.nameplate.turn{animation:turnPulse .7s infinite alternate}
+.nameplate.turn{animation:turnPulse .7s steps(3,end) infinite alternate}
 .bubble-pop.tile-bubble{font-size:1.25rem;padding:7px 16px;border-color:#ffd54f;color:#b71c1c;z-index:16}
 .version-tag{position:absolute;right:10px;bottom:6px;margin:0;font-size:.68rem;font-weight:700;
   color:rgba(255,233,184,.75);text-shadow:0 1px 2px #000;pointer-events:none}
@@ -733,9 +733,10 @@ h1.title .t2{color:#ff7043}
 /* ===== 回合高亮加強（20261219-4） =====
    換人不跳文字橫幅，改靠頭像+名牌強高亮（語音與提示音保留）。
    只用 outline/box-shadow/transform，不改 layout 尺寸、不造成跳動。 */
+/* 發光一律用 steps：每秒只重畫幾次。連續變化會每秒重畫 60 次，舊手機、舊平板會拖慢整個畫面 */
 .avatar-wrap.turn-now{
   outline:5px solid #ffd54f;outline-offset:3px;position:relative;z-index:6;
-  animation:turnGlow .55s ease-in-out infinite alternate}
+  animation:turnGlow .55s steps(3,end) infinite alternate}
 @keyframes turnGlow{
   from{transform:scale(1.07);
     box-shadow:0 0 0 3px rgba(255,213,79,.85),0 0 14px 5px rgba(255,213,79,.75),0 0 30px 10px rgba(255,160,0,.45)}
@@ -745,7 +746,7 @@ h1.title .t2{color:#ff7043}
   background:linear-gradient(180deg,#ffe082,#f4b942);color:#4a2c14;
   border-color:#fff3b0;outline:3px solid #ffd54f;outline-offset:1px;
   position:relative;z-index:6;
-  animation:turnPlateGlow .55s ease-in-out infinite alternate}
+  animation:turnPlateGlow .55s steps(3,end) infinite alternate}
 .nameplate.turn .score{color:#8a4b00}
 @keyframes turnPlateGlow{
   from{transform:scale(1.03);box-shadow:0 0 10px 3px rgba(255,213,79,.8)}
@@ -1006,7 +1007,7 @@ html,body{overflow-x:clip}
 .autoplay-badge{background:linear-gradient(180deg,#42a5f5,#1565c0);color:#fff;
   border:2px solid #bbdefb;border-radius:999px;padding:0 9px;
   font-size:1rem;font-weight:900;line-height:1.35;white-space:nowrap;flex:none;
-  box-shadow:0 0 10px rgba(66,165,245,.85);animation:autoPulse 1.6s infinite}
+  box-shadow:0 0 10px rgba(66,165,245,.85);animation:autoPulse 1.6s steps(4,end) infinite}
 @keyframes autoPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.25)}}
 .side-opp .autoplay-badge{font-size:.92rem;padding:0 8px}
 #btn-autoplay{background:linear-gradient(180deg,#42a5f5,#1565c0);color:#fff;
@@ -1281,12 +1282,12 @@ html,body{overflow-x:clip}
 .nameplate.turn{
   border-color:#b8860b;outline:none;
   box-shadow:0 0 16px 4px rgba(255,213,79,.9),0 0 34px 10px rgba(255,160,0,.5);
-  animation:turnPlateGlow .55s ease-in-out infinite alternate}
+  animation:turnPlateGlow .55s steps(3,end) infinite alternate}
 @keyframes turnPlateGlow{
   from{transform:scale(1.03);box-shadow:0 0 12px 3px rgba(255,213,79,.8)}
   to{transform:scale(1.08);box-shadow:0 0 24px 8px rgba(255,213,79,1),0 0 42px 14px rgba(255,160,0,.55)}}
 .avatar-wrap.turn-now{outline:4px solid #ffd54f;outline-offset:2px;
-  box-shadow:0 0 18px 5px rgba(255,213,79,.85);animation:turnGlow .55s ease-in-out infinite alternate}
+  box-shadow:0 0 18px 5px rgba(255,213,79,.85);animation:turnGlow .55s steps(3,end) infinite alternate}
 @keyframes turnGlow{
   from{transform:scale(1.06);box-shadow:0 0 12px 3px rgba(255,213,79,.75)}
   to{transform:scale(1.14);box-shadow:0 0 26px 9px rgba(255,213,79,1),0 0 44px 15px rgba(255,160,0,.55)}}
@@ -1817,7 +1818,7 @@ html,body{overflow-x:clip}
   outline:5px solid #ffd54f;outline-offset:1px;border-color:#b97f16;
   box-shadow:0 0 0 3px #c62828,0 0 24px 7px rgba(255,213,79,.95),0 14px 22px rgba(0,0,0,.5);
   filter:brightness(1.07) saturate(1.15);
-  animation:selectedGlow .8s ease-in-out infinite alternate}
+  animation:selectedGlow .8s steps(4,end) infinite alternate}
 @keyframes selectedGlow{
   from{box-shadow:0 0 0 3px #c62828,0 0 16px 4px rgba(255,213,79,.8),0 14px 22px rgba(0,0,0,.5)}
   to{box-shadow:0 0 0 3px #c62828,0 0 30px 10px rgba(255,213,79,1),0 14px 22px rgba(0,0,0,.5)}}

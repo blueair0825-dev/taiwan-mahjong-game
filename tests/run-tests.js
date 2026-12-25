@@ -2003,6 +2003,14 @@ test('一般玩法：吃一顆就換人', function () {
   var g = bqBoard({ 0: RED.俥, 1: BLK.卒, 2: BLK.卒, 31: BLK.將 });
   assert(BQ.play(g, 0, { a: 0, b: 1 })); eq([g.run, g.turn], [-1, 1]);
 });
+test('電腦名字：三國人物、不跟家人混、舊存檔會換名、真人叫媽媽不動', function () {
+  eq(MJ.AI_IDENTITIES.map(function (a) { return a.name; }), ['張飛', '關公', '劉備', '趙雲']);
+  MJ.AI_IDENTITIES.forEach(function (a) { eq(MJ.normalizeAvatarId(a.avatar), a.avatar); eq(MJ.defaultAvatarForName(a.name), a.avatar); assert(MJ.AVATAR_IDS.indexOf(a.avatar) < 0, '不能出現在選頭像'); });
+  var p = MJ.renameOldAI([{ name: '媽媽', isAI: false, avatar: 'cat' }, { name: '媽媽', isAI: true, avatar: 'aunt' }, { name: '弟弟', ai: true }, { name: '小明', isAI: true }]);
+  eq(p.map(function (x) { return x.name; }), ['媽媽', '張飛', '關公', '小明']); eq([p[0].avatar, p[1].avatar], ['cat', 'zhangfei']);
+  eq(MJ.renameOldAI(null), null);
+  eq(MJ.convertedAIIdentity([{ name: '張飛' }, { name: '關公' }, { name: '老婆' }, { name: '劉備' }], 2, 1).name, '趙雲');
+});
 test('暗棋：舊的連吃存檔改成一般玩法', function () {
   var g = bqBoard({ 0: RED.俥, 1: BLK.卒, 2: BLK.馬, 8: RED.帥, 31: BLK.將 }, { chain: true });
   assert(BQ.play(g, 0, { a: 0, b: 1 })); eq(g.run, 1);

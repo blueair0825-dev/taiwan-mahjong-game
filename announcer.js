@@ -306,8 +306,8 @@
     // 試聽兩句代表句（換人＋名稱加動作），點了就唸，不受兩個播報開關影響；
     // 只喊牌名時第二句照該方式唸「三條」。
     stopSpeech();
-    speak('換弟弟打牌', 'turn', null, true);
-    var parts = MJ.announceParts(state.announceStyle, '弟弟', '打', '三條', state.announceSpeed);
+    speak('換關公打牌', 'turn', null, true);
+    var parts = MJ.announceParts(state.announceStyle, '關公', '打', '三條', state.announceSpeed);
     speak(parts.map(function (p) { return p.text; }).join(' '), 'tile', parts, true);
   }
   // 瞇牌開始：播報全部停掉（app.js 開始瞇牌時呼叫）
@@ -325,7 +325,7 @@
   // 測試掛鉤：模擬換人播報進佇列、看佇列內容（驗證瞇牌全播報抑制與合併不壞）
   window.__turnAnnounceTest = function (seat, name) {
     unlockSpeech();
-    speak(seat === state.mySeat ? '換你打牌' : '換' + (name || '媽媽') + '打牌',
+    speak(seat === state.mySeat ? '換你打牌' : '換' + (name || '張飛') + '打牌',
       'turn', null, false, { seat: seat, name: name || null });
   };
   window.__announceQueueDebug = function () {

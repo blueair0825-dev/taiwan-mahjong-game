@@ -49,7 +49,7 @@
   }
   /* 新來的電腦挑一個桌上沒人用的名字 */
   function newAiSeat(slot) {
-    var names = BR.AI_NAMES.concat('爸爸'), avatars = BR.AI_AVATARS.concat('uncle');
+    var names = MJ.AI_IDENTITIES.map(function (a) { return a.name; }), avatars = MJ.AI_IDENTITIES.map(function (a) { return a.avatar; });
     var used = B2.seats.map(function (s) { return s ? s.name : ''; }); // 也不能跟家人同名
     var k = 0;
     while (k < names.length - 1 && used.indexOf(names[k]) >= 0) k++;
@@ -420,6 +420,7 @@
           ['playing', 'settled'].indexOf(data.phase) < 0) {
         soloSaveClear(variant); return null;
       }
+      MJ.renameOldAI(data.seats); MJ.renameOldAI(data.lbSeats);
       return data;
     } catch (e) { soloSaveClear(variant); return null; }
   }
@@ -1938,15 +1939,15 @@
     B2.mode = 'single'; B2.mySeat = 0; B2.roomName = '單人遊玩'; B2.round = 1;
     B2.seats = [
       { clientId: 'me', name: '主人', avatar: 'handsome', ai: false, connected: true, money: 100 },
-      { clientId: 'ai1', name: '妹妹', avatar: 'sister', ai: true, connected: true, money: -50 },
-      { clientId: 'ai2', name: '媽媽', avatar: 'aunt', ai: true, connected: true, money: -30 },
-      { clientId: 'ai3', name: '弟弟', avatar: 'brother', ai: true, connected: true, money: -20 }
+      { clientId: 'ai1', name: '劉備', avatar: 'liubei', ai: true, connected: true, money: -50 },
+      { clientId: 'ai2', name: '張飛', avatar: 'zhangfei', ai: true, connected: true, money: -30 },
+      { clientId: 'ai3', name: '關公', avatar: 'guangong', ai: true, connected: true, money: -20 }
     ];
     B2.chat = []; B2.selected = {}; B2.sortMode = 'size';
     B2.amounts = [50, 30, 20]; B2.pendingAmounts = [50, 30, 20];
     B2.variant = kind.indexOf('idiot') >= 0 ? 'idiot' : 'big2';
     if (kind === 'big2-idiot') {
-      // 白癡大老二示範：上家（弟弟）剛出梅花3，自己有 4567 可以接成 3-7 順子
+      // 白癡大老二示範：上家（關公）剛出梅花3，自己有 4567 可以接成 3-7 順子
       var myI = [C(4,1),C(5,2),C(6,3),C(7,1),C(9,0),C(9,2),C(11,0),C(12,1),C(13,2),C(14,3),C(15,2),C(10,0)];
       var usedI = { }; myI.concat([C(3,0)]).forEach(function (id) { usedI[id] = 1; });
       var restI = B.buildDeck().filter(function (id) { return !usedI[id]; });

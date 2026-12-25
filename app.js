@@ -99,8 +99,8 @@
     window.visualViewport.addEventListener('resize', syncAppViewportHeight);
     window.visualViewport.addEventListener('scroll', syncAppViewportHeight);
   }
-  var AI_NAMES = ['媽媽', '弟弟', '妹妹']; // 名稱唸起來差別大，語音播報好分辨
-  var AI_AVATARS = ['aunt', 'brother', 'sister'];
+  var AI_NAMES = MJ.AI_IDENTITIES.slice(0, 3).map(function (a) { return a.name; }); // 張飛、關公、劉備，在 engine.js 改
+  var AI_AVATARS = MJ.AI_IDENTITIES.slice(0, 3).map(function (a) { return a.avatar; });
   var AVATAR_OPTIONS = MJ.AVATARS;
   var QUICK = ['好牌！', '等我一下', '哈哈哈', '不要打我啦', '碰！', '快胡了喔'];
   var STICKERS = [
@@ -423,6 +423,7 @@
           g.players.some(function (p) { return !p || !Array.isArray(p.hand) || !Array.isArray(p.melds); })) {
         soloSaveClear(); return null;
       }
+      MJ.renameOldAI(g.players); MJ.renameOldAI(data.lbSeatPlayers);
       return data;
     } catch (e) { soloSaveClear(); return null; }
   }
@@ -743,10 +744,15 @@
     setTimeout(applyOrientation, 60);
   });
   /* ---------------- 出牌放大特寫（老人家看清誰打什麼） ----------------
-     任何人打牌，中央顯示大牌＋「XX 打出」約 2 秒。
+     任何人打牌，中央顯示大牌＋「XX 打出」，時間見 discardZoomMs。
      同時只顯示一張；顯示中又有人打牌，只保留最新一張排隊，不積壓、不亂序。
      特寫 pointer-events:none，吃碰槓胡按鈕同時出現且可點；有人吃碰槓胡就提前結束。 */
-  var DISCARD_ZOOM_MS = 2000;
+  /* 特寫多久＝下一家等多久：照「每家打完停頓」的設定；自己開代打沒有要看牌，更短 */
+  function discardZoomMs() {
+    if (state.myAutoplay) return 700;
+    var p = state.mode === 'guest' && state.hostDiscardPauseMs != null ? state.hostDiscardPauseMs : state.discardPauseMs;
+    return p >= 2000 ? p : p >= 1000 ? 1200 : 800;
+  }
   var discardZoom = { current: null, pending: null, timer: null };
   function renderDiscardZoom() {
     var el = $('discard-zoom');
@@ -771,7 +777,7 @@
     discardZoom.timer = setTimeout(function () {
       discardZoom.current = discardZoom.pending;
       discardZoom.pending = null;
-      if (discardZoom.current) discardZoom.current.until = Date.now() + DISCARD_ZOOM_MS;
+      if (discardZoom.current) discardZoom.current.until = Date.now() + discardZoomMs();
       renderDiscardZoom();
       scheduleDiscardZoom();
     }, Math.max(30, discardZoom.current.until - Date.now()));
@@ -783,7 +789,7 @@
       discardZoom.pending = item; // 只留最新一張，不積壓
       return;
     }
-    item.until = Date.now() + DISCARD_ZOOM_MS;
+    item.until = Date.now() + discardZoomMs();
     discardZoom.current = item;
     renderDiscardZoom();
     scheduleDiscardZoom();
@@ -796,7 +802,7 @@
   function discardZoomRemaining() {
     if (!state.zoomOn || !discardZoom.current) return 0;
     var remain = discardZoom.current.until - Date.now();
-    if (discardZoom.pending) remain += DISCARD_ZOOM_MS;
+    if (discardZoom.pending) remain += discardZoomMs();
     return Math.max(0, remain);
   }
   function toggleZoom() {
@@ -1555,11 +1561,12 @@
   /* ---------------- 頭像：12 款原創漫畫人物＋動物（inline SVG） ----------------
      真人可在主畫面暱稱旁選頭像，localStorage 記住；連線只同步 avatar id，
      大廳、擲骰、對局名牌、資訊面板、聊天與結算都用同一個 id 顯示。
-     AI 角色：媽媽 aunt、弟弟 brother、妹妹 sister。 */
+     AI 角色：張飛、關公、劉備、趙雲，只給電腦用。 */
   function avatarLabel(id) {
     if (MJ.isPhotoAvatar(id)) return '我的照片';
     var found = AVATAR_OPTIONS.filter(function (a) { return a.id === id; })[0];
-    return found ? found.label : '帥哥';
+    var ai = MJ.AI_IDENTITIES.filter(function (a) { return a.avatar === id; })[0];
+    return found ? found.label : ai ? ai.name : '帥哥';
   }
   function resolveAvatarId(avatar, name) {
     if (typeof avatar === 'string') return MJ.normalizeAvatarId(avatar, MJ.defaultAvatarForName(name));
@@ -1579,7 +1586,11 @@
       brother: { skin: '#ffd9b3', shirt: '#00897b', hair: '#5d4037', bg: '#d7f5e8' },
       sister: { skin: '#ffe3c2', shirt: '#ec407a', hair: '#6d4c41', bg: '#ffe0ec' },
       glasses: { skin: '#ffd9b3', shirt: '#2e7d32', hair: '#263238', bg: '#e0f2e3' },
-      cap: { skin: '#f2c894', shirt: '#37474f', hair: '#263238', bg: '#fff0c2' }
+      cap: { skin: '#f2c894', shirt: '#37474f', hair: '#263238', bg: '#fff0c2' },
+      zhangfei: { skin: '#c98d62', shirt: '#263a8f', hair: '#111', bg: '#cfe3ff' },
+      guangong: { skin: '#dc5a48', shirt: '#1b7a3a', hair: '#111', bg: '#d8f0d0' },
+      liubei: { skin: '#ffe0bd', shirt: '#d9a400', hair: '#1c1c1c', bg: '#fff3c0' },
+      zhaoyun: { skin: '#ffd9b3', shirt: '#90a4ae', hair: '#1c1c1c', bg: '#e8eef2' }
     }[id];
     var behind = '', hair = '', extra = '';
     if (id === 'beauty') {
@@ -1617,6 +1628,27 @@
         '<path d="M25 38 Q50 30 75 38 L88 43 Q90 50 80 50 L25 45Z" fill="#f9a825"/>' +
         '<circle cx="50" cy="14" r="4" fill="#f9a825"/>';
       extra = '<path d="M36 88 L64 88" stroke="#90caf9" stroke-width="4" stroke-linecap="round"/>';
+    } else if (id === 'zhangfei') { // 黑臉、大黑鬍子、藍頭巾
+      hair = '<path d="M25 40 Q25 14 50 13 Q75 14 75 40 Q62 30 50 30 Q38 30 25 40Z" fill="#1e4fb0"/>' +
+        '<path d="M25 38 Q50 25 75 38" fill="none" stroke="#ffd54f" stroke-width="4"/>';
+      extra = '<path d="M30 43 L46 39 M70 43 L54 39" stroke="#111" stroke-width="5.5" stroke-linecap="round"/>' +
+        '<path d="M23 52 Q24 62 33 58 Q42 54 50 58 Q58 54 67 58 Q76 62 77 52 L80 70 L72 76 L70 86 L60 83 L50 92 L40 83 L30 86 L28 76 L20 70Z" fill="#111"/>' +
+        '<path d="M40 64 Q50 76 60 64 Q50 67 40 64Z" fill="#e23b3b"/><path d="M42 65.3 Q50 68 58 65.3 L56 68 Q50 70 44 68Z" fill="#fff"/>';
+    } else if (id === 'guangong') { // 紅臉、長鬍子、綠頭巾
+      hair = '<path d="M24 41 Q22 13 50 9 Q78 13 76 41 Q63 30 50 30 Q37 30 24 41Z" fill="#14803c"/>' +
+        '<path d="M25 38 Q50 25 75 38" fill="none" stroke="#ffd54f" stroke-width="4"/><circle cx="50" cy="22" r="5" fill="#e53935" stroke="#ffd54f" stroke-width="2"/>';
+      extra = '<path d="M30 38 L46 43 M70 38 L54 43" stroke="#111" stroke-width="5" stroke-linecap="round"/>' +
+        '<path d="M27 58 Q36 66 50 59 Q64 66 73 58 Q74 80 62 93 L56 86 L50 98 L44 86 L38 93 Q26 80 27 58Z" fill="#111"/>' +
+        '<path d="M43 66 Q50 71 57 66" fill="none" stroke="#ff8a80" stroke-width="3.4" stroke-linecap="round"/>';
+    } else if (id === 'liubei') { // 金冠、小鬍子
+      hair = '<path d="M27 42 Q26 18 50 17 Q74 18 73 42 Q64 29 50 29 Q36 29 27 42Z" fill="' + cfg.hair + '"/>' +
+        '<path d="M34 23 L32 7 L42 14 L50 3 L58 14 L68 7 L66 23Z" fill="#ffc107" stroke="#b8860b" stroke-width="2"/><circle cx="50" cy="16" r="3.6" fill="#e53935"/>';
+      extra = '<path d="M50 59 Q42 57 36 65 M50 59 Q58 57 64 65" fill="none" stroke="#1c1c1c" stroke-width="3.4" stroke-linecap="round"/>' +
+        '<path d="M45 71 L50 87 L55 71Z" fill="#1c1c1c"/>';
+    } else if (id === 'zhaoyun') { // 銀盔紅纓
+      hair = '<path d="M50 14 Q44 2 60 1 Q56 7 53 14Z" fill="#e53935"/>' +
+        '<path d="M22 56 L24 34 Q28 12 50 11 Q72 12 76 34 L78 56 L70 48 Q70 34 50 32 Q30 34 30 48Z" fill="#b0bec5" stroke="#607d8b" stroke-width="2"/>' +
+        '<path d="M29 33 Q50 24 71 33" fill="none" stroke="#ffd54f" stroke-width="3.4"/>';
     } else { // handsome
       hair = '<path d="M27 42 Q25 17 50 15 Q75 17 73 42 Q68 27 52 28 Q36 29 27 42Z" fill="' + cfg.hair + '"/>' +
         '<path d="M34 27 Q50 18 67 27" fill="none" stroke="#546e7a" stroke-width="3" stroke-linecap="round"/>';
@@ -2684,6 +2716,8 @@
   }
   /* 左右兩家門前牌：吃碰槓和花牌多到會伸進狀態列（或超出牌桌）時才縮小排緊，
      牌少維持 style.css 原本大小。先縮牌，縮到 14px 還放不下才連頭像、名牌一起縮。 */
+  // 內容、位置都跟上次一樣就沿用上次的大小，不從頭試（舊 iPad 每試一次都很慢，按鈕會等）
+  var sideMeldsDone = {};
   function layoutSideMelds() {
     var table = $('table'), status = $('status-line');
     if (!table) return;
@@ -2691,10 +2725,18 @@
     ['opp-left', 'opp-right'].forEach(function (id) {
       var el = $(id), melds = el && el.querySelector('.melds');
       if (!el) return;
+      var gm = $('game'), key = [window.innerWidth, window.innerHeight, tr.left, tr.top, tr.right, tr.bottom,
+        sr.left, sr.top, sr.right, sr.height, el.className, gm.className, JSON.stringify(gm.dataset), JSON.stringify(document.documentElement.style.cssText), el.innerHTML].join('|');
+      var done = sideMeldsDone[id], now = function () { // 目前套用的大小與量到的位置
+        var b = el.getBoundingClientRect();
+        return [el.getAttribute('data-fit'), el.style.getPropertyValue('--side-tile-w'), b.left, b.top, b.right, b.bottom].join('|');
+      };
+      if (done && done.key === key && done.now === now()) return;
+      var finish = function () { sideMeldsDone[id] = { key: key, now: now() }; };
       el.removeAttribute('data-fit');
       el.style.removeProperty('--side-tile-w');
       var first = melds && melds.querySelector('.tile,.tile-back');
-      if (!first) return;
+      if (!first) { finish(); return; }
       var fits = function () {
         var box = el.getBoundingClientRect(), limit = tr.bottom - 8;
         if (sr.height > 2 && sr.left < box.right && sr.right > box.left)
@@ -2704,7 +2746,7 @@
           return r.bottom <= limit && r.left >= box.left - 3 && r.right <= box.right + 3;
         });
       };
-      if (fits()) return;
+      if (fits()) { finish(); return; }
       var base = Math.floor(first.offsetWidth), steps = [], w;
       for (w = base; w >= 14; w--) steps.push(['tiles', w]);
       for (w = base; w >= 11; w--) steps.push(['compact', w]);
@@ -2714,6 +2756,7 @@
         el.style.setProperty('--side-tile-w', step[1] + 'px');
         return fits();
       });
+      finish();
     });
   }
   /* 手機橫向自己門前牌：吃碰槓＋花牌一排超出畫面右邊時，逐 1px 縮到剛好放得下。 */
@@ -3749,12 +3792,12 @@
     '兩個人同時胡時，離放槍者最近的人胡。摸到花牌會自動補花，槓牌後會補摸一張。加槓的牌可以被搶槓胡。' +
     '上家打的牌不能槓（可以碰、吃、胡）。聽牌之後，自己摸到的牌可以暗槓或加槓，但別人打的牌不能槓。' +
     '牌牆最後 16 張留著不摸，畫面中間「剩幾張」是還能摸的張數；摸到只剩 16 張還沒人胡就是流局，莊家連莊。<br>' +
-    '<b>模式</b>：單人跟媽媽、弟弟、妹妹開打；開房間最多 4 個真人一起玩，空位由 AI 補。單人（麻將和大老二）會自動存檔，關掉頁面回來按「▶ 繼續上一局」可以接著打。' +
+    '<b>模式</b>：單人跟張飛、關公、劉備開打；開房間最多 4 個真人一起玩，空位由 AI 補。單人（麻將和大老二）會自動存檔，關掉頁面回來按「▶ 繼續上一局」可以接著打。' +
     '有人跳出畫面約 15 秒，電腦會先幫他打，回來就換回本人；房主離開約 30 秒會自動換下一位當房主，同一局接著打。一局結束後，打牌的人都按「再來一局」才開始。加入房間有兩種方式：輸入房主給的 4 碼房號，或點邀請連結；' +
     '房號只有 4 碼比較好猜，適合家人朋友，想更安全就傳邀請連結（裡面有長密鑰）；' +
     '開局前房主可以在大廳座位旁按紅色 X 把人移出房間（例如有人離線卡住），被踢的人可以再輸入房號或點連結重新進來；對局開始後就不能踢人了。' +
     '但連線走的是公開的訊息通道，請不要在聊天室講私人秘密喔。' +
-    '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 是媽媽、弟弟、妹妹（名字唸起來差別大，播報好分辨）。' +
+    '主畫面暱稱旁可以選頭像（帥哥、美女、阿伯、阿姨、阿弟、阿妹、眼鏡男、帽子男、貓咪、狗狗、熊貓、兔子），會記住選擇；連線時大家都看得到你的頭像，AI 是張飛、關公、劉備（名字唸起來差別大，播報好分辨）。' +
     '點任意玩家的頭像、名牌、門前牌或中央牌池，可以放大查看那一家的吃碰槓、花牌和打過的牌；點牌池中央空白處看四家總覽。' +
     '進大廳、進遊戲房間語音都預設打開「自由聊天」，對局中自動延續邊打邊聊（要允許麥克風，建議戴耳機避免回音）；家人坐太近容易回音尖叫，可以戴耳機，或其中一個人先按「靜音」；' +
     '語音斷線會自動重新連線，語音列會顯示每個人連通還是重新連線中；網路環境不同，語音偶爾可能連不上，那就先用文字聊天。喊牌和換人的語音播報卡住也會自動修復，不用一直開關。選單播報順序：「換誰打牌播報」開關、「喊話打牌播報」開關、「如何喊話」選「名稱加動作」（先唸名字、停一下再唸動作，如「老媽…打三條」）或「只喊牌名」（快速喊「三條」），下面「喊話速度」可選很慢／慢／中／快／很快五格（中是預設，點了會試聽「換弟弟打牌」「弟弟…打三條」），再下面「每家打完停頓」可選不停／1秒／2秒／3秒（預設1秒）。停頓依房主設定全桌（單人依自己）：每家打完先停房主設定的秒數才下一個動作，不用等播報講完；房主選不停就照原來速度一直往下打，客人與觀戰者只能看房主設定的秒數、不能改（自己單人或自己開房時才能改）。兩個開關與速度各自記住、每個人自己決定；停頓由房主決定並記在房主手機。' +
@@ -4330,7 +4373,7 @@
       }, 350);
       return;
     }
-    // 出牌特寫節奏：AI 要打牌前等特寫接近結束（約 2 秒一張）；
+    // 出牌特寫節奏：AI 要打牌前等特寫接近結束；
     // 吃碰槓回應維持原速度，人類操作按鈕也不受特寫影響。
     // 每家打完停頓：依房主設定全桌，播報唸多慢都不擋；
     // 房主選不停時這裡不加延遲，電腦照原來速度打。
@@ -4364,7 +4407,7 @@
     if (!g || seat === state.mySeat || !g.players[seat]) return;
     var oldName = g.players[seat].name;
     var identity = state.identityOfGameSeat[seat];
-    // 轉電腦後名字頭像換回電腦名（媽媽／弟弟／妹妹等），播報不再唸離線者名字
+    // 轉電腦後名字頭像換回電腦名（張飛／關公／劉備等），播報不再唸離線者名字
     var ai = MJ.convertedAIIdentity(g.players, seat, identity);
     g.players[seat].isAI = true;
     g.players[seat].autoplay = false; g.players[seat].away = false;
@@ -4633,11 +4676,9 @@
     state.spectators = [{ clientId: state.clientId, name: name, avatar: state.avatarId,
       connected: true, watchIdentity: 0 }];
     state.chatHistory = []; $('chat-history').innerHTML = '';
-    var names = ['媽媽', '弟弟', '妹妹', '爸爸'];
-    var avatars = ['aunt', 'brother', 'sister', 'uncle'];
     state.game = new MJ.Game({
-      players: names.map(function (n, i) {
-        return { name: n, isAI: true, avatar: avatars[i] };
+      players: MJ.AI_IDENTITIES.map(function (a) {
+        return { name: a.name, isAI: true, avatar: a.avatar };
       }),
       roundsTotal: 1, startDealer: 0, money: state.roomMoney
     });
@@ -4716,7 +4757,7 @@
     state.roomMoney = { base: money.base, perTai: money.perTai };
     var others = AI_NAMES.map(function (n, i) { return { name: n, isAI: true, avatar: AI_AVATARS[i] }; });
     var g = state.game = new MJ.Game({
-      players: [spec ? { name: '爸爸', isAI: true, avatar: 'uncle' }
+      players: [spec ? { name: '趙雲', isAI: true, avatar: 'zhaoyun' }
         : { name: name, isAI: false, avatar: state.avatarId }].concat(others),
       roundsTotal: 1, startDealer: 0, money: state.roomMoney });
     g.handNumber = 1;
@@ -5478,7 +5519,7 @@
         if (state.game) {
           var gp = state.game.players[gameSeatOfIdentity(seat)];
           gp.connected = true;
-          // 已被房主轉成電腦的座位維持電腦名（媽媽／弟弟／妹妹），
+          // 已被房主轉成電腦的座位維持電腦名（張飛／關公／劉備），
           // 原玩家重連也不把名字改回真人，避免播報唸錯。
           if (!state.lobbySeats[seat].converted) {
             gp.name = joinName; gp.avatar = state.lobbySeats[seat].avatar;
@@ -8629,9 +8670,9 @@
         rng: mulberry32(20261219), roundsTotal: 1, money: state.moneySettings,
         players: [
           { name: '主人', isAI: false, avatar: 'handsome' },
-          { name: '媽媽', isAI: true, avatar: 'aunt' },
+          { name: '張飛', isAI: true, avatar: 'zhangfei' },
           { name: '老婆', isAI: false, avatar: 'beauty' },
-          { name: '弟弟', isAI: true, avatar: 'brother' }]
+          { name: '關公', isAI: true, avatar: 'guangong' }]
       });
       state.game.startHand();
       state.view = state.game.viewFor(0);
@@ -8654,9 +8695,9 @@
         rng: mulberry32(20261219), roundsTotal: 1, money: state.moneySettings,
         players: [
           { name: '主人', isAI: false, avatar: 'handsome' },
-          { name: '媽媽', isAI: true, avatar: 'aunt' },
+          { name: '張飛', isAI: true, avatar: 'zhangfei' },
           { name: '老婆', isAI: false, avatar: 'beauty' },
-          { name: '弟弟', isAI: true, avatar: 'brother' }]
+          { name: '關公', isAI: true, avatar: 'guangong' }]
       });
       var sg = state.game;
       sg.startHand();
@@ -8693,9 +8734,9 @@
       rng: mulberry32(20261219), roundsTotal: 1, money: state.moneySettings,
       players: [
         { name: '主人', isAI: false, avatar: ['avatargame','hu','hutsumo','tenpai','sticker'].indexOf(demo) >= 0 ? 'panda' : state.avatarId },
-        { name: '媽媽', isAI: true, avatar: 'aunt' },
+        { name: '張飛', isAI: true, avatar: 'zhangfei' },
         { name: '老婆', isAI: demo !== 'avatargame', avatar: ['avatargame','hu','hutsumo','sticker'].indexOf(demo) >= 0 ? 'cat' : 'beauty' },
-        { name: '弟弟', isAI: true, avatar: 'brother' }]
+        { name: '關公', isAI: true, avatar: 'guangong' }]
     });
     var g = state.game;
     g.startHand();
@@ -8776,7 +8817,7 @@
         demo.indexOf('layout58') === 0 || demo.indexOf('layout60') === 0) {
       // -45 版面示意：三家各 3 組吃碰、棄牌 8/9/10 張（主人規定示意圖標準）
       if (demo === 'ainames' || demo === 'ainamesportrait') {
-        g.players[2].name = '妹妹'; g.players[2].isAI = true; g.players[2].avatar = 'sister';
+        g.players[2].name = '劉備'; g.players[2].isAI = true; g.players[2].avatar = 'liubei';
       }
       g.dealer = 1; g.prevailingWind = 0; g.dealerStreak = 0; g.roundStartDealer = 1;
       g.wall = new Array(77).fill(0); // 中央顯示剩 61 張
@@ -8819,7 +8860,7 @@
       }
       if (demo === 'handsort' || demo === 'handsortportrait') {
         // 手牌排列示意：自己四類都有、沒門前，改順序一眼看得出來；摸牌九萬在最右
-        g.players[2].name = '妹妹'; g.players[2].isAI = true; g.players[2].avatar = 'sister';
+        g.players[2].name = '劉備'; g.players[2].isAI = true; g.players[2].avatar = 'liubei';
         g.players[0].melds = []; g.players[0].flowers = [];
         g.players[0].hand = [0, 2, 4, 9, 11, 13, 15, 18, 20, 22, 24, 26, 27, 29, 31, 33, 8];
       } else if (demo === 'layout45portrait' || demo === 'layout45portraitclaim' || demo === 'voicestatusportrait' || demo === 'ainamesportrait' ||
@@ -8842,7 +8883,7 @@
         g.lastDiscard = { tile: 22, from: 1, houtei: false };
         g.claimOptions = { 0: { chi: [[24, 25], [23, 24]], pong: true, kong: true, hu: true } };
         g.claimResponses = {};
-        g.event('discard', 1, 26, '媽媽 打了九條');
+        g.event('discard', 1, 26, '張飛 打了九條');
       } else {
         g.current = 0; g.phase = 'discard';
         g.drawnTile = demo === 'layout45many' ? 26 :
@@ -9026,9 +9067,9 @@
         // 三家各 3 組吃碰、棄牌 8/9/10 張；看老婆（真人）不顯示接管，
         // 看媽媽（電腦）才顯示。身分與座位同號方便截圖驗證。
         g.players[0].name = '主人'; g.players[0].isAI = false; g.players[0].avatar = 'handsome';
-        g.players[1].name = '媽媽'; g.players[1].isAI = true; g.players[1].avatar = 'aunt';
+        g.players[1].name = '張飛'; g.players[1].isAI = true; g.players[1].avatar = 'zhangfei';
         g.players[2].name = '老婆'; g.players[2].isAI = false; g.players[2].avatar = 'beauty';
-        g.players[3].name = '弟弟'; g.players[3].isAI = true; g.players[3].avatar = 'brother';
+        g.players[3].name = '關公'; g.players[3].isAI = true; g.players[3].avatar = 'guangong';
         state.mode = 'guest'; state.spectator = true; state.spectatorTest = false;
         state.inMatch = true;
         state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
@@ -9132,7 +9173,7 @@
         { type: 'ankong', tiles: [17,17,17,17], from: 1, claimed: null }];
       g.players[1].flowers = [34];
       g.players[1].hand = [0,1,2,12,13,14,27,27,27,8,8];
-      g.players[2].name = '妹妹'; g.players[2].avatar = 'sister';
+      g.players[2].name = '劉備'; g.players[2].avatar = 'liubei';
       g.players[2].melds = []; g.players[2].flowers = [35, 40];
       g.players[2].hand = [9,10,11,13,14,22,23,24,30,30,33,33,1,6,7,25];
       g.players[3].melds = [{ type: 'chi', tiles: [18,19,20], from: 2, claimed: 20 }];
@@ -9292,7 +9333,7 @@
       appendChat({ seat: 0, name: '主人', avatar: 'panda', sticker: 'good', text: '好牌', ts: Date.now() }, true);
     } else if (demo !== 'autoplay' && demo !== 'avatargame') {
       appendChat({ seat: 2, name: '老婆', avatar: g.players[2].avatar, text: '好牌！', ts: Date.now() }, true);
-      appendChat({ seat: 1, name: '媽媽', avatar: 'aunt', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
+      appendChat({ seat: 1, name: '張飛', avatar: 'zhangfei', text: '阿娘喂，不要打我啦', ts: Date.now() }, true);
     }
     if (demo === 'chat') { state.chatOpen = true; $('chat-panel').classList.add('open'); }
     window.__demoReady = true;

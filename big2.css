@@ -310,7 +310,7 @@
 /* ---------- 白癡大老二（-79）：接牌按鈕、接牌大字、接上去的牌金框 ---------- */
 #b2-btn-connect{flex:1.25;background:linear-gradient(180deg,#9be7a8,#3fae5a);color:#063a17}
 #b2-btn-connect.ready{box-shadow:0 0 0 3px #ffe066,0 4px 0 rgba(0,0,0,.35);
-  animation:b2ConnectGlow 1s ease-in-out infinite alternate}
+  animation:b2ConnectGlow 1s steps(4,end) infinite alternate}
 @keyframes b2ConnectGlow{from{filter:brightness(1)}to{filter:brightness(1.18)}}
 /* 白癡模式多一顆按鈕：其他按鈕縮一點，五顆排得下 */
 .b2-idiot .b2-actions{gap:6px}
@@ -377,7 +377,7 @@
 .b2-status .sm{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .b2-status .b2-takeover{padding:3px 16px}
 .b2-me-row .b2-status.mine{background:linear-gradient(180deg,#ffe76a,#ffb91f);border:3px solid #fff;
-  color:#4a2300;animation:b2TurnGlow 1s ease-in-out infinite alternate}
+  color:#4a2300;animation:b2TurnGlow 1s steps(4,end) infinite alternate}
 .b2-me-row .b2-status.warn{background:#8e1b1b;border-color:#ffb3b3;color:#fff;animation:none}
 @keyframes b2TurnGlow{from{box-shadow:0 0 6px #ffd83d}to{box-shadow:0 0 18px 4px #ffd83d}}
 /* 輪到的人：頭像金圈＋名牌變金色；說話中仍是綠圈 */

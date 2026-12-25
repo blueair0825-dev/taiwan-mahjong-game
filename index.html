@@ -15,15 +15,15 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261225-107">
-<link rel="stylesheet" href="big2.css?v=20261225-107">
-<link rel="stylesheet" href="stairs.css?v=20261225-107">
-<link rel="stylesheet" href="banqi.css?v=20261225-107">
+<link rel="stylesheet" href="style.css?v=20261225-108">
+<link rel="stylesheet" href="big2.css?v=20261225-108">
+<link rel="stylesheet" href="stairs.css?v=20261225-108">
+<link rel="stylesheet" href="banqi.css?v=20261225-108">
 <script>
 /* 舊 iPad（iPadOS 14）不認得新的排版寫法：換成專用樣式。新手機不會進來這裡。 */
 if(window.CSS&&!CSS.supports('aspect-ratio','1')){
   [].forEach.call(document.querySelectorAll('link[href*=".css?v="]'),function(l){l.parentNode.removeChild(l);});
-  document.write('<link rel="stylesheet" href="old-ipad.css?v=20261225-107"><script src="old-ipad.js?v=20261225-107"><\/script>');
+  document.write('<link rel="stylesheet" href="old-ipad.css?v=20261225-108"><script src="old-ipad.js?v=20261225-108"><\/script>');
 }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
@@ -32,7 +32,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
    有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
    檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20261225-107';
+  var CURRENT='20261225-108';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -124,7 +124,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20261225-107</p>
+    <p class="version-tag">版本 20261225-108</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -207,7 +207,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
       <!-- 大廳第二層：點進台灣麻將才看到單人／房間清單／開新房間 -->
       <div class="hall-panel hidden" id="hall-mahjong">
         <button class="btn btn-blue btn-hall-single" id="btn-hall-single">單人遊玩</button>
-        <p class="hall-actions-note">單人：跟媽媽、弟弟、妹妹打</p>
+        <p class="hall-actions-note">單人：跟張飛、關公、劉備打</p>
         <div class="hall-section-title" id="hall-rooms-title">目前已開的房間</div>
         <div class="hall-rooms" id="hall-rooms"><p class="waiting-note">還沒有房間，開一間邀大家進來吧。</p></div>
         <label class="hall-room-name-label" for="hall-room-name">新房間名稱（預設你的名字，可以改）</label>
@@ -224,7 +224,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
         <button class="btn btn-blue btn-hall-single hidden" id="btn-hall-big2-resume">▶ 繼續上一局</button>
         <p class="hall-actions-note hidden" id="hall-big2-resume-note"></p>
         <button class="btn btn-blue btn-hall-single" id="btn-hall-big2-single">單人遊玩</button>
-        <p class="hall-actions-note">單人：跟媽媽、弟弟、妹妹打大老二</p>
+        <p class="hall-actions-note">單人：跟張飛、關公、劉備打大老二</p>
         <div class="hall-section-title" id="hall-big2-rooms-title">目前已開的房間</div>
         <div class="hall-rooms" id="hall-big2-rooms"><p class="waiting-note">目前沒有大老二房間，按下面「開新房間」開一間吧！</p></div>
         <label class="hall-room-name-label" for="hall-big2-room-name">新房間名稱（預設你的名字，可以改）</label>
@@ -295,7 +295,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
         <p class="money-error hidden" id="money-error" role="alert"></p>
       </div>
       <button class="btn btn-mint" id="btn-home-hall">🏠 進入共同大廳</button>
-      <button class="btn btn-pink" id="btn-single">單人遊玩（跟媽媽、弟弟、妹妹）</button>
+      <button class="btn btn-pink" id="btn-single">單人遊玩（跟張飛、關公、劉備）</button>
       <button class="btn btn-mint" id="btn-host">開房間邀請大家（最多 4 個真人）</button>
       <div class="home-row">
         <button class="btn btn-blue" id="btn-join-show">輸入房號加入</button>
@@ -335,7 +335,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20261225-107</p>
+  <p class="version-tag">版本 20261225-108</p>
   </section>
 
   <!-- LOBBY -->
@@ -903,7 +903,7 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
       <button type="button" class="voice-quality-btn single-rounds-btn" data-rounds="1">一風<small>東圈四局</small></button>
       <button type="button" class="voice-quality-btn single-rounds-btn" data-rounds="4">一圈<small>東南西北十六局</small></button>
     </div>
-    <div class="match-setting-label">電腦難度（媽媽、弟弟、妹妹）</div>
+    <div class="match-setting-label">電腦難度（張飛、關公、劉備）</div>
     <div class="voice-quality-row">
       <button type="button" class="voice-quality-btn single-ai-btn" data-ai="easy">簡單<small>給家人練手</small></button>
       <button type="button" class="voice-quality-btn single-ai-btn" data-ai="normal">普通<small>預設</small></button>
@@ -929,29 +929,29 @@ if(window.CSS&&!CSS.supports('aspect-ratio','1')){
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20261225-107"></script>
-<script src="tiles-data.js?v=20261225-107"></script>
-<script src="voice-config.js?v=20261225-107"></script>
-<script src="sound.js?v=20261225-107"></script>
-<script src="leaderboard.js?v=20261225-107"></script>
-<script src="announcer.js?v=20261225-107"></script>
-<script src="hall.js?v=20261225-107"></script>
-<script src="voice-map.js?v=20261225-107"></script>
-<script src="birds.js?v=20261225-107"></script>
-<script src="dogs.js?v=20261225-107"></script>
-<script src="photos.js?v=20261225-107"></script>
-<script src="app.js?v=20261225-107"></script>
-<script src="big2-engine.js?v=20261225-107"></script>
-<script src="big2.js?v=20261225-107"></script>
-<script src="stairs-engine.js?v=20261225-107"></script>
-<script src="stairs-voice.js?v=20261225-107"></script>
-<script src="stairs-board.js?v=20261225-107"></script>
-<script src="stairs-sync.js?v=20261225-107"></script>
-<script src="stairs-net.js?v=20261225-107"></script>
-<script src="stairs.js?v=20261225-107"></script>
-<script src="banqi-engine.js?v=20261225-107"></script>
-<script src="banqi-net.js?v=20261225-107"></script>
-<script src="banqi.js?v=20261225-107"></script>
+<script src="engine.js?v=20261225-108"></script>
+<script src="tiles-data.js?v=20261225-108"></script>
+<script src="voice-config.js?v=20261225-108"></script>
+<script src="sound.js?v=20261225-108"></script>
+<script src="leaderboard.js?v=20261225-108"></script>
+<script src="announcer.js?v=20261225-108"></script>
+<script src="hall.js?v=20261225-108"></script>
+<script src="voice-map.js?v=20261225-108"></script>
+<script src="birds.js?v=20261225-108"></script>
+<script src="dogs.js?v=20261225-108"></script>
+<script src="photos.js?v=20261225-108"></script>
+<script src="app.js?v=20261225-108"></script>
+<script src="big2-engine.js?v=20261225-108"></script>
+<script src="big2.js?v=20261225-108"></script>
+<script src="stairs-engine.js?v=20261225-108"></script>
+<script src="stairs-voice.js?v=20261225-108"></script>
+<script src="stairs-board.js?v=20261225-108"></script>
+<script src="stairs-sync.js?v=20261225-108"></script>
+<script src="stairs-net.js?v=20261225-108"></script>
+<script src="stairs.js?v=20261225-108"></script>
+<script src="banqi-engine.js?v=20261225-108"></script>
+<script src="banqi-net.js?v=20261225-108"></script>
+<script src="banqi.js?v=20261225-108"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
     <div class="leave-confirm-card">

@@ -48,7 +48,7 @@
       if (!box.classList.contains('bq-side') || h <= box.clientHeight - 10) break;
     }
   }
-  var AI = { name: '張飛', avatar: 'uncle' }; // 單人的對手
+  var AI = MJ.AI_IDENTITIES[0]; // 單人的對手
   function names(i) { return S.who[i] || { name: '？', avatar: 'handsome' }; }
   function myTurn() { return S.phase === 'playing' && S.me >= 0 && S.v && !S.v.over && S.v.turn === S.me; }
   function mine(p) { return p && p !== E.HID && S.v.colors && E.colorOf(p) === S.v.colors[S.me]; }
