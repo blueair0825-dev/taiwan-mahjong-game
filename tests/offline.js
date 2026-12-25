@@ -48,7 +48,7 @@ async function play(phone, w, h) {
   while (Date.now() - t0 < 15000) {
     var r = await P.ev(`(function(){var vis=function(e){return e&&e.offsetParent!==null},t=performance.now(),b=[].filter.call(document.querySelectorAll('#action-bar button'),vis),did=0;
       var hit=function(e){var q=e.getBoundingClientRect(),x=document.elementFromPoint(q.left+q.width/2,q.top+q.height/2);return x===e||e.contains(x)};
-      var d=b.filter(function(x){return /act-discard/.test(x.className)})[0], c=b.filter(function(x){return /act-(hu|pong|chi|kong)/.test(x.className)})[0], p=b.filter(function(x){return /act-pass/.test(x.className)})[0];
+      var d=b.filter(function(x){return /act-discard/.test(x.className)&&!x.closest('.pick-wait')})[0], c=b.filter(function(x){return /act-(hu|pong|chi|kong)/.test(x.className)})[0], p=b.filter(function(x){return /act-pass/.test(x.className)})[0];
       var st=document.getElementById('settle-overlay'); if(vis(st)||(st&&!st.classList.contains('hidden'))){var nx=[].filter.call(st.querySelectorAll('button'),vis)[0];if(nx)nx.click();return {next:1}}
       if(d){if(!hit(d))return {miss:'打出這張'};d.click();did=1}else if(c||p){var a=c||p;if(!hit(a))return {miss:a.innerText};a.click()}else{var h=[].filter.call(document.querySelectorAll('#hand .tile'),vis);if(h.length%3===2){var k=h[Math.floor(Math.random()*h.length)];k.click()}}
       return {did:did,ms:performance.now()-t}})()`);
@@ -63,7 +63,7 @@ async function early(phone) {
   await P.pre('localStorage.setItem("catmj-discard-pause","3000")'); await P.go(); await P.ev('__T.enter("媽媽")'); await T.until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000);
   await P.ev('["btn-enter-mahjong","btn-hall-single","btn-single-start"].forEach(function(i){document.getElementById(i).click()})'); await T.until(function () { return P.ev('__mjPerf.state.screen==="game"'); }, 9000);
   for (var t0 = Date.now(); Date.now() - t0 < 45000 && done < 4 && !bad1;) {
-    var r = await P.ev(`(function(){var s=__mjPerf.state,v=s.view,b=document.querySelector('#action-bar .act-pass'),d=document.querySelector('#action-bar .act-discard');if(!v)return 0;
+    var r = await P.ev(`(function(){var s=__mjPerf.state,v=s.view,b=document.querySelector('#action-bar .act-pass'),d=document.querySelector('#action-bar:not(.pick-wait) .act-discard');if(!v)return 0;
       if(v.claimOptions&&b){if(document.getElementById('game').dataset.annGate==='waiting'){s.annGate.pauseUntil=Date.now()+6000;var c=getComputedStyle(b);return {wait:1,lit:!b.disabled&&c.opacity==='1',key:v.wallRemaining+'|'+v.claimTile+'|'+v.current}}b.click();return 0}
       var st=document.getElementById('settle-overlay');if(!st.classList.contains('hidden')){var n=st.querySelector('button');if(n)n.click();return 0}
       if(d)d.click();else if(v.myTurn){var h=document.querySelectorAll('#hand .tile');h[Math.floor(Math.random()*h.length)].click()}return 0})()`);

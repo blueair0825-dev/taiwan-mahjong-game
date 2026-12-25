@@ -37,6 +37,27 @@ T.main(async function (phone) {
     await send('touchStart', [{ x: g.x, y: g.y, id: 1 }]); for (var q = 1; q < 8; q++) await send('touchMove', [{ x: g.x, y: g.y - q * 12, id: 1 }]); await send('touchEnd', []); await T.sleep(400);
     ok(!(await P.ev('!!__mjPerf.state.myAutoplay')), at + '滑動選單不會誤按代打');
     if (await open()) { m = await box('#btn-game-menu'); await press(m.x, m.y); }
+    // 舊 iPad 點牌只改幾個元件（quickPick）：要跟整桌重畫的結果一模一樣
+    if (process.env.OLD && Math.min(w, s[1]) >= 600) {
+      await P.ev('window.__snap=function(){var o={};[].forEach.call(document.querySelectorAll("#game *"),function(e,i){var r=e.getBoundingClientRect();o[i]=[e.tagName,e.id,r.left,r.top,r.width,r.height].map(function(x){return typeof x==="number"?Math.round(x):x}).join()+getComputedStyle(e).visibility});o.hand=document.getElementById("hand").innerHTML;o.st=document.getElementById("status-line").outerHTML;return JSON.stringify(o)};0');
+      for (var step = 0; step < 4; step++) {
+        var before = await P.ev('(function(){var r=document.getElementById("table").getBoundingClientRect();return r.height+","+r.width})()');
+        await P.ev('window.__full=0;window.__mo=new MutationObserver(function(m){__full+=m.length});__mo.observe(document.getElementById("mid-row"),{subtree:true,childList:true,attributes:true});0');
+        if (step === 3) { var cb = await box('#action-bar .act-cancel'); await press(cb.x, cb.y); } else { var tb = await box('#hand .tile[data-idx="' + (step * 4 + 1) + '"]'); await press(tb.x, tb.y); }
+        var want = step === 3 ? -1 : step * 4 + 1, gotSel = await sel(); ok(gotSel === want, at + '直接選牌 ' + step, gotSel);
+        ok(await P.ev('__full') === 0, at + '點牌沒有動到牌桌 ' + step, await P.ev('__full')); await P.ev('__mo.disconnect()');
+        await T.sleep(700); var after = await P.ev('(function(){var r=document.getElementById("table").getBoundingClientRect();return r.height+","+r.width})()'); ok(before === after, at + '牌桌大小沒有跳 ' + step, [before, after]);
+        var q1 = await P.ev('__snap()'); await P.ev('__mjPerf.render()'); await T.sleep(700); var q2 = await P.ev('__snap()');
+        var A = JSON.parse(q1), Z = JSON.parse(q2), df = Object.keys(Z).filter(function (k) { return A[k] !== Z[k]; }); ok(!df.length, at + '跟整桌重畫一樣 ' + step, df.slice(0, 3).map(function (k) { return [A[k], Z[k]]; }));
+      }
+    }
+    // 停頓中就先選牌、連按三下「打出這張」：停完只打出一張，按鈕不會不見
+    if (process.env.OLD && Math.min(w, s[1]) >= 600) {
+      await P.ev('(function(){__mjPerf.state.selectedTileIdx=-1;__mjPerf.render()})()');
+      var rapid = await P.ev('(async function(){var W=function(ms){return new Promise(function(r){setTimeout(r,ms)})},S=function(){return __mjPerf.state},end=Date.now()+45000;while(Date.now()<end){var s=S(),v=s.view,p=document.querySelector("#action-bar .act-pass"),g=document.getElementById("game").dataset.annGate;if(p)p.click();else if(v&&v.myTurn&&v.phase==="discard"&&s.game.phase==="discard"&&!s.peek.active&&document.querySelector("#action-bar .act-discard")){if(g!=="waiting"){document.querySelectorAll("#hand .tile")[2].click();await W(30);document.querySelector("#action-bar .act-discard").click();await W(300);continue}var me=s.game.players[s.mySeat],b=me.discards.length;document.querySelectorAll("#hand .tile")[2].click();await W(30);for(var i=0;i<3;i++)document.querySelector("#action-bar .act-discard").click();await W(100);var shown=!!(S().earlyAction||me.discards.length>b);for(var k=0;k<40&&me.discards.length===b;k++)await W(100);await W(200);return [shown,s.game.players[s.mySeat].discards.length-b]}await W(25)}return "沒等到"})()');
+      ok(Array.isArray(rapid) && rapid[0] && rapid[1] === 1, at + '停頓中連按打出：只打一張', rapid);
+      ok(await T.until(mine, 40000), at + '又輪到自己'); await T.sleep(1500); await P.ev('__mjPerf.state.selectedTileIdx=-1;__mjPerf.render()');
+    }
     // 打出去：按久一點也只打一張
     var h = await box('#hand .tile[data-idx="2"]'); await press(h.x, h.y); await T.sleep(400);
     await P.ev('window.__n=0;window.__h=__mjPerf.state.view.myHand.length;document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest(".act-discard"))__n++},true)');

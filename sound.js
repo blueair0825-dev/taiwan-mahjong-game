@@ -20,7 +20,8 @@
   function updateAudioStatus(text) {
     if (text != null) audioStatusOverride = text;
     var el = $('audio-status'); if (!el) return;
-    el.textContent = audioStatusOverride || audioStateText();
+    var now = audioStatusOverride || audioStateText();
+    if (el.textContent !== now) el.textContent = now; // 每次點按都會來，一樣就不要動畫面
     el.classList.toggle('audio-ok', !!(AC && AC.state === 'running'));
   }
   function restoreMusicGain() {
@@ -80,13 +81,16 @@
     audioRebuilds++;
     return createAudioContext();
   }
+  var rebuiltAt = 0;
   function ensureAudio(forceRebuildIfStuck) {
     setAudioSessionType();
     if (AC && AC.state !== 'running' && AC.state !== 'closed' &&
         state.voice && state.voice.on) {
       // 語音期間不重建 AudioContext（analyser 掛在上面，重建會擾動通話），只 resume
     } else if (AC && AC.state !== 'running' &&
-        (forceRebuildIfStuck || AC.state === 'interrupted' || AC.state === 'closed')) {
+        (forceRebuildIfStuck || AC.state === 'interrupted' || AC.state === 'closed') &&
+        (forceRebuildIfStuck === 'now' || Date.now() - rebuiltAt > 8000)) { // 重建很慢，救不回來時不要每點一下就重建一次
+      rebuiltAt = Date.now();
       try { rebuildAudioContext(); } catch (e) { AC = null; }
     }
     if (AC) { startAudioWatchdog(); return resumeAudio(); }
@@ -120,7 +124,7 @@
   }
   function testSound() {
     audioStatusOverride = '';
-    var p = ensureAudio(true); // 手勢當下同步建立/resume；舊 context 卡住就直接重建
+    var p = ensureAudio('now'); // 手勢當下同步建立/resume；舊 context 卡住就直接重建
     if (!AC) {
       updateAudioStatus('聲音開啟失敗：這個瀏覽器不支援遊戲聲音，請換 Chrome 或 Safari 試試');
       return;
@@ -443,6 +447,7 @@
   root.MJSound = {
     init: init,
     ensureAudio: ensureAudio,
+    isRunning: function () { return !!(AC && AC.state === 'running'); },
     sfx: sfx, playSound: playSound,
     startBGM: startBGM,
     updateAudioStatus: updateAudioStatus,

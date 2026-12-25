@@ -137,6 +137,15 @@
       }
     } finally { seen.takeRecords(); busy = false; }
   }
+  /* 點牌專用：只改幾個元件，不要整桌重算。fn 改完後只補 el 這一塊的間距 */
+  window.__oldIpad = { quick: function (fn, el) {
+    flush(); busy = true;
+    try {
+      fn();
+      HAS.forEach(function (h, n) { if (h[0] === '#hand') { var e = document.querySelector(h[0]); e.classList.toggle('old-has' + n, !!e.querySelector(h[1])); } });
+      if (noGap && el) fixGaps([el]);
+    } finally { seen.takeRecords(); busy = false; }
+  } };
   var seen = new MutationObserver(function (m) { flush(m); });
   seen.observe(document, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'data-view', 'data-tight', 'data-meld-groups', 'data-meld-tiles', 'data-action-placement', 'data-hand-count', 'data-flowers'] });
   function everything() { if (document.body) { pending = [document.body]; flush(); } }

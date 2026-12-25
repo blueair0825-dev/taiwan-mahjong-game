@@ -1994,6 +1994,7 @@ h1.title{font-size:1.5rem}
 .hall-head,.hall-me,.hall-note{grid-column:auto}
 }
 #action-bar.collapsed{display:none;min-height:0;padding:0;margin:0;--mt:0;--mr:0;--mb:0;--ml:0}
+#action-bar.pick-wait .act-discard,#action-bar.pick-wait .act-cancel{visibility:hidden}
 @media (orientation:portrait) and (max-width:700px){
 #own-bar{flex-wrap:wrap;row-gap:3px}
 #own-melds{order:4;flex:1 1 100%;justify-content:flex-end;flex-wrap:wrap;min-width:0;max-width:100%;box-sizing:border-box;padding-right:4px}

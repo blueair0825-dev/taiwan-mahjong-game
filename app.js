@@ -229,10 +229,10 @@
     });
   }
   var toastTimer = null;
-  function toast(msg) {
+  function toast(msg, ms) {
     var el = $('toast'); el.textContent = msg; el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, ms || 2600);
   }
 
   /* ---------------- 金額設定：底／一台／初始資金 ----------------
@@ -3022,6 +3022,26 @@
     layoutStatusFloat(); layoutVoiceBar(); layoutDiscardPools(); layoutSideMelds(); layoutOwnMelds();
     layoutSpectatorBar(); layoutFloatActions(); layoutLastDiscard(); layoutHint();
   }
+  // 輪到自己：狀態列寫「點牌」還是「選好哪一張」
+  function pickStatusHTML(v) {
+    return (state.selectedTileIdx >= 0 && state.renderedHand && state.renderedHand[state.selectedTileIdx] != null
+        ? (function () {
+          var selTile = state.renderedHand[state.selectedTileIdx];
+          var ting = (tingDiscardInfo(v) || {})[selTile];
+          // 選的牌打出去會聽：狀態列直接寫聽幾洞、聽哪幾張、各剩幾張
+          if (ting) return '<span class="ting-detail' + (ting.waits.length > 3 ? ' ting-many' : '') +
+            (ting.waits.length > 4 ? ' ting-more' : '') +
+            '"><span>打 <span class="hl">' + MJ.tileName(selTile) +
+            '</span> 聽 ' + ting.waits.length + ' 洞：</span>' + tingWaitsHTML(ting.waits) + '</span>';
+          return '選好 <span class="hl">' + MJ.tileName(selTile) +
+            '</span>，按 <span class="status-discard-box">打出這張</span>';
+        })()
+        : '輪到你了，點牌按 <span class="status-discard-box">打出這張</span>');
+  }
+  function gateSuffixHTML(v) {
+    return (!annGateOpenForAction() || annGateAnyWaiting()) &&
+      (v.phase === 'discard' || v.phase === 'claim' || v.phase === 'robkong') ? '・' + esc(earlyAction(v) ? '好，馬上' + ({ chi: '吃', pong: '碰', kong: '槓', hu: '胡', pass: '跳過', discard: '打出', selfhu: '自摸' }[state.earlyAction.kind] || '槓') : annGateWaitingText()) : '';
+  }
   function render() {
     var v = state.view;
     if (!v) return;
@@ -3124,19 +3144,7 @@
       status = '已經送出去了，等大家決定要不要…';
     else if (v.myTurn) status = state.spectator
       ? '輪到 ' + esc(v.players[state.mySeat].name) + ' 出牌（觀戰中）'
-      : (state.selectedTileIdx >= 0 && state.renderedHand && state.renderedHand[state.selectedTileIdx] != null
-        ? (function () {
-          var selTile = state.renderedHand[state.selectedTileIdx];
-          var ting = (tingDiscardInfo(v) || {})[selTile];
-          // 選的牌打出去會聽：狀態列直接寫聽幾洞、聽哪幾張、各剩幾張
-          if (ting) return '<span class="ting-detail' + (ting.waits.length > 3 ? ' ting-many' : '') +
-            (ting.waits.length > 4 ? ' ting-more' : '') +
-            '"><span>打 <span class="hl">' + MJ.tileName(selTile) +
-            '</span> 聽 ' + ting.waits.length + ' 洞：</span>' + tingWaitsHTML(ting.waits) + '</span>';
-          return '選好 <span class="hl">' + MJ.tileName(selTile) +
-            '</span>，按 <span class="status-discard-box">打出這張</span>';
-        })()
-        : '輪到你了，點牌按 <span class="status-discard-box">打出這張</span>');
+      : pickStatusHTML(v);
     else if (v.phase === 'claim' || v.phase === 'robkong') status = '等大家決定要不要…';
     else status = '輪到 ' + esc(v.players[v.current].name) + ' 出牌';
     if (v.lastEvent && v.lastEvent.text && v.phase !== 'over' && !statusIncludesEvent &&
@@ -3150,9 +3158,7 @@
         : esc(evText);
       status = evHtml + '・' + status;
     }
-    if ((!annGateOpenForAction() || annGateAnyWaiting()) &&
-        (v.phase === 'discard' || v.phase === 'claim' || v.phase === 'robkong'))
-      status += '・' + esc(earlyAction(v) ? '好，馬上' + ({ chi: '吃', pong: '碰', kong: '槓', hu: '胡', pass: '跳過', discard: '打出', selfhu: '自摸' }[state.earlyAction.kind] || '槓') : annGateWaitingText());
+    status += gateSuffixHTML(v);
     var tingClaimSt = tingClaimInfo(v);
     if (tingClaimSt && !tingLandscapePhone()) // 直向：吃碰槓後能聽什麼寫在狀態列下面幾行
       status += '<span class="ting-claim ting-claim-status">' + tingClaimLines(tingClaimSt).map(function (l) {
@@ -3307,17 +3313,20 @@
     var rendered = renderedHandFor(v); // 照自己選的手牌排列，摸牌仍在最右隔半張
     var hand = rendered.hand, drawnIdx = rendered.drawnIdx;
     state.renderedHand = hand;
+    var handChanged = setHTMLIfChanged($('hand'), handHTML(v, hand, drawnIdx));
+    if (handChanged) Array.prototype.forEach.call($('hand').children, function (el) {
+      el.addEventListener('click', function () { onTileTap(Number(el.getAttribute('data-idx'))); });
+    });
+  }
+  function handHTML(v, hand, drawnIdx) {
     var tingMap = tingDiscardInfo(v) || {}; // 打這張會聽幾洞：牌頂紅圈
-    var handChanged = setHTMLIfChanged($('hand'), hand.map(function (t, i) {
+    return hand.map(function (t, i) {
       var ting = tingMap[t];
       return tileHTML(t, 'sz-hand' + (i === drawnIdx ? ' drawn' : '') +
         (i === drawnIdx && state.peek.active ? ' peek-concealed' : '') +
         (i === state.selectedTileIdx ? ' selected' : '') + (ting ? ' has-ting' : ''), 'data-idx="' + i + '"',
         ting ? '<span class="ting-badge">' + ting.waits.length + '</span>' : '');
-    }).join(''));
-    if (handChanged) Array.prototype.forEach.call($('hand').children, function (el) {
-      el.addEventListener('click', function () { onTileTap(Number(el.getAttribute('data-idx'))); });
-    });
+    }).join('');
   }
   // 橫向動作按鈕（20261219-60 A 方案）：自己門前牌固定一排靠右後，
   // 按鈕不能再疊在門前牌上。手牌短、右邊空位夠寬時，按鈕移到手牌
@@ -3472,7 +3481,8 @@
       addkongs.forEach(function (idx) {
         html += '<button class="act-btn act-kong" data-act="addkong" data-idx="' + idx + '">加槓</button>';
       });
-      if (state.selectedTileIdx >= 0)
+      // 舊 iPad：按鈕先排好、藏著，點牌時只要顯示出來，不用整桌重排（見 quickPick）
+      if (state.selectedTileIdx >= 0 || (oldTablet() && !ankongs.length && !addkongs.length))
         html += '<button class="act-btn act-discard" data-act="discard">打出這張</button>' +
           '<button class="act-btn act-cancel" data-act="cancel-select">取消</button>';
       else if (ankongs.length || addkongs.length)
@@ -3489,6 +3499,7 @@
     var barChanged = setHTMLIfChanged(bar, html);
     // 按鈕數量寫進 data-count，CSS 依數量決定大小與排法：
     // 少顆就做得特別大，多顆自動排兩排（20261219-11）
+    bar.classList.toggle('pick-wait', !!(oldTablet() && v.myTurn && !state.spectator && state.selectedTileIdx < 0));
     var btnCount = bar.querySelectorAll('button').length;
     bar.setAttribute('data-count', btnCount);
     // 橫向按鈕固定牌桌下緣同一列（打出與吃碰同列），門前牌不被按鈕蓋
@@ -3539,25 +3550,51 @@
   }
   function onTileTap(idx) {
     if (state.spectator) return; // 觀戰者不能出牌
-    ensureAudio(); sfx('click');
-    var v = state.view;
+    var v = state.view, old = oldTablet();
+    if (old) afterPaint(function () { ensureAudio(); sfx('click'); }); // 舊 iPad：先讓牌跳起來，再出聲音
+    else { ensureAudio(); sfx('click'); }
     if (!v || !v.myTurn || state.myAutoplay || state.peek.active) return;
     // 取消連點打出（防老人家誤觸）：點牌只選牌，
     // 一定要按黃色「打出這張」才會打出去；再點同一張也只是保持選中。
-    state.selectedTileIdx = idx; state.earlyAction = null;
-    timeTap();
-    render();
+    var began = performance.now();
+    if (!quickPick(v, idx)) { state.selectedTileIdx = idx; state.earlyAction = null; render(); }
+    timeTap(began);
+  }
+  function oldTablet() { return !!window.__oldIpad && Math.min(window.innerWidth, window.innerHeight) >= 600; }
+  function afterPaint(fn) { window.requestAnimationFrame(function () { setTimeout(fn, 0); }); }
+  /* 舊 iPad 選牌／取消：只動手牌、按鈕、狀態列。整桌重畫在那台要一兩秒。
+     回傳 false 表示情況比較複雜（暗槓、加槓…），改走一般的 render。 */
+  function quickPick(v, idx) {
+    var bar = $('action-bar'), hand = $('hand');
+    if (!oldTablet() || v.phase !== 'discard' || !v.myTurn || state.pendingAction || state.earlyAction ||
+        !bar.querySelector('.act-discard') || bar.querySelector('.act-kong') || !state.renderedHand ||
+        hand.children.length !== state.renderedHand.length || state.renderedHand.length !== v.myHand.length) return false;
+    window.__oldIpad.quick(function () {
+      var was = hand.querySelector('.tile.selected'), now = hand.children[idx];
+      if (was && was !== now) was.classList.remove('selected');
+      if (now) now.classList.add('selected');
+      state.selectedTileIdx = now ? idx : -1;
+      hand._mjHtml = handHTML(v, state.renderedHand, renderedHandFor(v).drawnIdx); // 之後的 render 才不會重做一次
+      bar.classList.toggle('pick-wait', !now);
+      if (state.hint) { state.hint.open = false; $('hint-box').classList.add('hidden'); }
+      $('status-line').innerHTML = pickStatusHTML(v) + gateSuffixHTML(v);
+      $('status-line').classList.toggle('own-discard-prompt', !now && annGateOpenForAction());
+    }, $('status-line'));
+    return true;
   }
   /* 點牌到畫面真的跳出來花多久：大廳點版號會顯示，家人說慢的時候直接看數字 */
   var tapTimes = [];
-  function timeTap() {
-    var t0 = Date.now();
-    window.requestAnimationFrame(function () { setTimeout(function () {
-      tapTimes.push(Date.now() - t0); if (tapTimes.length > 8) tapTimes.shift();
-    }, 0); });
+  function timeTap(began) {
+    var done = performance.now(), wait = tapTimes.touch ? began - tapTimes.touch : 0;
+    tapTimes.touch = 0;
+    if (!(wait >= 0 && wait < 20000)) wait = 0;
+    afterPaint(function () { // 等＝手指碰到後輪到我們處理，算＝改畫面，畫＝真的畫出來
+      tapTimes.push('等' + Math.round(wait) + ' 算' + Math.round(done - began) + ' 畫' + Math.round(performance.now() - done));
+      if (tapTimes.length > 5) tapTimes.shift();
+    });
   }
   function showTapTimes() {
-    toast(tapTimes.length ? '最近點牌花的時間（毫秒）：' + tapTimes.join('、') : '還沒有點牌紀錄，先打幾張牌再回來點版號');
+    toast(tapTimes.length ? '最近點牌花的時間（毫秒）：' + tapTimes.join('｜') : '還沒有點牌紀錄，先打幾張牌再回來點版號', 15000);
   }
   /* 手指點擊（20261225-109）：瀏覽器的 click 要「按得短、沒滑動、只有一根手指」才算，
      老人家按得久一點、扶著平板就整個沒反應，尤其舊 iPad。改成自己判斷：
@@ -3617,11 +3654,11 @@
           if (!btn.disabled) btn.click();
         }
         target.addEventListener('touchend', done, { passive: false }); target.addEventListener('touchcancel', done);
-        if (tile) onTileTap(Number(tile.getAttribute('data-idx')));
+        if (tile) { tapTimes.touch = e.timeStamp; onTileTap(Number(tile.getAttribute('data-idx'))); }
       });
     }, { passive: true });
   }
-  function onActionButton(btn) {
+  function onActionButton(btn, drawn) { // drawn：舊 iPad 收好按鈕、畫面更新後的第二趟
     if (btn.getAttribute('data-act') === 'takeover') {
       ensureAudio(); sfx('click');
       mqttPublish(topicToHost(), { type: 'switch-role', clientId: state.clientId,
@@ -3638,14 +3675,27 @@
     var act = btn.getAttribute('data-act'), v = state.view;
     if (act === 'cancel-select') {
       // 取消選牌：牌放回去，重新點一張（防老人家選錯牌）
-      state.earlyAction = null;
-      state.selectedTileIdx = -1;
-      render();
+      if (!quickPick(v, -1)) { state.earlyAction = null; state.selectedTileIdx = -1; render(); }
     } else if (act === 'cancel-kong') {
       // 先不槓：收起槓牌按鈕，繼續選牌打出
       state.declinedKongKey = selfKongKey(v);
       render();
     } else if (act === 'discard') {
+      if (state.selectedTileIdx < 0 || (btn.sent && !drawn)) return; // 沒選牌、或已經按過了
+      if (oldTablet() && !drawn && v && v.myTurn && !state.earlyAction) { // 舊 iPad：按鈕先收起來，讓人知道有按到，再去打牌
+        btn.sent = true; $('action-bar').classList.add('pick-wait');
+        var picked = state.selectedTileIdx;
+        afterPaint(function () {
+          btn.sent = false;
+          var bar = $('action-bar');
+          if (state.view !== v && !(state.view && state.view.myTurn)) return;
+          state.selectedTileIdx = picked;
+          onActionButton(btn, true);
+          // 沒打出去（或停頓中先記住了）：按鈕要再出現
+          if (state.selectedTileIdx >= 0 && state.view && state.view.myTurn) bar.classList.remove('pick-wait');
+        });
+        return;
+      }
       var tile = state.renderedHand[state.selectedTileIdx];
       if (annGateOpenForAction()) state.selectedTileIdx = -1;
       sendAction({ kind: 'discard', tile: tile });
@@ -4344,7 +4394,8 @@
     if (state.layoutTest) { toast('測試版面只看畫面，不能真的出牌'); return; }
     if (!annGateOpenForAction()) {
       // 停頓中先記住，停完自動送出；按鈕剛跳出來 0.35 秒內不算，免得連點誤碰
-      if (Date.now() - (state.actionBarAt || 0) < 350) return;
+      // （舊 iPad 的「打出這張」是自己選了牌才出現，不會誤碰）
+      if (!(oldTablet() && action.kind === 'discard') && Date.now() - (state.actionBarAt || 0) < 350) return;
       state.earlyAction = { action: action, kind: action.kind, key: earlyKey(state.view) };
       if (state.view) render();
       return;
@@ -8096,7 +8147,10 @@
     showScreen('entry'); // 已記住姓名者稍後在 init 尾端自動回大廳（邀請連結/示意圖除外）
     refreshToggles();
     // 每次點按都喚醒播報（不只第一次）：Chrome 卡住後使用者點任何地方就能恢復
-    document.addEventListener('pointerdown', function () { ensureAudio(); unlockSpeech(); });
+    document.addEventListener('pointerdown', function () {
+      var wake = function () { ensureAudio(); unlockSpeech(); };
+      if (window.__oldIpad && SND.isRunning()) afterPaint(wake); else wake(); // 舊 iPad：聲音本來就開著，先顧畫面
+    });
     document.addEventListener('touchend', function () { ensureAudio(); }, { passive: true });
     bindFingerTaps();
     document.querySelectorAll('.version-tag').forEach(function (el) { el.addEventListener('click', showTapTimes); });

@@ -74,6 +74,7 @@ function inject(K, old) {
 function oldSafari(f, d) {
   var n = path.basename(f); if (!/\.css$/.test(n) && n !== 'old-ipad.js') return d; d = d.toString();
   if (process.env.SAME_LOOK) d = d.replace(/\/\*TABLET\*\/[\s\S]*?\/\*ENDTABLET\*\//, ''); // 跟新瀏覽器比對時，平板專用的按鈕樣式不算
+  if (n === 'old-ipad.js' && process.env.SAME_LOOK) d = d.replace('window.__oldIpad =', 'window.__noQuick ='); // 平板會先留按鈕的位置，比對時不算
   if (n === 'old-ipad.js') return d.replace(/cs\.columnGap/g, 'cs.scrollMarginLeft').replace(/cs\.rowGap/g, 'cs.scrollMarginTop').replace('function flexGapMissing() {', 'function flexGapMissing() { return true;');
   d = d.replace(/([;{\s])(inset|aspect-ratio|translate):/g, '$1x-no:').replace(/[^;{}]*:[^;{}]*\ddvh[^;{}]*(?=[;}])/g, 'x-no:0').replace(/([^{}]*:has\([^{}]*)\{/g, function (_, s) { return s.replace(/:has\(/g, ':x-has(') + '{'; });
   return '*{--grid:0}' + d.replace(/([;{])display:([\w-]+)(!important)?/g, function (_, a, v, m) { m = m || ''; return a + 'display:' + v + m + ';--grid:' + (/grid/.test(v) ? 1 : 0) + m; })
