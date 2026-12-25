@@ -378,8 +378,8 @@
   function applyPass(game, seat) {
     if (game.finished) return { ok: false, reason: '這一局已經結束了' };
     if (seat !== game.turn) return { ok: false, reason: '還沒輪到你' };
-    if (!game.current) return { ok: false, reason: '領出不能不要，要出一組牌' };
-    game.history[seat].push({ cards: [], label: '不要', detail: '不要', pass: true });
+    if (!game.current) return { ok: false, reason: '領出不能過，要出一組牌' };
+    game.history[seat].push({ cards: [], label: '我過', detail: '我過', pass: true });
     game.passCount++;
     game.lastAction = { seat: seat, pass: true, combo: null };
     if (game.passCount >= 3) {

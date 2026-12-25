@@ -536,3 +536,20 @@
   .b2-draw-msg{font-size:18px}
   .b2-draw-note{font-size:13px}
 }
+
+/* 我過：輪到我才是亮紅色，還沒輪到是暗的；輪到我時整排按鈕加金框 */
+#b2-btn-pass{background:linear-gradient(180deg,#ff5a4a,#d01c1c);border-color:#fff;color:#fff}
+#b2-btn-pass:disabled{background:#4d4540;border-color:#7a6a50}
+.b2-actions.mine{border-radius:18px;box-shadow:0 0 0 4px #ffd83d;animation:b2RowGlow .8s steps(4,end) infinite alternate}
+@keyframes b2RowGlow{from{box-shadow:0 0 0 3px #ffd83d}to{box-shadow:0 0 0 5px #fff27a,0 0 18px 7px rgba(255,216,61,.9)}}
+@media (prefers-reduced-motion:reduce){.b2-actions.mine{animation:none}}
+/* 有人出完牌：最後一手留在桌上 */
+.b2-center.b2-ending{z-index:6;background:rgba(6,42,25,.94);box-shadow:0 0 0 3px #ffd83d;padding:8px 12px}
+.b2-center.b2-ending .who{font-size:24px;color:#ffe76a;white-space:normal;text-align:center;line-height:1.2}
+.b2-last{gap:7px;padding:3px}
+.b2-center.b2-ending{width:max-content;max-width:calc(100% - 12px)}
+@media (max-height:520px){
+  .b2-center.b2-ending{padding:1px 10px;gap:2px}
+  .b2-center.b2-ending .who{font-size:16px;line-height:1.1}
+  .b2-center.b2-ending .b2-sellabel{display:none}
+}

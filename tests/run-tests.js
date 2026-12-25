@@ -772,7 +772,7 @@ test('出牌流程：輪流、三家不要後由出牌者重新領出、領出�
   eq(g.current, null, '重新領出');
   eq(g.passCount, 0);
   var leadPass = B2.applyPass(g, 0);
-  assert(!leadPass.ok && /領出不能不要/.test(leadPass.reason), '領出不能不要');
+  assert(!leadPass.ok && /領出不能過/.test(leadPass.reason), '領出不能不要');
   assert(!B2.applyPlay(g, 1, [c(4, 0)]).ok, '還沒輪到不能出');
   assert(B2.applyPlay(g, 0, [c(5, 0)]).ok, '領出第二張');
   assert(B2.applyPass(g, 1).ok && B2.applyPass(g, 2).ok && B2.applyPass(g, 3).ok, '三家都不要');
@@ -2175,28 +2175,57 @@ test('超級猜一猜：3～8 人從選題目玩到看完，畫的人給分才�
     var g = SK.newGame(n, 'normal', SK.deal(n, DWW, [], seeded(n))), i, at, want = [], cards = 0; for (i = 0; i < n; i++) want.push(0);
     for (i = 0; i < n; i++) { assert(!SK.advance(g)); assert(i ? SK.pick(g, i, i % 3) : SK.own(g, 0, '阿公')); } assert(SK.advance(g)); eq(g.phase, 'draw');
     for (i = 0; i < n; i++) assert(SK.submit(g, i, { v: 1, d: dwInk(i) })); assert(SK.advance(g));
-    while (g.phase !== 'over') {
+    while (g.phase !== 'vote') {
       at = g.at; eq(g.phase, 'guess'); assert(!SK.guess(g, at, '偷猜'), '畫的人不能猜');
       for (i = 0; i < n; i++) if (i !== at) { assert(!SK.advance(g)); assert(SK.guess(g, i, i % 2 ? SK.word(g, at) + '！' : '亂猜')); assert(!SK.guess(g, i, '改答案'), '只能猜一次'); }
       assert(SK.advance(g)); eq(g.phase, 'judge'); eq(SK.scores(g), want, '公布前不加分'); eq(g.marks[at], g.marks[at].map(function (_, k) { return k !== at && k % 2 ? 1 : 0; }), '一樣的先勾好');
       assert(!SK.next(g)); var m = g.marks[at].map(function (_, k) { return (k + at) % 3 ? 1 : 0; }); assert(!SK.judge(g, (at + 1) % n, m), '別人不能評分'); assert(SK.judge(g, at, m)); eq(g.marks[at][at], 0, '畫的人不得分');
-      m.forEach(function (x, k) { if (k !== at) want[k] += x; }); eq(SK.scores(g), want); cards++; assert(SK.next(g));
+      var hit = 0; m.forEach(function (x, k) { if (k !== at) { want[k] += x; hit += x; } }); want[at] += hit === n - 1 ? 2 : hit ? 0 : -1; eq(SK.scores(g), want); cards++; assert(SK.next(g));
     }
-    eq(cards, n); eq(SK.scores(g), want);
+    eq(cards, n); eq(g.phase, 'vote'); eq(SK.scores(g), want); assert(!SK.vote(g, 0, 0), '不能投自己'); assert(!SK.vote(g, 0, n)); assert(!SK.vote(g, 0, 0.5));
+    for (i = 0; i < n; i++) { assert(!SK.advance(g)); assert(SK.vote(g, i, i ? 0 : 1)); assert(!SK.vote(g, i, i === 2 ? 1 : 2), '一人一票'); } eq(SK.funny(g)[0], n - 1);
+    assert(SK.advance(g)); eq(g.phase, 'over'); want[0]++; eq(SK.scores(g), want, '最好笑獎 +1');
   }
   eq(SK.newGame(2, 'x', []), null); eq(SK.newGame(9, 'x', []), null);
+});
+test('超級猜一猜：全對畫的人加分、全錯扣分、有對有錯不變、沒猜的不算', function () {
+  eq(SK.artist([null, '甲', '乙', '丙'], [0, 1, 1, 1]), 2); eq(SK.artist([null, '甲', '乙', '丙'], [0, 0, 0, 0]), -1); eq(SK.artist([null, '甲', '乙', '丙'], [0, 1, 0, 1]), 0);
+  eq(SK.artist([null, '甲', '', '丙'], [0, 1, 0, 1]), 2); eq(SK.artist([null, '甲', '', ''], [0, 0, 0, 0]), -1); eq(SK.artist([null, '', '', ''], [0, 0, 0, 0]), 0); eq(SK.artist([null, null, null], [0, 0, 0]), 0);
 });
 test('超級猜一猜：沒畫、沒猜、沒評分都不會卡住，晚到的不算', function () {
   var g = SK.newGame(3, 'x', SK.deal(3, DWW)), i; eq(g.time, 'normal'); for (i = 0; i < 3; i++) SK.skip(g, i); SK.advance(g);
   assert(SK.submit(g, 0, { v: 5, d: dwInk(1) })); assert(!SK.submit(g, 0, { v: 5, d: dwInk(2) })); assert(SK.reopen(g, 0)); assert(!SK.submit(g, 0, { v: 5, d: dwInk(1) })); assert(SK.submit(g, 0, { v: 6, d: dwInk(3) }));
   assert(SK.submit(g, 1, { v: 1, d: [[8, 0, '0000']] })); assert(SK.submit(g, 2, { v: 1, d: dwInk(4) })); assert(!SK.submit(g, 7, { v: 1, d: dwInk(1) })); assert(SK.advance(g));
-  SK.guess(g, 1, SK.word(g, 0)); SK.skip(g, 2); SK.advance(g); eq(g.phase, 'judge'); assert(!SK.judge(g, 0, [1])); SK.skip(g, 0); eq(g.phase, 'reveal'); eq(SK.scores(g), [0, 1, 0], '沒評分就照勾好的');
-  SK.next(g); eq(g.phase + g.at, 'reveal1', '沒畫到的直接公布'); SK.next(g); eq(g.phase + g.at, 'guess2'); SK.guess(g, 0, '  '); SK.skip(g, 1); SK.advance(g); eq(g.phase, 'reveal', '都沒人猜不用評分'); SK.next(g); eq(g.phase, 'over'); assert(!SK.next(g));
-  g = SK.newGame(3, 'x', SK.deal(3, DWW)); for (i = 0; i < 3; i++) SK.skip(g, i); SK.advance(g); for (i = 0; i < 3; i++) SK.submit(g, i, { v: 1, d: dwInk(i) }); SK.advance(g); SK.skip(g, 1); SK.guess(g, 2, '貓'); SK.advance(g); SK.judge(g, 0, [1, 1, 1]); eq(SK.scores(g), [0, 0, 1], '沒猜的不能給分');
+  SK.guess(g, 1, SK.word(g, 0)); SK.skip(g, 2); SK.advance(g); eq(g.phase, 'judge'); assert(!SK.judge(g, 0, [1])); SK.skip(g, 0); eq(g.phase, 'reveal'); eq(SK.scores(g), [2, 1, 0], '沒評分就照勾好的');
+  SK.next(g); eq(g.phase + g.at, 'reveal1', '沒畫到的直接公布'); SK.next(g); eq(g.phase + g.at, 'guess2'); SK.guess(g, 0, '  '); SK.skip(g, 1); SK.advance(g); eq(g.phase, 'reveal', '都沒人猜不用評分'); SK.next(g); eq(g.phase, 'vote'); assert(!SK.next(g)); assert(!SK.vote(g, 0, 1), '沒畫的不能投'); assert(SK.vote(g, 0, 2)); assert(SK.vote(g, 1, 0)); SK.skip(g, 2); eq(g.votes, [2, 0, -1]); SK.advance(g); eq(g.phase, 'over'); eq(SK.scores(g), [3, 1, 1], '同票都算');
+  g = SK.newGame(3, 'x', SK.deal(3, DWW)); for (i = 0; i < 3; i++) SK.skip(g, i); SK.advance(g); for (i = 0; i < 3; i++) SK.submit(g, i, { v: 1, d: dwInk(i) }); SK.advance(g); SK.skip(g, 1); SK.guess(g, 2, '貓'); SK.advance(g); SK.judge(g, 0, [1, 1, 1]); eq(SK.scores(g), [2, 0, 1], '沒猜的不能給分');
+});
+test('超級猜一猜：存一局、壞資料擋掉、累計排名', function () {
+  var who = [{ name: '阿公', avatar: 'a' }, { name: '阿嬤', avatar: 'b' }, { name: '爸爸', avatar: 'c' }], g = SK.newGame(3, 'x', SK.deal(3, DWW)), i;
+  for (i = 0; i < 3; i++) SK.pick(g, i, 0); SK.advance(g); SK.submit(g, 0, { v: 1, d: dwInk(1) }); SK.submit(g, 1, { v: 1, d: dwInk(2) }); SK.skip(g, 2); SK.advance(g);
+  SK.guess(g, 1, '甲'); SK.guess(g, 2, '乙'); SK.advance(g); SK.judge(g, 0, [0, 1, 0]); SK.next(g); SK.guess(g, 0, '丙'); SK.skip(g, 2); SK.advance(g); SK.judge(g, 1, [1, 0, 0]); SK.next(g); SK.next(g); eq(g.phase, 'vote'); SK.vote(g, 0, 1); SK.skip(g, 1); SK.vote(g, 2, 1); SK.advance(g); eq(g.phase, 'over');
+  var r = JSON.parse(JSON.stringify(SK.record(g, who, 5))), n = SK.normGame(r); eq(n.score, SK.scores(g)); eq(n.items.map(function (x) { return x.pic; }), [1, 1, 0]); eq(n.items[0].g, ['', '甲', '乙']);
+  var s = SK.standings([n, n]); eq(s.map(function (x) { return [x.name, x.rank, x.pts, x.hits, x.tries, x.games, x.got, x.asked]; }).sort(), [['爸爸', 3, 0, 0, 2, 2, 0, 0], ['阿公', 2, 2, 2, 2, 2, 2, 4], ['阿嬤', 1, 8, 2, 2, 2, 2, 2]].sort());
+  [null, {}, { ts: 1, players: [1, 2, 3], items: [1, 2, 3] }, Object.assign({}, r, { items: [] }), Object.assign({}, r, { ts: 'x' })].forEach(function (x) { eq(SK.normGame(x), null); });
+  eq(n.items.map(function (x) { return [x.v, x.best]; }), [[0, 0], [2, 1], [0, 0]]); eq(s.filter(function (x) { return x.name === '阿嬤'; })[0].fun, 2);
+  r.items[0].v = 'x'; r.items[1].v = 99; eq(SK.normGame(r).items.map(function (x) { return x.best; }), [0, 0, 0], '壞掉的票數不算');
+  r.items[0].m = [1, 1, 1]; r.items[0].g[2] = ''; eq(SK.normGame(r).items[0].m, [0, 1, 0], '畫的人、沒猜的不能有分'); r.players[0].name = '__proto__'; eq(SK.standings([SK.normGame(r)]).length, 3);
+  g = SK.newGame(3, 'x', SK.deal(3, DWW)); eq(SK.record(g, who, 1), null, '都沒畫不存');
+});
+test('超級猜一猜：主題題庫夠用、家人的題目優先、只有一張圖不投票', function () {
+  var T = require(path.join(__dirname, '..', 'sketch-words.js')); eq(Object.keys(T), ['all', 'animal', 'food', 'toon', 'idiom', 'home']);
+  Object.keys(T).slice(1).forEach(function (k) { var l = T[k].words; eq(new Set(l).size, l.length, k); assert(l.length >= 48, k + l.length); l.forEach(function (x) { assert(Array.from(x).length <= 8, x); }); });
+  [[], ['甲'], ['甲', '乙', '丙', '丁', T.home.words[40]], Array.from({ length: 40 }, function (_, i) { return '題' + i; })].forEach(function (own) { for (var n = 3; n <= 8; n++) {
+    var d = SK.dealOwn(n, T.home.words, own, T.home.words.slice(0, 30)), all = [].concat.apply([], d); eq(d.length, n); d.forEach(function (x) { eq(x.length, 3); }); eq(new Set(all).size, n * 3, '不重複');
+    eq(all.filter(function (x) { return own.indexOf(x) >= 0; }).length, Math.min(own.length, n * 3)); if (own.length >= n) d.forEach(function (x) { assert(own.indexOf(x[0]) >= 0); });
+  } });
+  var d = SK.dealOwn(3, T.home.words, ['甲', '乙', '丙', '丁'], ['甲']); assert([].concat.apply([], d).indexOf('甲') < 0, '剛玩過的先不要');
+  eq(SK.normWords({ b: { t: '乙', ts: 2 }, a: { t: ' 甲 ', ts: 1 }, c: { t: '乙', ts: 3 }, d: null, e: { t: 5 }, f: { t: '' } }).map(function (x) { return x.id + x.t; }), ['a甲', 'b乙']); eq(SK.normWords(null), []); eq(SK.normWords('x'), []);
+  var g = SK.newGame(3, 'x', SK.deal(3, DWW)), i; for (i = 0; i < 3; i++) SK.skip(g, i); SK.advance(g); SK.submit(g, 0, { v: 1, d: dwInk(1) }); SK.skip(g, 1); SK.skip(g, 2); SK.advance(g); SK.skip(g, 1); SK.skip(g, 2); SK.advance(g); SK.next(g); SK.next(g); SK.next(g); eq(g.phase, 'over');
 });
 test('超級猜一猜：檔案都有掛上，離線快取有包含', function () {
   var html = read('index.html'), sw = read('sw.js');
-  ['sketch.css', 'sketch-engine.js', 'sketch-net.js', 'sketch.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  ['sketch.css', 'sketch-words.js', 'sketch-engine.js', 'sketch-net.js', 'sketch.js', 'sketch-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
 });
 
 section('大老二：開場抓位');

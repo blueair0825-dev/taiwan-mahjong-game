@@ -495,7 +495,7 @@
   }
   function startRound() {
     clearReady();
-    B2.hostNote = '';
+    B2.hostNote = ''; stopHold();
     $('b2-settle').classList.add('hidden');
     B2.seats.forEach(function (s) { if (s) s.ready = false; });
     rotateNow(); // 排隊的上場、要休息的下來，剩下的空位電腦補
@@ -582,6 +582,16 @@
     // 房主剛好斷線、沒收到「抓完了」：自己收掉，不要一直蓋著
     if (B2.mode === 'guest') B2.drawHide = setTimeout(hideDraw, DRAW_MS + 5000);
   }
+  /* 有人出完牌：牌桌先留 3 秒看最後一手，再出結算表；點牌桌可以馬上看 */
+  var HOLD_MS = 3000;
+  function holdTable() {
+    clearTimeout(B2.holdTimer); B2.holdAt = Date.now(); B2.holdTimer = setTimeout(endHold, HOLD_MS);
+  }
+  function stopHold() { clearTimeout(B2.holdTimer); B2.holdTimer = null; }
+  function endHold() {
+    stopHold(); if (!B2.active || B2.phase !== 'settled') return;
+    render(); showSettle();
+  }
   function finishRound() {
     var g = B2.game;
     var st = B.settle(g.hands, g.winner, B2.amounts);
@@ -597,7 +607,7 @@
       B2.seats[l.seat].money = (B2.seats[l.seat].money || 0) - l.pay;
     });
     B2.phase = 'settled';
-    refreshView(); render(); broadcast();
+    holdTable(); refreshView(); render(); broadcast();
     soloSaveWrite();
     BR.sfx(B2.spectator || g.winner === B2.mySeat ? 'b2-win' : 'b2-lose');
     showSettle();
@@ -1369,7 +1379,7 @@
       });
       // 房主開下一局：客人的結算表自動收掉，不然會一直蓋住牌桌
       if (B2.phase !== 'settled') {
-        $('b2-settle').classList.add('hidden');
+        stopHold(); $('b2-settle').classList.add('hidden');
         B2.myReady = false; B2.hostNote = '';
       }
       if (newHost && !firstView) {
@@ -1392,7 +1402,7 @@
         setStatus('房主改了金額，下一局生效：' + amountsText(B2.pendingAmounts));
       if (B2.phase === 'settled' && wasPhase !== 'settled') {
         BR.sfx(B2.spectator || B2.view.winner === B2.mySeat ? 'b2-win' : 'b2-lose');
-        showSettle();
+        if (wasPhase === 'playing' && !firstView) { holdTable(); render(); } else showSettle();
         // 房主剛寫入排行榜，客人延遲抓最新榜檢查升階
         if (BR.lbFetch) {
           setTimeout(function () { BR.lbFetch(true); }, 1500);
@@ -1463,7 +1473,8 @@
     var msg = B2.statusMsg ? '<div class="msg">' + esc(B2.statusMsg) + '</div>' : '';
     if (!v || v.phase === 'lobby') return msg || '<div class="msg">等家人加入，房主按「開始遊戲」</div>';
     if (v.phase === 'settled')
-      return msg || '<div class="big">' + esc(v.seats[v.winner].name) + ' 出完牌了！</div>';
+      return msg || (B2.holdTimer ? '<div class="big">這局結束！</div><div class="sm">點一下牌桌看結算</div>'
+        : '<div class="big"><span>' + esc(v.seats[v.winner].name) + '</span> 出完牌了！</div>');
     if (myAuto())
       return '<div class="sm">' + esc(B2.statusMsg || '電腦幫你打牌中') + '</div>' +
         '<button class="b2-takeover">代打中・換我打</button>';
@@ -1479,7 +1490,7 @@
       return turnBig + '<div class="sm">你' + info + '</div>';
     var combo = v.current ? esc(v.current.detail || v.current.label) : '';
     var todo = !v.current ? (v.firstPlay ? '第一手要帶梅花3'
-        : v.lastTrick ? '大家都不要，隨便出' : '換你領出')
+        : v.lastTrick ? '大家都過，隨便出' : '換你領出')
       : viewCanConnect(v) ? '可接' + combo + '或壓過' : '要大過' + combo;
     return '<div class="big">👉 輪到你了！</div><div class="sm">' + todo + '・' + info + '</div>';
   }
@@ -1537,12 +1548,21 @@
       // 「不要」貼在頭像下緣，不佔牌桌中間棄牌的位置
       el.innerHTML = faceHTML(s, seat,
         (isProxied(s) ? '<div class="b2-proxy">電腦代打中</div>' : '') +
-        (passes[seat] ? '<div class="b2-pass">不要</div>' : '')) +
+        (passes[seat] ? '<div class="b2-pass">我過</div>' : '')) +
         plateHTML(s, s.count) + '<div class="b2-backs">' + backs + '</div>';
     });
     // 中央最後一手
     var center = $('b2-center');
-    if (v.current && v.current.connect) {
+    var hold = v.phase === 'settled' && !!B2.holdTimer && !!v.current;
+    center.classList.toggle('b2-ending', hold);
+    if (hold) {
+      // 有人出完牌：最後一手留在桌上，贏家名字放大
+      var cn2 = v.current.connect;
+      center.innerHTML = '<div class="who" id="b2-finish">🎉 ' + esc(v.seats[v.winner].name) + ' 出完牌了！</div><div class="cards">' +
+        v.current.cards.map(function (id) {
+          return cardHTML(id, 'b2-center-card' + (cn2 && cn2.added.indexOf(id) < 0 ? ' b2-base' : ' b2-added'));
+        }).join('') + '</div><div class="b2-sellabel">最後一手：' + esc(v.current.detail || v.current.label) + '</div>';
+    } else if (v.current && v.current.connect) {
       // 接牌：整組都放中間，原本桌上的牌淡一點，接上去的牌金框
       var cn = v.current.connect, fromName = v.seats[cn.fromSeat] ? v.seats[cn.fromSeat].name : '';
       center.innerHTML = '<div class="who">' + esc(v.seats[v.currentSeat].name) + ' 接' +
@@ -1638,6 +1658,17 @@
     $('b2-btn-pass').disabled = !myTurn || !v.current;
     $('b2-btn-hint').disabled = !myTurn;
     $('b2-btn-sort').disabled = !v || v.phase === 'lobby';
+    document.querySelector('.b2-actions').classList.toggle('mine', !!myTurn && !v.draw);
+    nudge(v, myTurn);
+  }
+  /* 輪到我 8 秒都沒碰畫面：再響一次。每次輪到只提醒一次，碰一下就不提醒 */
+  function nudge(v, myTurn) {
+    var key = myTurn && !v.draw ? B2.round + ':' + v.history.map(function (h) { return h.length; }).join() : '';
+    if (key === B2.nudgeKey) return;
+    B2.nudgeKey = key; clearTimeout(B2.nudge);
+    if (key) B2.nudge = setTimeout(function () {
+      if (B2.active && B2.nudgeKey === key && !document.hidden) { B2.nudges = (B2.nudges || 0) + 1; BR.sfx('turn-mine'); }
+    }, 8000);
   }
   function renderLobby() {
     var title = $('b2-lobby-title'), list = $('b2-lobby-seats'), note = $('b2-lobby-note');
@@ -1684,7 +1715,7 @@
     $('b2-hist-grid').innerHTML = rels.map(function (pair) {
       var seat = relSeat(pair[0]), s = v.seats[seat];
       var plays = v.history[seat].map(function (e, idx) {
-        if (e.pass) return '<div class="b2-passchip">不要</div>';
+        if (e.pass) return '<div class="b2-passchip">我過</div>';
         var latest = seat === latestSeat && v.current &&
           idx === v.history[seat].length - 1;
         // 接牌：整組都列出來，自己接上去的金框、別人的牌淡一點
@@ -1716,16 +1747,23 @@
       return x.label + ' +' + x.pay;
     })).map(esc).join('、') + ' = ' + l.pay + ' 元';
   }
+  function lastHandHTML(v, seat) { // 贏家最後一手；接牌的話整組都列，接上去的金框
+    var h = v.history && v.history[seat] || [], e = h[h.length - 1]; if (!e || e.pass || !e.cards) return '';
+    return '<div class="b2-settle-detail">最後一手：' + esc(e.detail || e.label) + '</div><div class="b2-settle-cards b2-last">' +
+      (e.connect && e.combined ? e.combined : e.cards).map(function (id) {
+        return cardHTML(id, 'b2-mini' + (e.connect && e.cards.indexOf(id) < 0 ? ' b2-base' : ' b2-added'));
+      }).join('') + '</div>';
+  }
   function showSettle() {
     var v = B2.view;
-    if (!v || !v.settle) return;
+    if (!v || !v.settle || B2.holdTimer) return; // 牌桌還在給大家看最後一手
     var st = v.settle, seats = settleSeats();
     $('b2-settle-title').textContent = v.seats[st.winner].name + ' 贏了！';
     var rows = ['<div class="b2-settle-row winner"><div class="b2-settle-head">' +
       '<div class="avatar">' + BR.avatarSVG(v.seats[st.winner].avatar) + '</div>' +
       esc(v.seats[st.winner].name) + '（贏家）' + readyMark(seats[st.winner]) +
       '<span class="amt plus">+' + st.winnerGain + '</span></div>' +
-      '<div class="b2-settle-detail">累計 ' + moneyText(v.seats[st.winner].money) + '</div></div>'];
+      '<div class="b2-settle-detail">累計 ' + moneyText(v.seats[st.winner].money) + '</div>' + lastHandHTML(v, st.winner) + '</div>'];
     st.losers.forEach(function (l) {
       var s = v.seats[l.seat];
       rows.push('<div class="b2-settle-row"><div class="b2-settle-head">' +
@@ -1754,6 +1792,7 @@
     $('b2-settle').classList.remove('hidden');
   }
   function hideOverlays() {
+    stopHold(); clearTimeout(B2.nudge); B2.nudgeKey = '';
     ['b2-history', 'b2-settle', 'b2-chat', 'b2-menu', 'b2-rules'].forEach(function (id) {
       var el = $(id); if (el) el.classList.add('hidden');
     });
@@ -1818,7 +1857,7 @@
     var opts = B.hintOptions(v.hand, current, v.firstPlay);
     // 白癡大老二：能接的話先提示接牌，再提示壓牌
     if (viewCanConnect(v)) opts = B.connectHintOptions(v.hand, current).concat(opts);
-    if (!opts.length) { setStatus('沒有能出的牌，可以按「不要」', true); return; }
+    if (!opts.length) { setStatus('沒有能出的牌，可以按「我過」', true); return; }
     var sig = v.hand.join(',') + '|' + (v.current ? v.current.cards.join(',') : '');
     if (sig !== B2.hintSig) { B2.hintSig = sig; B2.hintIdx = -1; }
     B2.hintIdx = (B2.hintIdx + 1) % opts.length;
@@ -2044,6 +2083,11 @@
     $('b2-btn-pass').addEventListener('click', onPass);
     $('b2-btn-hint').addEventListener('click', onHint);
     $('b2-btn-sort').addEventListener('click', onSort);
+    $('b2-table').addEventListener('click', function (e) { // 留著看最後一手時，點牌桌＝看結算（剛出完那一下不算）
+      if (!B2.holdTimer) return;
+      e.stopPropagation(); if (Date.now() - B2.holdAt > 500) { BR.ensureAudio(true); BR.sfx('click'); endHold(); }
+    }, true);
+    $('big2').addEventListener('pointerdown', function () { clearTimeout(B2.nudge); }, true);
     $('b2-center').addEventListener('click', openHistory);
     $('b2-btn-hist').addEventListener('click', openHistory);
     $('b2-btn-hallchat').addEventListener('click', function () { BR.ensureAudio(true); BR.sfx('click'); BR.openHallChat(); });
@@ -2144,6 +2188,7 @@
       });
       return false;
     },
+    _render: render, // 測試用
     _state: B2
   };
 })();

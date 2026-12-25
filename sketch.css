@@ -39,6 +39,8 @@
 /* 答案清單：評分時整格都能按 */
 #sketch.dw-land{grid-template-rows:auto auto auto auto minmax(0,1fr) auto}
 #sketch .dw-cap b{font-size:25px;color:#ffe100}
+#sketch .dw-cap small{display:block;font-size:18px;font-weight:900;color:#ffb3c1}
+#sketch .dw-cap small:empty{display:none}
 .sk-list{flex:0 1 auto;min-height:0;max-height:60%;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start;grid-auto-rows:max-content}
 #sketch[data-mode="judge"]:not(.dw-land) .dw-stage,#sketch[data-mode="show"]:not(.dw-land) .dw-stage{min-height:26vh}
 .sk-list>div,.sk-list>button{min-width:0;min-height:58px;padding:3px 6px;border-radius:12px;border:3px solid #9fb4c8;background:#fff;color:#222;display:flex;align-items:center;gap:4px;text-align:left;line-height:1.2}
@@ -55,10 +57,58 @@
 .dw-land .sk-judge{grid-column:2;grid-row:6}
 .hall-game-tile-sketch .hall-game-tile-top{color:#c04be0}
 .hall-game-tile-sketch .hall-game-tile-bottom{color:#1f9d3a}
+/* 重播、投票、主題、我們家的題目 */
+#sketch #sk-react{grid-template-columns:repeat(6,minmax(0,1fr)) minmax(0,1.5fr)}
+#sketch.dw-land .dw-react button{font-size:20px}
+#sketch #sk-react #sk-replay{padding:0;font-size:17px;font-weight:900;color:#fff}
+#sk-panel .dw-guess{width:100%;box-sizing:border-box;flex-direction:row}
+#sk-panel .dw-guess input{flex:1 1 0;width:auto;min-width:0}
+#sk-panel .sk-fun{margin:0;font-size:18px;font-weight:700;color:#8a4b00}
+#sk-panel .sk-themes{grid-template-columns:1fr 1fr}
+#sk-panel .sk-themes button{font-size:21px;font-weight:900;min-height:58px}
+.sk-words{width:100%;max-height:38vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.sk-words>div{display:flex;align-items:center;gap:8px;padding:4px 2px;border-bottom:1px solid #e3cfa6}
+.sk-words span{flex:1;min-width:0;font-size:20px;font-weight:700;text-align:left;overflow-wrap:anywhere}
+.sk-words button{flex:none;min-width:48px;min-height:42px;padding:0 8px;border-radius:10px;border:2px solid #d98a8a;background:#fff;color:#b03a2e;font-size:16px;font-weight:900}
+/* 排行榜分頁變 5 個：窄的手機不放圖示 */
+.lb-tabs-5 i{font-style:normal}
+@media (max-width:480px){.lb-tabs-5 i{display:none}.lb-tabs-5 button{font-size:clamp(.85rem,4vw,1.1rem)}}
+/* 畫廊 */
+#sk-gallery{z-index:85;background:rgba(3,25,17,.72);padding:calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
+#sk-gallery .sk-gcard{width:min(820px,97vw);display:flex;flex-direction:column;overflow:hidden}
+#sk-gallery h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sk-g-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+.sk-game{margin-bottom:16px}
+.sk-game h3{margin:0 0 6px;font-size:20px;color:#ffd76e}
+.sk-game h3 small{display:block;font-size:16px;color:#cfe9da;overflow-wrap:anywhere}
+.sk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+.sk-thumb{min-width:0;padding:5px;border-radius:12px;border:2px solid #d9a441;background:#fff8ec;color:#3b2a1a;display:flex;flex-direction:column;gap:2px;text-align:center;font-family:inherit}
+.sk-pic,.sk-big{display:block;position:relative;background:#fff;border-radius:8px;overflow:hidden}
+.sk-pic{width:100%;padding-top:100%}
+.sk-pic canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+.sk-pic i{position:absolute;left:0;right:0;top:42%;font-style:normal;color:#8a7a6a;font-size:16px}
+.sk-pic.fail:after,.sk-big.fail:after{content:"圖載不到";position:absolute;left:0;right:0;top:42%;color:#b03a2e;font-size:17px;font-weight:900;text-align:center}
+.sk-thumb b{font-size:18px;line-height:1.25;overflow-wrap:anywhere}
+.sk-thumb small{font-size:15px;font-weight:700;color:#7a5a30;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sk-big{width:min(100%,50vh);min-width:200px;margin:0 auto 8px}
+.sk-big canvas{display:block;width:100%;height:auto}
+.sk-big i{display:block;padding:40px 0;text-align:center;font-style:normal;font-size:20px;color:#8a7a6a}
+.sk-day{margin:0 0 4px;text-align:center;font-size:17px;color:#cfe9da}
+.sk-ans{margin:0 0 8px;text-align:center;font-size:18px;line-height:1.4;overflow-wrap:anywhere}
+.sk-ans b{font-size:25px;color:#ffd76e}
+#sk-g-body .sk-list{max-height:none;overflow:visible}
+.sk-hero{display:flex;align-items:center;gap:12px;padding:8px 10px;margin-bottom:10px;border-radius:14px;background:rgba(255,248,236,.12)}
+.sk-hero .lb-avatar{width:64px;height:64px}
+.sk-hero b{display:block;font-size:23px;color:#ffd76e}
+.sk-hero small{display:block;font-size:16px;font-weight:700}
+.sk-more,.sk-del{display:block;width:min(360px,100%);min-height:50px;margin:12px auto 4px;border-radius:999px;border:2px solid #d9a441;background:#fff3cf;color:#5a3418;font-size:19px;font-weight:900;font-family:inherit}
+.sk-del{background:none;border-color:#ff9d9d;color:#ffc4c4;font-size:17px}
 @media (max-width:350px),(max-height:480px){
   .sk-list{gap:4px}.sk-list>div,.sk-list>button{min-height:44px;padding:2px 4px;border-width:2px}.sk-list b{font-size:16px}.sk-list small{font-size:12px}.sk-list i{font-size:18px}
-  #sketch .dw-cap b{font-size:20px}.dw-row #sk-publish{min-height:44px;font-size:19px}
+  #sketch .dw-cap b{font-size:20px}#sketch .dw-cap small{font-size:15px;line-height:1.15}.dw-row #sk-publish{min-height:44px;font-size:19px}
 }
 @media (min-width:640px) and (min-height:600px){
   .sk-list>div,.sk-list>button{min-height:76px;padding:4px 10px}.sk-list b{font-size:26px}.sk-list small{font-size:18px}.sk-list i{font-size:32px}#sketch .dw-cap b{font-size:34px}.dw-row #sk-publish{min-height:66px;font-size:28px}
 }
+@media (max-width:370px) and (max-height:570px){#sketch[data-mode="show"]:not(.dw-land) .dw-stage{min-height:23vh}}
+@media (max-height:330px){#sketch .dw-cap{line-height:1.15}#sketch .dw-cap b{font-size:16px}#sketch .dw-cap small{font-size:13px}}

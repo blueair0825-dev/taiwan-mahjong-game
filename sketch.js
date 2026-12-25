@@ -2,7 +2,7 @@
    畫布和工具跟 draw.js 一樣，class 共用 draw.css，id 用 sk- 開頭 */
 (function () {
   'use strict';
-  var E = window.SketchEngine, NET = window.SketchNet, BR = window.__sketchBridge;
+  var E = window.SketchEngine, NET = window.SketchNet, BR = window.__sketchBridge, THEMES = window.SketchThemes;
   if (!E || !NET || !BR) return;
   var DRAFT = 'catmj-sketch-draft', PAPER = '#ffffff', NAMES = ['黑色', '紅色', '橘色', '黃色', '綠色', '藍色', '紫色', '咖啡色', '橡皮擦'], THICK = ['細', '中', '粗'];
   var S = { active: false, net: false, page: '', mode: '', key: '', ink: [], cur: null, pid: null, color: 0, last: 0, width: 1, auto: '', look: 0, marks: [], seen: '', sec: -1 };
@@ -22,10 +22,35 @@
     c.stroke();
   }
   function paint() {
+    if ($('sk-canvas')._play) return; // 正在重播
     var cv = $('sk-canvas'), c = cv.getContext('2d'), k = cv.width / E.SIZE, ink = S.mode === 'draw' ? S.ink : S.pic || [];
     c.fillStyle = PAPER; c.fillRect(0, 0, cv.width, cv.height);
     ink.forEach(function (s) { if (s[0] === -1) { c.fillStyle = PAPER; c.fillRect(0, 0, cv.width, cv.height); } else line(c, k, s, E.dec(s[2])); });
     if (S.cur) line(c, k, S.cur, S.cur[2]);
+  }
+  /* 重播：照原本的筆順重畫一次，長的圖畫快一點，2～6 秒畫完。cv._play 是正在播 */
+  function stop(cv) { clearTimeout(cv._play); cv._play = 0; }
+  function play(cv, ink, end) {
+    paintTo(cv, []); var c = cv.getContext('2d'), k = cv.width / E.SIZE, t0 = Date.now(), total = 0, at = 0, i = 0, p = 1, used = 0;
+    var list = ink.map(function (s) { var pts = E.dec(s[2]), n = 80; for (var j = 1; j < pts.length; j++) n += far(pts[j - 1], pts[j]); total += n; return [s, pts]; }), ms = Math.max(2000, Math.min(6000, total / 1.5));
+    function step() {
+      cv._play = 0; if (!cv.isConnected) return;
+      var want = total * Math.min(1, (Date.now() - t0) / ms);
+      while (i < list.length && at < want) {
+        var s = list[i][0], pts = list[i][1], a = pts[p - 1], b = pts[p];
+        if (p === 1 && !used) line(c, k, s, [a]);
+        if (!b) { at += 80; i++; p = 1; used = 0; continue; } // 換下一筆，停一下
+        var d = far(a, b), go = Math.min(d - used, want - at), q = function (x) { return d ? [a[0] + (b[0] - a[0]) * x / d, a[1] + (b[1] - a[1]) * x / d] : b; };
+        line(c, k, s, [q(used), q(used + go)]); used += go; at += go; if (used >= d - 0.01) { p++; used = 0; if (p < pts.length) continue; }
+      }
+      if (Date.now() - t0 < ms) cv._play = setTimeout(step, 33); else { paintTo(cv, ink); if (end) end(); }
+    }
+    cv._play = setTimeout(step, 33);
+  }
+  function far(a, b) { var x = a[0] - b[0], y = a[1] - b[1]; return Math.sqrt(x * x + y * y); }
+  function paintTo(cv, ink) { // 投票、畫廊用
+    stop(cv); var c = cv.getContext('2d'); c.fillStyle = PAPER; c.fillRect(0, 0, cv.width, cv.height);
+    ink.forEach(function (s) { line(c, cv.width / E.SIZE, s, E.dec(s[2])); });
   }
   function layout() {
     var box = $('sketch'); if (!S.active || !box.clientWidth) return;
@@ -33,7 +58,7 @@
     var st = $('sk-stage'), cv = $('sk-canvas'), side = Math.floor(Math.min(st.clientWidth, st.clientHeight)); if (side < 20) return;
     var px = Math.round(side * Math.min(2, window.devicePixelRatio || 1));
     cv.style.width = cv.style.height = side + 'px';
-    if (cv.width !== px) { cv.width = cv.height = px; paint(); }
+    if (cv.width !== px) { var on = cv._play; stop(cv); cv.width = cv.height = px; if (on && S.pic) play(cv, S.pic); else paint(); }
   }
   function draft() { try { return JSON.parse(localStorage.getItem(DRAFT)) || {}; } catch (e) { return {}; } }
   function keepDraft() { try { localStorage.setItem(DRAFT, JSON.stringify({ key: S.key, ink: S.ink, text: $('sk-input').value })); } catch (e) {} }
@@ -97,7 +122,7 @@
   }
   function tickClock() {
     if (!S.active || !S.net) return;
-    var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && ['pick', 'draw', 'guess', 'judge'].indexOf(st.phase) >= 0;
+    var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && ['pick', 'draw', 'guess', 'judge', 'vote'].indexOf(st.phase) >= 0;
     if (on && (S.mode === 'draw' || S.mode === 'guess' || S.mode === 'judge') && Date.now() >= st.deadline && S.auto !== S.key && !S.wait) { S.auto = S.key; BR.toast(S.mode === 'judge' ? '時間到，照你勾的公布' : '時間到，幫你交出去了'); hidePanel(); submit(true); }
     if (on && S.mode === 'pick' && Date.now() >= st.deadline && S.auto !== S.key) { S.auto = S.key; sendOwn(true); } // 題目打到一半時間到：就用打好的
     var t = on ? String(left) : ''; if (S.sec === t) return; S.sec = t;
@@ -110,8 +135,8 @@
     if (S.mode === 'draw' && m !== 'draw' && S.cur) { S.cur = null; S.pid = null; }
     S.mode = m; $('sketch').dataset.mode = m;
     show('sk-stage', m === 'draw' || m === 'guess' || m === 'judge' || m === 'show'); show('sk-tools', m === 'draw'); show('sk-guess', m === 'guess');
-    show('sk-body', m === 'pick' || m === 'wait'); show('sk-show', m === 'show'); show('sk-judge', m === 'judge'); show('sk-list', m === 'judge' || m === 'show');
-    if (m !== 'show') { show('sk-cap', false); show('sk-big', false); $('sk-canvas').style.visibility = ''; }
+    show('sk-body', m === 'pick' || m === 'wait' || m === 'vote'); show('sk-show', m === 'show'); show('sk-judge', m === 'judge'); show('sk-list', m === 'judge' || m === 'show');
+    if (m !== 'show') { stop($('sk-canvas')); show('sk-cap', false); show('sk-big', false); $('sk-canvas').style.visibility = ''; }
   }
   function task(big, small) { html($('sk-task'), (small ? '<small>' + small + '</small>' : '') + '<b>' + big + '</b>'); }
   function nth(i) { return '第 ' + (i + 1) + '／' + NET.state.v.n + ' 張'; }
@@ -123,7 +148,7 @@
       var d = draft(); S.key = key; S.look = 0; S.sure = 0; S.marks = g.marks[g.at].slice();
       S.cur = null; S.pid = null; S.ink = d.key === key && Array.isArray(d.ink) ? d.ink.filter(function (s) { return s[0] === -1 || E.goodInk([s]); }) : [];
       $('sk-input').value = d.key === key ? d.text || '' : ''; S.pic = null;
-      if (st.phase !== 'over') hidePanel();
+      if (st.phase !== 'over') { hidePanel(); if (st.phase === 'pick') window.SketchBoard.close(); }
     }
     show('sk-note', st.hostOff);
     if (st.phase === 'reveal' || st.phase === 'over') { showPic(); return; }
@@ -133,6 +158,10 @@
       setMode('pick'); task('選一個題目', '也可以自己出題，不要說出來');
       html($('sk-body'), '<div class="dw-pick"><div class="dw-words">' + g.choices[st.me].map(function (w, i) { return '<button type="button" class="btn btn-pink" data-pick="' + i + '">' + esc(w) + '</button>'; }).join('') + '</div><form class="dw-guess dw-own" autocomplete="off"><input id="sk-own" type="text" maxlength="' + E.TEXT + '" placeholder="自己出題…" aria-label="自己出題" autocomplete="off" enterkeyhint="send"><button type="submit">用這個</button></form></div>');
       if (fresh) $('sk-own').value = '';
+    } else if (st.phase === 'vote') {
+      setMode('vote'); task('哪一張最好笑？', '一人一票，最高 +' + E.FUNNY + ' 分');
+      html($('sk-body'), '<div class="sk-grid sk-vote">' + st.who.map(function (w, i) { return i === st.me || g.ver[i][0] < 0 ? '' : '<button type="button" class="sk-thumb" data-vote="' + i + '"><span class="sk-pic"><canvas width="240" height="240"></canvas></span><b>' + esc(E.word(g, i)) + '</b><small>' + esc(w.name) + '</small></button>'; }).join('') + '</div>');
+      [].forEach.call($('sk-body').querySelectorAll('[data-vote]'), function (b) { var p = NET.page(Number(b.dataset.vote), 0); paintTo(b.querySelector('canvas'), p && p.d || []); });
     } else {
       var pg = st.phase === 'draw' ? null : NET.page(g.at, 0); setMode(st.phase);
       if (st.phase === 'draw') { task(esc(E.word(g, st.me)), '把它畫出來，不要寫字'); tools(); }
@@ -149,11 +178,11 @@
   function waiting() {
     var st = NET.state, g = st.v, me = st.me, ph = st.phase, todo = st.who.filter(function (_, i) { return !g.done[i]; }), late = st.deadline && Date.now() >= st.deadline;
     var artist = me >= 0 && me === g.at && ph === 'guess', said = me >= 0 && (ph === 'guess' || ph === 'judge') && g.guesses[g.at][me];
-    task(me < 0 ? '這一局先看' : NET.pending() ? '送出中…' : artist ? '大家在猜你的圖' : ph === 'judge' ? '等 ' + esc(name(g.at)) + ' 評分' : ph === 'pick' ? '選好了！' : '交出去了！',
-      ph === 'pick' ? '大家選題目' : ph === 'draw' ? '大家畫圖' : nth(g.at) + (artist ? '・題目：' + esc(E.word(g, g.at)) : ''));
+    task(me < 0 ? '這一局先看' : NET.pending() ? '送出中…' : artist ? '大家在猜你的圖' : ph === 'judge' ? '等 ' + esc(name(g.at)) + ' 評分' : ph === 'pick' ? '選好了！' : ph === 'vote' ? '投好了！' : '交出去了！',
+      ph === 'pick' ? '大家選題目' : ph === 'draw' ? '大家畫圖' : ph === 'vote' ? '大家選最好笑的' : nth(g.at) + (artist ? '・題目：' + esc(E.word(g, g.at)) : ''));
     html($('sk-body'), '<div class="dw-wait"><p>' + (me < 0 ? '下一局就會跟大家一起玩。' : said ? '你猜：' + esc(said) + '<br>' : '') + (ph === 'judge' ? '看看 ' + esc(name(g.at)) + ' 覺得誰猜對' : todo.length ? '還在等 ' + todo.length + ' 個人' : '馬上繼續…') + '</p><div class="dw-people">' + st.who.map(function (w, i) {
       var on = NET.online(i), at = i === g.at, ok = g.done[i];
-      return '<div class="' + (ok ? 'ok' : on ? '' : 'off') + '">' + BR.avatarSVG(w.avatar, 44) + '<span>' + esc(w.name) + '</span><small>' + (ph === 'judge' ? (at ? (on ? '評分中' : '斷線') : g.guesses[g.at][i] ? '猜了' : '沒猜') : ph === 'guess' && at ? '畫的人' : ok ? '✓ 好了' : !on ? '斷線' : ph === 'pick' ? '選題目' : ph === 'draw' ? '畫圖中' : '想答案') + '</small></div>';
+      return '<div class="' + (ok ? 'ok' : on ? '' : 'off') + '">' + BR.avatarSVG(w.avatar, 44) + '<span>' + esc(w.name) + '</span><small>' + (ph === 'judge' ? (at ? (on ? '評分中' : '斷線') : g.guesses[g.at][i] ? '猜了' : '沒猜') : ph === 'guess' && at ? '畫的人' : ok ? '✓ 好了' : !on ? '斷線' : ph === 'pick' ? '選題目' : ph === 'draw' ? '畫圖中' : ph === 'vote' ? '投票中' : '想答案') + '</small></div>';
     }).join('') + '</div>' + (me >= 0 && ph === 'draw' && g.done[me] && todo.length && !late ? '<button type="button" class="dw-soft" data-dw="reopen">✏️ 我要再改一下</button>' : '') +
       (NET.isHost() && todo.length ? '<button type="button" class="dw-soft" data-dw="hurry">' + (S.sure ? '再按一次：大家馬上交' : '不等了，繼續') + '</button>' : '') + '</div>');
   }
@@ -170,17 +199,23 @@
   }
 
   /* ---------- 公布 ---------- */
+  function artistText(who, guesses, marks) { // 畫的人這張加減分
+    var n = E.artist(guesses, marks); return n > 0 ? '全部猜對！' + esc(who) + ' +' + n + ' 分' : n < 0 ? '沒有人猜對，' + esc(who) + ' ' + n + ' 分' : '';
+  }
+  function medal(votes, i) { return E.best(votes).indexOf(i) >= 0 ? '🏅 最好笑獎 +' + E.FUNNY + ' 分' : ''; }
   function showPic() {
     var st = NET.state, g = st.v, over = st.phase === 'over', at = over ? S.look : g.at, pg = NET.page(at, 0), wait = !pg, big = '', last = at + 1 >= g.n;
     setMode('show'); task(esc(name(at)) + ' 畫的', nth(at));
     if (wait) big = '<small>收圖中…</small>'; else if (pg.skip) big = '<b>' + esc(name(at)) + '</b><small>這張沒畫到 😅</small>';
-    S.pic = pg && pg.d || null; html($('sk-cap'), '答案是「<b>' + esc(E.word(g, at)) + '</b>」'); html($('sk-big'), big);
+    var pk = [st.token, st.round, at].join('/'), more = g.ver.filter(function (v) { return v[0] > 0; }).length > 1; if (S.pk !== pk) { S.pk = pk; stop($('sk-canvas')); }
+    S.pic = pg && pg.d || null; html($('sk-cap'), '答案是「<b>' + esc(E.word(g, at)) + '</b>」<small>' + [artistText(name(at), g.guesses[at], g.marks[at]), over ? medal(g.fun, at) : ''].filter(Boolean).join('　') + '</small>'); html($('sk-big'), big);
     answers(g, at, g.marks[at], false); show('sk-list', !(pg && pg.skip));
     show('sk-cap', true); show('sk-big', !!big); $('sk-canvas').style.visibility = big ? 'hidden' : '';
-    var mine = over || NET.isHost(); show('sk-prev', over); show('sk-next', mine); show('sk-host', !mine);
-    $('sk-prev').disabled = !at; $('sk-next').textContent = last ? (over ? '回結果' : '看分數') : '下一張 ▶';
+    var mine = over || NET.isHost(); show('sk-prev', over); show('sk-next', mine); show('sk-host', !mine); show('sk-replay', !!S.pic);
+    $('sk-prev').disabled = !at; $('sk-next').textContent = last ? (over ? '回結果' : more ? '選最好笑的' : '看分數') : '下一張 ▶';
     var key = [at, st.phase, st.round].join(); if (key !== S.seen) { S.seen = key; BR.sfx(st.me >= 0 && g.marks[at][st.me] ? 'b2-win' : 'st-flip'); }
     layout(); paint(); S.sec = -1; tickClock();
+    if (!over && S.pic && S.played !== pk) { S.played = pk; play($('sk-canvas'), S.pic); } // 公布時自己播一次
     if (over && ((!S.panel && !S.browse) || S.page === 'over')) showOver();
   }
   function flip(dir) {
@@ -212,7 +247,7 @@
       return '<div><span><b>' + esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '玩到一半' : '等人加入') + '</span>' +
         '<button data-dw="join" data-room="' + esc(r.roomId) + '"' + (r.humans >= E.MAX ? ' disabled' : '') + '>' + (r.humans >= E.MAX ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
     }).join('') : '<p>現在沒有房間，開一間等家人進來吧。</p>') + '</div><button class="btn btn-pink" data-dw="create">開新房間</button>' +
-      '<div class="st-sub"><button data-dw="help">玩法說明</button><button data-dw="avatar">換人物</button></div><div class="st-sub"><button data-dw="hall">回大廳</button></div>');
+      '<div class="st-sub"><button data-dw="help">玩法說明</button><button data-dw="avatar">換人物</button></div><div class="st-sub"><button data-dw="words">✏️ 我們家的題目</button></div><div class="st-sub"><button data-dw="gallery">🎨 畫廊</button><button data-dw="hall">回大廳</button></div>');
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-sketch-meta');
@@ -224,11 +259,11 @@
   function help() {
     S.page = 'help';
     showPanel('<h2>玩法說明</h2><div class="st-help dw-help"><p><b>1.</b> 每個人先選一個題目，或<b>自己出題</b>，不要說出來。</p><p><b>2.</b> 大家同時畫自己的題目。</p><p><b>3.</b> 一張一張看圖，其他人同時猜，每張<b>只能猜一次</b>。</p>' +
-      '<p><b>4.</b> 畫的人看大家的答案，<b>決定誰猜對</b>，按「公布」。</p><p><b>計分：</b>猜對的人得 1 分，畫的人不得分。全部看完，分數最高的贏。</p>' +
+      '<p><b>4.</b> 畫的人看大家的答案，<b>決定誰猜對</b>，按「公布」。</p><p><b>計分：</b>猜對的人 +1 分。<b>全部猜對，畫的人 +' + E.ALL_HIT + ' 分；全部猜錯，畫的人 ' + E.ALL_MISS + ' 分</b>；有對有錯，畫的人不加不扣。</p><p><b>5.</b> 全部看完，每人投一票選<b>最好笑</b>的圖，不能投自己，最高票 +' + E.FUNNY + ' 分。</p>' +
       '<p>圖裡<b>不要寫字</b>。答案跟題目一樣的會先幫你選「對」，按一下可以改。</p></div><button class="btn btn-pink" data-dw="' + (S.net ? 'menu' : 'rooms') + '">知道了</button>');
   }
   function menu() {
-    var st = NET.state, busy = NET.isHost() && ['pick', 'draw', 'guess', 'judge'].indexOf(st.phase) >= 0; S.page = 'menu';
+    var st = NET.state, busy = NET.isHost() && ['pick', 'draw', 'guess', 'judge', 'vote'].indexOf(st.phase) >= 0; S.page = 'menu';
     showPanel('<h2>選單</h2><button class="btn btn-pink" data-dw="close">繼續玩</button><div class="st-voice"></div>' +
       '<div class="st-sub"><button data-dw="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-dw="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
       (busy ? '<div class="st-sub"><button data-dw="hurry-menu">不等了，大家馬上交</button></div>' : '') +
@@ -247,14 +282,43 @@
     list.sort(function (a, b) { return b.n - a.n; });
     var win = list.filter(function (x) { return x.n === top; }).map(function (x) { return esc(x.w.name); });
     var late = st.seats.filter(function (s) { return !st.who.some(function (w) { return w.id === s.id; }); });
-    return '<p class="dw-win">' + (top ? '🏆 ' + win.join('、') + '　' + top + ' 分' : '這局沒有人得分') + '</p><div class="st-seats dw-seats">' + list.map(function (x) {
-      return '<div class="' + (top && x.n === top ? 'win' : '') + (x.on ? '' : ' off') + '">' + BR.avatarSVG(x.w.avatar, 40) + '<span>' + esc(x.w.name) + '</span><b>' + x.n + ' 分</b><small>第 ' + (1 + list.filter(function (y) { return y.n > x.n; }).length) + ' 名</small><small>' + (x.on ? '累計 ' + (st.total[x.w.id] | 0) : '離開了') + '</small></div>';
+    return '<p class="dw-win">' + (top > 0 ? '🏆 ' + win.join('、') + '　' + top + ' 分' : '這局太難了，沒有贏家') + '</p>' + funnyHTML() + '<div class="st-seats dw-seats">' + list.map(function (x) {
+      return '<div class="' + (top > 0 && x.n === top ? 'win' : '') + (x.on ? '' : ' off') + '">' + BR.avatarSVG(x.w.avatar, 40) + '<span>' + esc(x.w.name) + '</span><b>' + x.n + ' 分</b><small>第 ' + (1 + list.filter(function (y) { return y.n > x.n; }).length) + ' 名</small><small>' + (x.on ? '累計 ' + (st.total[x.w.id] | 0) : '離開了') + '</small></div>';
     }).join('') + late.map(function (s) { return '<div>' + BR.avatarSVG(s.avatar, 40) + '<span>' + esc(s.name) + '</span><small>下一局加入</small></div>'; }).join('') + '</div>';
+  }
+  function funnyHTML() {
+    var st = NET.state, f = st.v.fun, l = E.best(f); return l.length ? '<p class="sk-fun">🏅 最好笑：<b>' + l.map(function (i) { return esc(name(i)); }).join('、') + '</b>（' + f[l[0]] + ' 票）+' + E.FUNNY + ' 分</p>' : '';
+  }
+  function themeHTML() {
+    var home = NET.state.theme === 'home', b = '<button data-dw="words">✏️ 寫題目</button>';
+    return NET.isHost() ? '<div class="st-sub"><button data-dw="theme">題目：' + THEMES[NET.state.theme].name + '</button>' + (home ? b : '') + '</div>' : home ? '<div class="st-sub">' + b + '</div>' : '';
+  }
+  function showThemes() {
+    S.page = 'theme'; showPanel('<h2>這局畫什麼？</h2><div class="st-choices sk-themes">' + Object.keys(THEMES).map(function (k) { return '<button data-dw="set-theme" data-v="' + k + '" aria-pressed="' + (NET.state.theme === k) + '">' + THEMES[k].name + '<small>' + THEMES[k].hint + '</small></button>'; }).join('') + '</div><button class="btn btn-pink" data-dw="back">好了</button>');
+  }
+  /* 我們家的題目：全家共用一份，存在雲端 */
+  function showWords(text) {
+    var B = window.SketchBoard, l = B.words(); S.words = JSON.stringify(l); var el = $('sk-word'), keep = text != null ? text : el && S.page === 'words' ? el.value : ''; S.page = 'words';
+    showPanel('<h2>我們家的題目</h2><p>主題選「我們家」就會抽到，全家共用。<br>網路上沒有密碼，不要寫電話、地址。</p><form class="dw-guess" autocomplete="off"><input id="sk-word" type="text" maxlength="' + E.TEXT + '" placeholder="例如：阿公釣到鞋子" aria-label="新的題目" autocomplete="off" enterkeyhint="send"><button type="submit">加入</button></form><div class="sk-words">' +
+      (l.length ? l.slice().reverse().map(function (x) { return '<div><span>' + esc(x.t) + '</span><button data-dw="del-word" data-v="' + esc(x.id) + '" aria-label="刪掉 ' + esc(x.t) + '">刪</button></div>'; }).join('') : '<p>還沒有人寫，先用內建的家裡題目。</p>') + '</div><button class="btn btn-pink" data-dw="back">好了</button>');
+    $('sk-word').value = keep;
+  }
+  function wordsChanged() { if (S.page === 'words' && S.panel && S.words !== JSON.stringify(window.SketchBoard.words())) showWords(); } // 沒變就不重畫，免得按到一半的「刪掉？」跳掉
+  function addWord() {
+    var B = window.SketchBoard, t = E.cleanText($('sk-word').value); if (!t) { BR.toast('先寫下題目'); $('sk-word').focus(); return; }
+    if (B.words().some(function (x) { return x.t === t; })) { BR.toast('這題已經有了'); return; }
+    if (B.words().length >= E.WORDS) { BR.toast('最多 ' + E.WORDS + ' 題，先刪掉幾題'); return; }
+    B.addWord(t, function (ok) { if (!ok) { BR.toast('連不上，沒有加成功'); return; } BR.toast('加好了'); if (S.page === 'words' && S.panel) { showWords(''); $('sk-word').focus(); } });
+  }
+  function startGame() { // 「我們家」先拿最新的題目，最多等 2 秒
+    if (NET.state.theme !== 'home') { NET.start(); return; }
+    var token = NET.state.token, gone = 0, run = function () { if (gone++ || NET.state.token !== token) return; NET.start(); };
+    window.SketchBoard.loadWords(run); setTimeout(run, 2000);
   }
   function startHTML(text) {
     var st = NET.state, n = st.seats.filter(function (s) { return s.on; }).length;
-    if (!NET.isHost()) return '<p>時間：<b>' + E.TIMES[st.time].name + '</b></p><p class="st-wait">' + (!st.joined ? '正在進房間…' : st.hostOff ? '房主斷線，等他回來…' : '等房主按開始') + '</p>';
-    return '<div class="st-choices dw-time">' + Object.keys(E.TIMES).map(function (k) {
+    if (!NET.isHost()) return '<p>題目：<b>' + THEMES[st.theme].name + '</b>　時間：<b>' + E.TIMES[st.time].name + '</b></p>' + themeHTML() + '<p class="st-wait">' + (!st.joined ? '正在進房間…' : st.hostOff ? '房主斷線，等他回來…' : '等房主按開始') + '</p>';
+    return themeHTML() + '<div class="st-choices dw-time">' + Object.keys(E.TIMES).map(function (k) {
       var t = E.TIMES[k]; return '<button data-dw="time" data-v="' + k + '" aria-pressed="' + (st.time === k) + '">' + t.name + '<small>' + (t.draw ? '畫 ' + t.draw + ' 秒' : '慢慢畫') + '</small></button>'; }).join('') + '</div>' +
       '<button class="btn btn-pink" data-dw="start"' + (n < E.MIN ? ' disabled' : '') + '>' + (n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : text) + '</button>';
   }
@@ -262,20 +326,20 @@
     S.page = 'room'; showPanel('<h2>' + esc(NET.state.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + '<div class="st-voice"></div><div class="st-sub"><button data-dw="avatar">換人物</button><button data-dw="hall">離開房間</button></div>');
   }
   function showOver() {
-    S.page = 'over'; showPanel('<h2>🎨 全部看完了！</h2>' + scoreHTML() + startHTML('再玩一局') + '<button class="btn btn-blue" data-dw="look">再看一次大家的圖</button><div class="st-voice"></div><div class="st-sub"><button data-dw="hall">離開房間</button></div>');
+    S.page = 'over'; showPanel('<h2>🎨 全部看完了！</h2>' + scoreHTML() + startHTML('再玩一局') + '<button class="btn btn-blue" data-dw="look">再看一次大家的圖</button><div class="st-voice"></div><div class="st-sub"><button data-dw="gallery">🎨 畫廊</button><button data-dw="hall">離開房間</button></div>');
   }
   function onNet(why) {
     if (!S.active || !S.net) return;
     if (why === 'closed') { S.net = false; NET.leave(); idle(); showRooms(); return; }
     var st = NET.state;
-    if (st.phase === 'room') { showRoom(); return; }
+    if (st.phase === 'room') { if (!S.panel || (S.page !== 'theme' && S.page !== 'words')) showRoom(); return; } // 正在挑主題、寫題目：不要打斷
     if (why === 'page' && (S.mode === 'draw' || S.mode === 'pick')) return; // 別人的圖到了，不要打擾正在畫的人
     if (st.phase !== 'over') S.browse = false;
     update();
   }
 
   /* ---------- 進出與按鈕 ---------- */
-  function idle() { S.key = S.seen = ''; S.ink = []; S.pic = null; S.look = 0; S.browse = false; setMode('wait'); html($('sk-task'), '<b>超級猜一猜</b>'); html($('sk-body'), ''); show('sk-time', false); show('sk-note', false); }
+  function idle() { S.key = S.seen = ''; S.ink = []; S.pic = null; S.look = 0; S.browse = false; S.pk = S.played = ''; setMode('wait'); html($('sk-task'), '<b>超級猜一猜</b>'); html($('sk-body'), ''); show('sk-time', false); show('sk-note', false); }
   function open() { S.active = true; BR.showScreen('sketch'); idle(); S.roomSig = ''; showRooms(); layout(); }
   function leave() {
     if (S.net) { S.net = false; NET.leave(); }
@@ -284,6 +348,7 @@
   function startNet() { S.net = true; S.page = 'room'; idle(); }
   function onAvatarChange() { if (S.active && S.net) NET.updateMe(); }
   function sure(b, text) { if (b.dataset.sure) return true; b.dataset.sure = '1'; b.textContent = text; return false; }
+  function goBack() { S.page = ''; if (!S.net) showRooms(); else if (NET.state.phase === 'over') showOver(); else showRoom(); }
   function onPanel(b) {
     var act = b.dataset.dw;
     if (act === 'avatar') { BR.openAvatarPicker(); return; }
@@ -297,7 +362,13 @@
     }
     else if (act === 'resume') { startNet(); if (!NET.resume()) showRooms(); }
     else if (act === 'time') NET.setTime(b.dataset.v);
-    else if (act === 'start') NET.start();
+    else if (act === 'start') startGame();
+    else if (act === 'theme') showThemes();
+    else if (act === 'set-theme') { NET.setTheme(b.dataset.v); if (b.dataset.v === 'home') window.SketchBoard.loadWords(); goBack(); }
+    else if (act === 'words') { showWords(''); window.SketchBoard.loadWords(wordsChanged); }
+    else if (act === 'del-word') { if (sure(b, '刪掉？')) window.SketchBoard.delWord(b.dataset.v, function (ok) { if (!ok) { BR.toast('連不上，沒有刪成功'); S.words = ''; } wordsChanged(); }); }
+    else if (act === 'back') goBack();
+    else if (act === 'gallery') window.SketchBoard.open();
     else if (act === 'look') { S.browse = true; S.look = 0; hidePanel(); showPic(); }
     else if (act === 'close') { hidePanel(); if (NET.state.phase === 'over') showOver(); }
     else if (act === 'menu') menu();
@@ -308,9 +379,10 @@
     else if (act === 'hall') leave();
   }
   function onBody(e) {
-    var b = e.target.closest('[data-pick],[data-dw]'); if (!b) return;
+    var b = e.target.closest('[data-pick],[data-vote],[data-dw]'); if (!b) return;
     BR.ensureAudio(); BR.sfx('click');
     if (b.dataset.pick) NET.act('pick', { c: Number(b.dataset.pick) });
+    else if (b.dataset.vote) { if (NET.act('vote', { b: Number(b.dataset.vote) })) update(); }
     else if (b.dataset.dw === 'reopen') NET.act('reopen');
     else if (b.dataset.dw === 'hurry') {
       if (S.sure) { S.sure = 0; NET.hurry(); return; }
@@ -338,8 +410,10 @@
     $('sk-body').addEventListener('click', onBody);
     $('sk-body').addEventListener('submit', function (e) { e.preventDefault(); BR.ensureAudio(); BR.sfx('click'); sendOwn(); });
     $('sk-prev').addEventListener('click', function () { flip(-1); }); $('sk-next').addEventListener('click', function () { flip(1); });
-    $('sk-react').innerHTML = NET.EMOS.map(function (e, i) { return '<button type="button" data-e="' + i + '" aria-label="表情">' + e + '</button>'; }).join('');
+    $('sk-panel').addEventListener('submit', function (e) { e.preventDefault(); BR.ensureAudio(); BR.sfx('click'); addWord(); });
+    $('sk-react').innerHTML = NET.EMOS.map(function (e, i) { return '<button type="button" data-e="' + i + '" aria-label="表情">' + e + '</button>'; }).join('') + '<button type="button" id="sk-replay">重播</button>';
     $('sk-react').addEventListener('click', function (e) {
+      if (e.target.closest('#sk-replay')) { BR.ensureAudio(); BR.sfx('click'); if (S.pic) play($('sk-canvas'), S.pic); return; }
       var b = e.target.closest('[data-e]'), now = Date.now(); if (!b || now - (S.emoAt || 0) < 600) return;
       S.emoAt = now; onEmo([NET.EMOS[b.dataset.e]]); NET.act('emo', { e: Number(b.dataset.e) });
     });
@@ -357,5 +431,5 @@
     NET.state.onChange = onNet; NET.state.onRooms = onRooms; NET.state.onEmo = onEmo;
   }
   bind();
-  window.SketchGame = { open: open, onAvatarChange: onAvatarChange, debug: function () { return S; } };
+  window.SketchGame = { open: open, paint: paintTo, play: play, medal: medal, artistText: artistText, onAvatarChange: onAvatarChange, debug: function () { return S; } };
 })();

@@ -267,7 +267,7 @@
     if (!lbPromoQueue.length || lbPromoTimer) return;
     lbPromoTimer = setInterval(function () {
       // 等結算/胡牌/擲骰畫面關掉再慶祝，不擋老人家按「再來一局」
-      var busy = ['settle-overlay', 'b2-settle', 'hu-overlay', 'dice-overlay', 'lb-promo-overlay']
+      var busy = ['settle-overlay', 'b2-settle', 'b2-finish', 'hu-overlay', 'dice-overlay', 'lb-promo-overlay']
         .some(function (id) {
           var el = $(id); return el && !el.classList.contains('hidden');
         });
@@ -299,6 +299,7 @@
   }
   function lbBoardKeyNow() { return MJ.lbBoardKey(lbUI.game, lbUI.type, lbUI.difficulty); }
   function lbNoteText() {
+    if (lbUI.game === 'sketch') return '猜對 +1・全對：畫的人 +2・全錯：-1<br>最好笑獎 +1・每次要用同一個名字';
     if (lbUI.game === 'stairs') return '只比最高層數，每人留最好的一次<br>點頭像可以看那一局的最後畫面';
     if (lbUI.game === 'mahjong' && lbUI.type === 'human')
       return '麻將跟大老二分開算・每局照台數計分：胡 +(5+台數)、放槍 -(5+台數)、平 +1<br>中途離開扣 2 分・輸了會扣分、可能掉頭銜喔';
@@ -326,15 +327,16 @@
     var rows = MJ.lbStandings(lbMatches(), key);
     // 表頭（說明＋麻將/大老二＋真人/單人＋難度）固定不捲，名單區固定高度自己捲；
     // 切到沒資料的榜，整張卡片與表頭都不會縮排跳動（-72）
-    var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・' + (lbUI.game === 'stairs' ? '點頭像看最後畫面' : '點名字看跟誰玩過') + '</div>' +
-      '<div class="lb-tabs lb-tabs-4">' +
-      '<button data-lb-game="mahjong" class="' + (lbUI.game === 'mahjong' ? 'on' : '') + '">🀄 麻將</button>' +
-      '<button data-lb-game="big2" class="' + (lbUI.game === 'big2' ? 'on' : '') + '">🃏 大老二</button>' +
-      '<button data-lb-game="idiot2" class="' + (lbUI.game === 'idiot2' ? 'on' : '') + '">🤪 白癡</button>' +
-      '<button data-lb-game="stairs" class="' + (lbUI.game === 'stairs' ? 'on' : '') + '">🪜 下樓梯</button></div>' +
-      '<div class="lb-filters">' +
+    var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・' + (lbUI.game === 'stairs' ? '點頭像看最後畫面' : lbUI.game === 'sketch' ? '點名字看他畫過的圖' : '點名字看跟誰玩過') + '</div>' +
+      '<div class="lb-tabs lb-tabs-4 lb-tabs-5">' +
+      '<button data-lb-game="mahjong" class="' + (lbUI.game === 'mahjong' ? 'on' : '') + '"><i>🀄 </i>麻將</button>' +
+      '<button data-lb-game="big2" class="' + (lbUI.game === 'big2' ? 'on' : '') + '"><i>🃏 </i>大老二</button>' +
+      '<button data-lb-game="idiot2" class="' + (lbUI.game === 'idiot2' ? 'on' : '') + '"><i>🤪 </i>白癡</button>' +
+      '<button data-lb-game="stairs" class="' + (lbUI.game === 'stairs' ? 'on' : '') + '"><i>🪜 </i>下樓梯</button>' +
+      '<button data-lb-game="sketch" class="' + (lbUI.game === 'sketch' ? 'on' : '') + '"><i>🎨 </i>猜一猜</button></div>' +
+      '<div class="lb-filters">' + (lbUI.game === 'sketch' ? '<button data-lb-gallery="1">🎨 看大家畫的圖（畫廊）</button></div>' :
       '<button data-lb-type="human" class="' + (lbUI.type === 'human' ? 'on' : '') + '">👨‍👩‍👧 ' + (lbUI.game === 'stairs' ? '連線榜' : '真人榜') + '</button>' +
-      '<button data-lb-type="solo" class="' + (lbUI.type === 'solo' ? 'on' : '') + '">🤖 單人榜</button></div>';
+      '<button data-lb-type="solo" class="' + (lbUI.type === 'solo' ? 'on' : '') + '">🤖 單人榜</button></div>');
     if (lbUI.game === 'stairs') {
       html += '<div class="lb-filters">' + [['slow', '慢'], ['normal', '普通'], ['fast', '快']].map(function (s) {
         return '<button data-lb-speed="' + s[0] + '" class="' + (lbUI.speed === s[0] ? 'on' : '') + '">' + s[1] + '</button>';
@@ -354,7 +356,8 @@
         }).join('') + '</div>';
     }
     html += '</div><div class="lb-list">';
-    if (lbUI.game === 'stairs') {
+    if (lbUI.game === 'sketch') html += root.SketchBoard.listHTML(myName);
+    else if (lbUI.game === 'stairs') {
       html += root.StairsBoard.listHTML(lbUI.type, lbUI.speed, myName);
     } else if (!rows.length) {
       html += '<div class="lb-empty">這個榜還沒有紀錄<br>' +
@@ -473,6 +476,7 @@
       if (btn.dataset.lbGame) { lbAutoBoard = false;
         lbUI.game = btn.dataset.lbGame; lbUI.person = null;
         if (lbUI.game === 'stairs') { lbUI.type = 'solo'; lbUI.speed = root.StairsBoard.mySpeed(); }
+        if (lbUI.game === 'sketch') root.SketchBoard.refresh(function () { if (lbUI.game === 'sketch' && !lbUI.person) renderLb(); });
         ensureAudio(); sfx('click'); renderLb();
       } else if (btn.dataset.lbType) { lbAutoBoard = false;
         lbUI.type = btn.dataset.lbType; lbUI.person = null;
@@ -486,6 +490,10 @@
       } else if (btn.dataset.lbStairs) {
         ensureAudio(); sfx('click');
         root.StairsBoard.openLast(lbUI.type, lbUI.speed, Number(btn.dataset.lbStairs));
+      } else if (btn.dataset.lbGallery) {
+        ensureAudio(); sfx('click'); root.SketchBoard.open();
+      } else if (btn.dataset.lbSketch) {
+        ensureAudio(); sfx('click'); root.SketchBoard.open(btn.dataset.lbSketch);
       } else if (btn.dataset.lbPerson) {
         lbUI.person = btn.dataset.lbPerson;
         ensureAudio(); sfx('click'); renderLb();
@@ -633,7 +641,7 @@
     openLeaderboard: openLeaderboard,
     closeLeaderboard: closeLeaderboard,
     lbMatches: lbMatches, lbRaw: lbRaw, lbPut: lbPut, lbPutNow: lbPutNow,
-    lbFetch: lbFetch,
+    lbFetch: lbFetch, lbFetchJSON: lbFetchJSON, LB_URL: LB_URL, // sketch-board.js 也用
     lbSubmit: lbSubmit,
     lbSubmitLeave: lbSubmitLeave,
     confirmLeavePenalty: confirmLeavePenalty,

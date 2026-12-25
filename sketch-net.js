@@ -7,12 +7,12 @@
   if (!E || !BR) return;
   var SAVE = 'catmj-sketch-room', PAGE = 'catmj-sketch-pg-', LAST = 'catmj-sketch-last', USED = 'catmj-draw-used';
   var KEEP = 15 * 60000, OFF = 15000, GRACE = 10000, GAP = 260, EMOS = ['😂', '👏', '❤️', '😱', '🤪', '👍'];
-  var PHASES = ['pick', 'draw', 'guess', 'judge', 'reveal'];
-  var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onEmo: function () {} };
+  var PHASES = ['pick', 'draw', 'guess', 'judge', 'reveal', 'vote'], THEMES = window.SketchThemes;
+  var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onEmo: function () {}, onOver: function () {} };
   reset();
   function reset() {
     clearTimeout(N.sendTimer); clearTimeout(N.outTimer); clearTimeout(N.emoTimer); clearInterval(N.timer);
-    N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.round = 0; N.rev = 0; N.time = 'normal';
+    N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.round = 0; N.rev = 0; N.time = 'normal'; N.theme = 'all';
     N.total = {}; N.g = null; N.v = null; N.pages = {}; N.lack = {}; N.deadline = 0; N.lastHost = 0; N.joined = false; N.hostOff = false; N.mine = null; N.out = []; N.emoBox = [];
     N.sendTimer = N.outTimer = N.emoTimer = 0; N.sentAt = 0; N.sentRev = 0; N.pageAt = 0;
   }
@@ -88,7 +88,7 @@
   }
   function save() {
     var g = N.g && Object.assign({}, N.g, { pages: null });
-    write(SAVE, { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, round: N.round, rev: N.rev, time: N.time, total: N.total,
+    write(SAVE, { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, round: N.round, rev: N.rev, time: N.time, theme: N.theme, total: N.total,
       phase: N.phase, g: g, left: N.deadline ? N.deadline - Date.now() : 0 });
   }
   function saved() {
@@ -104,7 +104,7 @@
     enter('host', s.token, s.roomName);
     N.hostId = myId(); N.joined = true;
     ['seats', 'who', 'round', 'time', 'phase', 'g'].forEach(function (k) { N[k] = s[k]; });
-    N.total = s.total || {}; N.rev = s.rev + 5; N.me = playerOf(myId()); N.g.pages = [];
+    N.theme = normTheme(s.theme); N.g.votes = N.g.votes || N.who.map(function () { return null; }); N.total = s.total || {}; N.rev = s.rev + 5; N.me = playerOf(myId()); N.g.pages = [];
     for (var b = 0; b < N.g.n; b++) {
       var p = read(PAGE + b + '-0');
       if (!p && N.phase !== 'pick' && N.phase !== 'draw') p = { v: 999, skip: 1 }; // 手機空間滿了沒存到：當作沒交
@@ -152,9 +152,9 @@
   function view() {
     var g = N.g, d = [];
     if (g) for (var i = 0; i < g.n; i++) d.push(E.done(g, i) ? 1 : 0);
-    return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, time: N.time, total: N.total, who: N.who, left: left(),
+    return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, time: N.time, theme: N.theme, total: N.total, who: N.who, left: left(),
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on }; }),
-      g: g && { n: g.n, phase: g.phase, at: g.at, choices: g.choices, picks: g.picks, guesses: g.guesses, marks: g.marks, done: d, score: E.scores(g), ver: g.pages.map(function (b) { return [ver(b[0])]; }) } };
+      g: g && { n: g.n, phase: g.phase, at: g.at, choices: g.choices, picks: g.picks, guesses: g.guesses, marks: g.marks, done: d, score: E.scores(g), fun: g.phase === 'over' ? E.funny(g) : g.picks.map(function () { return 0; }), ver: g.pages.map(function (b) { return [ver(b[0])]; }) } };
   }
   /* 有變動：自己馬上更新；給大家的合併起來，最快 0.4 秒一次 */
   function changed() {
@@ -187,7 +187,8 @@
     N.seats = N.seats.filter(function (s) { return s.on; });
     if (N.seats.length < E.MIN) { changed(); return false; }
     var used = read(USED); if (!Array.isArray(used)) used = [];
-    var words = E.deal(N.seats.length, window.DrawWords, used);
+    var n = N.seats.length, own = N.theme === 'home' && window.SketchBoard ? window.SketchBoard.words().map(function (x) { return x.t; }) : [], list = N.theme === 'all' ? window.DrawWords : THEMES[N.theme].words;
+    var words = E.dealOwn(n, list, own, used);
     write(USED, [].concat.apply(used, words).slice(-150));
     forget(); N.out = []; N.who = N.seats.map(clean); N.me = playerOf(myId()); N.round++;
     N.g = E.newGame(N.who.length, N.time, words); N.phase = 'pick'; setClock();
@@ -200,14 +201,19 @@
     for (var i = 0; i < g.n; i++) {
       if (E.done(g, i)) continue;
       var s = seatOf(N.who[i].id), over = N.deadline && now >= N.deadline;
-      if (!s || (over && (!s.on || now >= N.deadline + (N.phase === 'pick' ? 2000 : GRACE)))) {
+      if (!s || (over && (!s.on || now >= N.deadline + (N.phase === 'pick' || N.phase === 'vote' ? 2000 : GRACE)))) {
         E.skip(g, i); n++; if (N.phase === 'draw') keep(i, 0);
       }
     }
     E.advance(g);
-    if (g.phase !== N.phase) { N.phase = g.phase; setClock(); n++; }
-    if (n) { changed(); tick(); }
+    if (g.phase !== N.phase) { moved(); n++; }
+    if (n) { changed(); after(); }
   }
+  function moved() { // 換階段；整局看完就存成績、算累計
+    N.phase = N.g.phase; setClock(); if (N.phase !== 'over') return;
+    forget(); N.onOver(N.g, N.who); E.scores(N.g).forEach(function (n, i) { var id = N.who[i].id; N.total[id] = (N.total[id] || 0) + n; });
+  }
+  function after() { if (N.phase === 'over') { drop(SAVE); publishAd(); } else tick(); }
   function keep(b, s) { var p = N.g.pages[b][s]; if (p) write(PAGE + b + '-' + s, p); else drop(PAGE + b + '-' + s); }
   function hostDo(id, type, m) {
     var i = playerOf(id), g = N.g;
@@ -221,6 +227,7 @@
     else if (type === 'reopen') { if (!E.reopen(g, i)) return false; keep(i, 0); }
     else if (type === 'guess') { if (!E.guess(g, i, m.t)) return false; }
     else if (type === 'judge') { if (!E.judge(g, i, m.l)) return false; }
+    else if (type === 'vote') { if (!E.vote(g, i, m.b)) return false; }
     else return false;
     changed(); tick(); return true;
   }
@@ -231,10 +238,10 @@
   }
   function next() {
     if (N.mode !== 'host' || !N.g || !E.next(N.g)) return;
-    N.phase = N.g.phase; setClock();
-    if (N.phase === 'over') { forget(); E.scores(N.g).forEach(function (n, i) { var id = N.who[i].id; N.total[id] = (N.total[id] || 0) + n; }); }
-    changed(); if (N.phase === 'over') { drop(SAVE); publishAd(); } else tick();
+    moved(); changed(); after();
   }
+  function normTheme(t) { return Object.prototype.hasOwnProperty.call(THEMES, t) ? t : 'all'; }
+  function setTheme(t) { if (N.mode === 'host' && !playing()) { N.theme = normTheme(t); changed(); } }
   function setTime(t) { if (N.mode === 'host' && !playing()) { N.time = E.normTime(t); changed(); } }
 
   function hostMessage(m) {
@@ -303,7 +310,7 @@
   }
   function goodG(g, n) {
     return !!g && g.n === n && n >= E.MIN && n <= E.MAX && g.at >= 0 && g.at < n && g.at % 1 === 0 &&
-      [g.choices, g.picks, g.done, g.ver, g.score, g.guesses, g.marks].every(function (a) { return Array.isArray(a) && a.length === n; }) &&
+      [g.choices, g.picks, g.done, g.ver, g.score, g.fun, g.guesses, g.marks].every(function (a) { return Array.isArray(a) && a.length === n; }) &&
       g.choices.every(function (c) { return Array.isArray(c) && (c.length === 3 || c.length === 4); }) && g.ver.every(function (r) { return Array.isArray(r) && r.length === 1; }) &&
       g.guesses.concat(g.marks).every(function (r) { return Array.isArray(r) && r.length === n; });
   }
@@ -314,7 +321,7 @@
     // 名單裡沒有我（還沒登記好）：先不算進房間
     if (!v.seats.some(function (s) { return s && s.id === myId(); })) return false;
     if (v.round !== N.round) { N.pages = {}; N.lack = {}; N.mine = null; }
-    N.joined = true; N.rev = v.rev; N.round = v.round; N.roomName = String(v.name || '').slice(0, 16); N.phase = phase; N.time = E.normTime(v.time); N.total = v.total && typeof v.total === 'object' ? v.total : {};
+    N.joined = true; N.rev = v.rev; N.round = v.round; N.roomName = String(v.name || '').slice(0, 16); N.phase = phase; N.time = E.normTime(v.time); N.theme = normTheme(v.theme); N.total = v.total && typeof v.total === 'object' ? v.total : {};
     N.seats = v.seats.slice(0, E.MAX).map(function (s) { return Object.assign(clean(s), { on: !!s.on }); });
     N.who = v.who.slice(0, E.MAX).map(clean); N.me = playerOf(myId()); N.v = phase === 'room' ? null : v.g; clock(v.left);
     if (N.mine && (phase === 'room' || N.mine.m.k !== E.stage(N.v) || N.v.done[N.me])) N.mine = null;
@@ -334,7 +341,7 @@
     if (N.v) m.k = E.stage(N.v);
     if (type === 'submit') m.v = Date.now();
     if (N.mode === 'host') return hostDo(myId(), type, m);
-    if (type === 'submit' || type === 'guess' || type === 'judge') { N.mine = { type: type, m: m, at: Date.now() }; toHost(type, m); return true; }
+    if (type === 'submit' || type === 'guess' || type === 'judge' || type === 'vote') { N.mine = { type: type, m: m, at: Date.now() }; toHost(type, m); return true; }
     if (type === 'reopen') N.mine = null;
     if (!toHost(type, m)) { BR.toast('連線中，等一下再試'); return false; }
     return true;
@@ -359,7 +366,7 @@
     if (N.mode === 'host') sayClosed(); else toHost('bye');
   });
 
-  window.SketchNet = { state: N, EMOS: EMOS, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, updateMe: updateMe, act: act, page: page, hurry: hurry, next: next, setTime: setTime,
+  window.SketchNet = { state: N, EMOS: EMOS, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, updateMe: updateMe, act: act, page: page, hurry: hurry, next: next, setTime: setTime, setTheme: setTheme,
     saved: saved, savedGuest: savedGuest, resume: resume, online: online, playing: playing, pending: function () { return !!N.mine; },
     isHost: function () { return N.mode === 'host'; },
     onMessage: function (topic, m) {
