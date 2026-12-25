@@ -4,7 +4,7 @@
      帶 ?v=版號 的靜態檔走快取優先；MQTT 連線、語音中繼（Metered）等 API 永遠不快取。
    - 圖示 PNG 另外內嵌 base64：上傳工具只接受文字檔，PNG 檔若還沒上傳到 GitHub，
      service worker 會直接把內嵌圖示送出去，安裝圖示不缺圖。 */
-var VERSION = '20261225-120';
+var VERSION = '20261226-121';
 var CACHE = 'family-hall-' + VERSION;
 var SHELL = [
   './',
@@ -61,12 +61,35 @@ var SHELL = [
   './bluff-net.js?v=' + VERSION,
   './bluff.js?v=' + VERSION,
   './bluff-board.js?v=' + VERSION,
+  './eleven.css?v=' + VERSION,
+  './eleven-engine.js?v=' + VERSION,
+  './eleven-game.js?v=' + VERSION,
+  './eleven.js?v=' + VERSION,
   './spy.css?v=' + VERSION,
   './spy-words.js?v=' + VERSION,
   './spy-engine.js?v=' + VERSION,
   './spy-net.js?v=' + VERSION,
   './spy.js?v=' + VERSION,
-  './spy-board.js?v=' + VERSION
+  './spy-board.js?v=' + VERSION,
+  './boom.css?v=' + VERSION,
+  './boom-engine.js?v=' + VERSION,
+  './boom-net.js?v=' + VERSION,
+  './boom-art.js?v=' + VERSION,
+  './boom-cards.js?v=' + VERSION,
+  './boom.js?v=' + VERSION,
+  './boom-board.js?v=' + VERSION,
+  './tale.css?v=' + VERSION,
+  './tale-engine.js?v=' + VERSION,
+  './tale-net.js?v=' + VERSION,
+  './tale-rec.js?v=' + VERSION,
+  './tale.js?v=' + VERSION,
+  './avalon.css?v=' + VERSION,
+  './avalon-engine.js?v=' + VERSION,
+  './avalon-net.js?v=' + VERSION,
+  './avalon-art.js?v=' + VERSION,
+  './avalon.js?v=' + VERSION,
+  './avalon-board.js?v=' + VERSION,
+  './avalon-music.js?v=' + VERSION
 ];
 /* 連線元件與字型是固定版號的公開靜態檔，快取起來離線也能開單人；
    真正的 MQTT 連線與語音 API 不經過這裡、永遠不快取。 */
@@ -1000,6 +1023,9 @@ function iconResponse(name) {
   for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
 }
+/* 妙語說書人的 84 張圖（約 7 MB）：另外存一份，遊戲改版不用重新下載；圖有改就改 tale.js 的 ART，並把這裡的數字加 1 */
+var TALE_CACHE = 'catmj-tale-cards-1';
+var SONG_CACHE = 'catmj-avalon-song-1'; // 阿瓦隆的營火配樂（約 0.7 MB），一樣另外存
 self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE).then(function (cache) {
@@ -1017,7 +1043,7 @@ self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (keys) {
       return Promise.all(keys.map(function (k) {
-        return k === CACHE ? null : caches.delete(k);
+        return k === CACHE || k === TALE_CACHE || k === SONG_CACHE ? null : caches.delete(k);
       }));
     }).then(function () { return self.clients.claim(); })
   );
@@ -1048,6 +1074,21 @@ self.addEventListener('fetch', function (e) {
         })
       );
     }
+    return;
+  }
+  if (/\/tale-cards\/\d\d\.jpg$/.test(url.pathname)) {
+    e.respondWith(caches.open(TALE_CACHE).then(function (c) {
+      var key = url.origin + url.pathname + '?v=' + url.searchParams.get('v');
+      return c.match(key).then(function (hit) {
+        return hit || fetch(req).then(function (r) { if (r.ok) c.put(key, r.clone()); return r; });
+      });
+    }));
+    return;
+  }
+  if (/\/avalon-song\.mp3$/.test(url.pathname)) {
+    e.respondWith(caches.open(SONG_CACHE).then(function (c) {
+      return c.match(req.url).then(function (hit) { return hit || fetch(req).then(function (r) { if (r.status === 200) c.put(req.url, r.clone()); return r; }); });
+    }));
     return;
   }
   /* 圖示：先看快取/網路，PNG 還沒上傳（404）就送內嵌圖示 */

@@ -1,0 +1,151 @@
+/* 爆炸貓 boom.css — 上面大家、中間牌堆和剛出的牌、下面我的牌和按鈕。面板沿用下樓梯的樣式 */
+#boom{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;padding:6px;overflow:hidden;color:#fff;border-radius:14px;--cw:74px;--tw:68px;
+  background:linear-gradient(180deg,#1d2450,#161a3a 60%,#0d1026);user-select:none;-webkit-user-select:none}
+#boom.hidden,#boom .hidden{display:none!important}
+.bm-head{flex:none;display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.bm-head b{font-size:21px}
+.bm-time{font-size:26px;font-weight:900;color:#ffd75e;min-width:44px;text-align:center}
+.bm-time.low{color:#fff;background:#d50000;border-radius:12px}
+.bm-head button{min-height:44px;padding:4px 12px;border-radius:12px;border:2px solid #b9822e;background:#fff3cf;color:#5a3418;font-size:18px;font-weight:900}
+.bm-seats{flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#boom[data-n="3"] .bm-seats,#boom[data-n="5"] .bm-seats{grid-template-columns:repeat(3,minmax(0,1fr))}
+.bm-seat{min-width:0;min-height:48px;border:3px solid #55609c;border-radius:12px;background:#0d1026;padding:2px 6px;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:6px;align-content:center;align-items:center;text-align:left}
+.bm-seat>.avatar,.bm-seat>svg{grid-row:1/3}
+.bm-seat b{font-size:17px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bm-seat small{font-size:15px;line-height:1.2;font-weight:700;color:#ffdfae;white-space:nowrap}
+.bm-seat.me{border-color:#ffd23f}
+.bm-seat.turn{background:#6b4a00;border-color:#ffe100;box-shadow:0 0 10px rgba(255,225,0,.6)}
+.bm-seat.dead{opacity:.5}
+/* 牌：寬度由 --w 決定 */
+.bm-card{position:relative;display:inline-block;flex:none;width:var(--w);height:calc(var(--w)*1.4 + 4px);border-radius:calc(var(--w)*.1);background:#fff;color:#1b1b1b;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.5);overflow:hidden;text-align:center;vertical-align:middle}
+.bm-art{display:block;width:100%;height:calc(var(--w)*1.1);overflow:hidden}
+.bm-art svg,.bm-art img{display:block;width:100%;height:calc(var(--w)*1.15);object-fit:cover}
+.bm-card>b{display:block;font-size:calc(var(--w)*.215);line-height:calc(var(--w)*.26);white-space:nowrap;font-weight:900}
+.bm-card>b.long{font-size:calc(var(--w)*.175)}
+.bm-card>b.two{position:absolute;left:0;right:0;bottom:0;background:#fff;font-size:calc(var(--w)*.18);line-height:calc(var(--w)*.2)}
+.bm-card>i{position:absolute;right:2px;top:2px;font-style:normal;font-weight:900;font-size:17px;line-height:22px;padding:0 5px;border-radius:10px;background:#d50000;color:#fff}
+.bm-card[data-c=back] .bm-art,.bm-card[data-c=back] svg,.bm-card[data-c=back] img{height:100%}
+.bm-card.none{background:none;border:2px dashed #6a75ad;box-shadow:none}
+.bm-tab{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;--w:var(--tw);overflow:hidden}
+.bm-cards{flex:none;display:flex;gap:26px;align-items:flex-start;justify-content:center}
+.bm-pile{display:flex;flex-direction:column;align-items:center;gap:2px}
+.bm-pile small{font-size:16px;font-weight:900;color:#ffdfae;white-space:nowrap}
+.bm-fan{display:flex}.bm-fan .bm-card+.bm-card{margin-left:calc(var(--w)*-.75)}
+.bm-msg{min-width:0;text-align:center}
+.bm-msg p{margin:0;line-height:1.3}
+.bm-big{font-size:21px;font-weight:900}.bm-big b{color:#ffe100}.bm-big .no{color:#ff8a80}
+.bm-last{font-size:16px;font-weight:700;color:#cfd6ff}
+.bm-left{font-size:16px;font-weight:900;color:#ffb199}
+.bm-peek{--w:38px;display:flex;align-items:center;justify-content:center;gap:6px;margin-top:3px}
+.bm-peek small{font-size:14px;font-weight:700;color:#ffe6a3;max-width:86px;line-height:1.2}
+.bm-peek>span{display:flex;gap:4px}
+.bm-info{flex:none;min-height:42px;display:block;text-align:center;font-size:16px;font-weight:700;line-height:1.3;color:#ffe6a3}
+.bm-info b{color:#fff}
+.bm-hand{flex:none;--w:var(--cw);display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding:10px 4px 6px;background:rgba(0,0,0,.35);border-radius:12px;touch-action:pan-x}
+.bm-hand button{flex:none;padding:0;border:0;background:none;border-radius:10px;touch-action:pan-x}
+.bm-hand button:first-child{margin-left:auto}.bm-hand button:last-child{margin-right:auto}
+.bm-hand button[aria-pressed=true]{transform:translateY(-6px)}
+.bm-hand button[aria-pressed=true] .bm-card{border-color:#ffe100;box-shadow:0 0 0 3px #ffe100}
+.bm-hand p{margin:auto;font-size:18px;font-weight:900}
+.bm-acts,.bm-row{flex:none;display:flex;gap:6px}
+.bm-acts{min-height:60px}
+.bm-acts p{margin:auto;font-size:19px;font-weight:900;color:#cfd6ff;text-align:center}
+.bm-acts button,.bm-pick button{flex:1;min-width:0;border-radius:14px;border:3px solid #fff;background:#2c3674;color:#fff;font-weight:900;touch-action:manipulation}
+.bm-acts button{min-height:60px;font-size:20px;line-height:1.15;padding:2px 3px}
+.bm-acts small{display:block;font-size:14px;font-weight:700}
+#boom .go{background:linear-gradient(180deg,#2eb82e,#0b7a1c)}
+#boom .draw{background:linear-gradient(180deg,#ff8f1f,#c24e00)}
+#boom .no:not(b){background:linear-gradient(180deg,#ff3b30,#b00000);font-size:26px}
+#boom .alt{background:#4a5288}
+#boom button:disabled{filter:grayscale(1);opacity:.65}
+.bm-pick{flex:none;display:flex;flex-direction:column;gap:7px;background:rgba(0,0,0,.45);border-radius:12px;padding:8px}
+.bm-pick p{margin:0;text-align:center;font-size:19px;font-weight:900;color:#ffe6a3}
+.bm-pick button{min-height:46px;font-size:18px;padding:2px 4px}
+.bm-pick button[aria-pressed=true]{background:#ffd23f;color:#3a2500}
+.bm-step{display:flex;align-items:center;gap:8px}.bm-step b{flex:1.4;text-align:center;font-size:24px}.bm-step button{font-size:28px;line-height:1}
+.bm-opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.bm-opts.who{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bm-opts.who button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:52px}
+.bm-opts.who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bm-opts.who small{flex:none;font-size:15px}
+.bm-opts.want button{font-size:16px}
+.bm-pick .bm-opts button.long{font-size:13px;line-height:1.15}
+.bm-foot{flex:none;text-align:center;font-size:19px;font-weight:900;min-height:44px;line-height:44px;color:#ffe6a3}
+/* 摸到什麼、爆炸 */
+.bm-flash,.bm-boom{position:absolute;left:0;right:0;top:0;bottom:0;z-index:3;display:flex;align-items:center;justify-content:center;pointer-events:none;--w:130px}
+.bm-flash{bottom:30%}
+.bm-flash>div,.bm-boom>div{display:flex;flex-direction:column;align-items:center;gap:8px;animation:bm-pop .22s ease-out}
+.bm-flash b,.bm-boom b{font-size:22px}
+.bm-flash>div>b{background:#fff;color:#1b1b1b;border-radius:999px;padding:4px 16px}
+.bm-boom{background:radial-gradient(circle,#ffb300,#e53900 45%,#5c0b00);text-align:center}
+.bm-boom strong{font-size:72px;line-height:1;color:#fff;text-shadow:0 4px 0 #7a1200}
+.bm-card.shake,.bm-boom .bm-card{animation:bm-shake .28s linear infinite}
+@keyframes bm-pop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes bm-shake{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+@media (prefers-reduced-motion:reduce){.bm-card.shake,.bm-boom .bm-card{animation:none}}
+/* 矮的直拿手機：牌和字排成一排 */
+@media (orientation:portrait) and (max-height:719px){#boom{--tw:74px}.bm-tab{flex-direction:row;gap:12px}.bm-cards{gap:10px}.bm-msg{flex:1}.bm-peek small{display:none}}
+@media (max-height:719px){#boom[data-ask="1"] .bm-last,#boom[data-ask="1"] .bm-left{display:none}}
+@media (orientation:portrait) and (max-height:620px){
+  #boom{--cw:62px;--tw:58px;gap:4px;padding:4px}
+  .bm-tab{flex-direction:row;gap:10px}.bm-cards{gap:8px}.bm-pile small{font-size:13px}.bm-msg{flex:1}
+  .bm-big{font-size:17px}.bm-last,.bm-left{font-size:14px}.bm-peek{--w:28px}.bm-peek small{display:none}
+  .bm-seat{min-height:42px;border-width:2px}.bm-hand{padding:8px 4px 4px}.bm-info{font-size:15px;min-height:40px}.bm-acts,.bm-acts button{min-height:52px}
+  .bm-pick{gap:5px;padding:5px}.bm-pick p{font-size:17px}.bm-pick button{min-height:42px;font-size:16px}
+}
+@media (orientation:portrait) and (min-height:720px){#boom{--tw:96px}}
+@media (max-width:639px){#boom[data-n="3"] .bm-seat small,#boom[data-n="5"] .bm-seat small{font-size:14px;letter-spacing:-.5px}#boom[data-n="3"] .bm-seat,#boom[data-n="5"] .bm-seat{padding:2px 3px;column-gap:4px}}
+@media (orientation:portrait) and (max-height:520px){
+  #boom{--cw:54px;--tw:43px}
+  .bm-head,.bm-head button{min-height:38px}.bm-seat{min-height:38px}.bm-seat b{font-size:15px}.bm-seat small{font-size:14px}
+  .bm-last{display:none}.bm-big{font-size:16px}.bm-left{font-size:13px}.bm-peek{--w:20px;margin-top:0}.bm-info{font-size:14px;min-height:37px}.bm-acts,.bm-acts button{min-height:48px}
+  #boom[data-ask="1"] .bm-pile small{display:none}
+  .bm-pick{gap:4px;padding:4px}.bm-pick p{font-size:16px;line-height:1.2}.bm-pick button,.bm-opts.who button{min-height:39px}.bm-opts{gap:4px}
+}
+/* 平板、電腦 */
+@media (min-width:640px) and (min-height:600px){
+  #boom{gap:10px;padding:10px;--cw:104px;--tw:98px}
+  .bm-head b{font-size:27px}.bm-head button{font-size:22px;min-height:54px}.bm-time{font-size:34px}
+  .bm-seat{min-height:66px}.bm-seat b{font-size:24px}.bm-seat small{font-size:20px}
+  .bm-big{font-size:30px}.bm-last,.bm-left,.bm-pile small{font-size:21px}.bm-peek{--w:56px}.bm-peek small{font-size:18px;max-width:110px}
+  .bm-info{font-size:21px;min-height:32px}.bm-acts,.bm-acts button{min-height:76px}.bm-acts button{font-size:27px}.bm-acts small{font-size:18px}.bm-acts p{font-size:25px}
+  .bm-acts,.bm-pick{width:min(680px,100%);align-self:center}.bm-pick p{font-size:25px}.bm-pick button,.bm-opts.want button{min-height:60px;font-size:22px}.bm-step b{font-size:32px}.bm-opts.who small{font-size:19px}
+  .bm-flash,.bm-boom{--w:210px}.bm-flash b,.bm-boom b{font-size:32px}.bm-boom strong{font-size:120px}.bm-foot{font-size:26px}
+}
+/* 橫拿：左邊大家和牌堆，右邊我的牌和按鈕 */
+@media (orientation:landscape){
+  #boom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:4px 10px}
+  .bm-head{grid-column:2;grid-row:1;min-height:36px}
+  .bm-seats{grid-column:1;grid-row:1}.bm-tab{grid-column:1;grid-row:2/6}
+  .bm-info{grid-column:2;grid-row:3}.bm-hand{grid-column:2;grid-row:4;min-width:0}.bm-acts{grid-column:2;grid-row:5;width:100%}
+  .bm-pick{grid-column:2;grid-row:2/6;width:100%;align-self:center}.bm-foot{grid-column:2;grid-row:3/5}
+}
+@media (orientation:landscape) and (max-height:599px){
+  #boom{--cw:64px;--tw:62px}
+  .bm-head button{min-height:38px}.bm-seat{min-height:40px;border-width:2px}.bm-seat b{font-size:16px}.bm-seat small{font-size:14px}
+  .bm-tab{flex-direction:row;gap:10px}.bm-cards{gap:8px}.bm-pile small{font-size:13px}.bm-msg{flex:1}.bm-big{font-size:18px}.bm-last,.bm-left{font-size:14px}.bm-peek{--w:30px}.bm-peek small{display:none}
+  .bm-info{min-height:40px}.bm-acts,.bm-acts button{min-height:50px}.bm-pick{gap:5px;padding:5px}.bm-pick p{font-size:17px}.bm-pick button{min-height:40px;font-size:16px}
+  .bm-opts.want{grid-template-columns:repeat(6,minmax(0,1fr))}.bm-opts.want button{font-size:14px}
+  .bm-flash,.bm-boom{--w:84px}.bm-boom strong{font-size:50px}.bm-flash{bottom:0;right:50%}
+}
+@media (orientation:landscape) and (min-height:600px){.bm-info{min-height:56px}}
+/* 面板 */
+.bm-set{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 10px;align-items:center}
+.bm-set>b{font-size:19px;color:#8a4b08}
+.bm-set .st-choices button{font-size:18px;font-weight:900;min-height:48px}
+.bm-num{display:flex;align-items:center;justify-content:space-between}
+.bm-num span{font-size:21px;font-weight:900}
+.bm-num button{width:72px;min-height:48px;border-radius:12px;border:2px solid #0f5c36;background:#1d7a4c;color:#fff;font-size:26px;font-weight:900;line-height:1}
+.bm-help p{font-size:18px}
+.bm-help .bm-one{--w:52px;display:flex;align-items:center;gap:10px;text-align:left}
+.bm-one>span:last-child{flex:1;min-width:0}
+#bm-panel .st-sub button{font-size:18px}
+#bm-panel .bm-list>div{min-height:76px}
+.bm-list i{font-style:normal;font-size:30px;line-height:38px}
+.bm-rank small{font-size:15px;font-weight:700;white-space:nowrap}
+.bm-rank .me{outline:3px solid #ffb300}
+.bm-rank div span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (orientation:landscape) and (max-height:600px){#bm-panel .st-card{width:min(600px,100%)}#bm-panel .bm-list>div{min-height:66px}.bm-rank{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bm-rank div{padding:3px 7px;gap:5px;min-width:0}}
+@media (min-width:640px) and (min-height:600px){#bm-panel .st-card{width:min(540px,100%)}}
+.hall-game-tile-boom .hall-game-tile-top{color:#d50000}
+.hall-game-tile-boom .hall-game-tile-bottom{color:#1b1b1b}

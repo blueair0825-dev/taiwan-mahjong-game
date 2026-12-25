@@ -134,7 +134,7 @@
       '</div><button class="btn btn-pink" data-bl="create">開新房間</button><div class="st-sub"><button data-bl="ready">返回</button></div>');
   }
   function onRooms() {
-    var list = NET.rooms(), el = $('hall-bluff-meta'); if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '唬爛和抓包，2～8 人或跟電腦';
+    var list = NET.rooms(), el = $('hall-bluff-meta'); if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';
     if (!S.active || S.page !== 'rooms' || N.mode) return;
     var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }).concat(BR.linked())); if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
   }
@@ -209,5 +209,5 @@
     N.onChange = onNet; N.onRooms = onRooms;
   }
   bind();
-  window.Bluff = { open: open, onAvatarChange: onAvatarChange, debug: function () { return S; } };
+  window.Bluff = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bl: 'join', room: id } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; } };
 })();

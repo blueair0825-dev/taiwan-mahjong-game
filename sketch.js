@@ -251,7 +251,7 @@
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-sketch-meta');
-    if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '自己畫、大家猜，3～8 人連線';
+    if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';
     if (!S.active || S.page !== 'rooms' || S.net) return;
     var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }));
     if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
@@ -431,5 +431,5 @@
     NET.state.onChange = onNet; NET.state.onRooms = onRooms; NET.state.onEmo = onEmo;
   }
   bind();
-  window.SketchGame = { open: open, paint: paintTo, play: play, medal: medal, artistText: artistText, onAvatarChange: onAvatarChange, debug: function () { return S; } };
+  window.SketchGame = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { dw: 'join', room: id } }); }, paint: paintTo, play: play, medal: medal, artistText: artistText, onAvatarChange: onAvatarChange, debug: function () { return S; } };
 })();

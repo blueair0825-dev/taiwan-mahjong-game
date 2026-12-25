@@ -81,7 +81,7 @@
       '</div><button class="btn btn-pink" data-sp="create">開新房間</button><div class="st-sub"><button data-sp="ready">返回</button></div>');
   }
   function onRooms() {
-    var list = NET.rooms(), el = $('hall-spy-meta'); if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '一個人的詞不一樣，4～8 人';
+    var list = NET.rooms(), el = $('hall-spy-meta'); if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';
     if (!S.active || S.page !== 'rooms' || N.mode) return; var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }).concat(BR.linked())); if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
   }
   function seatsHTML() {
@@ -152,5 +152,5 @@
     setInterval(function () { if (!N.mode) onRooms(); }, 2000); N.onChange = onNet; N.onRooms = onRooms;
   }
   bind();
-  window.Spy = { open: open, onAvatarChange: function () { if (S.active && N.mode) NET.updateMe(); }, debug: function () { return S; } };
+  window.Spy = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { sp: 'join', room: id } }); }, onAvatarChange: function () { if (S.active && N.mode) NET.updateMe(); }, debug: function () { return S; } };
 })();

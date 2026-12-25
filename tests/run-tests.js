@@ -1006,6 +1006,11 @@ test('每一種音效都排得出聲音；關掉音效就不出聲', function ()
   eq(off.log.started, 0);
 });
 
+test('阿瓦隆不播音樂、按鈕音效照常，回別的遊戲音樂會恢復', function () {
+  var st = { musicOn: true, sfxOn: true, voice: {}, screen: 'avalon' }, a = loadSound(st); a.snd.ensureAudio(); a.snd.startBGM(true); var n = a.log.started; a.snd.startBGM(true); eq(a.log.started, n, '阿瓦隆不能有音樂');
+  a.snd.sfx('click'); assert(a.log.started > n, '音效要在'); n = a.log.started; eq(st.musicOn, true, '不能改到原本的設定'); st.screen = 'game'; a.snd.startBGM(true); assert(a.log.started > n, '別的遊戲要有音樂');
+});
+
 test('瞇牌心跳 J「快版漸強」：節奏固定、越來越大聲、翻牌前結束', function () {
   var beats = loadSound({ musicOn: false, sfxOn: true, voice: {} }).snd.heartbeatSchedule();
   var main = beats.filter(function (b) { return b.accent; });
@@ -1343,6 +1348,24 @@ function hallRoomMsg(over) {
   return Object.assign({ type: 'room', game: 'mahjong', roomId: 'r1', roomCode: '1234', name: '媽媽的房間', hostName: '媽媽',
     hostClientId: 'mom', humans: 1, spectators: 0, status: 'waiting', roundsTotal: 4, aiLevel: 'normal', ts: 1 }, over);
 }
+
+test('大廳：有人開房間等你，只列還沒開始、有位子、別人開的；沒人開就不出現', function () {
+  var a = loadHall(), T = a.H.topicHallRooms(), show = function () { return a.$('hall-hot-list').innerHTML; };
+  a.H.renderHall(); assert(!show());
+  a.H.hallOnMessage(T, hallRoomMsg()); assert(/台灣麻將/.test(show()) && /媽媽開的/.test(show()) && /1 人在等/.test(show()) && !a.$('hall-hot').classList.contains('hidden'));
+  a.H.hallOnMessage(T, hallRoomMsg({ humans: 4 })); assert(!show(), '坐滿不列');
+  a.H.hallOnMessage(T, hallRoomMsg({ status: 'playing' })); assert(!show() && a.$('hall-hot').classList.contains('hidden'), '開打不列');
+});
+test('大廳：13 個遊戲都有分類、不重複，標題寫的數量正確，連線遊戲都能直接加入', function () {
+  var html = read('index.html'), hall = read('hall.js'), part = html.slice(html.indexOf('id="hall-games"'), html.indexOf('id="btn-hall-leaderboard"')), sum = 0;
+  part.split('data-group="').slice(1).forEach(function (g) {
+    var n = (g.match(/id="btn-enter-/g) || []).length; sum += n;
+    eq(Number(/<small>(\d+) 個遊戲/.exec(g)[1]), n); assert(part.indexOf('data-cat="' + g.slice(0, g.indexOf('"')) + '"') > 0);
+  });
+  eq(sum, (html.match(/id="btn-enter-(?!hall")/g) || []).length);
+  (part.match(/id="btn-enter-\w+/g) || []).forEach(function (x) { var g = x.slice(14); if (g !== 'eleven') assert(hall.indexOf("['" + g + "', '") > 0, g + ' 沒列進「有人開房間等你」'); });
+  ['avalon', 'banqi', 'big2', 'bluff', 'boom', 'draw', 'sketch', 'spy', 'stairs', 'tale'].forEach(function (g) { assert(/joinRoom:/.test(read(g + '.js')), g); });
+});
 
 test('大廳：主程式有把 hall.js 需要的功能全部接上', function () {
   var need = (read('hall.js').match(/= h\.(\w+);/g) || []).map(function (x) { return x.slice(4, -1); });
@@ -2086,11 +2109,11 @@ test('電腦：厲害的 6 局裡至少贏「看到就吃」5 局（兩種玩法
   }
   assert(win >= 5, '只贏 ' + win + ' 局');
 });
-test('暗棋：檔案都有掛上，卡片在大老二正下方，離線快取有包含', function () {
+test('暗棋：檔案都有掛上，卡片在麻將棋牌那一類，離線快取有包含', function () {
   var html = read('index.html'), sw = read('sw.js');
   ['banqi.css', 'banqi-engine.js', 'banqi-net.js', 'banqi.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
-  var at = ['btn-enter-mahjong', 'btn-enter-big2', 'btn-enter-banqi', 'btn-enter-idiot2', 'btn-enter-stairs'].map(function (x) { return html.indexOf('id="' + x + '"'); });
-  eq(at.slice().sort(function (a, b) { return a - b; }), at);
+  var at = ['data-group="card"', 'btn-enter-big2', 'btn-enter-banqi', 'data-group="pic"'].map(function (x) { return html.indexOf(x); });
+  assert(at[0] > 0); eq(at.slice().sort(function (a, b) { return a - b; }), at);
 });
 
 section('傳情畫意');
@@ -2293,6 +2316,24 @@ test('吹牛：新檔都接進網頁、離線清單和舊 iPad', function () {
   ['bluff.css', 'bluff-engine.js', 'bluff-net.js', 'bluff.js', 'bluff-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.bl-seat') > 0);
 });
 
+/* ---------- 十一點半 ---------- */
+var EV = require(path.join(__dirname, '..', 'eleven-engine.js'));
+function evHand() { return [].slice.call(arguments).map(function (x) { return x - 1; }); }
+test('十一點半：點數、牌型和倍數', function () {
+  var top = evHand(1, 10, 13), five = evHand(1, 2, 3, 11, 12); eq(EV.points(top), 23); eq(EV.kind(top), 'top'); eq(EV.kind(five), 'five'); eq(EV.kind(evHand(2, 10)), 'bust');
+  eq(EV.outcome(top, evHand(9)), 2); eq(EV.outcome(five, top), 3); eq(EV.outcome(evHand(9), evHand(9)), -1); eq(EV.outcome(evHand(10), evHand(9)), 1); eq(EV.outcome(evHand(10, 2), evHand(10, 3)), -1); eq(EV.outcome(evHand(3), evHand(10, 3)), 1); eq(EV.outcome(top, five), -1);
+});
+test('十一點半：電腦對打都玩得完，牌不重複，籌碼對', function () {
+  for (var i = 0; i < 2000; i++) {
+    var g = EV.newGame([10, 50, 100, 10].slice(0, 1 + i % 4)), s = 0; while (g.phase === 'play' && s++ < 60) { var p = g.turn; if (EV.think(g, p)) EV.hit(g, p); else EV.stand(g, p); }
+    eq(g.phase, 'over'); eq(new Set(g.deck.concat.apply(g.deck, g.hands)).size, 52); g.results.forEach(function (r, k) { eq(r.chips, r.times * g.bets[k]); });
+  }
+});
+test('十一點半：新檔都接進網頁、離線清單和舊 iPad', function () {
+  var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
+  ['eleven.css', 'eleven-engine.js', 'eleven-game.js', 'eleven.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.ev-card') > 0);
+});
+
 /* ---------- 誰是臥底 ---------- */
 var SPY = require(path.join(__dirname, '..', 'spy-engine.js')), SPW = require(path.join(__dirname, '..', 'spy-words.js'));
 function spyGame(n, spy) { var g = SPY.newGame(n, ['甲', '乙']); g.spy = spy; return g; }
@@ -2326,6 +2367,134 @@ test('臥底：排行榜的分數和次數', function () {
 test('臥底：新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
   ['spy.css', 'spy-words.js', 'spy-engine.js', 'spy-net.js', 'spy.js', 'spy-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.sp-seat') > 0);
+});
+
+/* ---------- 爆炸貓 ---------- */
+var BM = require(path.join(__dirname, '..', 'boom-engine.js'));
+function bmGame(hands, deck) { var g = BM.newGame(hands.length); g.hands = hands; g.deck = deck; g.turn = 0; return g; }
+test('爆炸貓：整副 56 張、每人 7 加 1 張拆除、炸彈是人數減 1', function () {
+  eq(BM.KINDS.reduce(function (a, k) { return a + BM.CARDS[k][1]; }, 0), 56);
+  for (var n = 2; n < 6; n++) { var g = BM.newGame(n); assert(g.hands.every(function (h) { return h.length === 8 && h.indexOf('defuse') >= 0 && h.indexOf('bomb') < 0; })); eq(BM.count(g.deck, 'bomb'), n - 1); eq(g.deck.length, 46 - 7 * n + (n - 1) + (n === 2 ? 2 : 6 - n)); }
+});
+test('爆炸貓：跳過、攻擊和攻擊疊加', function () {
+  var g = bmGame([['skip', 'attack'], ['attack', 'skip'], ['cat1']], ['cat2', 'cat2', 'cat2', 'bomb', 'bomb']);
+  assert(!BM.play(g, 1, ['skip']), '還沒輪到'); BM.play(g, 0, ['attack']); BM.close(g); eq([g.turn, g.left], [1, 2]);
+  BM.play(g, 1, ['skip']); BM.close(g); eq([g.turn, g.left], [1, 1]); g.left = 2; BM.play(g, 1, ['attack']); BM.close(g); eq([g.turn, g.left], [2, 4]);
+  BM.draw(g, 2); eq([g.turn, g.left], [2, 3]);
+});
+test('爆炸貓：休想擋掉、再休想又有效，不能擋自己剛出的', function () {
+  var g = bmGame([['skip', 'nope'], ['nope'], ['cat1']], ['cat2', 'bomb', 'bomb']); BM.play(g, 0, ['skip']); assert(!BM.nope(g, 0) && !BM.nope(g, 2)); assert(BM.nope(g, 1)); assert(BM.nope(g, 0)); BM.close(g); eq(g.turn, 1);
+  g = bmGame([['skip'], ['nope'], ['cat1']], ['cat2', 'bomb', 'bomb']); BM.play(g, 0, ['skip']); BM.nope(g, 1); BM.close(g); eq([g.turn, g.phase], [0, 'play']);
+});
+test('爆炸貓：拆除放回去、沒有拆除就出局、剩一個人贏', function () {
+  var g = bmGame([['defuse'], ['cat1']], ['bomb', 'cat2', 'cat3']); BM.draw(g, 0); eq(g.phase, 'bomb'); assert(!BM.place(g, 0, 5)); assert(BM.place(g, 0, 0)); eq(g.deck[0], 'bomb'); eq([g.turn, g.hands[0].length], [1, 0]);
+  assert(JSON.stringify(BM.view(g).log).indexOf('0,"bomb"') < 0); BM.draw(g, 1); eq(g.phase, 'boom'); BM.next(g); eq([g.phase, g.winner, g.out], ['over', 0, [1]]);
+});
+test('爆炸貓：恩惠、兩張、三張、五張不同', function () {
+  var g = bmGame([['favor', 'cat1', 'cat1'], ['skip', 'cat2']], ['cat3', 'bomb']); assert(!BM.play(g, 0, ['cat1'], 1) && !BM.play(g, 0, ['favor'], 0)); BM.play(g, 0, ['favor'], 1); BM.close(g); eq(g.phase, 'give'); assert(!BM.give(g, 1, 'nope')); BM.give(g, 1, 'cat2'); eq(BM.count(g.hands[0], 'cat2'), 1); eq([g.turn, g.phase], [0, 'play']);
+  BM.play(g, 0, ['cat1', 'cat1'], 1); BM.close(g); eq(BM.count(g.hands[0], 'skip'), 1); eq(g.hands[1], []);
+  g = bmGame([['cat1', 'cat1', 'cat1'], ['nope']], ['cat3', 'bomb']); assert(!BM.play(g, 0, ['cat1', 'cat1', 'cat1'], 1, 'bomb')); BM.play(g, 0, ['cat1', 'cat1', 'cat1'], 1, 'nope'); BM.close(g); eq(g.hands[0], ['nope']);
+  g = bmGame([['cat1', 'cat2', 'cat3', 'cat4', 'cat5'], ['nope']], ['cat3', 'bomb']); assert(!BM.play(g, 0, g.hands[0].slice(), -1, 'defuse')); g.pile = ['defuse', 'skip']; BM.play(g, 0, g.hands[0].slice(), -1, 'defuse'); BM.close(g); eq(g.hands[0], ['defuse']); assert(g.pile.indexOf('defuse') < 0);
+});
+test('爆炸貓：公開畫面沒有手牌和牌堆順序；偷看只給本人，洗混後作廢', function () {
+  var g = bmGame([['future', 'shuffle'], ['nope']], ['cat3', 'bomb', 'skip', 'cat1']); BM.play(g, 0, ['future']); BM.close(g); eq(BM.secret(g, 0).peek, ['cat3', 'bomb', 'skip']); eq(BM.secret(g, 1).peek, null);
+  var v = BM.view(g); assert(!('hands' in v) && !('peek' in v) && !('note' in v) && !('stats' in v)); eq(v.deck, 4); BM.play(g, 0, ['shuffle']); BM.close(g); eq(BM.secret(g, 0).peek, null);
+});
+test('爆炸貓：2～5 人電腦對打都玩得完', function () {
+  for (var n = 2; n < 6; n++) for (var k = 0; k < 60; k++) {
+    var g = BM.newGame(n), s = 0, lv = ['easy', 'normal', 'hard'][k % 3];
+    while (g.phase !== 'over' && s++ < 2000) { var a = BM.actor(g), i, did = false; if (g.phase === 'nope') { for (i = 0; i < n && !did; i++) did = BM.wantNope(BM.view(g), g.hands[i], i, lv) && BM.nope(g, i); if (!did) BM.close(g); } else if (g.phase === 'boom') BM.next(g); else if (g.phase === 'bomb') assert(BM.place(g, a, BM.wherePut(BM.view(g), lv))); else if (g.phase === 'give') BM.auto(g, a); else { var t = BM.think(BM.view(g), BM.secret(g, a), a, lv); assert(t.draw ? BM.draw(g, a) : BM.play(g, a, t.cards, t.to, t.want), '電腦出錯牌 ' + JSON.stringify(t)); } }
+    assert(g.phase === 'over' && BM.living(g) === 1, n + ' 人沒玩完');
+  }
+});
+test('爆炸貓：排行榜；新檔都接進網頁、離線清單和舊 iPad', function () {
+  var g = bmGame([['defuse'], []], ['bomb', 'bomb']); BM.draw(g, 0); BM.place(g, 0, 0); BM.draw(g, 1); BM.next(g); var r = BM.record(g, [{ name: 'a', avatar: 'cat' }, { name: 'b', avatar: 'cat' }], 1);
+  eq(BM.standings([r, r].map(BM.normRecord)).map(function (x) { return [x.rank, x.name, x.wins, x.games, x.defused]; }), [[1, 'a', 2, 2, 2], [2, 'b', 0, 2, 0]]); eq(BM.record(g, [{ name: 'a' }, { name: 'b', ai: 1 }], 1), null); eq(BM.normRecord({ ts: 1, ps: 5 }), null);
+  var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
+  ['boom.css', 'boom-engine.js', 'boom-net.js', 'boom-art.js', 'boom-cards.js', 'boom.js', 'boom-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.bm-seat') > 0);
+});
+
+/* ---------- 阿瓦隆 ---------- */
+var AVA = require(path.join(__dirname, '..', 'avalon-engine.js'));
+function avaGame(n) { var g = AVA.newGame(n); g.roles = AVA.CAST.slice(0, n); g.leader = 0; for (var i = 0; i < n; i++) AVA.ready(g, i); return g; } // 0 梅林 1 派西 2 刺客 3 莫甘娜 4、5 忠臣 6 爪牙 7 忠臣
+function avaVote(g, team, yes) { assert(AVA.pick(g, team) && AVA.call(g)); for (var i = 0; i < g.n; i++) assert(AVA.vote(g, i, i < yes)); }
+function avaQuest(g, team, bad) { avaVote(g, team, g.n); AVA.next(g); team.forEach(function (p) { assert(AVA.act(g, p, bad.indexOf(p) < 0)); }); }
+test('阿瓦隆：過半才通過，平手否決、換隊長；連續五次否決壞人贏', function () {
+  var g = avaGame(6); avaVote(g, [0, 1], 3); assert(!g.log[0].ok, '3 比 3 是否決'); AVA.next(g); eq([g.phase, g.leader, g.rejects], ['pick', 1, 1]); avaVote(g, [0, 1], 4); assert(g.log[1].ok);
+  g = avaGame(5); for (var k = 0; k < 5; k++) { avaVote(g, [0, 1], 2); AVA.next(g); } eq([g.phase, g.winner, g.why], ['over', 'evil', 'reject']);
+});
+test('阿瓦隆：人數不對不能出發，好人不能出失敗，不在隊裡不能出', function () {
+  var g = avaGame(5); assert(!AVA.pick(g, [0, 1, 2]) && !AVA.pick(g, [0, 0]) && !AVA.pick(g, [0, 9]) && !AVA.pick(g, 'x')); assert(AVA.pick(g, [0]) && !AVA.call(g)); avaVote(g, [0, 2], 5); assert(!AVA.vote(g, 0, true)); AVA.next(g);
+  assert(!AVA.act(g, 0, false) && !AVA.act(g, 4, true) && AVA.act(g, 2, false) && !AVA.act(g, 2, true) && AVA.act(g, 0, true)); eq([g.results[0].fails, g.results[0].ok], [1, false]);
+});
+test('阿瓦隆：7 人以上第 4 個任務要兩張失敗', function () {
+  for (var n = 5; n <= 8; n++) { var g = avaGame(n), sz = AVA.SIZES[n], t; g.quest = 3; t = n === 5 ? [0, 1, 2] : n === 6 ? [0, 1, 2] : n === 7 ? [0, 1, 2, 4] : [0, 1, 2, 4, 5]; eq(t.length, sz[3]); avaQuest(g, t, [2]); eq(g.results[0].ok, n >= 7, n + ' 人'); }
+});
+test('阿瓦隆：好人完成三次進刺殺，猜中梅林壞人贏、猜錯好人贏；三次失敗壞人贏', function () {
+  [[0, 'evil', 'kill'], [1, 'good', 'miss']].forEach(function (x) { var g = avaGame(5); [[0, 1], [0, 1, 4], [0, 1]].forEach(function (t) { avaQuest(g, t, []); AVA.next(g); }); eq(g.phase, 'kill'); assert(!AVA.kill(g, 3, 0) && !AVA.kill(g, 2, 3)); assert(AVA.kill(g, 2, x[0])); eq([g.winner, g.why], [x[1], x[2]]); });
+  var g = avaGame(5); [[0, 2], [0, 1, 2], [0, 2]].forEach(function (t) { avaQuest(g, t, [2]); AVA.next(g); }); eq([g.winner, g.why], ['evil', 'quest']);
+});
+test('阿瓦隆：每個角色只知道該知道的；公開畫面不會洩漏身分和誰出失敗', function () {
+  var g = avaGame(7); eq(AVA.secret(g, 0).see, [2, 3, 6]); eq(AVA.secret(g, 1), { role: 'percival', how: 'maybe', see: [0, 3] }); eq(AVA.secret(g, 2).see, [3, 6]); eq(AVA.secret(g, 4).see, []);
+  avaVote(g, [0, 2], 7); AVA.next(g); AVA.act(g, 2, false); var v = AVA.view(g); eq(v.done, [0, 0, 1, 0, 0, 0, 0]); assert(!('roles' in v) && !('acts' in v) && !('evils' in v) && !/merlin|assassin/.test(JSON.stringify(v)));
+});
+test('阿瓦隆：電腦自己玩不會卡住，好人壞人都有機會贏', function () {
+  [5, 6, 7, 8].forEach(function (n) { var won = 0, K = 80; for (var k = 0; k < K; k++) { var g = AVA.newGame(n), c = 0; while (g.phase !== 'over') { assert(++c < 400, '卡住 ' + g.phase); if (g.phase === 'voted' || g.phase === 'quested') AVA.next(g); else if (g.phase === 'pick') assert(AVA.auto(g, g.leader) && AVA.call(g)); else assert(AVA.auto(g, AVA.waiting(g)[0]), g.phase); } if (g.winner === 'good') won++; } assert(won > K * 0.15 && won < K * 0.85, n + ' 人好人贏 ' + won); });
+});
+test('阿瓦隆：排行榜的分數、次數和哪些局不算', function () {
+  eq(['merlin', 'loyal', 'assassin', 'morgana'].map(function (r) { return AVA.points(r, 'good', 'miss'); }), [3, 2, 0, 0]); eq(['merlin', 'assassin', 'morgana'].map(function (r) { return AVA.points(r, 'evil', 'kill'); }), [0, 3, 2]); eq(AVA.points('assassin', 'evil', 'quest'), 2, '沒猜就贏不加分');
+  var g = avaGame(5), who = ['a', 'b', 'c', 'd', 'e'].map(function (n, i) { return { name: n, avatar: 'cat', skip: i > 2 }; }); eq(AVA.record(g, who, 1), null, '沒玩完不記'); g.phase = 'over'; g.winner = 'good'; g.why = 'miss'; var x = AVA.record(g, who, 1); eq(x.ps.map(function (p) { return p.n; }), ['a', 'b', 'c'], '電腦和離開的不記');
+  eq(AVA.record(g, who.map(function (w, i) { return { name: w.name, avatar: 'cat', skip: i > 0 }; }), 1), null, '一個真人不記'); g.winner = 'evil'; g.why = 'kill'; var y = AVA.record(g, who, 2);
+  eq(AVA.standings([x, y].map(AVA.normRecord)).map(function (r) { return [r.rank, r.name, r.points, r.games, r.wins, r.good, r.evil, r.hid, r.hits]; }), [[1, 'a', 3, 2, 1, 1, 0, 1, 0], [1, 'c', 3, 2, 1, 0, 1, 0, 1], [3, 'b', 2, 2, 1, 1, 0, 0, 0]]);
+  eq(AVA.normRecord({ ts: 1, w: 'good', ps: [{ n: 'x', r: 'constructor' }, { n: 'y', r: 'loyal' }] }), null); eq(AVA.normRecord({ ts: 'x', ps: 5 }), null);
+});
+test('阿瓦隆：營火配樂很輕，有人講話更小聲，檔案在、會另外存起來', function () {
+  var M = require(path.join(__dirname, '..', 'avalon-music.js')), f = path.join(__dirname, '..', 'avalon-song.mp3'), sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8'), size = fs.statSync(f).size; assert(size > 3e5 && size < 1e6, '大小 ' + size); assert(M.SONG.indexOf('avalon-song.mp3?v=') === 0 && sw.indexOf("SONG_CACHE = 'catmj-avalon-song-" + M.SONG.split('=')[1] + "'") > 0, '版號要一致');
+  eq([M.level({ on: false }), M.level({ on: true, peers: {} }), M.level({ on: true, speakingSelf: true }), M.level({ on: true, peers: { a: { speaking: true } } })], [M.LEVEL.normal, M.LEVEL.voice, M.LEVEL.talk, M.LEVEL.talk]); assert(M.LEVEL.normal <= 0.2 && M.LEVEL.normal > M.LEVEL.voice && M.LEVEL.voice > M.LEVEL.talk);
+});
+test('阿瓦隆：新檔都接進網頁、離線清單和舊 iPad', function () {
+  var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
+  ['avalon.css', 'avalon-engine.js', 'avalon-net.js', 'avalon-art.js', 'avalon.js', 'avalon-board.js', 'avalon-music.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.av-seat') > 0);
+});
+/* ---------- 妙語說書人 ---------- */
+var TL = require(path.join(__dirname, '..', 'tale-engine.js'));
+function tlVote(n, st, votes) { // votes[i]＝投給誰的圖（-1 沒投）
+  var g = TL.newGame(n); g.st = st; TL.tell(g, st, g.hands[st][0]); TL.closePlay(g); votes.forEach(function (to, i) { if (to >= 0) assert(TL.vote(g, i, g.table.findIndex(function (t) { return t.by === to; })), i + '投' + to); }); TL.closeVote(g); return g;
+}
+test('妙語：計分（有人猜中、全中、全沒中、騙到票、沒投票）', function () {
+  eq(tlVote(4, 0, [-1, 0, 0, 1]).gain, [3, 4, 3, 0], '兩個猜中、1 號騙到一票'); eq(tlVote(4, 0, [-1, 0, 0, 0]).gain, [0, 2, 2, 2], '全部猜中');
+  eq(tlVote(4, 0, [-1, 2, 1, 1]).gain, [0, 4, 3, 2], '全部沒猜中'); eq(tlVote(5, 2, [2, 2, -1, -1, 0]).gain, [4, 3, 3, 0, 0], '沒投的人沒分');
+  eq(tlVote(5, 2, [2, 2, -1, -1, 2]).gain, [2, 2, 0, 0, 2], '有投的全中，沒投的不算'); eq(tlVote(4, 0, [-1, -1, -1, -1]).gain, [0, 0, 0, 0], '沒人投');
+});
+test('妙語：3 人各出 2 張手牌 7 張，4～8 人各出 1 張手牌 6 張；牌不會重複或不見', function () {
+  for (var n = 3; n <= 8; n++) for (var t = 0; t < 6; t++) {
+    var g = TL.newGame(n), size = n === 3 ? 7 : 6, turn = 0;
+    while (g.phase !== 'over') {
+      var all = g.deck.concat(g.disc); g.hands.forEach(function (h) { eq(h.length, size); all = all.concat(h); }); eq(all.slice().sort(function (a, b) { return a - b; }), Array.from({ length: 84 }, function (_, i) { return i + 1; }), n + ' 人第 ' + g.round + ' 輪');
+      if (turn++ % 5 === 4) { var s = g.st, h = JSON.stringify(g.hands), sc = JSON.stringify(g.score); assert(TL.pass(g)); eq(g.st, (s + 1) % n); eq(JSON.stringify([g.hands, g.score]), '[' + h + ',' + sc + ']', '跳過不換牌不計分'); eq(g.skip, s); }
+      assert(TL.tell(g, g.st, g.hands[g.st][2])); eq(g.skip, -1); TL.closePlay(g); eq(g.table.length, n === 3 ? 5 : n);
+      for (var i = 0; i < n; i++) if (i !== g.st) { var ks = g.table.map(function (x, k) { return x.by === i ? -1 : k; }).filter(function (k) { return k >= 0; }); assert(TL.vote(g, i, ks[Math.floor(Math.random() * ks.length)])); }
+      assert(TL.goodView(JSON.parse(JSON.stringify(TL.view(g))), n)); TL.closeVote(g); assert(TL.goodView(JSON.parse(JSON.stringify(TL.view(g))), n)); var top = Math.max.apply(null, g.score); TL.next(g); eq(g.phase === 'over', top >= 30, '到 30 分才結束'); assert(turn < 300);
+    }
+  }
+  assert(!TL.newGame(2) && !TL.newGame(9) && !TL.newGame(3.5)); eq(TL.ranks([30, 12, 30, 5]), [1, 3, 1, 4], '同分並列');
+});
+test('妙語：不能亂按（不是說書人、不是自己的牌、投自己、說書人投票）', function () {
+  var g = TL.newGame(4); g.st = 1; assert(!TL.tell(g, 0, g.hands[0][0]) && !TL.tell(g, 1, g.hands[0][0]) && !TL.play(g, 0, g.hands[0][0])); assert(TL.tell(g, 1, g.hands[1][0]));
+  assert(!TL.play(g, 1, g.hands[1][0]), '說書人不用再出'); assert(!TL.play(g, 0, g.hands[2][0])); var c = g.hands[0][3]; assert(TL.play(g, 0, c) && !TL.play(g, 0, g.hands[0][0]), '只能出一張'); TL.closePlay(g);
+  var own = g.table.findIndex(function (t) { return t.by === 0; }); assert(!TL.vote(g, 0, own) && !TL.vote(g, 1, own) && !TL.vote(g, 0, 9) && !TL.vote(g, 0, '1')); assert(TL.vote(g, 2, own) && TL.vote(g, 2, g.table.findIndex(function (t) { return t.by === 1; })), '可以改投');
+});
+test('妙語：公布前看不到哪張是誰的、誰投哪張、別人的手牌', function () {
+  var g = TL.newGame(5), s = JSON.stringify(TL.view(g)); assert(!/hands|deck|plays|"card"/.test(s)); TL.tell(g, g.st, g.hands[g.st][0]); eq(TL.view(g).table, [], '出牌時看不到桌上的圖'); TL.closePlay(g); var v = TL.view(g); assert(!('by' in v) && !('votes' in v) && !('gain' in v) && v.table.length === 5);
+  assert(!TL.goodView(null, 5) && !TL.goodView(v, 4) && !TL.goodView(Object.assign({}, v, { table: [0, 1, 2, 3, 4] }), 5) && !TL.goodView(Object.assign({}, v, { phase: 'show' }), 5) && !TL.goodView(Object.assign({}, v, { st: '1' }), 5));
+});
+test('妙語：錄音分段、檢查', function () {
+  var s = Array(70001).join('A'), p = TL.cut(s); eq(p.length, 3); eq(p.join(''), s); assert(p.every(TL.goodPart) && !TL.goodPart('<b>') && !TL.goodPart('')); assert(TL.goodClip({ k: 'abc-123', n: 3, t: 'audio/mp4' }) && !TL.goodClip({ k: 'abc-123', n: 99, t: 'audio/mp4' }) && !TL.goodClip({ k: 'abc-123', n: 1, t: 'text/html' }) && !TL.goodClip(null));
+});
+test('妙語：84 張圖都在，新檔都接進網頁、離線清單和舊 iPad', function () {
+  var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
+  for (var i = 1; i <= 84; i++) { var b = fs.readFileSync(path.join(__dirname, '..', 'tale-cards', (i < 10 ? '0' : '') + i + '.jpg')); assert(b[0] === 0xff && b[1] === 0xd8 && b.length > 15000 && b.length < 200000, '圖 ' + i + ' ' + b.length); }
+  ['tale.css', 'tale-engine.js', 'tale-net.js', 'tale-rec.js', 'tale.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.tl-card') > 0); assert(/k === CACHE \|\| k === TALE_CACHE/.test(sw), '改版不用重新下載圖');
 });
 
 /* ============================================================

@@ -1,0 +1,66 @@
+/* 十一點半 eleven.css — 上面莊家和電腦、中間結果、下面我的牌和按鈕。面板沿用下樓梯的樣式 */
+#eleven{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;padding:4px 8px 8px;overflow-x:hidden;overflow-y:auto;color:#fff;border-radius:14px;background:#14563c;font-size:17px;user-select:none;-webkit-user-select:none}
+#eleven button{color:inherit;font:inherit;font-weight:700}
+#eleven .ev-btn{font-size:24px}
+#eleven .ev-btn.hit{color:#3b2a00}
+#eleven .ev-btn.stand{color:#14563c}
+#eleven .ev-pick button.on{color:#ffd95a}
+#eleven .st-card .btn{color:#fff;font-size:20px}
+#eleven .st-card .st-sub button{color:#5a3418}
+#eleven .st-card .ev-pick{width:100%}
+#eleven .st-card .ev-pick button{color:#fff}
+#eleven .st-card .ev-pick button.on{background:#ffd95a;color:#3b2a00;border-color:#3b2a00}
+.hall-game-tile-eleven .hall-game-tile-top{color:#d50000}
+.hall-game-tile-eleven .hall-game-tile-bottom{color:#1b1b1b}
+.ev-head{display:flex;align-items:center;white-space:nowrap;min-height:44px}
+.ev-head>b{font-size:20px;flex:1}
+.ev-money b{color:#ffd95a;font-size:20px}
+#ev-help{margin-left:10px;min-height:44px;padding:0 12px;border-radius:10px;background:#0d3f2b}
+.ev-table{flex:1;display:flex;flex-direction:column;justify-content:space-evenly}
+.ev-dealer,.ev-me,.ev-other{border:2px solid transparent;border-radius:12px;padding:6px}
+.ev-dealer,.ev-me{text-align:center}
+#eleven .turn{border-color:#ffd95a;background:rgba(0,0,0,.16)}
+.ev-who{min-height:26px;white-space:nowrap}
+.ev-score{color:#ffd95a;font-weight:700}
+.ev-score.big{font-size:25px;margin-left:12px}
+.ev-cards{--w:min(56px,15vw);display:flex;justify-content:center;min-height:calc(var(--w)*1.4)}
+.ev-cards.mid{--w:46px}
+.ev-cards.small{--w:30px;justify-content:flex-start}
+.ev-card{width:var(--w);height:calc(var(--w)*1.4);margin:0 2px;flex:none;border-radius:calc(var(--w)*.13);background:#fffdf5;color:#1c1c1c;border:1px solid #9a9a92;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;box-shadow:0 2px 4px rgba(0,0,0,.35)}
+.ev-card b{font-size:calc(var(--w)*.5)}
+.ev-card i{font-style:normal;font-family:"Segoe UI Symbol","Apple Symbols",sans-serif;font-size:calc(var(--w)*.5);margin-top:calc(var(--w)*.06)}
+.ev-card.red{color:#c81e2b}
+.ev-card.back{background:repeating-linear-gradient(45deg,#a3303a 0 5px,#8a242e 5px 10px);border:2px solid #fffdf5}
+.ev-card.new{animation:ev-in .28s ease-out}
+.small .ev-card{margin:0 -7px 0 0}
+.small.many .ev-card{margin-right:-17px}
+@keyframes ev-in{from{transform:translateY(-22px);opacity:0}}
+.ev-others{display:flex;justify-content:center}
+.ev-other{flex:1 1 0;min-width:0;max-width:190px;font-size:15px}
+.ev-other .ev-score{min-height:22px;font-size:14px}
+.ev-other em{font-style:normal;font-weight:700}
+.ev-other em.win{color:#ffd95a}.ev-other em.lose{color:#ffc2bd}
+.ev-msg{text-align:center;font-size:21px;font-weight:700;padding:8px;border-radius:12px;background:#0d3f2b}
+.ev-msg.win{background:#ffd95a;color:#3b2a00}
+.ev-msg.lose{background:#742831}
+.ev-bottom{padding-top:6px}
+.ev-acts{display:flex;margin:8px -5px 0}
+.ev-btn{flex:1;margin:0 5px;min-height:62px;border-radius:14px;font-size:24px;font-weight:700}
+.ev-btn.hit{background:#ffd95a;color:#3b2a00}
+.ev-btn.stand{background:#fff;color:#14563c}
+#eleven button:disabled{opacity:.4;cursor:default}
+.ev-pick{display:flex;align-items:center;margin-top:6px}
+.ev-pick span{width:76px;flex:none}
+.ev-pick button{flex:1;min-width:0;margin-left:6px;min-height:46px;border-radius:10px;background:#0d3f2b;font-weight:700;border:2px solid transparent}
+.ev-pick button.on{border-color:#ffd95a;color:#ffd95a}
+@media (min-width:600px) and (min-height:700px){.ev-cards{--w:84px}.ev-cards.mid{--w:72px}.ev-cards.small{--w:44px}}
+@media (orientation:landscape) and (max-height:520px){
+  #eleven{flex-direction:row;flex-wrap:wrap;align-content:flex-start}
+  .ev-head{width:100%}
+  .ev-table{flex:1 1 0;min-width:0;padding-right:12px}
+  .ev-bottom{flex:1 1 0;min-width:0}
+  .ev-msg{font-size:18px;padding:5px}
+  .ev-cards{--w:46px}.ev-cards.mid{--w:40px}.ev-cards.small{--w:30px}
+  .ev-btn{min-height:54px}
+}
+@media (prefers-reduced-motion:reduce){.ev-card.new{animation:none}}

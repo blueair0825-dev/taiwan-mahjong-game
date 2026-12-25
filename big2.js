@@ -2152,6 +2152,7 @@
   document.addEventListener('DOMContentLoaded', init);
 
   window.Big2 = {
+    joinRoom: joinRoom,
     isActive: function () { return B2.active; },
     isHost: function () { return B2.active && B2.mode === 'host'; },
     variant: function () { return B2.variant; },

@@ -1,0 +1,99 @@
+/* 妙語說書人 tale.css — 上面大家和分數、中間提示和圖卡、下面重聽。面板沿用下樓梯的樣式 */
+#tale{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:7px;padding:7px;overflow:hidden;color:#fff;border-radius:14px;background:linear-gradient(180deg,#5b3f86,#3a2766 60%,#21153f);user-select:none;-webkit-user-select:none}
+#tale.hidden,#tale .hidden{display:none!important}
+#tale button{touch-action:manipulation}
+.tl-head{flex:none;display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.tl-head b{font-size:21px}
+.tl-head b,.tl-head span{white-space:nowrap}
+.tl-head button{min-height:44px;padding:4px 12px;border-radius:12px;border:2px solid #b9822e;background:#fff3cf;color:#5a3418;font-size:18px;font-weight:900}
+.tl-head button+button{margin-left:6px}
+.tl-time{font-size:26px;font-weight:900;color:#ffd75e;min-width:60px;text-align:center}
+.tl-time.low{color:#fff;background:#d50000;border-radius:12px}
+.tl-who{flex:none;display:flex}
+.tl-p{flex:1 1 0;min-width:0;margin:0 2px;border:2px solid #8c76bd;border-radius:11px;background:#1b1036;text-align:center;padding:4px 1px 2px;position:relative;display:flex;flex-direction:column;align-items:center}
+.tl-p b{display:block;width:100%;font-size:15px;line-height:1.25;white-space:nowrap;overflow:hidden}
+.tl-p small{display:block;font-size:15px;font-weight:900;color:#ffd75e;line-height:1.25;white-space:nowrap}
+.tl-p.st{background:#6b4a00;border-color:#ffe100}
+.tl-p.me{box-shadow:0 0 0 2px #ffd23f}
+.tl-p.off{opacity:.5}
+.tl-p u{position:absolute;left:0;top:0;text-decoration:none;font-size:15px;font-weight:900;background:#ffe100;color:#4a2c14;border-radius:7px;padding:0 4px}
+.tl-p em{position:absolute;right:0;top:0;font-style:normal;font-size:15px;font-weight:900;background:#1f8a33;color:#fff;border-radius:7px;padding:0 4px}
+.tl-clue{flex:none;background:#fff3cf;color:#4a2c14;border:3px solid #d4a017;border-radius:14px;text-align:center;padding:4px 8px;min-height:68px}
+.tl-clue.mine{background:#ffe27a;border-color:#ff8f00}
+.tl-clue small{display:block;font-size:16px;font-weight:700}
+.tl-clue b{display:block;font-size:22px;line-height:1.25;overflow-wrap:anywhere}
+.tl-cards{flex:1;min-height:0;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;overflow:hidden}
+.tl-none{font-size:21px;font-weight:900}
+.tl-card{position:relative;flex:none;margin:3px;padding:0;border:3px solid #fff6e0;border-radius:11px;overflow:hidden;background:#cbb994}
+.tl-card img,#tl-one img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;-webkit-touch-callout:none}
+.tl-card.own img{opacity:.45}
+.tl-card.pick{border-color:#ffe100;box-shadow:0 0 0 3px #d50000}
+.tl-card.ans{border-color:#ffe100;box-shadow:0 0 0 3px #ff8f00}
+.tl-no{position:absolute;left:0;top:0;min-width:30px;font-size:21px;font-weight:900;line-height:30px;background:#5a3418;color:#fff;border-radius:0 0 11px 0;text-align:center}
+.tl-tag{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.8);color:#fff;font-size:16px;font-weight:900;padding:3px 1px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-card.pick .tl-tag{background:#d50000}
+.tl-card.ans .tl-tag{background:#ffe100;color:#4a2c14}
+.tl-got{position:absolute;left:1px;right:1px;bottom:29px;display:flex;flex-wrap:wrap;justify-content:center}
+#tale[data-n=many] .tl-got{bottom:25px}
+.tl-got .avatar{border-radius:50%;background:#fff;margin:1px;box-shadow:0 0 0 1px #1b1036}
+.tl-got i{font-style:normal;font-size:17px;font-weight:900;background:#fff;color:#4a2c14;border-radius:9px;padding:0 7px}
+.tl-foot{flex:none;min-height:54px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:900;text-align:center}
+.tl-foot>*{margin:0 4px}
+.tl-foot button{min-height:52px;padding:4px 18px;border-radius:999px;border:2px solid #ffd778;color:#fff;font-size:20px;font-weight:900}
+.tl-foot .tl-again{background:#1565c0}
+.tl-foot .tl-again.on{background:#d50000}
+.tl-foot button:disabled{opacity:.6}
+.tl-foot .tl-go{background:linear-gradient(180deg,#43a047,#1b5e20)}
+.tl-foot .tl-skip{background:#5a3418}
+.tl-big{position:absolute;z-index:3;left:0;right:0;top:0;bottom:0;background:#1d1138;display:flex;flex-direction:column;align-items:center;padding:8px}
+.tl-big h3{flex:none;width:100%;margin:0;font-size:21px;min-height:44px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.25}
+.tl-big h3 button{min-height:44px;margin-right:12px;padding:4px 12px;border-radius:12px;border:2px solid #b9822e;background:#fff3cf;color:#5a3418;font-size:17px;font-weight:900}
+.tl-pic{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;position:relative}
+#tl-one{flex:none;border:4px solid #fff6e0;border-radius:15px;overflow:hidden;background:#cbb994}
+.tl-ar{position:absolute;top:50%;margin-top:-34px;width:50px;height:68px;padding:0;border:2px solid #fff;border-radius:13px;background:rgba(30,15,60,.8);color:#fff;font-size:26px;font-weight:900}
+.tl-ar.l{left:0}.tl-ar.r{right:0}
+.tl-say{flex:none;width:100%;margin-top:8px;padding:6px;border:3px solid #d4a017;border-radius:14px;background:#fff3cf;color:#4a2c14;font-size:21px;font-weight:900;text-align:center}
+.tl-say small{display:block;font-size:16px}
+.tl-red{color:#c40000}
+.tl-row{flex:none;width:100%;display:flex;padding-top:8px}
+.tl-row button{flex:1;min-width:0;margin:0 4px;min-height:58px;border-radius:999px;border:2px solid rgba(255,215,120,.85);font-size:21px;font-weight:900;color:#fff;padding:2px 6px}
+.tl-row button:disabled{opacity:.5}
+.tl-row .green{background:linear-gradient(180deg,#43a047,#1b5e20)}
+.tl-row .cream{background:linear-gradient(180deg,#ffe082,#f4a942);color:#5d3405}
+.tl-row .blue{background:linear-gradient(180deg,#42a5f5,#1565c0);min-height:50px}
+#tl-panel .st-card{width:min(400px,100%);padding:14px}
+#tl-panel .tl-list>div{min-height:84px;padding:4px}
+.tl-note{font-size:16px!important}
+.tl-help p{font-size:16px!important;line-height:1.4!important}
+#tl-panel .tl-rank{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px}
+.tl-rank div{min-width:0;padding:3px 6px!important;gap:5px!important}
+.tl-rank span:not(.avatar){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-rank small{font-size:15px;font-weight:900;white-space:nowrap}
+#tale[data-n=many] .tl-p{margin:0 1px}
+@media (orientation:portrait) and (max-height:620px){
+  #tale{gap:4px;padding:4px}.tl-head,.tl-head button{min-height:38px}.tl-clue{min-height:0;padding:2px 6px}.tl-clue small{font-size:15px}.tl-clue b{font-size:19px}.tl-foot{min-height:46px;font-size:16px}.tl-foot button{min-height:44px;font-size:18px;padding:2px 14px}
+  .tl-row button{min-height:50px;font-size:19px}.tl-row .blue{min-height:44px}.tl-say{font-size:18px;padding:3px}.tl-say small{font-size:15px}.tl-big h3{min-height:40px;font-size:18px}
+}
+@media (min-width:640px) and (min-height:600px){
+  #tale{gap:10px;padding:12px}.tl-head b{font-size:27px}.tl-head button{font-size:22px;min-height:54px;padding:4px 20px}.tl-time{font-size:36px;min-width:110px}
+  .tl-p b,.tl-p small{font-size:19px}.tl-p u,.tl-p em{font-size:18px}.tl-clue small{font-size:20px}.tl-clue b{font-size:30px}.tl-no{font-size:28px;line-height:40px;min-width:42px}.tl-tag{font-size:20px}.tl-got{bottom:36px}
+  .tl-foot{font-size:22px;min-height:68px}.tl-foot button{min-height:62px;font-size:25px;padding:4px 30px}.tl-big h3{font-size:27px;min-height:54px}.tl-big h3 button{font-size:21px;min-height:52px}.tl-say{font-size:27px}.tl-say small{font-size:20px}.tl-row{max-width:760px}.tl-row button{min-height:70px;font-size:27px}.tl-ar{width:70px;height:96px;margin-top:-48px;font-size:36px}
+  #tl-panel .st-card{width:min(560px,100%)}
+}
+@media (orientation:landscape){
+  #tale{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);grid-template-rows:auto auto auto minmax(0,1fr);gap:5px 10px}
+  .tl-head{grid-column:1;grid-row:1}.tl-who{grid-column:1;grid-row:2;flex-wrap:wrap}.tl-p{flex:1 1 22%;margin:2px}.tl-clue{grid-column:1;grid-row:3}.tl-foot{grid-column:1;grid-row:4;flex-wrap:wrap}.tl-cards{grid-column:2;grid-row:1/5}
+}
+@media (orientation:landscape) and (min-height:481px){
+  .tl-head b{font-size:21px}.tl-head button{font-size:18px;padding:4px 10px;min-height:50px}.tl-time{font-size:28px;min-width:54px}
+}
+@media (orientation:landscape) and (max-height:480px){
+  #tale{gap:3px 10px;padding:4px}
+  .tl-head,.tl-head button{min-height:38px}.tl-head b{font-size:17px}.tl-head button{font-size:16px;padding:2px 10px}.tl-time{font-size:22px;min-width:54px}
+  .tl-p{flex-direction:row;justify-content:center;padding:1px 2px;margin:1px;flex-basis:44%}.tl-p .avatar{display:none}.tl-p b{width:auto;font-size:15px;margin-right:5px}.tl-p u{position:static;margin-right:3px}.tl-p em{position:static;margin-left:3px}
+  .tl-clue{min-height:0;padding:2px 6px}.tl-clue small{font-size:15px;line-height:1.2}.tl-clue b{font-size:17px;line-height:1.2}.tl-foot{min-height:44px;font-size:15px}.tl-foot button{min-height:42px;font-size:16px;padding:2px 7px}.tl-foot>*{margin:0 2px}
+  #tl-panel .st-card{width:min(620px,100%);padding:10px 14px}#tl-panel .tl-rank{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tl-big{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:minmax(0,1fr) auto auto auto minmax(0,1fr);padding:6px}.tl-pic{grid-column:1;grid-row:1/6;height:100%}.tl-big h3{grid-column:2;grid-row:1;align-self:end;font-size:18px}.tl-say{grid-column:2;font-size:18px;margin-top:4px}.tl-say small{font-size:15px}.tl-row{grid-column:2;padding-top:6px}.tl-row button{min-height:48px;font-size:18px}
+}
+.hall-game-tile-tale .hall-game-tile-top{color:#5b2a9d}
+.hall-game-tile-tale .hall-game-tile-bottom{color:#c2185b}

@@ -24,12 +24,14 @@
     if (el.textContent !== now) el.textContent = now; // 每次點按都會來，一樣就不要動畫面
     el.classList.toggle('audio-ok', !!(AC && AC.state === 'running'));
   }
+  var hushed = false;
+  function hushMusic(on) { hushed = !!on; restoreMusicGain(); } // 錄音、重聽時音樂先停
   function restoreMusicGain() {
     if (!AC || !musicGain) return;
     if (masterGain) masterGain.gain.value = 0.95;
     // 瞇牌心跳期間的壓低排程不要被一般點按取消；時間過了就恢復。
     if (AC.currentTime < heartbeatDuckUntil) return;
-    var target = bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN;
+    var target = hushed ? 0 : bgmDucked ? MUSIC_DUCK_GAIN : MUSIC_GAIN;
     try {
       musicGain.gain.cancelScheduledValues(AC.currentTime);
       musicGain.gain.setValueAtTime(target, AC.currentTime);
@@ -196,7 +198,7 @@
               131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 131, 0, 131, 0, 0, 0];
   function scheduleBGM() {
     if (!AC || !state.musicOn || AC.state !== 'running' || paused) return;
-    if (state.screen === 'hall' || state.screen === 'entry') { nextNoteTime = 0; return; } // 大廳不播音樂
+    if (state.screen === 'hall' || state.screen === 'entry' || state.screen === 'avalon') { nextNoteTime = 0; return; } // 大廳不播音樂；阿瓦隆有自己的營火配樂
     var spb = 60 / 132 / 2;
     // 關音樂、切背景或 context suspended 後 nextNoteTime 會過期；
     // 舊版 while 會一次排入大量過期音符，造成爆音、卡頓甚至之後沒聲。
@@ -449,11 +451,13 @@
     ensureAudio: ensureAudio,
     isRunning: function () { return !!(AC && AC.state === 'running'); },
     sfx: sfx, playSound: playSound,
+    output: function () { return AC && masterGain && AC.state === 'running' && !paused ? { ctx: AC, out: masterGain } : null; }, // 給自己有配樂的遊戲（阿瓦隆）接
     startBGM: startBGM,
     updateAudioStatus: updateAudioStatus,
     testSound: testSound,
     setAudioSessionType: setAudioSessionType,
     duckBGM: duckBGM,
+    hushMusic: hushMusic,
     toggleMusic: toggleMusic,
     toggleSfx: toggleSfx,
     makeAnalyser: makeAnalyser,

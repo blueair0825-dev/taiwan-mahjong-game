@@ -297,7 +297,7 @@
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-banqi-meta');
-    if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '跟電腦下，或跟家人連線';
+    if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';
     if (!S.active || S.page !== 'rooms' || S.net) return;
     var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }).concat(BR.linked()));
     if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
@@ -401,5 +401,5 @@
     NET.state.onChange = onNet; NET.state.onRooms = onRooms;
   }
   bind();
-  window.Banqi = { open: open, onAvatarChange: onAvatarChange, debug: function () { return S; }, tap: tap };
+  window.Banqi = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bq: 'join', room: id } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; }, tap: tap };
 })();

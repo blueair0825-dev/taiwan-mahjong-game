@@ -433,7 +433,7 @@
   }
   function onRooms() {
     var n = NET.rooms().length, el = $('hall-stairs-meta');
-    if (el) el.textContent = n ? n + ' 間房間・可以加入' : '自己玩，或 2～4 人互推';
+    if (el) el.textContent = n ? n + ' 間房間・可以加入' : '';
     if (!S.active || S.net || S.page !== 'rooms') return;
     var sig = JSON.stringify(NET.rooms().map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }));
     if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
@@ -614,6 +614,6 @@
     if (window.ResizeObserver) new ResizeObserver(function () { resize(); }).observe($('st-stage'));
   }
   bind(); bindNet();
-  window.Stairs = { open: open, pause: pause, onAvatarChange: onAvatarChange, onConfig: onConfig, paintSnap: paintSnap,
+  window.Stairs = { open: open, joinRoom: function (id) { open(); netAct('join', { dataset: { room: id } }); }, pause: pause, onAvatarChange: onAvatarChange, onConfig: onConfig, paintSnap: paintSnap,
     debug: function () { return S; } };
 })();

@@ -132,7 +132,7 @@
     mqtt: null, token: null, roomCode: null, roomName: '',
     // 共同大廳（20261219-37）：姓名頁 -> 共同大廳（語音/打字）-> 麻將房間列表
     screen: 'entry', hallJoined: false, hallPeople: {}, hallRooms: {},
-    hallView: 'games', big2Active: false, stairsRoom: false, banqiRoom: false, drawRoom: false, sketchRoom: false, bluffRoom: false, spyRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
+    hallView: 'games', big2Active: false, stairsRoom: false, banqiRoom: false, drawRoom: false, sketchRoom: false, bluffRoom: false, spyRoom: false, boomRoom: false, avalonRoom: false, taleRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
     hallTimer: null, hallChatSeen: {}, pendingInvite: null, mqttReadyCallbacks: [],
     subscribedTopics: {},
     roomCodeReady: false, // 4 碼房號：請求頻道已定案可加入
@@ -1842,6 +1842,9 @@
     if (window.Banqi) window.Banqi.onAvatarChange();
     if (window.Bluff) window.Bluff.onAvatarChange();
     if (window.Spy) window.Spy.onAvatarChange();
+    if (window.Boom) window.Boom.onAvatarChange();
+    if (window.Avalon) window.Avalon.onAvatarChange();
+    if (window.Tale) window.Tale.onAvatarChange();
     if (window.DrawGame) window.DrawGame.onAvatarChange();
     if (window.SketchGame) window.SketchGame.onAvatarChange();
     ensureAudio(); sfx('click');
@@ -2585,7 +2588,7 @@
   }
   function showScreen(id) {
     state.screen = id;
-    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs', 'banqi', 'draw', 'sketch', 'bluff', 'spy'].forEach(function (s) {
+    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs', 'banqi', 'draw', 'sketch', 'bluff', 'eleven', 'spy', 'boom', 'avalon', 'tale'].forEach(function (s) {
       var el = $(s); if (el) el.classList.toggle('hidden', s !== id);
     });
     updateVoiceUI();
@@ -5051,7 +5054,7 @@
   // 改按「開啟語音聊天」手動開，成功後又會記住自動開。
   function voiceAllowed() { // 大廳，或任何一種連線房間（單人不行）
     return state.mode === 'host' || state.mode === 'guest' ||
-      (!!state.token && (state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom || state.bluffRoom || state.spyRoom)) ||
+      (!!state.token && (state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom || state.bluffRoom || state.spyRoom || state.boomRoom || state.avalonRoom || state.taleRoom)) ||
       (state.hallJoined && state.screen === 'hall');
   }
   /* 沒網路就自動關語音（麥克風一起關），連上再自動打開。
@@ -5113,7 +5116,7 @@
      一開打每個人各自切到房間語音，只剩同房間的人聽得到。離開房間才回大廳。
      中途進來的人先待在大廳語音，收到牌局畫面就切過去。 */
   function inOnlineRoom() {
-    return state.mode === 'host' || state.mode === 'guest' || (!!state.token && !!(state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom || state.bluffRoom || state.spyRoom));
+    return state.mode === 'host' || state.mode === 'guest' || (!!state.token && !!(state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom || state.bluffRoom || state.spyRoom || state.boomRoom || state.avalonRoom || state.taleRoom));
   }
   function roomPlaying() {
     if (state.mode === 'host' || state.mode === 'guest') return !!(state.inMatch || state.game || state.dicePending);
@@ -5123,7 +5126,10 @@
     if (state.drawRoom) return !!window.DrawNet && DrawNet.state.round > 0;
     if (state.sketchRoom) return !!window.SketchNet && SketchNet.state.round > 0;
     if (state.bluffRoom) return !!window.BluffNet && BluffNet.state.round > 0;
+    if (state.boomRoom) return !!window.BoomNet && BoomNet.state.round > 0;
     if (state.spyRoom) return !!window.SpyNet && SpyNet.state.game > 0;
+    if (state.avalonRoom) return !!window.AvalonNet && AvalonNet.state.game > 0;
+    if (state.taleRoom) return !!window.TaleNet && TaleNet.state.game > 0;
     return !!state.stairsRoom && !!window.StairsNet && StairsNet.state.round > 0;
   }
   function syncVoiceScope() {
@@ -5357,12 +5363,24 @@
       if (BanqiNet.isHost()) want[topicToHost()] = 1;
       else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
     }
+    if (state.taleRoom && window.TaleNet) {
+      if (TaleNet.isHost()) want[topicToHost()] = 1;
+      else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
+    }
+    if (state.avalonRoom && window.AvalonNet) {
+      if (AvalonNet.isHost()) want[topicToHost()] = 1;
+      else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
+    }
     if (state.spyRoom && window.SpyNet) {
       if (SpyNet.isHost()) want[topicToHost()] = 1;
       else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
     }
     if (state.bluffRoom && window.BluffNet) {
       if (BluffNet.isHost()) want[topicToHost()] = 1;
+      else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
+    }
+    if (state.boomRoom && window.BoomNet) {
+      if (BoomNet.isHost()) want[topicToHost()] = 1;
       else if (state.token) { want[topicGuest(state.clientId)] = 1; want[topicGuest('all')] = 1; }
     }
     if (state.sketchRoom && window.SketchNet) {
@@ -5441,7 +5459,10 @@
       if (state.drawRoom && window.DrawNet) DrawNet.onConnect();
       if (state.sketchRoom && window.SketchNet) SketchNet.onConnect();
       if (state.bluffRoom && window.BluffNet) BluffNet.onConnect();
+      if (state.boomRoom && window.BoomNet) BoomNet.onConnect();
       if (state.spyRoom && window.SpyNet) SpyNet.onConnect();
+      if (state.avalonRoom && window.AvalonNet) AvalonNet.onConnect();
+      if (state.taleRoom && window.TaleNet) TaleNet.onConnect();
       if (state.voice.on) publishVoiceHello();
       state.mqttReadyCallbacks.slice().forEach(function (cb) { try { cb(); } catch (e) {} });
     });
@@ -5471,6 +5492,9 @@
       if (msg.game === 'draw') { if (window.DrawNet) DrawNet.onMessage(topic, msg); return; }
       if (msg.game === 'sketch') { if (window.SketchNet) SketchNet.onMessage(topic, msg); return; }
       if (msg.game === 'bluff') { if (window.BluffNet) BluffNet.onMessage(topic, msg); return; }
+      if (msg.game === 'boom') { if (window.BoomNet) BoomNet.onMessage(topic, msg); return; }
+      if (msg.game === 'tale') { if (window.TaleNet) TaleNet.onMessage(topic, msg); return; }
+      if (msg.game === 'avalon') { if (window.AvalonNet) AvalonNet.onMessage(topic, msg); return; }
       if (msg.game === 'spy') { if (window.SpyNet) SpyNet.onMessage(topic, msg); return; }
       if (state.mode === 'host') hostOnMessage(msg);
       else if (state.mode === 'guest') guestOnMessage(msg);
@@ -7097,7 +7121,7 @@
       var x = state.hallPeople[id];
       if ((x.status === 'hall' || x.voiceOn) && now - x.ts <= 15000) roster[id] = x;
     });
-    if ((!hall || inOnlineRoom()) && !state.big2Active && !state.stairsRoom && !state.banqiRoom && !state.drawRoom && !state.sketchRoom && !state.bluffRoom && !state.spyRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
+    if ((!hall || inOnlineRoom()) && !state.big2Active && !state.stairsRoom && !state.banqiRoom && !state.drawRoom && !state.sketchRoom && !state.bluffRoom && !state.spyRoom && !state.boomRoom && !state.avalonRoom && !state.taleRoom) state.lobbySeats.concat(state.spectators).forEach(function (s) {
       if (s && s.clientId && s.connected !== false && !s.converted) roster[s.clientId] = s;
     });
     Object.keys(v.reports).forEach(function (id) {
@@ -7209,16 +7233,16 @@
   }
   function updateVoiceUI() {
     var v = state.voice, voiceChanged = false;
-    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2'), $('voice-bar-stairs'), $('voice-bar-banqi'), $('voice-bar-draw'), $('voice-bar-sketch'), $('voice-bar-bluff'), $('voice-bar-spy')].filter(Boolean);
+    var bars = [$('voice-bar-hall'), $('voice-bar-lobby'), $('voice-bar-game'), $('voice-bar-big2'), $('voice-bar-stairs'), $('voice-bar-banqi'), $('voice-bar-draw'), $('voice-bar-sketch'), $('voice-bar-bluff'), $('voice-bar-spy'), $('voice-bar-boom'), $('voice-bar-avalon'), $('voice-bar-tale')].filter(Boolean);
     if (!bars.length) return;
     var inHall = state.screen === 'hall' && state.hallJoined && !state.mode;
-    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom || state.bluffRoom || state.spyRoom;
+    var inRoom = state.mode === 'host' || state.mode === 'guest' || inHall || state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom || state.bluffRoom || state.spyRoom || state.boomRoom || state.avalonRoom || state.taleRoom;
     var counts = voiceCounts();
     var peerSig = Object.keys(v.peers).sort().map(function (id) {
       var p = v.peers[id];
       return id + ':' + peerDisplayName(p) + ':' + peerVoiceStatus(p) + ':' + (p.connLabel || '');
     }).join(',');
-    var sig = [state.mode, state.big2Active, state.stairsRoom, state.banqiRoom, state.drawRoom, state.sketchRoom, state.bluffRoom, state.spyRoom, state.screen, v.scope, state.spectator, voiceNet.down, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
+    var sig = [state.mode, state.big2Active, state.stairsRoom, state.banqiRoom, state.drawRoom, state.sketchRoom, state.bluffRoom, state.spyRoom, state.boomRoom, state.avalonRoom, state.taleRoom, state.screen, v.scope, state.spectator, voiceNet.down, v.on, v.enabling, v.auto, v.muted, v.mode, v.pttHeld, counts.connected, counts.connecting, v.note,
       v.audioBlocked, v.barExpanded, peerSig].join('|');
     if (sig !== v.uiSig) {
       v.uiSig = sig; voiceChanged = true;
@@ -7271,7 +7295,8 @@
           buttonsHtml += '<button class="voice-btn voice-leave" data-voice-act="leave">離開語音</button>';
         }
         html += buttonsHtml;
-        if (v.on) buttonsHtml += '<button class="voice-btn voice-map-btn" data-voice-act="map">連線圖</button>';
+        var mapBtn = v.on ? '<button class="voice-btn voice-map-btn" data-voice-act="map">連線圖</button>' : '';
+        buttonsHtml += mapBtn; if (!inHall) html += mapBtn; // 每個連線遊戲的選單和房間都看得到（大廳放在大廳選單裡）
         // 對局中改顯示總覽（幾人連通/重連/連不上）＋按鈕；
         // 每個人細節看名牌旁狀態牌，不再擠一排逐人小牌。
         var gameHtml = '<button type="button" class="voice-overview voice-toggle" ' +
@@ -7392,6 +7417,7 @@
   // 麥克風此刻該不該收音（自由聊天/按住說話/靜音/回授保護統一判定）
   function micCurrentlyEnabled() {
     var v = state.voice;
+    if (v.hush === 'play') return false; // 妙語說書人正在重聽
     return MJ.voiceMicEnabled({
       on: v.on, muted: v.muted, mode: v.mode, pttHeld: v.pttHeld,
       feedbackGuard: Date.now() < v.feedbackGuardUntil
@@ -7460,7 +7486,7 @@
     var now = Date.now();
     if (!force && peer.audioRetryAt && now < peer.audioRetryAt) return;
     peer.audioRetryAt = now + (peer.audioBlocked ? 10000 : 1500);
-    peer.audio.muted = false;
+    peer.audio.muted = !!state.voice.hush;
     peer.audio.volume = state.voice.remoteVolume;
     peer.playPending = true;
     var p;
@@ -7794,7 +7820,7 @@
         peer.audio.autoplay = true;
         peer.audio.playsInline = true;
         peer.audio.setAttribute('playsinline', '');
-        peer.audio.muted = false;
+        peer.audio.muted = !!state.voice.hush;
         peer.audio.volume = state.voice.remoteVolume;
         peer.audio.addEventListener('playing', function () {
           peer.audioBlocked = false; refreshAudioBlocked();
@@ -8653,7 +8679,7 @@
     $('voice-bar-game').addEventListener('click', function (e) { if (e.target.closest('#btn-hint')) onHintClick(); });
     $('hint-box').addEventListener('click', function () { if (state.hint) { state.hint.open = false; render(); } });
     window.__openPlayerInfo = openPlayerInfo; window.__closePlayerInfo = closePlayerInfo;
-    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs', 'voice-bar-banqi', 'voice-bar-draw', 'voice-bar-sketch', 'voice-bar-bluff', 'voice-bar-spy'].forEach(function (id) {
+    ['voice-bar-hall', 'voice-bar-lobby', 'voice-bar-game', 'voice-bar-big2', 'voice-bar-stairs', 'voice-bar-banqi', 'voice-bar-draw', 'voice-bar-sketch', 'voice-bar-bluff', 'voice-bar-spy', 'voice-bar-boom', 'voice-bar-avalon', 'voice-bar-tale'].forEach(function (id) {
       $(id).addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('[data-voice-act]') : null;
         if (!btn) {
@@ -9698,6 +9724,14 @@
     },
     leaveRoom: function () { state.bluffRoom = false; window.__stairsBridge.leaveRoom(); }
   });
+  /* 爆炸貓橋接：同上 */
+  window.__boomBridge = Object.assign({}, window.__banqiBridge, {
+    enterRoom: function (token, name) {
+      state.boomRoom = true; state.token = token; state.roomName = name;
+      mqttConnect(); waitingRoomVoice();
+    },
+    leaveRoom: function () { state.boomRoom = false; window.__stairsBridge.leaveRoom(); }
+  });
   /* 誰是臥底橋接：同上 */
   window.__spyBridge = Object.assign({}, window.__banqiBridge, {
     enterRoom: function (token, name) {
@@ -9705,6 +9739,41 @@
       mqttConnect(); waitingRoomVoice();
     },
     leaveRoom: function () { state.spyRoom = false; window.__stairsBridge.leaveRoom(); }
+  });
+  /* 阿瓦隆橋接：同上 */
+  window.__avalonBridge = Object.assign({}, window.__banqiBridge, {
+    enterRoom: function (token, name) {
+      state.avalonRoom = true; state.token = token; state.roomName = name;
+      mqttConnect(); waitingRoomVoice();
+    },
+    leaveRoom: function () { state.avalonRoom = false; window.__stairsBridge.leaveRoom(); }
+  });
+
+  /* 妙語說書人橋接：同上，多了錄音和重聽要用的 */
+  window.__taleBridge = Object.assign({}, window.__banqiBridge, {
+    enterRoom: function (token, name) {
+      state.taleRoom = true; state.token = token; state.roomName = name;
+      mqttConnect(); waitingRoomVoice();
+    },
+    leaveRoom: function () { state.taleRoom = false; window.__stairsBridge.leaveRoom(); },
+    openVoiceMap: runVoiceCheck,
+    /* 聊天暫時靜音：'rec' 錄音中，別人的聲音先關；'play' 重聽中，自己的麥克風也關；'' 恢復。
+       只多蓋一層，語音有沒有開、有沒有按靜音都照原本的。 */
+    hush: function (kind) {
+      var v = state.voice; if ((v.hush || '') === kind) return; v.hush = kind;
+      Object.keys(v.peers).forEach(function (id) { if (v.peers[id].audio) v.peers[id].audio.muted = !!kind; });
+      SND.hushMusic(!!kind); applyMicState();
+    },
+    /* 錄音用的麥克風：語音開著就共用同一支（複製一份，按了靜音也錄得到），沒開才另外開 */
+    tapMic: function () {
+      var v = state.voice, t = v.on && v.stream && v.stream.getAudioTracks()[0];
+      if (t && t.readyState === 'live' && t.clone) {
+        var c = t.clone(); c.enabled = true;
+        return Promise.resolve({ stream: new MediaStream([c]), stop: function () { c.stop(); } });
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('沒有麥克風'));
+      return getMicStream().then(function (s) { return { stream: s, stop: function () { s.getTracks().forEach(function (x) { x.stop(); }); } }; });
+    }
   });
 
   /* ---------- PWA：service worker 註冊＋加到主畫面 ---------- */
