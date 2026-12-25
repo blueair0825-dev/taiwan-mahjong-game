@@ -2264,6 +2264,70 @@ test('舊 iPad：頁面會換樣式、離線快取有收', function () {
   ['old-ipad.css', 'old-ipad.js'].forEach(function (f) { assert(html.indexOf(f + '?v=' + v) > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
 });
 
+/* ---------- 吹牛骰子 ---------- */
+var BL = require(path.join(__dirname, '..', 'bluff-engine.js'));
+function blGame(dice, turn) { var g = BL.newGame(dice.length, 5); g.dice = dice; g.left = dice.map(function (d) { return d.length; }); g.turn = turn || 0; return g; }
+test('吹牛：只能越喊越大，1 點百搭', function () {
+  var g = blGame([[1, 3, 3], [2, 4, 1], [6, 6, 5]]); eq(BL.count(g.dice, 3), 4); eq(BL.count(g.dice, 6), 4);
+  assert(!BL.legal(g, 2, 1) && !BL.legal(g, 2, 7) && !BL.legal(g, 0, 3)); BL.bid(g, 0, 2, 4);
+  assert(!BL.legal(g, 2, 4) && !BL.legal(g, 2, 3) && !BL.legal(g, 1, 6)); assert(BL.legal(g, 2, 5) && BL.legal(g, 3, 2)); eq(g.turn, 1);
+});
+test('吹牛：不夠算抓到，剛好算抓錯，輸的人少一顆先喊', function () {
+  [[5, 0, true], [4, 1, false]].forEach(function (x) {
+    var g = blGame([[1, 3, 3], [2, 4, 1], [6, 6, 5]]); BL.bid(g, 0, x[0], 3); BL.call(g, 1);
+    eq(g.show.count, 4); eq(!!g.show.hit, x[2]); eq(g.show.loser, x[1]); eq(g.left[x[1]], 2); BL.next(g); eq(g.turn, x[1]); eq(g.dice[x[1]].length, 2);
+  });
+});
+test('吹牛：沒骰子就出局，剩一個人就贏；喊的階段不會公開骰子', function () {
+  var g = blGame([[2], [3, 3], [4]]); assert(BL.view(g).dice == null); BL.bid(g, 0, 3, 5); BL.call(g, 1); eq(g.left[0], 0); BL.next(g); eq(g.turn, 1); eq(BL.secret(g, 1)[2], null); assert(BL.secret(g, 0).slice(1).every(Boolean), '出局的人看得到全部');
+  g.dice = [[], [3, 3], [4]]; BL.bid(g, 1, 1, 4); BL.call(g, 2); eq(g.left[2], 0); BL.next(g); eq(g.winner, 1);
+});
+test('吹牛：2～8 人電腦對打都玩得完', function () {
+  for (var n = 2; n <= 8; n++) for (var k = 0; k < 5; k++) {
+    var g = BL.newGame(n, k % 2 ? 3 : 5), s = 0; while (g.phase !== 'over' && s++ < 5000) { if (g.phase === 'show') { BL.next(g); continue; } var p = g.turn, t = BL.think(BL.view(g), g.dice[p], p, ['easy', 'normal', 'hard'][k % 3]); if (t.call) BL.call(g, p); else { assert(BL.legal(g, t.q, t.f), '電腦喊錯'); BL.bid(g, p, t.q, t.f); } }
+    assert(g.phase === 'over' && BL.alive(g) === 1, n + ' 人沒玩完');
+  }
+});
+test('吹牛：新檔都接進網頁、離線清單和舊 iPad', function () {
+  var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
+  ['bluff.css', 'bluff-engine.js', 'bluff-net.js', 'bluff.js', 'bluff-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.bl-seat') > 0);
+});
+
+/* ---------- 誰是臥底 ---------- */
+var SPY = require(path.join(__dirname, '..', 'spy-engine.js')), SPW = require(path.join(__dirname, '..', 'spy-words.js'));
+function spyGame(n, spy) { var g = SPY.newGame(n, ['甲', '乙']); g.spy = spy; return g; }
+function spyRound(g, votes) { while (g.phase === 'talk') SPY.said(g, SPY.speaker(g)); votes.forEach(function (to, p) { if (to >= 0) assert(SPY.vote(g, p, to), p + '投' + to); }); SPY.close(g); }
+test('臥底：抓到臥底每人 1 分，撐到最後臥底 3 分', function () {
+  var g = spyGame(4, 2); spyRound(g, [2, 2, 0, 2]); assert(g.show.out === 2 && g.show.spy); SPY.next(g); eq(g.winner, 'people'); eq(SPY.points(g), [1, 1, 0, 1]);
+  g = spyGame(4, 2); spyRound(g, [1, 0, 0, 0]); SPY.next(g); eq(g.phase, 'talk', '剩 3 個還沒完'); spyRound(g, [-1, 3, 3, 1]); SPY.next(g); eq(g.winner, 'spy'); eq(SPY.points(g), [0, 0, 3, 0]);
+  g = spyGame(5, 4); spyRound(g, [1, 0, 0, 0, 0]); SPY.next(g); eq(g.winner, ''); spyRound(g, [-1, 2, 1, 1, 1]); SPY.next(g); eq(g.winner, 'spy', '5 人剩 3 個');
+});
+test('臥底：同票的人再講、重投一次，再同票沒人出局', function () {
+  var g = spyGame(4, 0); spyRound(g, [1, 0, 0, 1]); eq(g.show.tie, [0, 1]); eq(g.show.out, -1); SPY.next(g); eq(g.order, [0, 1]); assert(g.again && g.round === 1);
+  SPY.said(g, 0); SPY.said(g, 1); assert(!SPY.vote(g, 2, 3), '只能投同票的人'); assert(!SPY.vote(g, 0, 0), '不能投自己'); spyRound(g, [1, 0, 0, 1]); SPY.next(g); eq(SPY.living(g).length, 4); eq(g.round, 2); assert(!g.again);
+  spyRound(g, [-1, -1, -1, -1]); eq(g.show.out, -1); SPY.next(g); eq(g.round, 3);
+});
+test('臥底：結束前看不到詞和臥底；出局的人不能投票', function () {
+  var g = spyGame(5, 0), v = SPY.view(g), all = []; assert(!('words' in v) && !('spy' in v) && !('votes' in v)); g.phase = 'vote'; SPY.vote(g, 1, 2); assert(JSON.stringify(SPY.view(g)).indexOf('votes') < 0); eq(SPY.view(g).done, [0, 1, 0, 0, 0]);
+  for (var i = 0; i < 5; i++) all.push(SPY.word(g, i)); eq(all.filter(function (w) { return w === all[0]; }).length, 1);
+  g = spyGame(5, 0); spyRound(g, [3, 3, 3, 0, 3]); SPY.next(g); while (g.phase === 'talk') { assert(SPY.speaker(g) !== 3); SPY.said(g, SPY.speaker(g)); } assert(!SPY.vote(g, 3, 0) && !SPY.vote(g, 0, 3));
+});
+test('臥底：題庫沒有重複、字數剛好，抽題先抽沒玩過的', function () {
+  var seen = {}; assert(SPW.all.pairs.length >= 180); SPW.all.pairs.forEach(function (p) { assert(p.length === 2 && p[0] !== p[1] && p.every(function (w) { return w && w === SPY.normWord(w); }), p.join()); var k = SPY.key(p); assert(!seen[k], k); seen[k] = 1; });
+  eq(SPY.pick([['a', 'b'], ['c', 'd']], ['a/b']), ['c', 'd']); eq(SPY.pick([['a', 'b'], ['c', 'd']], ['c/d', 'a/b']), ['c', 'd']);
+  eq(SPY.normPairs({ x: { a: ' 甲 ', b: '乙', by: '阿公', ts: 1 }, y: { a: '甲', b: '甲' }, z: null, w: { a: 5 } }).map(function (p) { return [p.a, p.b, p.by]; }), [['甲', '乙', '阿公']]);
+});
+test('臥底：排行榜的分數和次數', function () {
+  var who = ['a', 'b', 'c', 'd'].map(function (n) { return { name: n, avatar: 'cat' }; }), g = spyGame(4, 2); eq(SPY.record(g, who, 1), null, '沒玩完不記'); spyRound(g, [2, 2, 0, 2]); SPY.next(g); var a = SPY.record(g, who, 1);
+  g = spyGame(4, 0); spyRound(g, [1, 0, 1, 1]); SPY.next(g); spyRound(g, [2, -1, 0, 2]); SPY.next(g); var b = SPY.record(g, who, 2);
+  eq(SPY.standings([a, b].map(SPY.normRecord)).map(function (r) { return [r.rank, r.name, r.points, r.games, r.hits, r.spies, r.spyWins]; }), [[1, 'a', 4, 2, 1, 1, 1], [2, 'b', 1, 2, 2, 0, 0], [2, 'd', 1, 2, 1, 0, 0], [4, 'c', 0, 2, 1, 1, 0]]);
+  eq(SPY.normRecord({ ts: 1, ps: [{ n: 'x' }] }), null); eq(SPY.normRecord({ ts: 'x', ps: 5 }), null);
+});
+test('臥底：新檔都接進網頁、離線清單和舊 iPad', function () {
+  var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
+  ['spy.css', 'spy-words.js', 'spy-engine.js', 'spy-net.js', 'spy.js', 'spy-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.sp-seat') > 0);
+});
+
 /* ============================================================
    結果
    ============================================================ */

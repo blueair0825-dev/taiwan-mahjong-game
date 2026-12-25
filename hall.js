@@ -1,5 +1,5 @@
 /* 歡樂遊戲館 hall.js — 共同大廳：誰在線上、房間清單、大廳聊天、選遊戲與開房間（由 app.js 拆出）
-   大廳語音、連線、進出麻將房間仍在 app.js；大老二、下樓梯、暗棋、傳情畫意、超級猜一猜的房間各在 big2.js、stairs-net.js、banqi-net.js、draw-net.js、sketch-net.js。
+   大廳語音、連線、進出麻將房間仍在 app.js；大老二、下樓梯、暗棋、傳情畫意、超級猜一猜、吹牛骰子、誰是臥底的房間各在 big2.js、stairs-net.js、banqi-net.js、draw-net.js、sketch-net.js、bluff-net.js、spy-net.js。
    app.js 啟動時呼叫 MJHall.init(state, {…主程式的功能…})，畫面準備好後呼叫 bindUI()。
    要在 engine.js、sound.js、leaderboard.js 之後、app.js 之前載入。 */
 (function (root) {
@@ -205,11 +205,11 @@
     }, 4000);
   }
   function hallStatus() {
-    if (state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom) return 'room';
+    if (state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom || state.bluffRoom || state.spyRoom) return 'room';
     if (state.mode === 'host' || state.mode === 'guest')
       return (state.game || state.inMatch) ? 'game' : 'room';
     // 下樓梯自己玩：仍算在大廳，家人看得到、語音也不斷
-    return state.screen === 'stairs' || state.screen === 'banqi' || state.screen === 'draw' || state.screen === 'sketch' ? 'hall' : state.screen;
+    return state.screen === 'stairs' || state.screen === 'banqi' || state.screen === 'draw' || state.screen === 'sketch' || state.screen === 'bluff' || state.screen === 'spy' ? 'hall' : state.screen;
   }
   function publishHallPresence() {
     if (!state.hallJoined) return;
@@ -301,6 +301,8 @@
       if (/^stairs-/.test(msg.type)) { if (window.StairsNet) StairsNet.onRoom(msg); return; }
       if (/^banqi-/.test(msg.type)) { if (window.BanqiNet) BanqiNet.onRoom(msg); return; }
       if (/^draw-/.test(msg.type)) { if (window.DrawNet) DrawNet.onRoom(msg); return; }
+      if (/^spy-/.test(msg.type)) { if (window.SpyNet) SpyNet.onRoom(msg); return; }
+      if (/^bluff-/.test(msg.type)) { if (window.BluffNet) BluffNet.onRoom(msg); return; }
       if (/^sketch-/.test(msg.type)) { if (window.SketchNet) SketchNet.onRoom(msg); return; }
       if (msg.type === 'room-closed') {
         if (state.hallRooms[msg.roomId]) { delete state.hallRooms[msg.roomId]; renderHall(); }

@@ -299,6 +299,8 @@
   }
   function lbBoardKeyNow() { return MJ.lbBoardKey(lbUI.game, lbUI.type, lbUI.difficulty); }
   function lbNoteText() {
+    if (lbUI.game === 'spy') return '比誰分數最多・整局玩完才算<br>抓到臥底每人 1 分，臥底撐到最後 3 分・要用同一個名字';
+    if (lbUI.game === 'bluff') return '比誰贏最多局・兩個真人以上、整局玩完才算<br>跟電腦單人玩的不算・每次要用同一個名字';
     if (lbUI.game === 'sketch') return '猜對 +1・全對：畫的人 +2・全錯：-1<br>最好笑獎 +1・每次要用同一個名字';
     if (lbUI.game === 'stairs') return '只比最高層數，每人留最好的一次<br>點頭像可以看那一局的最後畫面';
     if (lbUI.game === 'mahjong' && lbUI.type === 'human')
@@ -327,14 +329,16 @@
     var rows = MJ.lbStandings(lbMatches(), key);
     // 表頭（說明＋麻將/大老二＋真人/單人＋難度）固定不捲，名單區固定高度自己捲；
     // 切到沒資料的榜，整張卡片與表頭都不會縮排跳動（-72）
-    var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・' + (lbUI.game === 'stairs' ? '點頭像看最後畫面' : lbUI.game === 'sketch' ? '點名字看他畫過的圖' : '點名字看跟誰玩過') + '</div>' +
-      '<div class="lb-tabs lb-tabs-4 lb-tabs-5">' +
+    var html = '<div class="lb-head"><div class="lb-sub">全家人共用一份・' + (lbUI.game === 'stairs' ? '點頭像看最後畫面' : lbUI.game === 'sketch' ? '點名字看他畫過的圖' : lbUI.game === 'bluff' ? '吹牛骰子' : lbUI.game === 'spy' ? '誰是臥底' : '點名字看跟誰玩過') + '</div>' +
+      '<div class="lb-tabs lb-tabs-4 lb-tabs-5 lb-tabs-6">' +
       '<button data-lb-game="mahjong" class="' + (lbUI.game === 'mahjong' ? 'on' : '') + '"><i>🀄 </i>麻將</button>' +
       '<button data-lb-game="big2" class="' + (lbUI.game === 'big2' ? 'on' : '') + '"><i>🃏 </i>大老二</button>' +
       '<button data-lb-game="idiot2" class="' + (lbUI.game === 'idiot2' ? 'on' : '') + '"><i>🤪 </i>白癡</button>' +
       '<button data-lb-game="stairs" class="' + (lbUI.game === 'stairs' ? 'on' : '') + '"><i>🪜 </i>下樓梯</button>' +
-      '<button data-lb-game="sketch" class="' + (lbUI.game === 'sketch' ? 'on' : '') + '"><i>🎨 </i>猜一猜</button></div>' +
-      '<div class="lb-filters">' + (lbUI.game === 'sketch' ? '<button data-lb-gallery="1">🎨 看大家畫的圖（畫廊）</button></div>' :
+      '<button data-lb-game="sketch" class="' + (lbUI.game === 'sketch' ? 'on' : '') + '"><i>🎨 </i>猜一猜</button>' +
+      '<button data-lb-game="bluff" class="' + (lbUI.game === 'bluff' ? 'on' : '') + '"><i>🎲 </i>吹牛</button>' +
+      '<button data-lb-game="spy" class="' + (lbUI.game === 'spy' ? 'on' : '') + '"><i>🕵️ </i>臥底</button></div>' +
+      (lbUI.game === 'bluff' || lbUI.game === 'spy' ? '' : '<div class="lb-filters">') + (lbUI.game === 'bluff' || lbUI.game === 'spy' ? '' : lbUI.game === 'sketch' ? '<button data-lb-gallery="1">🎨 看大家畫的圖（畫廊）</button></div>' :
       '<button data-lb-type="human" class="' + (lbUI.type === 'human' ? 'on' : '') + '">👨‍👩‍👧 ' + (lbUI.game === 'stairs' ? '連線榜' : '真人榜') + '</button>' +
       '<button data-lb-type="solo" class="' + (lbUI.type === 'solo' ? 'on' : '') + '">🤖 單人榜</button></div>');
     if (lbUI.game === 'stairs') {
@@ -356,7 +360,9 @@
         }).join('') + '</div>';
     }
     html += '</div><div class="lb-list">';
-    if (lbUI.game === 'sketch') html += root.SketchBoard.listHTML(myName);
+    if (lbUI.game === 'spy') html += root.SpyBoard.listHTML(myName);
+    else if (lbUI.game === 'bluff') html += root.BluffBoard.listHTML(myName);
+    else if (lbUI.game === 'sketch') html += root.SketchBoard.listHTML(myName);
     else if (lbUI.game === 'stairs') {
       html += root.StairsBoard.listHTML(lbUI.type, lbUI.speed, myName);
     } else if (!rows.length) {
@@ -476,6 +482,8 @@
       if (btn.dataset.lbGame) { lbAutoBoard = false;
         lbUI.game = btn.dataset.lbGame; lbUI.person = null;
         if (lbUI.game === 'stairs') { lbUI.type = 'solo'; lbUI.speed = root.StairsBoard.mySpeed(); }
+        if (lbUI.game === 'spy') root.SpyBoard.refresh(function () { if (lbUI.game === 'spy' && !lbUI.person) renderLb(); });
+        if (lbUI.game === 'bluff') root.BluffBoard.refresh(function () { if (lbUI.game === 'bluff' && !lbUI.person) renderLb(); });
         if (lbUI.game === 'sketch') root.SketchBoard.refresh(function () { if (lbUI.game === 'sketch' && !lbUI.person) renderLb(); });
         ensureAudio(); sfx('click'); renderLb();
       } else if (btn.dataset.lbType) { lbAutoBoard = false;

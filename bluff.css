@@ -1,0 +1,129 @@
+/* 吹牛骰子 bluff.css — 上面大家、中間喊了什麼、下面我的骰子和按鈕。面板沿用下樓梯的樣式 */
+#bluff{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;padding:6px;overflow:hidden;color:#fff;border-radius:14px;--die:34px;
+  background:linear-gradient(180deg,#7a1f2b,#561019 60%,#3a0a10);user-select:none;-webkit-user-select:none}
+#bluff.hidden,#bluff .hidden{display:none!important}
+.bl-head{flex:none;display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.bl-head b{font-size:21px}
+.bl-time{font-size:26px;font-weight:900;color:#ffd75e;min-width:44px;text-align:center}
+.bl-time.low{color:#fff;background:#d50000;border-radius:12px}
+.bl-head button{min-height:44px;padding:4px 12px;border-radius:12px;border:2px solid #b9822e;background:#fff3cf;color:#5a3418;font-size:18px;font-weight:900}
+.bl-seats{flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.bl-seat{min-width:0;min-height:52px;border:3px solid #a8646c;border-radius:12px;background:#2d070c;padding:3px 7px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+.bl-who{min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:6px;align-items:center;text-align:left}
+.bl-who>.avatar,.bl-who>svg{grid-row:1/3}
+.bl-who b{font-size:18px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bl-who small{font-size:15px;line-height:1.2;font-weight:700;color:#ffdfae;white-space:nowrap}
+.bl-seat em{flex:none;font-style:normal;font-size:16px;font-weight:900;color:#2d070c;background:#ffe6a3;border-radius:9px;padding:2px 6px;white-space:nowrap}
+.bl-seat.me{border-color:#ffd23f}
+.bl-seat.turn{background:#6b4a00;border-color:#ffe100;box-shadow:0 0 10px rgba(255,225,0,.6)}
+.bl-seat.dead{opacity:.55}
+.bl-seat.lose{background:#a30000;border-color:#fff}
+#bluff[data-mode="show"] .bl-seat,.bl-seat.open{flex-direction:column;align-items:stretch;justify-content:center;gap:3px}
+.bl-row{display:flex;justify-content:center;gap:4px}
+.bl-seat .bl-row{--die:27px;gap:3px;min-height:27px}
+.bl-die{flex:none;display:inline-block;width:var(--die);height:var(--die);border-radius:22%;background:#fff;color:#1b1b1b;box-shadow:0 2px 0 rgba(0,0,0,.45);line-height:var(--die);text-align:center;vertical-align:middle}
+.bl-die svg{display:block;width:100%;height:100%;fill:currentColor}
+.bl-die.one{color:#d50000}
+.bl-die.hit{background:#e00000;color:#fff;box-shadow:0 0 0 2px #ffe100}
+.bl-die.hid{background:#8b5a5f;color:#fff;font-size:calc(var(--die)*.6);font-weight:900}
+.bl-mid{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center}
+.bl-mid p{margin:0;font-size:18px;font-weight:900;line-height:1.3}
+.bl-bid{display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:900;line-height:1.15;color:#ffe100;--die:46px}
+.bl-bid .bl-die{margin-left:8px}
+.bl-bid.none{font-size:24px;color:#ffdfae}
+.bl-mid .bl-count{font-size:23px}.bl-count b{font-size:1.35em;color:#ffe100}
+.bl-count.bad{color:#ffd0c8}.bl-count.good{color:#a5f3b5}
+.bl-mid .bl-lose{font-size:21px;background:#fff;color:#b00000;border-radius:999px;padding:2px 16px}
+.bl-mine{flex:none;text-align:center;background:rgba(0,0,0,.3);border-radius:12px;padding:6px 4px 4px}
+.bl-mine .bl-row{--die:44px;gap:8px}
+.bl-mine small{display:block;margin-top:4px;font-size:17px;font-weight:900;color:#ffdfae}
+.bl-pad{flex:none;display:flex;flex-direction:column;gap:6px}
+.bl-qty{display:flex;align-items:center;justify-content:center}
+.bl-qty b{min-width:110px;text-align:center;font-size:28px}
+.bl-pad button{border-radius:14px;border:3px solid #fff;font-weight:900;color:#fff;touch-action:manipulation}
+.bl-qty button{width:84px;height:48px;font-size:30px;line-height:1;background:#1565c0}
+.bl-faces{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;--die:36px}
+.bl-faces button{min-height:50px;padding:0;background:#3a0a10;border-color:#a8646c}
+.bl-faces button[aria-pressed=true]{background:#ffd23f;border-color:#fff}
+.bl-acts{display:flex;gap:6px}
+.bl-acts button{flex:1;min-height:58px;font-size:23px;padding:2px 4px}
+#bl-say{background:linear-gradient(180deg,#2eb82e,#0b7a1c)}
+#bl-say.no{background:#6b6355;font-size:18px}
+#bl-call{background:linear-gradient(180deg,#ff3b30,#b00000)}
+.bl-foot{flex:none;text-align:center;font-size:19px;font-weight:900;min-height:44px;line-height:1.3;color:#ffe6a3}
+#bl-next{flex:none;align-self:center;min-height:50px;padding:4px 26px;border-radius:999px;border:3px solid #fff;background:#1565c0;color:#fff;font-size:20px;font-weight:900}
+/* 人多：每一格矮一點 */
+#bluff[data-n="many"] .bl-seat{min-height:46px;padding:1px 6px;border-width:2px}
+#bluff[data-n="many"][data-mode="show"] .bl-who{display:flex}
+#bluff[data-n="many"][data-mode="show"] .bl-who>.avatar,#bluff[data-n="many"][data-mode="show"] .bl-who>svg{display:none}
+#bluff[data-n="many"][data-mode="show"] .bl-who b{flex:1}
+/* 平板、電腦 */
+@media (min-width:640px) and (min-height:600px){
+  #bluff{gap:10px;padding:10px}
+  .bl-head b{font-size:27px}.bl-head button{font-size:22px;min-height:54px}.bl-time{font-size:34px}
+  .bl-seat{min-height:74px}.bl-who b{font-size:25px}.bl-who small{font-size:20px}.bl-seat em{font-size:22px}
+  .bl-seat .bl-row{--die:40px;gap:5px}
+  .bl-mid p{font-size:26px}.bl-bid{font-size:58px;--die:70px}.bl-bid.none{font-size:34px}.bl-mid .bl-count{font-size:32px}.bl-mid .bl-lose{font-size:28px}
+  .bl-mine .bl-row{--die:66px;gap:14px}.bl-mine small{font-size:23px}
+  .bl-pad{width:min(640px,100%);align-self:center;gap:9px}.bl-qty button{width:120px;height:62px;font-size:38px}.bl-qty b{font-size:36px;min-width:170px}
+  .bl-faces{--die:48px}.bl-faces button{min-height:66px}.bl-acts button{min-height:74px;font-size:30px}#bl-say.no{font-size:23px}.bl-foot{font-size:26px}#bl-next{font-size:26px;min-height:62px}
+}
+/* 橫拿：左邊大家，右邊喊和按鈕 */
+@media (orientation:landscape){
+  #bluff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:4px 10px}
+  .bl-head{grid-column:2;grid-row:1;min-height:36px}
+  .bl-seats{grid-column:1;grid-row:1/6;align-content:center}
+  .bl-mid{grid-column:2;grid-row:2;gap:1px}.bl-mine{grid-column:2;grid-row:3}.bl-pad{grid-column:2;grid-row:4;width:100%}.bl-foot,#bl-next{grid-column:2;grid-row:5;justify-self:center}
+}
+@media (orientation:landscape) and (max-height:480px){
+  .bl-head b{font-size:18px}.bl-head button{min-height:36px;font-size:16px}.bl-time{font-size:22px}
+  .bl-mid p{font-size:15px}.bl-bid{font-size:26px;--die:30px}.bl-bid.none{font-size:18px}.bl-mid .bl-count{font-size:18px}.bl-mid .bl-lose{font-size:17px}
+  .bl-mine{padding:3px;display:flex;align-items:center;justify-content:center}.bl-mine .bl-row{--die:28px;gap:4px;margin-right:8px}.bl-mine small{font-size:14px;margin:0}
+  .bl-pad{gap:4px}.bl-qty button{width:70px;height:36px;font-size:24px}.bl-qty b{font-size:22px;min-width:84px}
+  .bl-faces{--die:26px}.bl-faces button{min-height:36px;border-width:2px}.bl-acts button{min-height:42px;font-size:19px}#bl-say.no{font-size:15px}.bl-foot{font-size:16px;min-height:24px}#bl-next{min-height:40px;font-size:17px}
+  .bl-who b{font-size:16px}.bl-who small{font-size:13px}.bl-seat em{font-size:14px;padding:1px 4px}.bl-seat .bl-row{--die:22px;gap:2px}
+}
+/* 直拿的小手機（或放大 115%） */
+@media (orientation:portrait) and (max-height:640px){
+  #bluff{gap:4px;padding:4px}.bl-head,.bl-head button{min-height:38px}
+  .bl-seat{min-height:42px;padding:1px 6px}.bl-seat .avatar,.bl-seat .bl-who>svg{width:28px!important;height:28px!important}
+  .bl-who b{font-size:16px}.bl-who small{font-size:14px}.bl-seat .bl-row{--die:23px}
+  .bl-mid{gap:1px}.bl-mid p{font-size:16px}.bl-bid{font-size:29px;--die:34px}.bl-mid .bl-count{font-size:19px}.bl-mid .bl-lose{font-size:18px}
+  .bl-mine{padding:4px 4px 2px}.bl-mine .bl-row{--die:34px}.bl-mine small{font-size:15px;margin-top:2px}
+  .bl-pad{gap:4px}.bl-qty button{height:40px}.bl-qty b{font-size:24px}.bl-faces{--die:30px}.bl-faces button{min-height:40px}.bl-acts button{min-height:48px;font-size:21px}
+  #bluff[data-n="many"] .bl-seat{min-height:38px}
+}
+@media (orientation:portrait) and (max-height:540px){
+  #bluff[data-n="many"] .bl-seat{min-height:34px}#bluff[data-n="many"] .bl-seat .avatar,#bluff[data-n="many"] .bl-who>svg{display:none}
+  #bluff[data-n="many"] .bl-who{grid-template-columns:minmax(0,1fr)}
+  .bl-mid p{font-size:15px}.bl-bid{font-size:24px;--die:28px}.bl-mine .bl-row{--die:28px}.bl-faces button{min-height:36px}.bl-qty button{height:36px}.bl-acts button{min-height:42px}
+}
+@media (orientation:portrait) and (max-height:470px){
+  #bluff{gap:3px;padding:3px}#bluff .bl-seats{gap:3px}.bl-head,.bl-head button{min-height:34px}
+  .bl-mine{padding:3px}.bl-mine .bl-row{--die:25px}.bl-mine small{margin-top:1px;line-height:1.2}.bl-mid p{line-height:1.15}.bl-faces{--die:27px}.bl-pad{gap:3px}
+}
+@media (max-width:350px){.bl-seat em{font-size:14px;padding:1px 4px}.bl-who b{font-size:15px}.bl-who small{font-size:13px}}
+/* 面板 */
+#bl-panel .st-card{width:min(400px,100%)}
+.bl-set{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 10px;align-items:center}
+.bl-set>b{font-size:19px;color:#8a4b08}
+.bl-set .st-choices button{font-size:18px;font-weight:900;min-height:48px}
+.bl-c2{grid-template-columns:1fr 1fr}
+.bl-num{display:flex;align-items:center;justify-content:space-between}
+.bl-num span{font-size:21px;font-weight:900}
+.bl-num button{width:72px;min-height:48px;border-radius:12px;border:2px solid #0f5c36;background:#1d7a4c;color:#fff;font-size:26px;font-weight:900;line-height:1}
+.bl-num button:disabled{background:#a49a88;border-color:#8d8474}
+.bl-help p{font-size:18px}
+#bl-panel .st-sub button{font-size:18px}
+#bl-panel .bl-list>div{min-height:76px}
+.bl-list i{font-style:normal;font-size:30px;line-height:38px}
+.bl-rank small{font-size:15px;font-weight:700;white-space:nowrap}
+.bl-rank .me{outline:3px solid #ffb300}
+.bl-rank div span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (orientation:landscape) and (max-height:600px){#bl-panel .st-card{width:min(600px,100%)}#bl-panel .bl-list>div{min-height:66px}.bl-rank{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bl-rank div{padding:3px 7px;gap:5px;min-width:0}.bl-rank .avatar,.bl-rank div>svg{display:none}.bl-rank small{font-size:13px}}
+@media (min-width:640px) and (min-height:600px){#bl-panel .st-card{width:min(540px,100%)}}
+.hall-game-tile-bluff .hall-game-tile-top{color:#d50000}
+.hall-game-tile-bluff .hall-game-tile-bottom{color:#1b1b1b}
+/* 排行榜分頁變 7 個：窄的手機排成兩排 */
+#lb-body .lb-tabs-6 i{display:none}
+@media (max-width:560px){.lb-tabs-6{flex-wrap:wrap;border-radius:20px}.lb-tabs-6 button,.lb-tabs-6 button[data-lb-game]{flex:1 0 24%;font-size:17px;padding:6px 0}}

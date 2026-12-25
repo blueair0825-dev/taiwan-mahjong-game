@@ -9,7 +9,7 @@
 /* 連點不要變成放大、久按不要變成選字，不然點擊會被瀏覽器吃掉（見 app.js bindFingerTaps） */
 button,.tile,.b2-card{touch-action:manipulation}
 #hand,#b2-hand,#bq-board{touch-action:manipulation}
-button,#game,#big2,#banqi,#draw,#sketch{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,#game,#big2,#banqi,#draw,#sketch,#bluff,#spy{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #game input,#big2 input,#banqi input,#draw input,#sketch input{-webkit-user-select:text;user-select:text}
 html,body{margin:0;padding:0;height:100%}
 body{
