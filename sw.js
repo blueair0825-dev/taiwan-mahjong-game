@@ -4,7 +4,7 @@
      帶 ?v=版號 的靜態檔走快取優先；MQTT 連線、語音中繼（Metered）等 API 永遠不快取。
    - 圖示 PNG 另外內嵌 base64：上傳工具只接受文字檔，PNG 檔若還沒上傳到 GitHub，
      service worker 會直接把內嵌圖示送出去，安裝圖示不缺圖。 */
-var VERSION = '20261226-121';
+var VERSION = '20261226-122';
 var CACHE = 'family-hall-' + VERSION;
 var SHELL = [
   './',
@@ -1023,7 +1023,7 @@ function iconResponse(name) {
   for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
 }
-/* 妙語說書人的 84 張圖（約 7 MB）：另外存一份，遊戲改版不用重新下載；圖有改就改 tale.js 的 ART，並把這裡的數字加 1 */
+/* 妙語說書人的 168 張圖（約 15 MB）：另外存一份，遊戲改版不用重新下載；圖有改就改 tale.js 的 ART，並把這裡的數字加 1 */
 var TALE_CACHE = 'catmj-tale-cards-1';
 var SONG_CACHE = 'catmj-avalon-song-1'; // 阿瓦隆的營火配樂（約 0.7 MB），一樣另外存
 self.addEventListener('install', function (e) {
@@ -1076,7 +1076,7 @@ self.addEventListener('fetch', function (e) {
     }
     return;
   }
-  if (/\/tale-cards\/\d\d\.jpg$/.test(url.pathname)) {
+  if (/\/tale-cards\/\d{2,3}\.jpg$/.test(url.pathname)) {
     e.respondWith(caches.open(TALE_CACHE).then(function (c) {
       var key = url.origin + url.pathname + '?v=' + url.searchParams.get('v');
       return c.match(key).then(function (hit) {

@@ -2,7 +2,7 @@
    phase：tell 說書人選圖說提示 → play 其他人出牌 → vote 投票 → show 公布 →（下一位說書人 或 over 結束） */
 (function (root) {
   'use strict';
-  var MIN = 3, MAX = 8, CARDS = 84, GOAL = 30, HAND = 6;
+  var MIN = 3, MAX = 8, CARDS = 168, GOAL = 30, HAND = 6;
   var TIMES = { normal: { name: '普通', tell: 90, play: 60, vote: 45, show: 20 }, slow: { name: '慢慢來', tell: 180, play: 120, vote: 90, show: 35 }, free: { name: '不限時', tell: 0, play: 0, vote: 0, show: 0 } };
   function normTime(t) { return TIMES.hasOwnProperty(t) ? t : 'normal'; }
   function seconds(t, phase) { return TIMES[normTime(t)][phase] || 0; }

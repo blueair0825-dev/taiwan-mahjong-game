@@ -2470,7 +2470,7 @@ test('妙語：3 人各出 2 張手牌 7 張，4～8 人各出 1 張手牌 6 張
   for (var n = 3; n <= 8; n++) for (var t = 0; t < 6; t++) {
     var g = TL.newGame(n), size = n === 3 ? 7 : 6, turn = 0;
     while (g.phase !== 'over') {
-      var all = g.deck.concat(g.disc); g.hands.forEach(function (h) { eq(h.length, size); all = all.concat(h); }); eq(all.slice().sort(function (a, b) { return a - b; }), Array.from({ length: 84 }, function (_, i) { return i + 1; }), n + ' 人第 ' + g.round + ' 輪');
+      var all = g.deck.concat(g.disc); g.hands.forEach(function (h) { eq(h.length, size); all = all.concat(h); }); eq(all.slice().sort(function (a, b) { return a - b; }), Array.from({ length: 168 }, function (_, i) { return i + 1; }), n + ' 人第 ' + g.round + ' 輪');
       if (turn++ % 5 === 4) { var s = g.st, h = JSON.stringify(g.hands), sc = JSON.stringify(g.score); assert(TL.pass(g)); eq(g.st, (s + 1) % n); eq(JSON.stringify([g.hands, g.score]), '[' + h + ',' + sc + ']', '跳過不換牌不計分'); eq(g.skip, s); }
       assert(TL.tell(g, g.st, g.hands[g.st][2])); eq(g.skip, -1); TL.closePlay(g); eq(g.table.length, n === 3 ? 5 : n);
       for (var i = 0; i < n; i++) if (i !== g.st) { var ks = g.table.map(function (x, k) { return x.by === i ? -1 : k; }).filter(function (k) { return k >= 0; }); assert(TL.vote(g, i, ks[Math.floor(Math.random() * ks.length)])); }
@@ -2491,10 +2491,12 @@ test('妙語：公布前看不到哪張是誰的、誰投哪張、別人的手�
 test('妙語：錄音分段、檢查', function () {
   var s = Array(70001).join('A'), p = TL.cut(s); eq(p.length, 3); eq(p.join(''), s); assert(p.every(TL.goodPart) && !TL.goodPart('<b>') && !TL.goodPart('')); assert(TL.goodClip({ k: 'abc-123', n: 3, t: 'audio/mp4' }) && !TL.goodClip({ k: 'abc-123', n: 99, t: 'audio/mp4' }) && !TL.goodClip({ k: 'abc-123', n: 1, t: 'text/html' }) && !TL.goodClip(null));
 });
-test('妙語：84 張圖都在，新檔都接進網頁、離線清單和舊 iPad', function () {
+test('妙語：168 張圖都在，新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
-  for (var i = 1; i <= 84; i++) { var b = fs.readFileSync(path.join(__dirname, '..', 'tale-cards', (i < 10 ? '0' : '') + i + '.jpg')); assert(b[0] === 0xff && b[1] === 0xd8 && b.length > 15000 && b.length < 200000, '圖 ' + i + ' ' + b.length); }
+  for (var i = 1; i <= 168; i++) { var b = fs.readFileSync(path.join(__dirname, '..', 'tale-cards', (i < 10 ? '0' : '') + i + '.jpg')); assert(b[0] === 0xff && b[1] === 0xd8 && b.length > 15000 && b.length < 200000, '圖 ' + i + ' ' + b.length); }
   ['tale.css', 'tale-engine.js', 'tale-net.js', 'tale-rec.js', 'tale.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.tl-card') > 0); assert(/k === CACHE \|\| k === TALE_CACHE/.test(sw), '改版不用重新下載圖');
+  var E = require('../tale-engine.js'), g = E.newGame(8, 90); eq(E.CARDS, 168); var all = g.deck.concat.apply(g.deck, g.hands).sort(function (a, b) { return a - b; }); eq(all.length, 168); all.forEach(function (c, i) { eq(c, i + 1); });
+  assert(sw.indexOf('tale-cards\\/\\d{2,3}\\.jpg') > 0, '三位數的圖也要另外存');
 });
 
 /* ============================================================
