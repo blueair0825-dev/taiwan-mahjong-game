@@ -41,7 +41,7 @@ function helper(port) {
       if (n.phase !== 'playing' || !v || !n.sec || vis($('bm-panel')) || BoomNet.needHand() || (n.sent && Date.now() - n.sent < 3000) || n.me < 0 || !v.alive[n.me]) return false;
       if (v.phase === 'nope') { if (E.wantNope(v, n.sec.hand, n.me, 'normal')) { a('nope'); return 'nope'; } return false; }
       if (E.actor(v) !== n.me || (v.phase !== 'bomb' && v.phase !== 'give' && !q('#bm-acts button').length)) return false; // 還寫著「送出中」（給牌的按鈕要先點牌才會亮）
-      if (v.phase === 'give') { D.sel(E.cheapest(n.sec.hand)); a('give'); return 'give'; }
+      if (v.phase === 'give') { D.sel(E.cheapest(n.sec.hand)); if (!q('#bm-acts [data-a="give"]').length) return false; a('give'); return 'give'; }
       if (v.phase === 'bomb') { if (Math.random() < 0.3) a('any'); else { a('at', Math.random() < 0.5 ? 0 : v.deck); a('put'); } return 'place'; }
       var t = E.think(v, n.sec, n.me, 'normal'), c = t.cards; if (t.draw) { a('draw'); return 'draw'; }
       D.sel(c[0]); if (!a(c.length === 1 ? 'one' : c.length === 2 ? 'pair' : 'three')) return false;
@@ -62,7 +62,7 @@ function helper(port) {
   };
 }
 async function phone(mk, name, w, h, k) {
-  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')');
+  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')'); await P.pre(STORM.inject);
   P.i = function () { return P.ev('D.i()'); }; P.do = function (f) { return P.ev('D.' + f); };
   P.enter = async function () { await until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000); await P.ev('document.getElementById("btn-enter-boom").click()'); };
   P.reload = async function () { await P.go(); await P.enter(); };
@@ -113,13 +113,21 @@ async function trouble(mk) {
   await B.ev('__T.net(false)'); ok(await until(async function () { return /代打/.test(await seats(A)); }, 6000), tag + '有人斷線，畫面寫代打'); await A.shot('away');
   i = (await A.i()).ply; ok(await play([A, C], async function (is) { return is[0].ply >= i + 6 || is[0].phase === 'over'; }, 30000), tag + '斷線的人由電腦代打，不會卡住'); await B.ev('__T.net(true)');
   ok(await until(async function () { return !/代打/.test(await seats(A)) && !(await B.i()).need; }, 8000), tag + '連回來就自己玩');
-  await A.ev('__T.net(false)'); ok(await until(async function () { return C.ev('BoomNet.state.hostOff'); }, 6000), tag + '房主斷線，客人知道'); await A.ev('__T.net(true)'); ok(await until(async function () { return !(await C.ev('BoomNet.state.hostOff')); }, 6000), tag + '房主回來就恢復');
+  await A.ev('__T.net(false)'); ok(await until(async function () { return C.ev('BoomNet.state.lost==="host"'); }, 6000), tag + '房主斷線，客人知道'); await A.ev('__T.net(true)'); ok(await until(async function () { return !(await C.ev('BoomNet.state.lost')); }, 6000), tag + '房主回來就恢復');
   if ((await A.i()).phase === 'over') { await A.do('press("net-start")'); await until(async function () { return (await C.i()).phase === 'playing'; }); }
   await C.do('click("bm-menu")'); await C.do('press("hall")'); ok(/再按一次/.test((await C.i()).panel), tag + '離開先問一次'); await C.do('press("hall")'); ok(await until(async function () { return (await C.i()).screen === 'hall' && (await A.i()).seats.length === 3; }), tag + '客人離開回大廳');
   i = (await A.i()).ply; ok(await play([A, B], async function (is) { return is[0].ply > i + 4 || is[0].phase === 'over'; }, 30000), tag + '離開的人由電腦代打，遊戲繼續');
   if ((await A.i()).phase === 'playing') { await A.do('click("bm-menu")'); await A.shot('menu'); await A.do('press("stop")'); await A.do('press("stop")'); ok(await until(async function () { return (await infos([A, B, X])).every(function (x) { return x.phase === 'room' && /的房間/.test(x.panel); }); }), tag + '房主結束這局，大家回到房間', await infos([A, B, X])); }
   await A.do('press("net-start")'); ok(await until(async function () { return (await X.i()).me >= 0; }), tag + '觀戰的人下一局就能玩');
   await A.do('click("bm-menu")'); await A.do('press("hall")'); await A.do('press("hall")'); ok(await until(async function () { return (await infos([B, X])).every(function (x) { return x.page === 'ready' && !x.phase; }); }), tag + '房主關房間，客人回到首頁'); await clean(ps, tag);
+}
+var STORM = require('./storm.js');
+/* 整局亂斷線 */
+async function storm(mk) {
+  var tag = '亂斷線：', ps = await all(NAMES.slice(0, 4), function (x) { return phone(mk, x); }), wrong = [], over = async function (is) { return is.every(function (x) { return x.phase === 'over'; }); };
+  await room(ps); await ps[0].do('press("net-start")'); await until(async function () { return (await infos(ps)).every(function (x) { return x.hand; }); });
+  await STORM.test({ ps: ps, net: 'BoomNet', home: async function (P, k) { if (await P.ev('BoomNet.state.phase&&BoomNet.state.phase!=="room"&&BoomNet.state.joined') === true) return true; if (k === 0) await P.do('press("resume-net")'); else if (!await P.do('press("join")')) await P.do('press("rooms")'); return false; }, ok: ok, tag: tag, rest: 70000, play: function (ms) { return play(ps, over, ms, wrong); }, info: function () { return infos(ps); } });
+  ok(!wrong.length, tag + '每支手機看到的都一樣', wrong.slice(0, 2)); var is = await infos(ps); ok(is.every(function (x) { return x.phase === 'over' && JSON.stringify(x.alive) === JSON.stringify(is[0].alive); }), tag + '大家的結果一樣'); await clean(ps, tag);
 }
 async function lossy(mk) {
   var tag = '訊號差：', ps = await all(NAMES.slice(0, 3), function (x) { return phone(mk, x); }), A = ps[0], i;
@@ -148,7 +156,8 @@ async function slow(mk) {
     if (n === 1) await P.do('press("slow","1")'); await P.do('press("solo")');
     if (n === 3) { await P.do('click("bm-menu")'); ok(await P.do('press("slow","3")') && /看牌\s*時間/.test((await P.i()).panel), tag + '玩到一半可以改'); await P.do('press("close")'); }
     await P.ev('(function(){var N=BoomNet.state,E=BoomEngine,last=null;window.__t=[];setInterval(function(){var g=N.g;if(!g||N.phase!=="playing")return;if(!last||last.ply!==g.ply){var now=Date.now();if(last)__t.push([last.ph,last.who,now-last.at,last.prev]);last={prev:last?last.who:0,ply:g.ply,ph:g.phase,who:g.phase==="nope"?g.pend.last:E.actor(g),at:now};}if(g.phase==="play"&&g.turn===0){g.hands[0]=["defuse","cat1"];BoomNet.act("draw");}else if(g.phase==="bomb"&&g.turn===0)BoomNet.act("place",{at:-1});else if(g.phase==="give"&&g.give.p===0)BoomNet.act("give",{c:g.hands[0][0]})},20)})()');
-    await sleep(40000); t = await P.ev('__t.slice(1)'); var ai = t.filter(function (x) { return x[1] > 0 && x[0] !== 'boom'; }), play = ai.filter(function (x) { return x[0] === 'play'; }), nope = ai.filter(function (x) { return x[0] === 'nope'; });
+    await sleep(40000); await until(function () { return P.ev('__t.slice(1).some(function(x){return x[1]>0&&x[0]==="play"&&x[3]===0})'); }, 45000); t = await P.ev('__t.slice(1)'); // 牌運不好會很久沒輪到真人，等到有為止
+    var ai = t.filter(function (x) { return x[1] > 0 && x[0] !== 'boom'; }), play = ai.filter(function (x) { return x[0] === 'play'; }), nope = ai.filter(function (x) { return x[0] === 'nope'; });
     console.log('    ' + tag + JSON.stringify(ai.map(function (x) { return (x[3] === 0 ? '真人後 ' : '') + x[0] + ' ' + (x[2] / 1000).toFixed(1); })));
     var me = play.filter(function (x) { return x[3] === 0; }), pc = play.filter(function (x) { return x[3] !== 0; });
     ok(pc.length && pc.every(function (x) { return x[2] >= 1650 + n * 1000 && x[2] <= 3000 + n * 1000; }), tag + '電腦動作完都有多停', pc);
@@ -186,7 +195,7 @@ async function view(mk, part) {
 fb.listen(0, '127.0.0.1', function () {
   T.main(async function (mk) {
     for (var n = 2; n < 6; n++) if (WHAT === 'all' || WHAT === String(n)) { DB = {}; await full(mk, n); }
-    for (var x of [['trouble', trouble], ['lossy', lossy], ['solo', solo], ['slow', slow], ['board', board]]) if (WHAT === 'all' || WHAT === x[0]) { DB = {}; await x[1](mk); }
+    for (var x of [['trouble', trouble], ['lossy', lossy], ['storm', storm], ['solo', solo], ['slow', slow], ['board', board]]) if (WHAT === 'all' || WHAT === x[0]) { DB = {}; await x[1](mk); }
     for (var v = 0; v < 4; v++) if (WHAT === 'all' || WHAT === 'view' + v) await view(mk, v);
     console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0);
   }).catch(function (e) { console.error(e); process.exit(1); });

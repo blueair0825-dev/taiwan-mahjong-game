@@ -39,6 +39,7 @@
 .tl-got i{font-style:normal;font-size:17px;font-weight:900;background:#fff;color:#4a2c14;border-radius:9px;padding:0 7px}
 .tl-foot{flex:none;min-height:54px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:900;text-align:center}
 .tl-foot>*{margin:0 4px}
+.tl-lost{display:inline-block;padding:3px 14px;border-radius:14px;background:#c62828;color:#fff;line-height:1.25}
 .tl-foot button{min-height:52px;padding:4px 18px;border-radius:999px;border:2px solid #ffd778;color:#fff;font-size:20px;font-weight:900}
 .tl-foot .tl-again{background:#1565c0}
 .tl-foot .tl-again.on{background:#d50000}

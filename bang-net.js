@@ -5,18 +5,27 @@
   'use strict';
   var E = window.BangEngine, Y = window.BangSync, BR = window.__bangBridge, MAX = 4;
   if (!E || !Y || !BR) return;
-  var LOST = 5000;            // 遊戲中這麼久沒消息就算斷線
+  var STALE = 2500;           // 直連這麼久沒聲音，就先改走備用線路
   /* 公共 MQTT 伺服器每條連線每秒最多收 10 則，超過會直接丟掉（實測）。
      所以備用線路每秒只送 6 則，而且房主一則給全部人，不一人一則。 */
   var SLOW = 4;               // 每秒 20 次裡，備用線路隔幾次送一次
   var END = 1500;             // 分出勝負後再看一下爆炸，才跳結果
   var ROBOT = ['阿汪', '小兔', '大熊'];
   var N = { mode: null, phase: '', rooms: {}, links: {}, onChange: function () {}, onRooms: function () {} };
+  /* 斷線照顧（app.js 共用）：care 管等待房間和結果畫面，live 管玩到一半（先暫停等人） */
+  var care = BR.roomCare(N, { sync: function () { beat(); }, lost: function () { if (N.phase !== 'playing') N.onChange(); }, away: function (s) { BR.toast(s.name + ' 斷線了'); }, woke: function () {} });
+  var live = BR.liveCare(N, { game: 'bang', waitAll: false, limit: 5000, end: function () { if (N.mode === 'host') finish(true); else giveUp(); },
+    players: function () {
+      return N.who.map(function (w, i) { var p = N.host.g.players[i]; return { i: i, name: w.name, seen: N.heard[i] || 0, idle: !p.alive, skip: i === N.me || w.ai || p.ai }; }).filter(function (p) { return !p.skip; });
+    },
+    out: function (i) { robot(i, true); if (N.host.g.players[i].alive && !N.host.g.over) BR.toast(N.who[i].name + ' 斷線了，電腦先幫他玩'); },
+    fresh: function () { var t = Date.now(); N.heard = N.who.map(function () { return t; }); N.seats.forEach(function (s) { s.seen = t; }); },
+    tell: function (w) { N.frames++; sendState(Y.hostPacket(N.host), w); } });
   reset();
   function reset() {
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1;
     N.round = 0; N.rev = 0; N.level = 'easy'; N.ai = MAX - 1; N.wins = {}; N.result = null; N.host = null; N.guest = null; N.acc = 0; N.frames = 0; N.endAt = 0; N.took = false;
-    N.lastHost = 0; N.gone = false; N.joined = false; N.hiddenAt = 0;
+    N.lastHost = 0; N.gone = false; N.joined = false; N.hiddenAt = 0; N.heard = []; N.selfLost = false; N.aliveAt = 0; care.reset(); live.stop();
   }
   function myId() { return BR.state.clientId; }
   function myInfo() { return { id: myId(), name: String(BR.state.nickname || '家人').slice(0, 10), avatar: BR.state.avatarId }; }
@@ -61,7 +70,7 @@
   /* ---------- 進出房間 ---------- */
   function enter(mode, token, name) {
     reset(); N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room';
-    BR.enterRoom(token, name);
+    BR.enterRoom(token, name); care.enter();
     BR.loadTurnServers();
     clearInterval(N.timer); N.timer = setInterval(beat, 2000);
   }
@@ -100,17 +109,18 @@
 
   /* 每 2 秒：報平安、補漏、清掉斷線的人 */
   function beat() {
-    var now = Date.now();
+    var now = Date.now(); care.beat(now);
     if (N.mode === 'guest') {
       if (!N.joined) sendJoin(); else {
         var L = N.links[N.hostId];
         toHost('ping', { rev: N.rev, l: window.RTCPeerConnection ? L ? L.sid : '' : 'no' }, 0);
       }
-      if (N.phase !== 'playing' && !N.gone && now - N.lastHost > 20000) { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
+      if (N.phase !== 'playing' && !N.gone && care.guest(now)) { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
     } else if (N.mode === 'host') {
       publishAd();
       var before = N.seats.length + ':' + guests().length;
-      N.seats.forEach(function (s) { if (s.id !== myId() && s.on && now - s.seen > 15000) s.on = false; });
+      if (N.phase !== 'playing') { if (care.host(now) < 0) return; }
+      else if (!live.wait()) N.seats.forEach(function (s) { if (s.id !== myId() && s.on && now - s.seen > 15000) s.on = false; }); // 正在等人就先不要劃掉
       if (N.phase !== 'playing') dropOff();
       if (before !== N.seats.length + ':' + guests().length) changed();
       guests().forEach(function (s) { if (N.links[s.id]) link(s.id); });
@@ -142,6 +152,7 @@
     N.host = Y.createHost(N.level, humans, N.who.length); N.acc = 0; N.frames = 0;
     var grace = performance.now() + 3000;                  // 剛開始多給幾秒接上
     N.host.inputs.forEach(function (q) { q.seen = grace; });
+    N.heard = N.who.map(function () { return Date.now() + 3000; }); N.lost = ''; N.selfLost = false; live.start(); freshLinks();
     changed(); BR.syncVoiceScope();             // 開始玩：語音只剩同房間
     return true;
   }
@@ -154,7 +165,8 @@
   }
   function hostMessage(m) {
     var id = String(m.id || ''), s = seatOf(id);
-    if (!id || id === myId()) return;
+    if (id === myId()) { live.heard(); return; }                 // 寄給自己的，證明我聽得見
+    if (!id) return;
     if (m.type === 'join') {
       var info = cleanInfo(m);
       if (s) {
@@ -171,6 +183,7 @@
     }
     if (!s) { if (m.type === 'ping') toGuest(id, 'again', {}, 0); return; }
     s.seen = Date.now();
+    if (m.type === 'gone') { var gi = playerOf(id); if (N.phase === 'playing' && gi >= 0) N.heard[gi] = Date.now() - 2100; unlink(id); return; } // 重新整理或關掉網頁：馬上停下來等
     if (m.type === 'ping') {
       var L = N.links[id];
       if (m.l !== 'no' && (!L || m.l !== L.sid) && !(L && Date.now() - L.at < 1800)) { unlink(id); link(id); } // 邀請掉了，馬上補
@@ -188,19 +201,20 @@
   }
   function gotInput(id, m) {
     var i = playerOf(id), s = seatOf(id);
-    if (s) s.seen = Date.now();
-    if (N.phase === 'playing' && m.r === N.round && i >= 0 && i !== N.me && Y.hostInput(N.host, i, m.k, m.d, performance.now()) && N.host.g.players[i].ai) robot(i, false);
+    if (s) s.seen = Date.now(); if (i >= 0 && m.r === N.round) N.heard[i] = Math.max(N.heard[i] || 0, Date.now());
+    if (N.phase === 'playing' && m.r === N.round && i >= 0 && i !== N.me && m.d && Y.hostInput(N.host, i, m.k, m.d, performance.now()) && N.host.g.players[i].ai) robot(i, false);
   }
   function robot(i, on) { E.setAi(N.host.g.players[i], on); }
 
   /* ---------- 客人 ---------- */
   function guestMessage(m) {
+    live.heard(); if (m.type === 'echo') return;
     if (m.type === 'closed') {
       if (N.phase === 'playing') { N.gone = true; giveUp(); } else if (!N.gone) { BR.toast('房主關閉房間了'); N.onChange('closed'); }
       return;
     }
     if (m.type === 'full') { BR.toast('房間滿了（最多 4 個人）'); N.onChange('closed'); return; }
-    N.lastHost = Date.now();
+    var was = care.heard(); if (was && N.phase !== 'playing') N.onChange();
     if (m.type === 'again') { N.joined = false; sendJoin(); }
     else if (m.type === 'sig') signal(N.hostId, m);
     else if (m.type === 'st') gotState(m);
@@ -225,11 +239,12 @@
       N.result = cleanResult(v.result);
       if (N.phase === 'over' && !N.result) N.phase = 'room';
     }
+    if (N.phase !== 'playing') live.stop(); else if (fresh) { live.start(); freshLinks(); }
     BR.syncVoiceScope(); N.onChange();
   }
   function gotState(m) {
-    if (m.r !== N.round || !N.guest) return;
-    N.lastHost = Date.now();
+    if (m.r !== N.round || !N.guest || N.gone) return;      // 房主已經關掉了，晚到的畫面不算
+    N.lastHost = Date.now(); live.got(m.w);
     if (Y.guestPacket(N.guest, m.p) && N.phase === 'over' && N.result && N.result.local) { // 只是自己網路斷了一下，回來繼續看
       N.phase = 'playing'; N.result = null; N.onChange();
     }
@@ -238,7 +253,7 @@
   function giveUp() {
     if (N.phase !== 'playing' || !N.guest) return;
     N.result = makeResult(N.guest.g, true); N.result.local = true;
-    N.phase = 'over'; N.onChange();
+    N.phase = 'over'; N.lastHost = Date.now(); live.stop(); N.onChange();
   }
 
   /* ---------- 結果 ---------- */
@@ -255,18 +270,18 @@
     if (N.mode !== 'host' || N.phase !== 'playing') return;
     N.result = makeResult(N.host.g, aborted && !N.host.g.over); N.phase = 'over';
     var w = N.who[N.result.winner]; if (w) N.wins[w.id] = (N.wins[w.id] || 0) + 1;
-    dropOff(); changed();
+    live.stop(); N.selfLost = false; dropOff(); changed();
   }
 
   /* ---------- 每個畫面更新一次 ---------- */
-  function sendState(p) {
-    var slow = false, text = JSON.stringify({ type: 'st', r: N.round, p: p });
+  function sendState(p, w) {                                 // w：為什麼停著（給客人看的字）
+    var slow = false, text = JSON.stringify({ type: 'st', r: N.round, p: p, w: w });
     guests().forEach(function (s) {
       var L = N.links[s.id];
-      if (!L || !L.ch || L.ch.readyState !== 'open') slow = true;
-      else if (L.ch.bufferedAmount < 30000) { try { L.ch.send(text); } catch (e) {} }
+      if (!good(L)) slow = true;
+      if (L && L.ch && L.ch.readyState === 'open' && L.ch.bufferedAmount < 30000) { try { L.ch.send(text); } catch (e) {} }
     });
-    if (slow && N.frames % SLOW === 0) toAll('st', { r: N.round, p: p }, 0);
+    if (slow && (w || N.frames % SLOW === 0)) toAll('st', { r: N.round, p: p, w: w }, 0);
   }
   /* 回傳要播聲音的事件；took＝這次有算到格子（炸彈鍵已經用掉） */
   function frame(dt, keys) {
@@ -274,12 +289,9 @@
     if (N.phase !== 'playing') return evs;
     if (N.mode === 'host') {
       var h = N.host, from = h.tick;
+      if (!h.g.over && live.host()) { N.acc = 0; return evs; }
       N.acc += Math.min(0.1, dt);
       while (N.acc >= Y.STEP) { evs = evs.concat(Y.hostStep(h, N.me, keys, now)); N.acc -= Y.STEP; N.took = true; keys = { d: keys.d, d2: keys.d2 }; }
-      N.who.forEach(function (w, i) {
-        var p = h.g.players[i];
-        if (!w.ai && i !== N.me && !p.ai && now - h.inputs[i].seen > LOST) { robot(i, true); if (p.alive && !h.g.over) BR.toast(w.name + ' 斷線了，電腦先幫他玩'); }
-      });
       if (h.g.over) { if (!N.endAt) N.endAt = now + END; else if (now > N.endAt) { finish(false); return evs; } }
       if (Math.floor(h.tick / Y.EVERY) !== Math.floor(from / Y.EVERY)) {  // 每秒送 20 次
         N.frames++;
@@ -287,20 +299,28 @@
       }
       return evs;
     }
-    var u = N.guest, L = N.links[N.hostId], open = !!(L && L.ch && L.ch.readyState === 'open'), old = u.tick;
+    var u = N.guest, L = N.links[N.hostId], open = good(L), old = u.tick, hold = live.guest(), t = Date.now();
+    if (N.phase !== 'playing') return evs;
     u.want = open ? Y.WANT : Y.WANT_SLOW; u.slow = !open; u.used = false;
-    Y.guestAdvance(u, dt, keys); N.took = u.used;
+    Y.guestAdvance(u, hold ? 0 : dt, keys); N.took = u.used;
     if (N.me >= 0 && u.tick !== null && Math.floor(u.tick / Y.EVERY) !== Math.floor((old || 0) / Y.EVERY)) {
       N.frames++;
       var a = Y.guestInput(u); a.r = N.round;
-      if (open) { a.type = 'in'; try { L.ch.send(JSON.stringify(a)); } catch (e) {} }
-      else if (N.frames % SLOW === 0) toHost('in', a, 0);
-    }
+      push(L, open, a, N.frames % SLOW === 0);
+    } else if (t - N.aliveAt > (N.me >= 0 ? 250 : 1000)) push(L, open, Object.assign({ r: N.round }, N.me >= 0 ? Y.guestInput(u) : null), N.me >= 0); // 停著的時候也要讓房主知道我在
     evs = Y.takeFresh(u);
-    if (Date.now() - N.lastHost > LOST) giveUp();
     return evs;
   }
+  /* 按鍵送給房主：直連好好的就只走直連；直連沒聲音就兩邊都送 */
+  function push(L, open, a, slow) {
+    N.aliveAt = Date.now(); if (L && L.ch && L.ch.readyState === 'open') { a.type = 'in'; try { L.ch.send(JSON.stringify(a)); } catch (e) {} delete a.type; }
+    if (!open && slow) toHost('in', a, 0);
+  }
+
   /* ---------- 手機直連：房主主動接每位客人 ---------- */
+  /* 換網路（Wi-Fi 變 4G）時直連會看起來開著、其實已經斷了：要最近真的有聲音才算好的 */
+  function good(L) { return !!(L && L.ch && L.ch.readyState === 'open' && Date.now() - (L.seen || 0) < STALE); }
+  function freshLinks() { Object.keys(N.links).forEach(function (k) { N.links[k].seen = Date.now() + 1500; }); }
   function unlink(id) {
     var L = N.links[id]; if (!L) return;
     delete N.links[id];
@@ -321,8 +341,9 @@
     if (N.mode === 'host') toGuest(id, 'sig', m); else toHost('sig', m);
   }
   function useChannel(id, L, ch) {
-    L.ch = ch;
+    L.ch = ch; ch.onopen = function () { L.seen = Date.now(); }; if (ch.readyState === 'open') L.seen = Date.now();
     ch.onmessage = function (e) {
+      if (N.links[id] === L) L.seen = Date.now();
       if (N.links[id] !== L || typeof e.data !== 'string' || e.data.length > 20000) return;
       var m; try { m = JSON.parse(e.data); } catch (err) { return; }
       if (!m) return;
@@ -334,7 +355,7 @@
     if (!window.RTCPeerConnection || N.mode !== 'host') return;
     var L = N.links[id], now = Date.now(), tries = L ? L.tries : 0;
     if (L) {
-      if (L.ch && L.ch.readyState === 'open') { L.tries = 0; return; }
+      if (L.ch && L.ch.readyState === 'open' && !(N.phase === 'playing' && now - Math.max(L.seen || 0, L.at) > 8000)) { L.tries = 0; return; }
       if (now - L.at < (tries > 4 ? 30000 : 10000)) return;  // 還在接，等一下
       unlink(id);
     }
@@ -385,12 +406,12 @@
     if (!N.mode) return;
     if (document.hidden) {
       N.hiddenAt = Date.now();
-      if (N.mode === 'host') setTimeout(function () { if (document.hidden && N.hiddenAt && Date.now() - N.hiddenAt >= LOST) finish(true); }, LOST + 50);
+      if (N.mode === 'host') setTimeout(function () { if (document.hidden && N.hiddenAt && Date.now() - N.hiddenAt >= BR.LIVE_END) finish(true); }, BR.LIVE_END + 50);
       return;
     }
-    var away = N.hiddenAt ? Date.now() - N.hiddenAt : 0; N.hiddenAt = 0;
+    var away = N.hiddenAt ? Date.now() - N.hiddenAt : 0; N.hiddenAt = 0; care.back();
     if (N.mode === 'host') {
-      if (away > LOST) finish(true);
+      if (away > BR.LIVE_END) finish(true);
       N.seats.forEach(function (s) { s.seen = Date.now(); });
     } else { N.lastHost = Date.now(); beat(); }
   });
@@ -399,7 +420,7 @@
     if (N.mode === 'host') {
       guests().forEach(function (s) { toGuest(s.id, 'closed'); });
       BR.mqttPublish(BR.topicHallRooms(), { type: 'bang-closed', roomId: N.token, hostClientId: myId() }, 1);
-    } else toHost('bye');
+    } else toHost(N.phase === 'playing' && N.me >= 0 ? 'gone' : 'bye'); // 玩到一半可能只是重新整理，等他回來
   });
 
   window.BangNet = {
@@ -411,7 +432,7 @@
       if (N.mode === 'host' && topic === BR.topicToHost()) hostMessage(m);
       else if (N.mode === 'guest' && (topic === BR.topicGuest(myId()) || topic === BR.topicGuest('all'))) guestMessage(m);
     },
-    onConnect: function () { if (N.mode === 'host') { publishAd(); changed(); } else if (N.mode === 'guest') { if (N.joined) beat(); else sendJoin(); } },
+    onConnect: function () { care.online(); if (N.mode === 'host') { publishAd(); changed(); } else if (N.mode === 'guest') { if (N.joined) beat(); else sendJoin(); } },
     linked: function (id) { var L = N.links[id]; return !!(L && L.ch && L.ch.readyState === 'open'); }
   };
 })();

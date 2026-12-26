@@ -91,7 +91,7 @@
     $('av-mid').innerHTML = h;
   }
   function why(v) { return v.why === 'reject' ? '連續否決五次' : v.why === 'quest' ? '三個任務失敗' : v.why === 'kill' ? '刺客猜中了，' + name(v.target) + ' 就是梅林' : '刺客猜 ' + name(v.target) + '，猜錯了'; }
-  function lostText() { return N.lost === 'me' ? '你的連線斷了，正在重連…' : '房主斷線了，請他打開遊戲'; }
+  function lostText() { return BR.lostText(N.lost); }
   function buttons(v) {
     var foot = '', yes = '', no = '', dis = NET.sending(), dim = false, yb = $('av-yes'), nb = $('av-no');
     var gone = NET.offNames(), warn = N.lost || gone.length;
@@ -174,7 +174,7 @@
   }
   function startHTML(text) {
     var n = N.seats.length + NET.bots(); if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : N.lost ? lostText() : n + ' 個人玩・等房主按開始') + '</p>';
-    return '<p>幾個人玩？真人不夠，電腦會補</p><div class="st-choices av-total">' + [5, 6, 7, 8].map(function (k) { return '<button data-av="total" data-v="' + k + '" aria-pressed="' + (n === k) + '"' + (k < N.seats.length ? ' disabled' : '') + '>' + k + ' 人</button>'; }).join('') + '</div><button class="btn btn-pink" data-av="start">' + text + '</button>' + (BR.awakeFailed() ? '<p class="av-awake">這支手機會自己關螢幕，你是房主，請先把「自動鎖定」改成「永不」</p>' : '');
+    return '<p>幾個人玩？真人不夠，電腦會補</p><div class="st-choices av-total">' + [5, 6, 7, 8].map(function (k) { return '<button data-av="total" data-v="' + k + '" aria-pressed="' + (n === k) + '"' + (k < N.seats.length ? ' disabled' : '') + '>' + k + ' 人</button>'; }).join('') + '</div><button class="btn btn-pink" data-av="start">' + text + '</button>' + BR.awakeHint();
   }
   function showRoom() { S.page = 'room'; blank(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + '<div class="st-voice"></div><div class="st-sub"><button data-av="help">玩法說明</button><button data-av="avatar">換人物</button></div><div class="st-sub"><button data-av="hall">離開房間</button></div>'); BR.updateVoiceUI(); }
   function showOver() {

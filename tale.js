@@ -64,9 +64,10 @@
     var c = N.clip, v = N.v; if (N.phase !== 'playing' || !v || v.phase === 'tell' || teller() && !c) return ''; if (!c) return '<span>' + (v.phase === 'show' ? '' : '這輪沒有錄音，忘了就請他再說一次') + '</span>';
     if (c.bad) return ''; return '<button type="button" class="tl-again' + (R.playing ? ' on' : '') + '" data-tl="again"' + (c.url ? '' : ' disabled') + '>' + (!c.url ? '錄音傳送中…' : R.playing ? '■ 停止' : '▶ 再聽一次') + '</button>' + (R.playing ? '<span>' + (voiceOn() ? '正在重聽，聊天先靜音' : '正在重聽') + '</span>' : '');
   }
+  function lostText() { return BR.lostText(N.lost); }
   function foot() {
     var v = N.v, h = '', host = NET.isHost(), play = N.phase === 'playing';
-    if (N.hostOff) h = '<span>房主斷線，等他回來…</span>'; else {
+    if (N.lost) h = '<span class="tl-lost">' + lostText() + '</span>'; else {
       h = replayHTML(); if (NET.sending() && v.phase !== 'vote') h += '<span>送出中…</span>'; else if (!h && v.phase === 'tell' && N.me >= 0) h = '<span>' + (teller() ? '點圖放大，選好再出題' : '可以先點圖放大看看') + '</span>';
       if (play && v.phase === 'show') h += host ? '<button type="button" class="tl-go" data-tl="next">' + (Math.max.apply(null, v.score) >= E.GOAL ? '看結果 ▶' : '下一輪 ▶') + '</button>' : '<span>等一下就換下一輪</span>';
       else if (N.phase === 'over') h = '<button type="button" class="tl-go" data-tl="over">看結果</button>';
@@ -99,6 +100,7 @@
       if (NET.sending()) { right = '送出中…'; dead = true; left = ''; third = ''; top = ''; }
     } else if (x.votes) title = BR.esc(x.tag) + ' 的圖' + (x.votes.length ? '：' + x.votes.map(name).join('、') + ' 投這張' : '，沒有人投');
     else { right = { tell: '用這張出題', play: '出這張', vote: '投這張', own: '自己的不能投', voted: '已經投這張' }[do_] || ''; dead = do_ === 'own' || do_ === 'voted'; if (x.no) title = '第 ' + x.no + ' 張，共 ' + a.length + ' 張'; }
+    if (N.lost) title = '<span class="tl-lost">' + lostText() + '</span>'; // 放大圖、錄音時也看得到
     var sig = JSON.stringify([x.c, title, say.replace(/>\d+</, '><'), left, right, third, top, dead, S.speak]); if (sig === S.box) { size(); return; } S.box = sig;
     $('tl-big').innerHTML = '<h3>' + (top ? '<button type="button" data-tl="swap">' + top + '</button>' : '') + '<span>' + title + '</span></h3><div class="tl-pic" id="tl-pic"><div id="tl-one"><img src="' + url(x.c) + '" alt="" draggable="false"></div>' + (S.speak || a.length < 2 ? '' : '<button type="button" class="tl-ar l" data-tl="prev" aria-label="上一張">◀</button><button type="button" class="tl-ar r" data-tl="more" aria-label="下一張">▶</button>') + '</div>' +
       (say ? '<div class="tl-say">' + say + '</div>' : '') + (third ? '<div class="tl-row"><button type="button" class="blue" data-tl="hear">' + third + '</button></div>' : '') + '<div class="tl-row">' + (left ? '<button type="button" class="cream" data-tl="' + (left === '重說' ? 'redo' : left === '換一張圖' ? 'swap' : 'shut') + '">' + left + '</button>' : '') + (right ? '<button type="button" class="green" data-tl="' + act + '"' + (dead ? ' disabled' : '') + '>' + right + '</button>' : '') + '</div>'; size();
@@ -111,7 +113,7 @@
   }
   function sendTell() { REC.stopPlay(); if (NET.sending()) return; var c = R.clip; if (NET.tell(S.card, c ? { data: c.data, type: c.type } : null)) BR.sfx('b2-select'); draw(); }
   function onRec() {
-    if (!S.active) return; if (myTell()) { var t = { on: 1, free: 1, done: 2, work: 2 }[R.state] || 0; if (t !== N.myTalk && !NET.sending()) NET.talk(t); } if (N.v && N.phase !== 'room') { zoom(); foot(); }
+    if (!S.active) return; if (myTell()) { var t = { ask: 1, on: 1, free: 1, done: 2, work: 2 }[R.state] || 0; if (t !== N.myTalk && !NET.sending()) NET.talk(t); } if (N.v && N.phase !== 'room') { zoom(); foot(); }
   }
   function onTable(e) {
     var b = e.target.closest('[data-tl]'); if (!b || b.disabled) return; var a = b.dataset.tl; BR.ensureAudio();
@@ -157,8 +159,8 @@
   function seatsHTML() { return '<div class="st-seats tl-list">' + N.seats.map(function (s) { return '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 34, s.name) + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : s.id === N.hostId ? '房主' : '準備好了') + '</small></div>'; }).join('') + '</div>'; }
   function startHTML(text) {
     var n = N.seats.filter(function (s) { return s.on; }).length, T = E.TIMES, k = N.time, t = T[k], tip = k === 'free' ? '不倒數，太久沒動，房主可以按「跳過」' : '說書人 ' + t.tell + ' 秒・出圖 ' + t.play + ' 秒・投票 ' + t.vote + ' 秒';
-    if (!NET.isHost()) return '<p class="tl-note">時間：' + t.name + '（' + tip + '）</p><p class="st-wait">' + (!N.joined ? '正在進房間…' : N.hostOff ? '房主斷線，等他回來…' : n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : '等房主按開始') + '</p>';
-    return '<div class="st-choices tl-times">' + Object.keys(T).map(function (x) { return '<button data-tp="time" data-v="' + x + '" aria-pressed="' + (k === x) + '">' + T[x].name + '</button>'; }).join('') + '</div><p class="tl-note">' + tip + '</p><button class="btn btn-pink" data-tp="start"' + (n < E.MIN ? ' disabled' : '') + '>' + (n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : text) + '</button>';
+    if (!NET.isHost()) return '<p class="tl-note">時間：' + t.name + '（' + tip + '）</p><p class="st-wait">' + (!N.joined ? '正在進房間…' : N.lost ? lostText() : n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : '等房主按開始') + '</p>';
+    return '<div class="st-choices tl-times">' + Object.keys(T).map(function (x) { return '<button data-tp="time" data-v="' + x + '" aria-pressed="' + (k === x) + '">' + T[x].name + '</button>'; }).join('') + '</div><p class="tl-note">' + tip + '</p><button class="btn btn-pink" data-tp="start"' + (n < E.MIN ? ' disabled' : '') + '>' + (n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : text) + '</button>' + BR.awakeHint();
   }
   function showRoom() { S.page = 'room'; blank(); preload(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + '<div class="st-voice"></div>' + '<div class="st-sub"><button data-tp="help">玩法說明</button><button data-tp="avatar">換人物</button></div><div class="st-sub"><button data-tp="hall">離開房間</button></div>'); BR.updateVoiceUI(); }
   function showOver() {

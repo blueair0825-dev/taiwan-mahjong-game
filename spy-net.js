@@ -5,16 +5,22 @@
   'use strict';
   var E = window.SpyEngine, W = window.SpyWords, BR = window.__spyBridge, LB = window.MJLeaderboard;
   if (!E || !W || !BR) return;
-  var ROOM = 'catmj-spy-room', USED = 'catmj-spy-used', OWN = 'catmj-spy-words', KEEP = 15 * 60000, OFF = 15000, MAX = E.MAX, SEND = 170;
+  var ROOM = 'catmj-spy-room', USED = 'catmj-spy-used', OWN = 'catmj-spy-words', KEEP = 15 * 60000, MAX = E.MAX, SEND = 170;
   var TALK = 60000, VOTE = 45000, SHOW = 12000, SKIP = 3000;
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onOver: function () {} }, out = [], outTimer = null, own = read(OWN, {});
+  /* 斷線照顧（app.js 的 roomCare）：房主自己斷線或手機睡著時倒數先停，回來重新給這一步的時間 */
+  var care = BR.roomCare(N, { sync: function () { toHost('sync', {}, 0); }, 
+    lost: function (who) { if (boss() && N.phase === 'playing') { if (who) rest(); else again(); } N.onChange(); },
+    away: function (s) { if (N.phase === 'playing') BR.toast(s.name + ' 斷線了'); }, woke: function () { if (boss() && N.phase === 'playing') again(); } });
+  function rest() { clearTimeout(N.stepTimer); N.due = 0; }
+  function again() { rest(); plan(true); changed(); }
   reset();
   function read(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } }
   function write(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function reset() {
     clearTimeout(N.stepTimer); clearInterval(N.timer); out = [];
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.theme = 'all';
-    N.game = 0; N.rev = 0; N.score = {}; N.g = null; N.v = null; N.word = ''; N.got = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = ''; N.sentAt = 0; N.hostOff = false; N.myVote = null;
+    N.game = 0; N.rev = 0; N.score = {}; N.g = null; N.v = null; N.word = ''; N.got = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = ''; N.sentAt = 0; N.myVote = null; care.reset();
   }
   function boss() { return N.mode === 'host'; }
   function myId() { return BR.state.clientId; }
@@ -50,7 +56,7 @@
   }
 
   /* ---------- 進出 ---------- */
-  function enter(mode, token, name) { reset(); N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room'; N.timer = setInterval(beat, 2000); BR.enterRoom(token, name); }
+  function enter(mode, token, name) { reset(); N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room'; N.timer = setInterval(beat, 2000); BR.enterRoom(token, name); care.enter(); }
   function create() {
     var me = myInfo(); enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16));
     N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true; changed(); loadWords();
@@ -70,13 +76,12 @@
   function updateMe() { if (N.mode === 'guest') toHost('join', myInfo()); else if (boss()) { rename(myInfo()); changed(); } }
   function rename(info) { Object.assign(seatOf(info.id), info); N.who.forEach(function (w) { if (w.id === info.id) Object.assign(w, info); }); }
   function beat() { // 每 2 秒：報平安、補漏、看誰斷線
-    var now = Date.now();
+    var now = Date.now(); care.beat(now);
     if (N.mode === 'guest') {
-      toHost(N.joined ? 'ping' : 'join', N.joined ? {} : myInfo(), 0); var off = now - N.lastHost > OFF;
-      if (off !== N.hostOff) { N.hostOff = off; N.onChange(); }
-      if (off && N.phase !== 'playing' && now - N.lastHost > 25000) { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
+      toHost(N.joined ? 'ping' : 'join', N.joined ? {} : myInfo(), 0);
+      if (care.guest(now) && N.phase !== 'playing') { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
     } else if (boss()) {
-      publishAd(); var n = 0; N.seats.forEach(function (s) { if (s.id !== myId() && s.on && now - s.seen > OFF) { s.on = false; n++; } });
+      publishAd(); var n = care.host(now); if (n < 0) return;
       if (N.phase !== 'playing' && N.seats.some(function (s) { return !s.on; })) { dropOff(); n++; }
       if (n) { changed(); plan(); } else if (N.seats.length > 1 && !out.length) send('all', 'beat', { rev: N.rev }, 0);
     }
@@ -112,13 +117,13 @@
     plan(true); changed();
   }
   function plan(fresh) {
-    clearTimeout(N.stepTimer); if (!boss() || N.phase !== 'playing') return; var g = N.g, ply = g.ply, run, gone = false;
+    clearTimeout(N.stepTimer); if (!boss() || N.phase !== 'playing' || N.lost) return; var g = N.g, ply = g.ply, run, gone = false;
     if (g.phase === 'talk') { var p = E.speaker(g); gone = away(p); run = function () { E.said(g, p); step(); }; }
     else if (g.phase === 'vote') { if (E.living(g).some(function (i) { return !away(i); }) && !waiting().length) { E.close(g); step(); return; } run = function () { E.close(g); step(); }; }
     else run = goOn;
     if (fresh || !N.due) N.due = Date.now() + (g.phase === 'talk' ? TALK : g.phase === 'vote' ? VOTE : SHOW);
     if (gone) N.due = Math.min(N.due, Date.now() + SKIP); // 不在的人：跳過
-    N.stepTimer = setTimeout(function () { if (N.g === g && g.ply === ply && N.phase === 'playing') run(); }, left() + (g.phase === 'vote' ? 800 : 200));
+    N.stepTimer = setTimeout(function () { if (N.g === g && g.ply === ply && N.phase === 'playing' && !care.wait()) run(); }, left() + (g.phase === 'vote' ? 800 : 200));
   }
   function waiting() { var g = N.g; return E.living(g).filter(function (i) { return g.votes[i] < 0 && !away(i) && g.cands.some(function (c) { return c !== i; }); }); }
   function goOn() { E.next(N.g); step(); }
@@ -152,7 +157,7 @@
   function guestMessage(m) {
     if (m.type === 'closed') { BR.toast('房主關閉房間了'); N.onChange('closed'); return; }
     if (m.type === 'full') { BR.toast('房間滿了（最多 ' + MAX + ' 個人）'); N.onChange('closed'); return; }
-    N.lastHost = Date.now(); var was = N.hostOff; N.hostOff = false;
+    var was = care.heard();
     if (m.type === 'again') { N.joined = false; toHost('join', myInfo()); }
     else if (m.type === 'beat') { if (N.joined && (m.rev > N.rev || (N.phase === 'playing' && N.me >= 0 && !N.word))) toHost('sync', {}, 0); }
     else if (m.type === 'word') { if (typeof m.w === 'string') { N.got = { r: m.r, w: E.normWord(m.w) }; fit(); N.onChange(); return; } }
@@ -189,8 +194,8 @@
   function delWord(id, then) { cloud('words/' + encodeURIComponent(id), 'DELETE').then(function () { delete own[id]; write(OWN, own); return true; }, function () { return false; }).then(then); }
 
   document.addEventListener('visibilitychange', function () {
-    if (!N.mode || document.hidden) return; var now = Date.now();
-    if (boss()) N.seats.forEach(function (s) { s.seen = now; }); else { N.lastHost = now; if (N.joined) toHost('sync', {}, 0); } beat();
+    if (!N.mode || document.hidden) return;
+    care.back(); if (N.mode === 'guest' && N.joined) toHost('sync', {}, 0); beat();
   });
   window.addEventListener('pagehide', function (e) { if (e.persisted || !N.mode || N.phase === 'playing') return; if (boss()) sayClosed(); else toHost('bye'); });
 
@@ -200,5 +205,5 @@
       if (boss() && topic === BR.topicToHost()) hostMessage(m);
       else if (N.mode === 'guest' && (topic === BR.topicGuest(myId()) || topic === BR.topicGuest('all'))) guestMessage(m);
     },
-    onConnect: function () { if (boss()) { changed(); deal(); } else if (N.mode === 'guest') { if (N.joined) toHost('sync', {}, 0); beat(); } } };
+    onConnect: function () { care.online(); if (boss()) { changed(); deal(); beat(); } else if (N.mode === 'guest') { if (N.joined) toHost('sync', {}, 0); beat(); } } };
 })();

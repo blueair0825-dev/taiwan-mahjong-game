@@ -6,15 +6,19 @@
   'use strict';
   var E = window.TaleEngine, BR = window.__taleBridge;
   if (!E || !BR) return;
-  var ROOM = 'catmj-tale-room', KEEP = 15 * 60000, OFF = 15000, MAX = E.MAX, SEND = 170, SKIP = 3000, GRACE = 16000, RETRY = 1500;
+  var ROOM = 'catmj-tale-room', KEEP = 15 * 60000, MAX = E.MAX, SEND = 170, SKIP = 3000, GRACE = 16000, REST = 8000, RETRY = 1500;
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {} }, out = [], outTimer = null;
+  /* 斷線照顧（app.js 的 roomCare，各遊戲共用）：這裡只決定收到通知後怎麼辦 */
+  var care = BR.roomCare(N, { sync: function () { toHost('sync', {}, 0); },
+    lost: function (who) { if (boss() && N.phase === 'playing') { if (who) rest(Date.now()); else { goOn(); return; } } N.onChange(); },
+    away: function (s) { if (N.phase === 'playing') BR.toast(s.name + ' 斷線了'); }, woke: function (last) { if (boss() && N.phase === 'playing') { rest(last); goOn(); } } });
   reset();
   function read(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } }
   function write(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function reset() {
     clearTimeout(N.stepTimer); clearInterval(N.timer); clearTimeout(N.wantTimer); out = []; dropClip();
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.time = 'normal';
-    N.game = 0; N.rev = 0; N.g = null; N.v = null; N.mine = null; N.told = {}; N.due = 0; N.lastHost = 0; N.joined = false; N.hostOff = false; N.want = null; N.talk = 0; N.myTalk = 0; N.graced = false; N.up = null;
+    N.game = 0; N.rev = 0; N.g = null; N.v = null; N.mine = null; N.told = {}; N.due = 0; N.lastHost = 0; N.joined = false; N.hold = 0; care.reset(); N.want = null; N.talk = 0; N.myTalk = 0; N.graced = false; N.up = null;
   }
   function boss() { return N.mode === 'host'; }
   function myId() { return BR.state.clientId; }
@@ -52,7 +56,7 @@
   }
 
   /* ---------- 進出 ---------- */
-  function enter(mode, token, name) { reset(); N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room'; N.timer = setInterval(beat, 2000); BR.enterRoom(token, name); }
+  function enter(mode, token, name) { reset(); N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room'; N.timer = setInterval(beat, 2000); BR.enterRoom(token, name); care.enter(); }
   function create() {
     var me = myInfo(); enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16));
     N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true; changed();
@@ -71,15 +75,17 @@
   }
   function updateMe() { if (N.mode === 'guest') toHost('join', myInfo()); else if (boss()) { rename(myInfo()); changed(); } }
   function rename(info) { Object.assign(seatOf(info.id), info); N.who.forEach(function (w) { if (w.id === info.id) Object.assign(w, info); }); }
+  /* 房主斷線時倒數先停，不跳過說書人、不幫人出圖；連回來接著倒數，至少給 REST 秒 */
+  function rest(at) { if (N.due) N.hold = Math.max(1, N.due - at); N.due = 0; clearTimeout(N.stepTimer); }
+  function goOn() { N.due = N.hold ? Date.now() + Math.max(REST, N.hold) : 0; N.hold = 0; N.graceTo = null; plan(); changed(); }
   function beat() { // 每 2 秒：報平安、補漏、看誰斷線
-    var now = Date.now(); askParts();
+    var now = Date.now(); care.beat(now); askParts();
     if (N.mode === 'guest') {
-      toHost(N.joined ? 'ping' : 'join', N.joined ? { talk: N.myTalk, ply: N.v ? N.v.ply : -1 } : myInfo(), 0); var off = now - N.lastHost > OFF;
+      toHost(N.joined ? 'ping' : 'join', N.joined ? { talk: N.myTalk, ply: N.v ? N.v.ply : -1 } : myInfo(), 0);
       if (N.joined && !fresh()) toHost('sync', {}, 0);
-      if (off !== N.hostOff) { N.hostOff = off; N.onChange(); }
-      if (off && N.phase !== 'playing' && now - N.lastHost > 25000) { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
+      if (care.guest(now) && N.phase !== 'playing') { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
     } else if (boss()) {
-      publishAd(); var n = 0; N.seats.forEach(function (s) { if (s.id !== myId() && s.on && now - s.seen > OFF) { s.on = false; n++; } });
+      publishAd(); var n = care.host(now); if (n < 0) return; // 是我自己斷線：不要當成大家都斷線
       if (N.phase !== 'playing' && N.seats.some(function (s) { return !s.on; })) { dropOff(); n++; }
       if (n) { changed(); plan(); } else if (N.seats.length > 1 && !out.length) send('all', 'beat', { rev: N.rev }, 0);
     }
@@ -119,9 +125,14 @@
     clearTimeout(N.stepTimer); if (!boss() || N.phase !== 'playing') return; var g = N.g, ply = g.ply, gone = g.phase === 'tell' && away(g.st), sec = E.seconds(g.time, g.phase);
     if ((g.phase === 'play' || g.phase === 'vote') && !waiting().length) { run(); return; }
     if (N.graced && g.phase === 'tell') { if (!N.graceTo || N.graceTo.ply !== ply) N.graceTo = { ply: ply, at: Date.now() + GRACE }; }
+    if (N.lost) { if (isNew) N.hold = sec * 1000; return; } // 我（房主）斷線中：先不倒數
     if (isNew) N.due = sec ? Date.now() + sec * 1000 : 0;
     var at = N.graced && g.phase === 'tell' ? N.graceTo.at : N.due; if (gone) { at = Math.min(at || Infinity, Date.now() + SKIP); N.due = at; } // 說書人不在：跳過
-    if (at) N.stepTimer = setTimeout(function () { if (N.g === g && g.ply === ply && N.phase === 'playing') run(); }, Math.max(0, at - Date.now()) + (g.phase === 'show' ? 100 : 900));
+    var wait = Math.max(0, at - Date.now()) + (g.phase === 'show' ? 100 : 900);
+    if (at) N.stepTimer = setTimeout(function () {
+      if (N.g !== g || g.ply !== ply || N.phase !== 'playing') return;
+      if (!care.wait()) run();
+    }, wait);
   }
   function waiting() { var g = N.g; return N.who.map(function (_, i) { return i; }).filter(function (i) { return !E.done(g, i) && !away(i); }); }
   function skip() { if (!boss() || N.phase !== 'playing') return; if (N.g.phase === 'tell') { E.pass(N.g); step(); } else run(); } // 房主按下一步／跳過
@@ -157,7 +168,7 @@
   function guestMessage(m) {
     if (m.type === 'closed') { BR.toast('房主關閉房間了'); N.onChange('closed'); return; }
     if (m.type === 'full') { BR.toast('房間滿了（最多 ' + MAX + ' 個人）'); N.onChange('closed'); return; }
-    N.lastHost = Date.now(); var was = N.hostOff; N.hostOff = false;
+    var was = care.heard();
     if (m.type === 'again') { N.joined = false; toHost('join', myInfo()); }
     else if (m.type === 'beat') { if (N.joined && m.rev > N.rev) toHost('sync', {}, 0); }
     else if (m.type === 'mine') { var h = m.h; if (h && E.goodCards(h.hand) && E.goodCards(h.out) && h.vote >= -1 && h.vote < MAX) { N.mine = h; answered(); N.onChange(); return; } }
@@ -228,8 +239,8 @@
   function dropClip() { var c = N.clip; if (c && c.url) { try { URL.revokeObjectURL(c.url); } catch (e) {} } N.clip = null; if (N.onDrop && c) N.onDrop(); }
 
   document.addEventListener('visibilitychange', function () {
-    if (!N.mode || document.hidden) return; var now = Date.now();
-    if (boss()) N.seats.forEach(function (s) { s.seen = now; }); else { N.lastHost = now; if (N.joined) toHost('sync', {}, 0); } beat();
+    if (!N.mode || document.hidden) return;
+    care.back(); if (!boss() && N.joined) toHost('sync', {}, 0); beat();
   });
   window.addEventListener('pagehide', function (e) { if (e.persisted || !N.mode || N.phase === 'playing') return; if (boss()) sayClosed(); else toHost('bye'); });
 
@@ -239,5 +250,5 @@
       if (boss() && topic === BR.topicToHost()) hostMessage(m);
       else if (N.mode === 'guest' && (topic === BR.topicGuest(myId()) || topic === BR.topicGuest('all'))) guestMessage(m);
     },
-    onConnect: function () { if (boss()) { N.told = {}; changed(); deal(); } else if (N.mode === 'guest') { if (N.joined) toHost('sync', {}, 0); beat(); } } };
+    onConnect: function () { care.online(); if (boss()) { N.told = {}; changed(); deal(); beat(); } else if (N.mode === 'guest') { if (N.joined) toHost('sync', {}, 0); beat(); } } };
 })();

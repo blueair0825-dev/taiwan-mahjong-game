@@ -293,7 +293,7 @@
     }).join('') + (ai ? '<div><i>🤖</i><span>電腦</span><small>' + ai + ' 個・' + LV[N.level] + '</small></div>' : '') + (N.seats.length + ai < 2 ? '<div class="empty"><span>空位</span></div>' : '') + '</div>';
   }
   function startHTML(text) {
-    if (!NET.isHost()) return '<p class="st-wait">' + (N.gone ? '房主離開了，這間房間不能再玩' : !N.joined ? '正在進房間…' : '等房主按開始') + '</p>';
+    if (!NET.isHost()) return '<p class="st-wait">' + (N.gone ? '房主離開了，這間房間不能再玩' : !N.joined ? '正在進房間…' : N.lost ? BR.lostText(N.lost) : N.result && N.result.local ? '等房主回來…' : '等房主按開始') + '</p>';
     var ai = NET.aiNow(), max = NET.MAX - N.seats.length, n = N.seats.length + ai;
     return (max ? '<div class="bg-ai"><b>電腦</b><button type="button" data-bg="ai" data-v="' + (ai - 1) + '" aria-label="少一個電腦"' + (ai <= 0 ? ' disabled' : '') + '>−</button><span>' + ai + ' 個</span><button type="button" data-bg="ai" data-v="' + (ai + 1) + '" aria-label="多一個電腦"' + (ai >= max ? ' disabled' : '') + '>+</button></div>' : '') +
       (ai ? '<div class="st-choices">' + Object.keys(LV).map(function (k) { return '<button type="button" data-bg="level" data-v="' + k + '" aria-pressed="' + (N.level === k) + '">' + LV[k] + '</button>'; }).join('') + '</div>' : '') +

@@ -70,6 +70,7 @@
 .bm-opts.who small{flex:none;font-size:15px}
 .bm-opts.want button{font-size:16px}
 .bm-pick .bm-opts button.long{font-size:13px;line-height:1.15}
+#bm-title.room-lost{font-size:16px;line-height:1.2;padding:2px 8px}
 .bm-foot{flex:none;text-align:center;font-size:19px;font-weight:900;min-height:44px;line-height:44px;color:#ffe6a3}
 /* 摸到什麼、爆炸 */
 .bm-flash,.bm-boom{position:absolute;left:0;right:0;top:0;bottom:0;z-index:3;display:flex;align-items:center;justify-content:center;pointer-events:none;--w:130px}
@@ -97,6 +98,7 @@
 @media (max-width:639px){#boom[data-n="3"] .bm-seat small,#boom[data-n="5"] .bm-seat small{font-size:14px;letter-spacing:-.5px}#boom[data-n="3"] .bm-seat,#boom[data-n="5"] .bm-seat{padding:2px 3px;column-gap:4px}}
 @media (orientation:portrait) and (max-height:520px){
   #boom{--cw:54px;--tw:43px}
+  #bm-title.room-lost{font-size:13px;line-height:1.1;padding:1px 5px}
   .bm-head,.bm-head button{min-height:38px}.bm-seat{min-height:38px}.bm-seat b{font-size:15px}.bm-seat small{font-size:14px}
   .bm-last{display:none}.bm-big{font-size:16px}.bm-left{font-size:13px}.bm-peek{--w:20px;margin-top:0}.bm-info{font-size:14px;min-height:37px}.bm-acts,.bm-acts button{min-height:48px}
   #boom[data-ask="1"] .bm-pile small{display:none}

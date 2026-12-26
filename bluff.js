@@ -73,10 +73,10 @@
       var ok = E.legal(v, S.q, S.f), top = !E.minBid(v); $('bl-say').textContent = top ? '不能再喊大了' : ok ? '喊 ' + S.q + ' 個 ' + S.f : '要喊得比 ' + v.bid.q + ' 個 ' + v.bid.f + ' 大'; $('bl-say').classList.toggle('no', !ok);
       $('bl-call').classList.toggle('hidden', !v.bid);
     }
-    if (N.hostOff) foot = '房主斷線，等他回來…'; else if (N.sent && Date.now() - N.sent < 3000) foot = '送出中…';
+    if (N.lost) foot = BR.lostText(N.lost); else if (N.sent && Date.now() - N.sent < 3000) foot = '送出中…';
     else if (show) foot = '';
     else if (turn) foot = ''; else foot = (alive ? '' : N.me < 0 ? '👀 觀戰中・' : '你出局了，看得到大家的骰子・') + '等 ' + name(v.turn) + (N.who[v.turn].ai || NET.off(v.turn) ? '想一下…' : '…');
-    $('bl-foot').textContent = foot.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"); $('bl-foot').classList.toggle('hidden', !foot);
+    $('bl-foot').textContent = foot.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"); $('bl-foot').classList.toggle('hidden', !foot); $('bl-foot').classList.toggle('room-lost', !!N.lost);
     $('bl-next').classList.toggle('hidden', !(show && done && v.phase === 'show' && NET.boss()));
   }
   function most(d) { var b = 6, n = -1; if (d) for (var f = 6; f > 1; f--) { var c = d.filter(function (x) { return x === f; }).length; if (c > n) { n = c; b = f; } } return b; }
@@ -145,8 +145,8 @@
   }
   function startHTML(text) {
     var n = N.seats.filter(function (s) { return s.on; }).length + N.ai;
-    if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : (N.per === 3 ? '快速 3 顆' : '一般 5 顆') + '・' + (N.hostOff ? '房主斷線，等他回來…' : '等房主按開始')) + '</p>';
-    return '<div class="bl-set">' + aiHTML(N.ai, 0, 8 - N.seats.length) + perHTML(N.per) + '</div><button class="btn btn-pink" data-bl="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text) + '</button>';
+    if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : (N.per === 3 ? '快速 3 顆' : '一般 5 顆') + '・' + (N.lost ? BR.lostText(N.lost) : '等房主按開始')) + '</p>';
+    return '<div class="bl-set">' + aiHTML(N.ai, 0, 8 - N.seats.length) + perHTML(N.per) + '</div><button class="btn btn-pink" data-bl="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text) + '</button>' + BR.awakeHint();
   }
   function roomSub(over) { return '<div class="st-voice"></div><div class="st-sub">' + (over ? '<button data-bl="peek">看骰子</button>' : '<button data-bl="help">玩法說明</button><button data-bl="avatar">換人物</button>') + '<button data-bl="hall">離開房間</button></div>'; }
   function showRoom() { S.page = 'room'; blank(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + roomSub()); BR.updateVoiceUI(); }

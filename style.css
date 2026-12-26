@@ -1680,6 +1680,13 @@ html,body{overflow-x:clip}
   padding:10px 22px;font-size:1.15rem;white-space:nowrap;font-weight:900;box-shadow:0 10px 30px rgba(0,0,0,.45);
   max-width:92vw;text-align:center}
 #connecting-hint.hidden{display:none}
+/* 即時遊戲暫停等人：大字在畫面中間，不擋按鈕 */
+#live-hold{position:fixed;left:50%;width:max-content;text-wrap:balance;top:42%;transform:translate(-50%,-50%);z-index:85;pointer-events:none;box-sizing:border-box;
+  max-width:92vw;padding:12px 22px;border-radius:20px;border:4px solid #ffd54f;background:rgba(36,20,7,.92);color:#ffe9b8;
+  font-size:22px;line-height:1.3;font-weight:900;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#live-hold b{display:block;font-size:56px;line-height:1.05;color:#ffd54f}
+#live-hold.hidden,#live-hold b.hidden{display:none}
+@media (max-height:420px){#live-hold{font-size:18px;padding:6px 16px}#live-hold b{font-size:36px}}
 /* 觀戰：手牌正上方的大字「正在看誰的牌」 */
 #watch-label{position:fixed;transform:translateX(-50%);z-index:15;pointer-events:none;box-sizing:border-box;
   display:flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;border-radius:14px;

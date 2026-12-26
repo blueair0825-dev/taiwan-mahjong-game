@@ -150,7 +150,7 @@
       $('sk-input').value = d.key === key ? d.text || '' : ''; S.pic = null;
       if (st.phase !== 'over') { hidePanel(); if (st.phase === 'pick') window.SketchBoard.close(); }
     }
-    show('sk-note', st.hostOff);
+    lostNote();
     if (NET.rolling()) { rollView(); S.sec = -1; tickClock(); return; } S.rolled = -1;
     if (st.phase === 'reveal' || st.phase === 'over') { showPic(); return; }
     var mine = st.me >= 0 && !g.done[st.me] && !NET.pending(), was = S.mode; S.wait = false;
@@ -335,10 +335,10 @@
   }
   function startHTML(text) {
     var st = NET.state, n = st.seats.filter(function (s) { return s.on; }).length;
-    if (!NET.isHost()) return '<p>題目：<b>' + THEMES[st.theme].name + '</b>　時間：<b>' + E.TIMES[st.time].name + '</b></p>' + themeHTML() + '<p class="st-wait">' + (!st.joined ? '正在進房間…' : st.hostOff ? '房主斷線，等他回來…' : '等房主按開始') + '</p>';
+    if (!NET.isHost()) return '<p>題目：<b>' + THEMES[st.theme].name + '</b>　時間：<b>' + E.TIMES[st.time].name + '</b></p>' + themeHTML() + '<p class="st-wait">' + (!st.joined ? '正在進房間…' : st.lost ? BR.lostText(st.lost) : '等房主按開始') + '</p>';
     return themeHTML() + '<div class="st-choices dw-time">' + Object.keys(E.TIMES).map(function (k) {
       var t = E.TIMES[k]; return '<button data-dw="time" data-v="' + k + '" aria-pressed="' + (st.time === k) + '">' + t.name + '<small>' + (t.draw ? '畫 ' + t.draw + ' 秒' : '慢慢畫') + '</small></button>'; }).join('') + '</div>' +
-      '<button class="btn btn-pink" data-dw="start"' + (n < E.MIN ? ' disabled' : '') + '>' + (n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : text) + '</button>';
+      '<button class="btn btn-pink" data-dw="start"' + (n < E.MIN ? ' disabled' : '') + '>' + (n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : text) + '</button>' + BR.awakeHint();
   }
   function showRoom() {
     S.page = 'room'; showPanel('<h2>' + esc(NET.state.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + '<div class="st-voice"></div><div class="st-sub"><button data-dw="avatar">換人物</button><button data-dw="hall">離開房間</button></div>');
@@ -357,7 +357,8 @@
   }
 
   /* ---------- 進出與按鈕 ---------- */
-  function idle() { S.key = S.seen = ''; S.ink = []; S.pic = null; S.look = 0; S.browse = false; S.pk = S.played = ''; setMode('wait'); html($('sk-task'), '<b>超級猜一猜</b>'); html($('sk-body'), ''); show('sk-time', false); show('sk-note', false); }
+  function idle() { S.key = S.seen = ''; S.ink = []; S.pic = null; S.look = 0; S.browse = false; S.pk = S.played = ''; setMode('wait'); html($('sk-task'), '<b>超級猜一猜</b>'); html($('sk-body'), ''); show('sk-time', false); lostNote(); }
+  function lostNote() { var l = NET.state.mode && NET.state.lost, t = $('sk-task'); if (l) t.dataset.lost = BR.lostText(l); else delete t.dataset.lost; } // 斷線提示換掉最上面那行小字，不多佔位置
   function open() { S.active = true; BR.showScreen('sketch'); idle(); S.roomSig = ''; showRooms(); layout(); }
   function leave() {
     if (S.net) { S.net = false; NET.leave(); }

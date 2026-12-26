@@ -70,7 +70,7 @@
   function statusText() {
     var v = S.v, left = E.QUIET_MAX - v.quiet;
     if (S.phase === 'over') return '結束了';
-    if (S.net && NET.state.hostOff) return '房主斷線，等他回來';
+    if (S.net && NET.state.lost) return BR.lostText(NET.state.lost);
     if (S.net && !(NET.online(0) && NET.online(1))) return '有人斷線，等他回來';
     if (myTurn() && v.run >= 0) return '可以再吃！不吃按停手';
     var t = myTurn() ? (v.colors ? '換你了' : '換你，翻一顆') : v.run >= 0 ? names(v.turn).name + ' 連吃' : '換 ' + names(v.turn).name;
@@ -97,13 +97,13 @@
     if (animate) motion(L);
     var bottom = S.me >= 0 ? S.me : 0;
     plate($('bq-opp'), 1 - bottom); plate($('bq-mine'), bottom);
-    var st = $('bq-status'); st.textContent = S.note || statusText(); st.classList.toggle('mine', myTurn());
+    var st = $('bq-status'); st.textContent = S.note || statusText(); st.classList.toggle('mine', myTurn()); st.classList.toggle('room-lost', !!(S.net && NET.state.lost));
     $('bq-stop').classList.toggle('hidden', !(myTurn() && v.run >= 0));
     $('bq-hint').classList.toggle('hidden', S.net || S.phase !== 'playing' || (myTurn() && v.run >= 0));
     $('bq-again').classList.toggle('hidden', S.net || (S.phase !== 'playing' && S.phase !== 'over'));
     $('bq-hint').disabled = !myTurn() || !!S.hinting;
     $('bq-watch').classList.toggle('hidden', !(S.net && S.me < 0));
-    var wait = S.net && S.phase === 'playing' && !NET.state.hostOff && !(NET.online(0) && NET.online(1)) && (S.me >= 0 || NET.isHost());
+    var wait = S.net && S.phase === 'playing' && !NET.state.lost && !(NET.online(0) && NET.online(1)) && (S.me >= 0 || NET.isHost());
     $('bq-abort').classList.toggle('hidden', !wait);
     layout();
   }
@@ -313,8 +313,8 @@
   }
   function startHTML(text) {
     var st = NET.state, n = st.seats.filter(function (s) { return s.on; }).length, me = st.seats.map(function (s) { return s.id; }).indexOf(BR.state.clientId);
-    if (!NET.isHost()) return '<p class="st-wait">' + (!st.joined ? '正在進房間…' : st.hostOff ? '房主斷線，等他回來…' : '等房主按開始') + '</p>' + backHTML(me);
-    return '<button class="btn btn-pink" data-bq="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text) + '</button>' + backHTML(me);
+    if (!NET.isHost()) return '<p class="st-wait">' + (!st.joined ? '正在進房間…' : st.lost ? BR.lostText(st.lost) : '等房主按開始') + '</p>' + backHTML(me);
+    return '<button class="btn btn-pink" data-bq="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text) + '</button>' + backHTML(me) + BR.awakeHint();
   }
   function backHTML(me) { return NET.state.seats.length > 2 && me >= 0 && me < 2 ? '<div class="st-sub"><button data-bq="back">我先觀戰，換下一位</button></div>' : ''; }
   function roomSub(over) { return '<div class="st-voice"></div><div class="st-sub">' + (over ? '<button data-bq="close">看棋盤</button>' : '<button data-bq="avatar">換人物</button>') + '<button data-bq="hall">離開房間</button></div>'; }

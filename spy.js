@@ -33,8 +33,8 @@
     else if (v.phase === 'vote') h = '<p class="big">' + (v.again ? '重投一次：誰是臥底？' : '誰是臥底？') + '</p><p>' + (vote ? '點一個人，再按投票' : !alive() ? '等大家投票' : N.myVote != null ? '你投給 ' + name(N.myVote) + '，等其他人' : v.done[N.me] ? '投好了，等其他人' : '這次由其他人投') + '</p>';
     else if (s) h = s.out >= 0 ? '<p class="big">' + name(s.out) + ' 出局</p><p class="' + (s.spy ? 'good' : 'bad') + '">' + (s.spy ? '抓到了，就是臥底！' : '不是臥底…') + '</p>' : '<p class="big">' + (s.tie.length ? '同票！' : '沒有人投票') + '</p><p>' + (s.tie.length && !s.again ? names(s.tie) + ' 再講一句，重投一次' : '這次沒有人出局') + '</p>';
     $('sp-mid').innerHTML = h;
-    if (N.hostOff) foot = '房主斷線，等他回來…'; else if (NET.sending()) foot = '送出中…'; else if (N.me < 0) foot = '👀 觀戰中，下一局就能玩'; else if (!alive() && N.phase === 'playing') foot = '你出局了，先不要講出你的詞喔！';
-    $('sp-foot').textContent = foot; $('sp-foot').classList.toggle('hidden', !foot);
+    if (N.lost) foot = BR.lostText(N.lost); else if (NET.sending()) foot = '送出中…'; else if (N.me < 0) foot = '👀 觀戰中，下一局就能玩'; else if (!alive() && N.phase === 'playing') foot = '你出局了，先不要講出你的詞喔！';
+    $('sp-foot').textContent = foot; $('sp-foot').classList.toggle('hidden', !foot); $('sp-foot').classList.toggle('room-lost', !!N.lost);
     var b = $('sp-act'), t = '', play = N.phase === 'playing'; b.disabled = NET.sending();
     if (play && sp >= 0 && sp === N.me) t = '我講完了'; else if (vote) { t = S.pick >= 0 ? '投給 ' + (N.who[S.pick] || {}).name : '先點一個人'; if (S.pick < 0) b.disabled = true; }
     else if (play && NET.isHost() && v.phase === 'show') t = '下一步 ▶'; else if (N.phase === 'over') t = '看結果';
@@ -89,9 +89,9 @@
   }
   function startHTML(text) {
     var n = N.seats.filter(function (s) { return s.on; }).length;
-    if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : '題目：' + W[N.theme].name + '・' + (N.hostOff ? '房主斷線，等他回來…' : n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : '等房主按開始')) + '</p>';
+    if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : '題目：' + W[N.theme].name + '・' + (N.lost ? BR.lostText(N.lost) : n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : '等房主按開始')) + '</p>';
     return '<div class="st-choices sp-themes">' + Object.keys(W).map(function (k) { return '<button data-sp="theme" data-v="' + k + '" aria-pressed="' + (N.theme === k) + '">' + W[k].name + '</button>'; }).join('') + '</div>' + (N.theme === 'home' ? '<p class="sp-note">能用的有 ' + NET.homePairs().length + ' 題（寫的人在玩，就不會抽到他寫的）</p>' : '') +
-      '<button class="btn btn-pink" data-sp="start"' + (n < E.MIN ? ' disabled' : '') + '>' + (n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : text) + '</button>';
+      '<button class="btn btn-pink" data-sp="start"' + (n < E.MIN ? ' disabled' : '') + '>' + (n < E.MIN ? '還差 ' + (E.MIN - n) + ' 個人' : text) + '</button>' + BR.awakeHint();
   }
   function showRoom() { S.page = 'room'; blank(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + '<div class="st-voice"></div><div class="st-sub"><button data-sp="help">玩法說明</button><button data-sp="words">✏️ 寫題目</button></div><div class="st-sub"><button data-sp="avatar">換人物</button><button data-sp="hall">離開房間</button></div>'); BR.updateVoiceUI(); }
   function showOver() {

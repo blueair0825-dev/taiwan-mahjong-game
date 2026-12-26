@@ -47,7 +47,7 @@ async function net(mk) {
 async function drop(mk) {
   var ps = await room(mk, ['媽媽', '阿公']), A = ps[0], B = ps[1]; for (var i = 0; i < 2; i++) await A.ev('document.querySelector("#bg-panel [data-bg=ai]").click();0'); ok(/等家人|開始玩/.test((await A.d()).text) && !/🤖/.test((await A.d()).text), '電腦可以減到 0', (await A.d()).text);
   await started(ps); ok((await A.d()).ps.length === 2, '兩個人單挑');
-  await B.send('Page.navigate', { url: 'about:blank' }); ok(await until(async function () { return (await A.d()).ps[1][3]; }, 9000), '關掉遊戲：電腦代打', await A.d());
+  await B.send('Page.navigate', { url: 'about:blank' }); ok(await until(async function () { return (await A.d()).ps[1][3]; }, 15000), '關掉遊戲：先等一下，再由電腦代打', await A.d());
   await sleep(300); await B.go(); await B.ev('document.getElementById("btn-enter-hall").offsetParent&&__T.enter("阿公");0'); await until(function () { return B.ev('__mjPerf.state.screen==="hall"'); }, 9000); await B.enter(); await B.tap('rooms'); await until(function () { return B.ev('!!document.querySelector("#bg-panel [data-bg=join]")'); }, 9000); await B.tap('join');
   var back = await until(async function () { var a = await A.d(); return a.phase === 'over' || !a.ps[1][3]; }, 12000), d = await A.d(); ok(back, '回來後自己接手（' + d.phase + '）', d);
   if (d.phase === 'playing') { await B.ev('document.getElementById("bg-btn-menu").click();0'); ok(/電腦幫你玩/.test((await B.d()).text), '離開前說明電腦會代打'); await B.tap('leave', true); ok(await B.ev('__mjPerf.state.screen') === 'hall', '離開回大廳'); ok(await until(async function () { var a = await A.d(); return a.phase === 'over' || a.ps[1][3]; }, 5000), '離開後電腦接手'); }

@@ -6,14 +6,20 @@
   'use strict';
   var E = window.BluffEngine, BR = window.__bluffBridge;
   if (!E || !BR) return;
-  var ROOM = 'catmj-bluff-room', SOLO = 'catmj-bluff-solo', KEEP = 15 * 60000, OFF = 15000, MAX = E.MAX, TURN = 30000, SEND = 170;
+  var ROOM = 'catmj-bluff-room', SOLO = 'catmj-bluff-solo', KEEP = 15 * 60000, MAX = E.MAX, TURN = 30000, SEND = 170;
   var AIS = [['張飛', 'zhangfei'], ['關公', 'guangong'], ['劉備', 'liubei'], ['趙雲', 'zhaoyun'], ['孔明', 'glasses'], ['黃忠', 'uncle'], ['貂蟬', 'beauty']]; // 前四個和 engine.js 的 AI_IDENTITIES 一樣
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onOver: function () {} }, out = [], outTimer = null;
+  /* 斷線照顧（app.js 的 roomCare，各遊戲共用）：房主自己斷線或手機睡著時倒數先停，回來重新給這一步的時間 */
+  var care = BR.roomCare(N, { sync: function () { toHost('sync', {}, 0); },
+    lost: function (who) { if (N.mode === 'host' && N.phase === 'playing') { if (who) rest(); else { again(); return; } } N.onChange(); },
+    away: function (s) { if (N.phase === 'playing') BR.toast(s.name + ' 斷線了，電腦先代打'); }, woke: function () { if (N.mode === 'host' && N.phase === 'playing') again(); } });
+  function rest() { clearTimeout(N.stepTimer); N.due = 0; }
+  function again() { rest(); plan(true); changed(); }
   reset();
   function reset() {
     clearTimeout(N.stepTimer); clearInterval(N.timer); out = [];
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.ai = 0; N.per = 5; N.level = 'normal';
-    N.round = 0; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.dice = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0; N.hostOff = false; N.fast = false;
+    N.round = 0; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.dice = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0; N.fast = false; care.reset();
   }
   function boss() { return N.mode === 'host' || N.mode === 'solo'; }
   function myId() { return BR.state.clientId; }
@@ -57,7 +63,7 @@
   /* ---------- 進出 ---------- */
   function enter(mode, token, name) {
     reset(); N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room';
-    N.timer = setInterval(beat, 2000); if (mode !== 'solo') BR.enterRoom(token, name);
+    N.timer = setInterval(beat, 2000); if (mode !== 'solo') { BR.enterRoom(token, name); care.enter(); }
   }
   function create() {
     var me = myInfo(); enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16));
@@ -104,15 +110,12 @@
 
   /* 每 2 秒：報平安、補漏、看誰斷線 */
   function beat() {
-    var now = Date.now();
+    var now = Date.now(); care.beat(now);
     if (N.mode === 'guest') {
       toHost(N.joined ? 'ping' : 'join', N.joined ? {} : myInfo(), 0);
-      var off = now - N.lastHost > OFF;
-      if (off !== N.hostOff) { N.hostOff = off; N.onChange(); }
-      if (off && N.phase !== 'playing' && now - N.lastHost > 25000) { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
+      if (care.guest(now) && N.phase !== 'playing') { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
     } else if (N.mode === 'host') {
-      publishAd(); var n = 0;
-      N.seats.forEach(function (s) { if (s.id !== myId() && s.on && now - s.seen > OFF) { s.on = false; n++; } });
+      publishAd(); var n = care.host(now); if (n < 0) return;
       if (N.phase !== 'playing' && N.seats.some(function (s) { return !s.on; })) { dropOff(); n++; }
       if (n) { changed(); plan(); } else if (N.seats.length > 1 && !out.length) send('all', 'beat', { rev: N.rev }, 0);
     }
@@ -162,13 +165,13 @@
   function showMs() { return 900 * (E.alive(N.g) + (N.g.left[N.g.show.loser] ? 0 : 1)) + 5000; }
   function humans() { return N.who.some(function (w, i) { return !w.ai && N.g.left[i] > 0; }); }
   function plan(fresh) {
-    clearTimeout(N.stepTimer); if (!boss() || N.phase !== 'playing') return;
+    clearTimeout(N.stepTimer); if (!boss() || N.phase !== 'playing' || N.lost) return;
     var g = N.g, ply = g.ply, p = g.turn, ms, run;
     if (g.phase === 'show') { if (fresh || !N.due) N.due = Date.now() + showMs(); ms = left(); run = goOn; }
     else if (N.who[p].ai || away(p)) { if (fresh || !N.due) N.due = 0; ms = !humans() ? 700 : g.bid ? 1500 + Math.random() * 1300 : 2200; run = function () { aiTurn(p); }; }
     else if (N.mode === 'solo') { N.due = 0; return; } // 自己跟電腦玩：慢慢想
     else { if (fresh || !N.due) N.due = Date.now() + TURN; ms = left() + 600; run = function () { E.auto(g, p); stepped(); }; }
-    N.stepTimer = setTimeout(function () { if (N.g === g && g.ply === ply && N.phase === 'playing') run(); }, ms);
+    N.stepTimer = setTimeout(function () { if (N.g === g && g.ply === ply && N.phase === 'playing' && !care.wait()) run(); }, ms);
   }
   function aiTurn(p) { var g = N.g, t = E.think(E.view(g), g.dice[p], p, N.mode === 'solo' ? N.level : 'normal'); if (!(t.call ? E.call(g, p) : E.bid(g, p, t.q, t.f))) E.auto(g, p); stepped(); }
   function goOn() { E.next(N.g); N.redo = N.g.phase === 'bid'; stepped(); }
@@ -206,7 +209,7 @@
   function guestMessage(m) {
     if (m.type === 'closed') { BR.toast('房主關閉房間了'); N.onChange('closed'); return; }
     if (m.type === 'full') { BR.toast('房間滿了（最多 ' + MAX + ' 個人）'); N.onChange('closed'); return; }
-    N.lastHost = Date.now(); var was = N.hostOff; N.hostOff = false;
+    var was = care.heard();
     if (m.type === 'again') { N.joined = false; toHost('join', myInfo()); }
     else if (m.type === 'beat') { if (N.joined && (m.rev > N.rev || needDice())) toHost('sync', {}, 0); }
     else if (m.type === 'dice') { if (goodDice(m)) { N.got = { r: m.r, h: m.h, d: m.d }; fit(); N.onChange(); return; } }
@@ -241,8 +244,8 @@
   }
 
   document.addEventListener('visibilitychange', function () {
-    if (!N.mode || N.mode === 'solo' || document.hidden) return; var now = Date.now();
-    if (N.mode === 'host') N.seats.forEach(function (s) { s.seen = now; }); else { N.lastHost = now; if (N.joined) toHost('sync', {}, 0); }
+    if (!N.mode || N.mode === 'solo' || document.hidden) return;
+    care.back(); if (N.mode === 'guest' && N.joined) toHost('sync', {}, 0);
     beat();
   });
   window.addEventListener('pagehide', function (e) {
@@ -258,5 +261,5 @@
       if (N.mode === 'host' && topic === BR.topicToHost()) hostMessage(m);
       else if (N.mode === 'guest' && (topic === BR.topicGuest(myId()) || topic === BR.topicGuest('all'))) guestMessage(m);
     },
-    onConnect: function () { if (N.mode === 'host') { changed(); deal(); } else if (N.mode === 'guest') { if (N.joined) toHost('sync', {}, 0); beat(); } } };
+    onConnect: function () { care.online(); if (N.mode === 'host') { changed(); deal(); } else if (N.mode === 'guest') { if (N.joined) toHost('sync', {}, 0); beat(); } } };
 })();

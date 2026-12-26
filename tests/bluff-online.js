@@ -53,7 +53,7 @@ function helper(port) {
   };
 }
 async function phone(mk, name, w, h, k) {
-  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')');
+  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')'); await P.pre(STORM.inject);
   P.i = function () { return P.ev('D.i()'); }; P.do = function (f) { return P.ev('D.' + f); };
   P.enter = async function () { await until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000); await P.ev('document.getElementById("btn-enter-bluff").click()'); };
   P.reload = async function () { await P.go(); await P.enter(); };
@@ -115,6 +115,14 @@ async function trouble(mk) {
   if ((await A.i()).phase === 'room') await A.do('press("net-start")'); ok(await until(async function () { return (await X.i()).me >= 0; }), tag + '觀戰的人下一局就能玩');
   await A.do('click("bl-menu")'); await A.do('press("hall")'); await A.do('press("hall")'); ok(await until(async function () { return (await infos([B, X])).every(function (x) { return x.page === 'ready' && !x.phase; }); }), tag + '房主關房間，客人回到首頁'); await clean(ps, tag);
 }
+var STORM = require('./storm.js');
+/* 整局亂斷線 */
+async function storm(mk) {
+  var tag = '亂斷線：', ps = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x); }), wrong = [], over = async function (is) { return is.every(function (x) { return x.phase === 'over'; }); };
+  await room(ps); await ps[0].do('press("net-start")'); await until(async function () { return (await infos(ps)).every(function (x) { return x.dice; }); });
+  await STORM.test({ ps: ps, net: 'BluffNet', home: async function (P, k) { if (await P.ev('BluffNet.state.phase&&BluffNet.state.phase!=="room"&&BluffNet.state.joined') === true) return true; if (k === 0) await P.do('press("resume-net")'); else if (!await P.do('press("join")')) await P.do('press("rooms")'); return false; }, ok: ok, tag: tag, rest: 90000, play: function (ms) { return play(ps, over, ms, wrong); }, info: function () { return infos(ps); } });
+  ok(!wrong.length, tag + '每支手機看到的都一樣', wrong.slice(0, 2)); await clean(ps, tag);
+}
 async function lossy(mk) {
   var tag = '訊號差：', ps = await all(NAMES.slice(0, 3), function (x) { return phone(mk, x); }), A = ps[0], i;
   await room(ps); await A.do('press("per","3")'); await A.do('press("net-start")'); await until(async function () { return (await infos(ps)).every(function (x) { return x.dice; }); });
@@ -158,7 +166,7 @@ fb.listen(0, '127.0.0.1', function () {
   T.main(async function (mk) {
     if (/^\d$/.test(WHAT)) await full(mk, Number(WHAT));
     if (WHAT === 'all') for (var n = 2; n < 9; n++) await full(mk, n);
-    for (var x of [['trouble', trouble], ['lossy', lossy], ['solo', solo], ['board', board]]) if (WHAT === 'all' || WHAT === x[0]) { if (WHAT === 'all') DB = {}; await x[1](mk); }
+    for (var x of [['trouble', trouble], ['lossy', lossy], ['storm', storm], ['solo', solo], ['board', board]]) if (WHAT === 'all' || WHAT === x[0]) { if (WHAT === 'all') DB = {}; await x[1](mk); }
     for (var v = 0; v < 4; v++) if (WHAT === 'all' || WHAT === 'view' + v) await view(mk, v);
     console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0);
   }).catch(function (e) { console.error(e); process.exit(1); });

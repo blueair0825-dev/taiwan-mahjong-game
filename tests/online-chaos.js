@@ -36,9 +36,11 @@ function inject(K, T0) {
     sending = true; var b = out.splice(0);
     rf('/pub', { method: 'POST', body: JSON.stringify(b) }).then(function () { sending = false; pump(); }, function () { sending = false; });
   }
+  var ROOMY = /\/(guest|tohost)/;
   window.mqtt = { connect: function () {
-    var h = {}, subs = {}, es = null, c = C = { connected: false,
-      on: function (k, f) { (h[k] = h[k] || []).push(f); return c; }, subscribe: function (t) { subs[t] = 1; }, unsubscribe: function (t) { delete subs[t]; },
+    var h = {}, subs = {}, es = null, mute = 0, c = C = { connected: false,
+      on: function (k, f) { (h[k] = h[k] || []).push(f); return c; }, subscribe: function (t) { subs[t] = 1; if (mute === 1 && ROOMY.test(t)) mute = 0; },
+      mute: function (n) { mute = n; }, muted: function () { return mute; }, stream: { destroy: function () { mute = 0; c.drop(); if (up && !frozen) rs(function () { if (up && !frozen) c.go(); }, 2000 / K); } }, // 1：重新登記房間就好；2：要整條重連 unsubscribe: function (t) { delete subs[t]; },
       end: function () { c.connected = false; if (es) es.close(); c.ended = true; },
       publish: function (t, p, o, cb) {
         cb = typeof o === 'function' ? o : cb; var q = o && o.qos || 0;
@@ -49,7 +51,7 @@ function inject(K, T0) {
     function em(k, a, b) { (h[k] || []).forEach(function (f) { f(a, b); }); }
     c.go = function () { if (c.ended) return; if (es) es.close(); subs = {}; es = new EventSource('/sub');
       es.onopen = function () { if (!up || frozen || c.ended) return; c.connected = true; em('connect'); pump(); };
-      es.onmessage = function (e) { if (!up || frozen || c.ended) return; JSON.parse(e.data).forEach(function (m) { if (subs[m[0]]) em('message', m[0], m[1]); }); }; };
+      es.onmessage = function (e) { if (!up || frozen || c.ended) return; JSON.parse(e.data).forEach(function (m) { if (subs[m[0]] && !(mute && ROOMY.test(m[0]))) em('message', m[0], m[1]); }); }; };
     c.drop = function () { if (es) es.close(); es = null; if (c.connected) { c.connected = false; em('close'); em('offline'); } };
     c.go(); return c;
   } };
@@ -65,6 +67,7 @@ function inject(K, T0) {
     hide: function (freeze) { vis(true); rs(function () { if (freeze) { frozen = true; if (C) { C.connected = false; } } }, 60); },
     show: function () { if (frozen) { frozen = false; var l = late; late = []; if (C) { C.drop(); rs(function () { C.go(); }, 60); } l.forEach(function (f) { rs(f, 0); }); } vis(false); },
     net: function (on) { up = on; if (!C) return; if (on) C.go(); else C.drop(); },
+    mute: function (n) { if (C) C.mute(n); }, muted: function () { return C ? C.muted() : 0; },
     idle: function () { var s = S(); return !!s && s.screen === 'hall' && !s.mode && !s.big2Active; },
     enter: function (n) { $('entry-nickname').value = n; $('btn-enter-hall').click(); },
     rooms: function (kind) { // 進得去的按鈕
@@ -239,7 +242,7 @@ async function gather(room, ps, now) {
 async function mess(room, ps, now) { // 隨機搗亂一下
   var x = pick(ps.filter(function (x) { return x && !x.p.off && x.mode; })); if (!x) return;
   if (Math.random() < 0.5) x = ps.filter(function (y) { return y && y.mode === 'host' && !y.p.off; })[0] || x; // 多找房主麻煩
-  var act = pick(['背景', '背景', '背景睡著', '背景睡著', '斷網', '斷網', '重新整理', '離開', '代打', '代打', '換角色', '發呆', '關掉網頁']), p = x.p, ms = 500 + Math.random() * 11000;
+  var act = pick(['背景', '背景', '背景睡著', '背景睡著', '斷網', '斷網', '重新整理', '離開', '代打', '代打', '換角色', '發呆', '關掉網頁', '收不到消息', '收不到消息', '收不到消息']), p = x.p, ms = 500 + Math.random() * 11000;
   var who = p.name + (x.mode === 'host' ? '(房主)' : x.spec ? '(觀戰)' : '');
   room.log.push('〔' + Math.round((now - T0) / 1000 * K) + 's〕' + who + ' ' + act + (/背景|斷網|發呆|關掉/.test(act) ? Math.round(ms * K / 1000) + '秒' : '') + ' @' + x.phase);
   stats.events[act] = (stats.events[act] || 0) + 1;
@@ -248,6 +251,7 @@ async function mess(room, ps, now) { // 隨機搗亂一下
   else if (act === '斷網') { await p.ev('__X.net(false)'); later(function () { return p.ev('__X.net(true)'); }); }
   else if (act === '發呆') { await p.ev('__X.lazy=true'); later(function () { return p.ev('__X.lazy=false'); }); }
   else if (act === '關掉網頁') { await p.blank(); later(function () { return p.go(); }); }
+  else if (act === '收不到消息') { await p.ev('__X.mute(' + (Math.random() < 0.5 ? 1 : 2) + ')'); }
   else if (act === '重新整理') { await p.reload(); p.busyTill = now + 1500; }
   else if (act === '離開') { var r = await p.ev('__X.leave("' + room.kind + '")'); if (r && r.err) bad(room, '離開按鈕出錯', r.err); p.busyTill = now + 600 + Math.random() * 4000; }
   else if (act === '代打') await p.ev('__X.auto("' + room.kind + '")');

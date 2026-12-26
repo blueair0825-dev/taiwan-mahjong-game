@@ -92,8 +92,8 @@
       $('bm-info').innerHTML = S.sel ? '<b>' + C[S.sel][0] + '</b>：' + C[S.sel][2] : give ? '點一張牌，再按「給他這張」' : turn ? '點牌看說明。不想出牌就直接摸牌' : '點牌可以看說明';
       $('bm-acts').innerHTML = busy() ? '<p>送出中…</p>' : acts(v, h, kinds, give, turn);
     }
-    if (N.hostOff) foot = '房主斷線，等他回來…'; else if (!me && v.phase !== 'over') foot = N.me < 0 ? '👀 觀戰中' : '你出局了，看看誰會贏';
-    $('bm-foot').textContent = foot; $('bm-foot').classList.toggle('hidden', !foot);
+    if (!me && v.phase !== 'over') foot = N.me < 0 ? '👀 觀戰中' : '你出局了，看看誰會贏';
+    $('bm-foot').textContent = foot; $('bm-foot').classList.toggle('hidden', !foot); title();
   }
   function btn(a, text, cls, more) { return '<button type="button" data-a="' + a + '" class="' + (cls || '') + '"' + (more || '') + '>' + text + '</button>'; }
   function acts(v, h, kinds, give, turn) {
@@ -205,8 +205,8 @@
   }
   function startHTML(text) {
     var n = N.seats.filter(function (s) { return s.on; }).length + N.ai;
-    if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : N.hostOff ? '房主斷線，等他回來…' : '等房主按開始') + '</p>';
-    return '<div class="bm-set">' + aiHTML(N.ai, 0, E.MAX - N.seats.length) + (N.ai && N.phase !== 'over' ? slowHTML() : '') + '</div><button class="btn btn-pink" data-bm="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text) + '</button>';
+    if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : N.lost ? BR.lostText(N.lost) : '等房主按開始') + '</p>';
+    return '<div class="bm-set">' + aiHTML(N.ai, 0, E.MAX - N.seats.length) + (N.ai && N.phase !== 'over' ? slowHTML() : '') + '</div><button class="btn btn-pink" data-bm="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text) + '</button>' + BR.awakeHint();
   }
   function roomSub(over) { return '<div class="st-voice"></div><div class="st-sub">' + (over ? '' : '<button data-bm="help">玩法說明</button><button data-bm="avatar">換人物</button>') + '<button data-bm="hall">離開房間</button></div>'; }
   function showRoom() { S.page = 'room'; blank(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + roomSub()); BR.updateVoiceUI(); }
@@ -218,7 +218,8 @@
     if (net) BR.updateVoiceUI();
   }
   function fresh() { S.sel = ''; S.ask = null; S.seen = 0; S.note = 0; S.ply = -1; S.rang = ''; S.handHTML = ''; S.boomKey = ''; clearTimeout(S.flashTimer); $('bm-flash').classList.add('hidden'); $('bm-boom').classList.add('hidden'); }
-  function blank() { if (N.v && N.mode) return; ['bm-seats', 'bm-cards', 'bm-msg', 'bm-time', 'bm-hand'].forEach(function (i) { $(i).innerHTML = ''; }); ['bm-hand', 'bm-info', 'bm-acts', 'bm-pick', 'bm-foot'].forEach(function (i) { $(i).classList.add('hidden'); }); fresh(); }
+  function title() { var t = $('bm-title'); t.textContent = N.mode && N.lost ? BR.lostText(N.lost) : '爆炸貓'; t.classList.toggle('room-lost', !!(N.mode && N.lost)); } // 斷線提示換掉遊戲名字，不多佔位置
+  function blank() { title(); if (N.v && N.mode) return; ['bm-seats', 'bm-cards', 'bm-msg', 'bm-time', 'bm-hand'].forEach(function (i) { $(i).innerHTML = ''; }); ['bm-hand', 'bm-info', 'bm-acts', 'bm-pick', 'bm-foot'].forEach(function (i) { $(i).classList.add('hidden'); }); fresh(); }
   function onNet(why) {
     if (!S.active || !N.mode) return;
     if (why === 'closed') { NET.leave(); showReady(); return; }

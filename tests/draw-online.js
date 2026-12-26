@@ -27,7 +27,7 @@ function helper(port) {
   document.addEventListener('DOMContentLoaded', function () { var E = window.DrawEngine; E.__roll = E.roll; E.roll = function (n) { var r = E.__roll(n); r.order.sort(function (a, b) { return a - b; }); return r; }; });
   window.D = {
     i: function () { var s = DrawGame.debug(), n = DrawNet.state; return { screen: __mjPerf.state.screen, mode: s.mode, wait: !!s.wait, panel: vis($('dw-panel')) ? $('dw-panel').innerText : '', phase: n.phase, step: n.v && n.v.step, me: n.me, joined: n.joined, seats: n.seats.map(function (x) { return x.name + (x.on ? '' : '斷'); }),
-      done: n.v && n.v.done, pos: n.v && n.v.pos, task: $('dw-task').innerText, body: vis($('dw-body')) ? $('dw-body').innerText : '', cap: vis($('dw-cap')) ? $('dw-cap').innerText : '', ans: vis($('dw-ans')) ? $('dw-ans').innerText : '', big: vis($('dw-big')) ? $('dw-big').innerText : '', ink: s.ink.length, note: vis($('dw-note')), time: $('dw-time').innerText, errs: __errs.slice() }; },
+      done: n.v && n.v.done, pos: n.v && n.v.pos, task: $('dw-task').innerText, body: vis($('dw-body')) ? $('dw-body').innerText : '', cap: vis($('dw-cap')) ? $('dw-cap').innerText : '', ans: vis($('dw-ans')) ? $('dw-ans').innerText : '', big: vis($('dw-big')) ? $('dw-big').innerText : '', ink: s.ink.length, note: !!$('dw-task').dataset.lost, time: $('dw-time').innerText, errs: __errs.slice() }; },
     press: function (a, v) { var b = [].slice.call(document.querySelectorAll('#draw [data-dw="' + a + '"]')).filter(function (x) { return vis(x) && !x.disabled && (v == null || x.dataset.v === String(v)); })[0]; if (!b) return false; b.click(); return true; },
     left: function () { var e = $('dw-left'), n = DrawNet.state; return { t: vis(e) ? e.innerText : '', want: n.v ? n.v.done.filter(function (x) { return !x; }).length : 0, mine: !!n.v && n.me >= 0 && !n.v.done[n.me] }; },
     pick: function (k) { var b = document.querySelectorAll('[data-pick]')[k]; if (!vis(b)) return false; b.click(); return true; },
@@ -41,7 +41,7 @@ function helper(port) {
   };
 }
 async function phone(mk, name, w, h, k) {
-  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')');
+  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')'); await P.pre(STORM.inject);
   P.i = function () { return P.ev('D.i()'); }; P.do = function (f) { return P.ev('D.' + f); };
   P.start = async function () { await P.go(); await P.ev('__T.enter(' + JSON.stringify(name) + ')'); await P.hall(); };
   P.hall = async function () { ok(await until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000), name + '：進得了大廳'); await P.ev('document.getElementById("btn-enter-draw").click()'); };
@@ -182,6 +182,16 @@ async function board(mk) {
   await clean(ps, tag);
 }
 /* 時間到自動交、掉三成訊息、房主離開 */
+var STORM = require('./storm.js');
+/* 整局亂斷線：畫、猜、翻本評分到最後 */
+async function storm(mk) {
+  var tag = '亂斷線：', ps = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x); }), A = ps[0]; await room(ps, 'normal'); await A.do('press("start")'); await until(async function () { return (await A.i()).mode === 'pick'; });
+  var go = function (ms) { return until(async function () {
+    var is = await all(ps, function (p) { return p.i(); }); if (is.every(function (x) { return x.phase === 'over'; })) return true; await all(ps, function (p) { return act(p); });
+    if (is[0].phase === 'show') { await all(ps, function (p) { return p.ev('(function(){var b=document.querySelector("#dw-vote [data-y]");if(b&&b.offsetParent&&DrawNet.unvoted().indexOf(DrawNet.state.me)>=0)b.click()})()'); }); await A.do('click("dw-next")'); } return null; }, ms); };
+  await STORM.test({ ps: ps, net: 'DrawNet', home: async function (P, k) { if (await P.ev('DrawNet.state.phase&&DrawNet.state.phase!=="room"&&DrawNet.state.joined') === true) return true; await P.do(k ? 'press("rejoin")' : 'press("resume")'); return false; }, ok: ok, tag: tag, play: go, info: function () { return all(ps, function (p) { return p.i(); }); } });
+  ok(await sameBooks(ps), tag + '每支手機的圖都一樣、沒有缺'); var sc = await all(ps, function (p) { return p.ev('JSON.stringify(DrawNet.state.v.score)'); }); ok(sc.every(function (x) { return x === sc[0]; }), tag + '大家的分數一樣', sc); await clean(ps, tag);
+}
 async function lossy(mk) {
   var tag = '掉訊息：', four = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x); }), A = four[0], B = four[1], C = four[2], i;
   await room(four, 'normal'); await all(four, function (p) { return p.ev('__loss=0.3'); }); await until(async function () { return (await A.i()).seats.length === 4; }); await A.do('press("start")'); await until(async function () { return (await B.i()).mode === 'pick'; }); await B.do('own("打到一半",true)'); ok(await until(async function () { return (await A.i()).phase === 'play'; }, 12000), tag + '沒選題目，時間到幫忙選'); i = JSON.parse(await A.do('book()')); ok(i[0][1][3] === '打到一半' && i[1][1] === 3, tag + '題目打到一半時間到，就用打好的', i[0][1]);
@@ -201,7 +211,7 @@ function pose(m, host) {
   var W = '天上掉下來的禮物', g = { n: n, step: m === 'guess' ? 1 : 2, steps: 8, choices: who.map(function () { return [W, '癩蛤蟆吃天鵝肉', '熱鍋上的螞蟻']; }), picks: who.map(function () { return 0; }), pos: [0, m === 'word' ? 0 : m === 'last' ? 8 : 1], score: who.map(function (_, k) { return m === 'over' ? 16 - k : 0; }), now: m === 'last' ? { by: host ? [3, 4] : [0, 4], yes: host ? 5 : 0, no: host ? 2 : 0, votes: {}, ok: !!host } : null, done: who.map(function (_, k) { return m === 'wait' ? +(k < 3) : 0; }), ver: [], pages: [] };
   N.pages = {}; for (var b = 0; b < n; b++) { g.ver.push([]); g.pages.push([]); for (var s = 0; s < 8; s++) { g.ver[b].push(1); var p = g.pages[b][s] = s % 2 ? { v: 1, t: '一二三四五六七八九十一二三四五六' } : { v: 1, d: ink }; N.pages[b + '-' + s] = p; } }
   N.mode = host ? 'host' : 'guest'; N.joined = true; N.roomName = '很長的名字測試看的房間'; N.hostId = who[host ? 0 : 1].id; N.who = who; N.seats = who; N.me = 0; N.round = 1; N.v = g; N.g = g; N.lastHost = Date.now() + 1e9; N.deadline = Date.now() + 9e5;
-  N.phase = { room: 'room', roll: 'pick', pick: 'pick', over: 'over' }[m] || (m === 'word' || m === 'pic' || m === 'last' ? 'show' : 'play'); N.hostOff = m === 'wait' && !host; N.dice = m === 'roll' ? E.roll(n).dice : null; N.rollEnd = Date.now() + 3300; N.onChange(); return true;
+  N.phase = { room: 'room', roll: 'pick', pick: 'pick', over: 'over' }[m] || (m === 'word' || m === 'pic' || m === 'last' ? 'show' : 'play'); N.lost = ""; N.dice = m === 'roll' ? E.roll(n).dice : null; N.rollEnd = Date.now() + 3300; N.onChange(); return true;
 }
 function check(m) {
   var out = [], W = innerWidth, H = innerHeight, r = function (e) { return e.getBoundingClientRect(); }, vis = function (e) { return e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden'; }, pn = document.getElementById('dw-panel'), panel = vis(pn), root = panel ? pn : document.getElementById('draw');
@@ -243,5 +253,6 @@ T.main(async function (mk) {
   if (WHAT === 'all' || WHAT === 'dice') await dice(mk);
   if (WHAT === 'all' || WHAT === 'trouble') await trouble(mk);
   if (WHAT === 'all' || WHAT === 'lossy') await lossy(mk);
+  if (WHAT === 'all' || WHAT === 'storm') await storm(mk);
   for (var n = 3; n <= 8; n++) if (WHAT === 'all' || WHAT === String(n)) await full(mk, n);
 }).then(function () { console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0); }, function (e) { console.error(e); process.exit(1); });

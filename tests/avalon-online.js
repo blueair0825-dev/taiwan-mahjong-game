@@ -82,7 +82,7 @@ function helper(port) {
   };
 }
 async function phone(mk, name, w, h, k, pre) {
-  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; if (pre) await P.pre(pre); await P.pre('(' + helper + ')(' + fb.address().port + ')');
+  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; if (pre) await P.pre(pre); await P.pre('(' + helper + ')(' + fb.address().port + ')'); await P.pre(STORM.inject);
   P.i = function () { return P.ev('D.i()'); }; P.do = function (f) { return P.ev('D.' + f); };
   P.enter = async function () { await until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000); await P.ev('document.getElementById("btn-enter-avalon").click()'); };
   P.reload = async function () { await P.go(); await P.enter(); };
@@ -165,6 +165,13 @@ async function drop(mk) {
   await A.send('Page.setWebLifecycleState', { state: 'frozen' }); ok(await foot(B, /房主斷線了/, 9000), tag + '房主手機睡著，寫房主斷線'); await A.send('Page.setWebLifecycleState', { state: 'active' }); await sleep(300); ok(!/不在/.test((await A.i()).ring), tag + '剛醒來不會說大家不在', (await A.i()).ring); ok(await until(async function () { return (await infos(ps)).every(function (x) { return !/斷/.test(x.foot); }); }), tag + '醒來就恢復');
   ok(await play(ps, over, '', 60000), tag + '最後玩得完', brief(await infos(ps))); await B.do('press("hall")'); ok(await until(async function () { return /放$/.test(await B.ev('__wake.join("")')); }), tag + '離開房間，螢幕恢復會自動關'); await clean(ps, tag);
 }
+var STORM = require('./storm.js');
+/* 整局亂斷線：三個真人加電腦 */
+async function storm(mk) {
+  var tag = '亂斷線：', ps = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x); }), wrong = []; await room(ps); await begin(ps);
+  await STORM.test({ ps: ps, net: 'AvalonNet', slow: 0.95, home: async function (P, k) { if (await P.ev('AvalonNet.state.phase&&AvalonNet.state.phase!=="room"&&AvalonNet.state.joined') === true) return true; if (k === 0) await P.do('press("resume")'); else if (!await P.do('press("join")')) await P.do('press("rooms")'); return false; }, ok: ok, tag: tag, rest: 70000, play: function (ms) { return play(ps, over, '', ms, wrong); }, info: async function () { return brief(await infos(ps)); } });
+  ok(!wrong.length, tag + '每支手機看到的都一樣', wrong.slice(0, 2)); await clean(ps, tag);
+}
 async function lossy(mk) {
   var tag = '訊號差：', ps = await all(NAMES.slice(0, 5), function (x) { return phone(mk, x); }); await room(ps); await begin(ps); await all(ps, function (p) { return p.ev('__loss=0.25'); });
   ok(await play(ps, over, '', 75000), tag + '掉四分之一的訊息也能玩完', brief(await infos(ps))); await clean(ps, tag);
@@ -207,7 +214,7 @@ async function view(mk, part) {
 }
 fb.listen(0, '127.0.0.1', function () { T.main(async function (mk) {
   if (/^\d$/.test(WHAT)) await full(mk, Number(WHAT)); if (WHAT === 'all') for (var n = 5; n < 9; n++) await full(mk, n);
-  for (var x of [['solo', solo], ['drop', drop], ['trouble', trouble], ['lossy', lossy], ['board', board], ['music', music]]) if (WHAT === 'all' || WHAT === x[0]) await x[1](mk);
+  for (var x of [['solo', solo], ['drop', drop], ['trouble', trouble], ['lossy', lossy], ['storm', storm], ['board', board], ['music', music]]) if (WHAT === 'all' || WHAT === x[0]) await x[1](mk);
   for (var v = 0; v < 4; v++) if (WHAT === 'all' || WHAT === 'view' + v) await view(mk, v);
   console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0);
 }).catch(function (e) { console.error(e); process.exit(1); }); });

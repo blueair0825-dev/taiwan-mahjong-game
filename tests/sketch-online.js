@@ -27,7 +27,7 @@ function helper(port) {
   document.addEventListener('DOMContentLoaded', function () { var E = window.SketchEngine; E.__roll = E.roll; E.roll = function (n) { var r = E.__roll(n); r.order.sort(function (a, b) { return a - b; }); return r; }; });
   window.D = {
     i: function () { var s = SketchGame.debug(), n = SketchNet.state; return { screen: __mjPerf.state.screen, mode: s.mode, wait: !!s.wait, panel: vis($('sk-panel')) ? $('sk-panel').innerText : '', phase: n.phase, at: n.v && n.v.at, me: n.me, joined: n.joined, seats: n.seats.map(function (x) { return x.name + (x.on ? '' : '斷'); }),
-      done: n.v && n.v.done, score: n.v && n.v.score, task: $('sk-task').innerText, body: vis($('sk-body')) ? $('sk-body').innerText : '', cap: vis($('sk-cap')) ? $('sk-cap').innerText : '', list: vis($('sk-list')) ? $('sk-list').innerText.replace(/\s+/g, ' ') : '', big: vis($('sk-big')) ? $('sk-big').innerText : '', ink: s.ink.length, note: vis($('sk-note')), time: $('sk-time').innerText, errs: __errs.slice() }; },
+      done: n.v && n.v.done, score: n.v && n.v.score, task: $('sk-task').innerText, body: vis($('sk-body')) ? $('sk-body').innerText : '', cap: vis($('sk-cap')) ? $('sk-cap').innerText : '', list: vis($('sk-list')) ? $('sk-list').innerText.replace(/\s+/g, ' ') : '', big: vis($('sk-big')) ? $('sk-big').innerText : '', ink: s.ink.length, note: !!$('sk-task').dataset.lost, time: $('sk-time').innerText, errs: __errs.slice() }; },
     press: function (a, v) { var b = [].slice.call(document.querySelectorAll('#sketch [data-dw="' + a + '"]')).filter(function (x) { return vis(x) && !x.disabled && (v == null || x.dataset.v === String(v)); })[0]; if (!b) return false; b.click(); return true; },
     left: function () { var e = $('sk-left'), n = SketchNet.state; return { t: vis(e) ? e.innerText : '', want: n.v ? n.v.done.filter(function (x) { return !x; }).length : 0, mine: !!n.v && n.me >= 0 && !n.v.done[n.me] }; },
     pick: function (k) { var b = document.querySelectorAll('#sketch [data-pick]')[k]; if (!vis(b)) return false; b.click(); return true; },
@@ -44,7 +44,7 @@ function helper(port) {
   };
 }
 async function phone(mk, name, w, h, k) {
-  var P = await mk(name, w || 390, h || 700, k || 8, true), hall = function () { return until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000); }; P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')');
+  var P = await mk(name, w || 390, h || 700, k || 8, true), hall = function () { return until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000); }; P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')'); await P.pre(STORM.inject);
   P.i = function () { return P.ev('D.i()'); }; P.do = function (f) { return P.ev('D.' + f); };
   P.enter = async function () { await hall(); await P.ev('document.getElementById("btn-enter-sketch").click()'); };
   P.reload = async function () { await P.go(); await P.enter(); };
@@ -199,6 +199,14 @@ async function extra(mk) {
   var before = W().length; await A.do('click("sk-menu")'); await A.do('press("leave")'); await A.do('press("leave")'); await A.enter(); await A.do('press("words")'); await until(async function () { return A.ev('!!document.querySelector("[data-dw=del-word]")'); }); await A.do('press("del-word")'); await sleep(150); ok(W().length === before, tag + '刪題目第一下只問'); await A.do('press("del-word")'); ok(await until(function () { return W().length === before - 1; }), tag + '再按一次才刪');
   await clean(ps, tag);
 }
+var STORM = require('./storm.js');
+/* 整局亂斷線 */
+async function storm(mk) {
+  var tag = '亂斷線：', ps = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x); }), A = ps[0]; await room(ps, 'normal'); await A.do('press("start")'); await until(async function () { return (await A.i()).mode === 'pick'; });
+  var over = async function () { return (await all(ps, function (p) { return p.i(); })).every(function (x) { return x.phase === 'over'; }); };
+  await STORM.test({ ps: ps, net: 'SketchNet', home: async function (P, k) { if (await P.ev('SketchNet.state.phase&&SketchNet.state.phase!=="room"&&SketchNet.state.joined') === true) return true; await P.do(k ? 'press("rejoin")' : 'press("resume")'); return false; }, ok: ok, tag: tag, play: function (ms) { return playUntil(ps, over, ms); }, info: function () { return all(ps, function (p) { return p.i(); }); } });
+  ok(await until(async function () { var p = await all(ps, function (x) { return x.do('pics()'); }); return p.every(function (x) { return x === p[0] && !/null/.test(x); }); }, 8000), tag + '每支手機的圖都一樣、沒有缺'); var sc = await all(ps, function (p) { return p.ev('JSON.stringify(SketchNet.state.v.score)'); }); ok(sc.every(function (x) { return x === sc[0]; }), tag + '大家的分數一樣', sc); await clean(ps, tag);
+}
 async function lossy(mk) {
   var tag = '掉訊息：', ps = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x); }), A = ps[0], B = ps[1], C = ps[2], i;
   await room(ps, 'normal'); await A.do('press("start")'); await until(async function () { return (await B.i()).mode === 'pick'; }); await B.do('own("打到一半",true)'); ok(await until(async function () { return (await A.i()).phase === 'draw'; }, 12000), tag + '沒選題目，時間到幫忙選'); i = await A.ev('[SketchNet.state.v.choices[1][3],SketchNet.state.v.picks[1]]'); ok(i[0] === '打到一半' && i[1] === 3, tag + '題目打到一半時間到，就用打好的', i);
@@ -236,7 +244,7 @@ function pose(m, host) {
   var W = '一二三四五六七八九十一二三四五六', at = m === 'judge' || m === 'artist' ? 0 : 1, ph = { room: 'room', roll: 'pick', artist: 'guess', wait: 'judge', show: 'reveal', look: 'over', theme: 'room', words: 'room' }[m] || m, z = who.map(function () { return 0; });
   var g = { n: n, phase: ph, at: at, choices: who.map(function () { return ['天上掉下來的禮物', '癩蛤蟆吃天鵝肉', '熱鍋上的螞蟻', W]; }), picks: who.map(function () { return ph === 'pick' ? -1 : 3; }), guesses: who.map(function (_, b) { return who.map(function (_, k) { return k === b ? null : k === 6 ? '' : W; }); }), marks: who.map(function () { return who.map(function (_, k) { return k % 2; }); }), done: who.map(function (_, k) { return ph === 'judge' ? +(k !== at) : ph === 'guess' && m === 'artist' ? +(k < 3) : 0; }), score: z.map(function (_, k) { return 7 - k; }), votes: z.map(function () { return null; }), fun: z.map(function (_, k) { return m === 'over' || m === 'look' ? 1 : 0; }), ver: who.map(function () { return [1]; }), pages: who.map(function () { return [{ v: 1, d: ink }]; }) };
   if (m === 'show' || m === 'look') g.marks = g.marks.map(function (_, b) { return who.map(function (_, k) { return k !== b && k !== 6 ? 1 : 0; }); }); if (m === 'wait') g.at = 1; N.pages = {}; who.forEach(function (_, b) { N.pages[b + '-0'] = g.pages[b][0]; }); N.total = {}; who.forEach(function (w) { N.total[w.id] = 28; });
-  N.mode = host ? 'host' : 'guest'; N.joined = true; N.mine = null; N.roomName = '很長的名字測試看的房間'; N.hostId = who[host ? 0 : 1].id; N.who = who; N.seats = who; N.me = 0; N.round = 1; N.v = g; N.g = g; N.lastHost = Date.now() + 1e9; N.deadline = Date.now() + 9e5; N.phase = ph; N.hostOff = (m === 'wait' || m === 'show') && !host;
+  N.mode = host ? 'host' : 'guest'; N.joined = true; N.mine = null; N.roomName = '很長的名字測試看的房間'; N.hostId = who[host ? 0 : 1].id; N.who = who; N.seats = who; N.me = 0; N.round = 1; N.v = g; N.g = g; N.lastHost = Date.now() + 1e9; N.deadline = Date.now() + 9e5; N.phase = ph; N.lost = "";
   S.page = ''; N.theme = 'home'; if (m === 'words') { var ws = {}; for (i = 0; i < 30; i++) ws['w' + i] = { t: W, ts: i }; SketchBoard.debug().setWords(ws); }
   if (m === 'look') { S.look = 0; S.key = [N.token, 1, 'over/1'].join('/'); document.getElementById('sk-panel').classList.add('hidden'); S.page = ''; } SketchGame.debug().active = true; N.dice = m === 'roll' ? E.roll(n).dice : null; N.rollEnd = Date.now() + 3300; N.onChange(); if (m === 'look') { S.browse = true; document.getElementById('sk-panel').classList.add('hidden'); S.panel = false; N.onChange('page'); } if (m === 'theme' || m === 'words') { var bt = document.createElement('button'); bt.dataset.dw = m; document.getElementById('sk-panel').appendChild(bt); bt.click(); } return true;
 }
@@ -283,5 +291,6 @@ T.main(async function (mk) {
   if (WHAT === 'all' || WHAT === 'board') await board(mk);
   if (WHAT === 'all' || WHAT === 'extra') await extra(mk);
   if (WHAT === 'all' || WHAT === 'lossy') await lossy(mk);
+  if (WHAT === 'all' || WHAT === 'storm') await storm(mk);
   for (var n = 3; n <= 8; n++) if (WHAT === 'all' || WHAT === String(n)) await full(mk, n);
 }).then(function () { console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0); }, function (e) { console.error(e); process.exit(1); });

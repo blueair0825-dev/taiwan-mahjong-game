@@ -5443,6 +5443,29 @@
     var c = state.mqtt; if (!c || !c.connected || !c.stream) return;
     linkCutAt = linkAt = Date.now(); try { c.stream.destroy(); } catch (e) {}
   }
+  /* 自己修房間連線：先重新登記，再整條重連，輪流試（所有連線遊戲共用）。傳回這次做了什麼 */
+  function roomFixer() {
+    var n = 0, at = 0;
+    return { count: function () { return n; }, clear: function () { n = at = 0; },
+      fix: function (now, hard, every) {
+        if (!(state.mqtt && state.mqtt.connected) || now - at < (every || 6000)) return ''; at = now; n++;
+        if (n % 2 || !hard) { resubRoom(); return 'sub'; } relink(); return 'cut';
+      } };
+  }
+  /* 是不是我收不到房間消息？寄一封給自己，6 秒都沒收到就是我的問題：寫「重新連線」、自己修，不要怪別人。
+     麻將、大老二、砰砰大作戰、下樓梯共用。back＝修好以後要做的事（補拿畫面） */
+  function roomEar(back, quiet, soon) { // soon：即時遊戲要快一點發現
+    // quiet：遊戲自己會寫字，不用出「連線中」
+    var asked = 0, bad = false, fixer = roomFixer();
+    function good() { asked = 0; if (!bad) return false; bad = false; fixer.clear(); if (!quiet && state.mqtt && state.mqtt.connected) hideConnecting(); return true; }
+    return { bad: function () { return bad; }, reset: good,
+      heard: function () { if (good() && back) back(); },
+      ask: function (now, send) {
+        if (!asked) asked = now; send();
+        if (now - asked < (soon || 6000)) return bad;
+        bad = true; if (!quiet) showConnecting('連線中…正在重新連線'); fixer.fix(now, true, soon); return true;
+      } };
+  }
   /* 在房間裡不要自動關螢幕。舊手機沒有這功能、省電模式會拒絕：failed() 會是 true，請他自己去設定 */
   var awake = { want: false, lock: null, asking: false, failed: false, then: null };
   function grabAwake() {
@@ -5958,7 +5981,7 @@
         discardPauseMs: msg.annDiscardPauseMs, behind: msg.annBehind
       });
       mqttPublish(topicGuest(msg.clientId),
-        { type: 'pong', seq: state.viewSeq,
+        { type: 'pong', seq: state.viewSeq, on: state.game && !state.dicePending ? 1 : undefined,
           annGate: annGateInfoForSeat(gameSeatOfIdentity(seatOfClient(msg.clientId))) }, 0);
     } else if (msg.type === 'resync') {
       var s7 = seatOfClient(msg.clientId);
@@ -6056,6 +6079,7 @@
      hostEpoch 每換一次房主加 1，舊房主醒來送出的舊畫面大家都不理。 */
   var AWAY_HINT_MS = 7000, AWAY_AUTO_MS = 15000, HOST_SWITCH_MS = 30000, HEIR_STEP_MS = 8000;
   function resetAway() {
+    hostEar.reset(); guestEar.reset();
     state.hostEpoch = 0; state.hostCid = null; state.hostBackup = null;
     state.hiddenAt = {}; state.selfHiddenAt = document.hidden ? Date.now() : 0;
     state.awayList = []; state.awaySig = ''; state.awaySentAt = 0; state.claimAt = 0;
@@ -6100,7 +6124,7 @@
       clientId: state.clientId, epoch: state.hostEpoch }, 0);
   }
   function onHostClaim(msg) {
-    if (msg.clientId === state.clientId) return;
+    if (msg.clientId === state.clientId) { hostEar.heard(); return; }
     var e = msg.epoch || 0;
     if (e < state.hostEpoch || (e === state.hostEpoch && msg.clientId > state.clientId)) { claimHost(); return; }
     // 我離開時已經有人接手：退回一般玩家，重新加入拿回自己的牌
@@ -6113,10 +6137,17 @@
     state.hostEpoch = e; state.hostCid = msg.clientId;
     toast('你剛剛離開了，已經換人當房主，幫你接回來');
   }
+  /* 房主每 4 秒報一次「我是房主」，自己也會收到；收不到就是我聽不見大家，不能當成大家離開 */
+  var hostEar = roomEar(function () { heardAgain(); }), guestEar = roomEar(function () { mqttPublish(topicToHost(), { type: 'resync', clientId: state.clientId }); });
+  function heardAgain() {
+    var now = Date.now();
+    state.lobbySeats.concat(state.spectators).forEach(function (s) { if (s && s.clientId) state.guestLastSeen[s.clientId] = now; });
+  }
   function hostAwayTick() {
-    if (!hostClockOk()) return;
+    if (!hostClockOk()) { hostEar.reset(); return; }
     var now = Date.now(), list = [], changed = false;
-    if (now - state.claimAt > 4000) claimHost();
+    if (now - state.claimAt > 4000) hostEar.ask(now, claimHost);
+    if (hostEar.bad()) { heardAgain(); return; }
     if (matchRunning()) {
       var playing = ['discard', 'claim', 'robkong'].indexOf(state.game.phase) >= 0;
       state.lobbySeats.forEach(function (s, identity) {
@@ -6205,13 +6236,11 @@
     state.awayTickAt = now;
     var up = state.mqtt && state.mqtt.connected;
     // 自己在背景、剛醒來或自己斷線：不能怪房主，重新計時
-    if (slept || !up || document.hidden || (!state.inMatch && !state.hostBackup)) {
-      if (slept || !up || document.hidden) state.lastHostSeen = now;
-      state.hostBgAt = 0; state.hostGoneAt = 0; return;
-    }
+    if (slept || !up || document.hidden) { state.lastHostSeen = now; state.hostBgAt = 0; state.hostGoneAt = 0; guestEar.reset(); return; }
     var silent = now - state.lastHostSeen;
     // 寄一封給自己：收得到才證明是房主不在，不是自己的網路壞了
-    if (silent > 4000) mqttPublish(topicGuest(state.clientId), { type: 'echo' }, 0);
+    if (silent > 4000 && now - (state.echoAskAt || 0) > 1900) { state.echoAskAt = now; guestEar.ask(now, function () { mqttPublish(topicGuest(state.clientId), { type: 'echo' }, 0); }); }
+    if (!state.inMatch && !state.hostBackup) { state.hostBgAt = 0; state.hostGoneAt = 0; return; }
     var since = state.hostBgAt || (silent > AWAY_HINT_MS ? state.lastHostSeen : 0);
     var netOk = silent < 6000 || now - state.echoAt < 6000;
     state.hostGoneAt = since && netOk ? since : 0;
@@ -6550,6 +6579,7 @@
     }, 3000);
   }
   function guestOnMessage(msg) {
+    guestEar.heard();
     if (msg.type === 'echo') { state.echoAt = Date.now(); return; }
     if (msg.he != null) {
       // 已經換過房主：舊房主醒來送的舊畫面不理；同一任有兩位時只聽編號小的
@@ -6576,7 +6606,7 @@
     if (msg.type === 'pong') {
       if (msg.annGate) setClientAnnGate(msg.annGate);
       // 房主序號比我新 = 我漏掉 view（QoS0 遺失）：主動要求補送，不用等下一動作
-      if (state.inMatch && state.view && msg.seq != null && msg.seq > state.lastViewSeq &&
+      if ((msg.on || (state.inMatch && state.view)) && msg.seq != null && msg.seq > state.lastViewSeq &&
           Date.now() - (state.lastResyncAt || 0) > 3000) {
         state.lastResyncAt = Date.now();
         mqttPublish(topicToHost(), { type: 'resync', clientId: state.clientId });
@@ -9692,7 +9722,7 @@
     updateVoiceUI: updateVoiceUI, stopVoice: stopVoice, isClientSpeaking: isClientSpeaking,
     setBig2Spectator: setBig2Spectator,
     toggleMusic: toggleMusic, toggleSfx: toggleSfx,
-    randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,
+    roomEar: roomEar, randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,
     topicHallRooms: topicHallRooms, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
     lbSubmit: lbSubmit, lbFetch: lbFetch,
     lbSubmitLeave: lbSubmitLeave, confirmLeavePenalty: confirmLeavePenalty,
@@ -9709,7 +9739,7 @@
     closeTestMenu: closeTestMenu, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
     backToHall: function () { showScreen('hall'); setHallView('games'); publishHallPresence(); maybeAutoEnableHallVoice(); },
     AVATAR_IDS: MJ.AVATAR_IDS, normalizeAvatarId: MJ.normalizeAvatarId, randomToken: randomToken, mqttPublish: mqttPublish,
-    topicToHost: topicToHost, topicGuest: topicGuest, topicHallRooms: topicHallRooms,
+    roomEar: roomEar, topicToHost: topicToHost, topicGuest: topicGuest, topicHallRooms: topicHallRooms,
     iceServers: voiceIceServers, loadTurnServers: loadTurnServers,
     // 進出下樓梯房間：房間訊息與語音都跟著 token 走
     syncVoiceScope: syncVoiceScope,
@@ -9725,10 +9755,131 @@
     }
   };
 
+  /* 連線房間的斷線照顧，各遊戲共用。只負責三件事：發現斷線、自動重連、分清楚是誰斷線；
+     停下來等、代打、出局、換房主，都由遊戲收到通知後自己決定。
+     N：那個遊戲的房間狀態，N.lost 是 ''、'me'（我自己斷線）、'host'（房主斷線）或 'all'（房主一次聯絡不到所有人，多半是房主收不到消息）。通知有四種：
+     o.sync()          重新登記房間後，請遊戲跟房主要最新畫面
+     o.lost(who, was)  N.lost 變了；who 是 '' 就是連回來了
+     o.away(人)        （房主）有人斷線了，一次一個
+     o.woke(從幾點睡)  手機睡著剛醒 */
+  function roomCare(N, o) {
+    var OFF = 15000, QUIET = 8000, fixer = roomFixer(), beatAt = 0, wokeAt = 0, deafAt = 0, deafN = 0;
+    function host() { return N.mode === 'host'; }
+    /* 收不到消息是誰的問題？自己沒連上、什麼都收不到，或房主還在大廳報平安（只有我收不到）：是我。其他：房主 */
+    function myFault(now) { var ad = N.rooms[N.token], c = state.mqtt; return !(c && c.connected) || now - linkAt > 10000 || (!host() && !!ad && now - ad.ts < 6000); }
+    /* 自己修：先重新登記房間；6 秒後還是不行，整條重連。輪流試 */
+    function heal(now, hard) {
+      if (fixer.fix(now, hard, host() && fixer.count() >= 6 ? 20000 : 6000) === 'sub' && !host() && N.joined) o.sync();
+    }
+    function lost(who) {
+      if (N.lost === who) return; var was = N.lost; N.lost = who; o.lost(who, was);
+    }
+    function woke(now) { wokeAt = now; if (host()) N.seats.forEach(function (s) { s.seen = now; }); else N.lastHost = now; }
+    /* 房間每 2 秒動一次，隔太久就是手機睡著剛醒：先不要說別人斷線 */
+    function slept(now) {
+      var last = beatAt; beatAt = now; if (!last || now - last < 6000) return false; woke(now); if (!N.lost) o.woke(last); return true;
+    }
+    return {
+      enter: function () { fixer.clear(); beatAt = deafAt = 0; keepAwake(true, function () { if (N.phase === 'room') N.onChange(); }); },
+      reset: function () { N.lost = ''; fixer.clear(); beatAt = deafAt = 0; keepAwake(false); },
+      beat: function (now) { slept(now); },
+      guest: function (now) { var quiet = now - N.lastHost, me = quiet > QUIET && myFault(now); if (quiet > QUIET) heal(now, me); lost(me ? 'me' : quiet > OFF ? 'host' : ''); return N.lost === 'host' && quiet > 25000; },
+      /* 房主看誰斷線，傳回幾個人；-1 是我自己斷線，不要當成大家都斷線。
+         所有人一起沒聲音（deafAt）：多半是我收不到，一直修到真的聽到有人為止；玩到一半就先停著等，不要把大家當成離開 */
+      host: function (now) {
+        var n = 0, every = N.seats.filter(function (s) { return s.id !== state.clientId; }), others = every.filter(function (s) { return s.on; });
+        if (!deafAt && others.length && others.every(function (s) { return now - s.seen > QUIET; })) { deafAt = now; deafN = every.length; }
+        else if (deafAt && others.some(function (s) { return s.seen > wokeAt && now - s.seen <= QUIET; })) { deafAt = 0; fixer.clear(); woke(now); }
+        var idle = N.phase === 'room' || N.phase === 'over', all = deafAt && deafN > 1 && (!idle || now - deafAt < 25000);
+        lost(N.seats.length > 1 && myFault(now) ? 'me' : all ? 'all' : ''); if (deafAt) heal(now, deafN > 1 || now - deafAt > 20000); if (N.lost) return N.lost === 'me' ? -1 : 0;
+        others.forEach(function (s) { if (now - s.seen > OFF) { s.on = false; n++; o.away(s); } }); return n;
+      },
+      heard: function () { var was = N.lost; N.lost = ''; fixer.clear(); N.lastHost = Date.now(); return was; },
+      /* 時間到要換下一步之前先問：我斷線了、或手機剛睡醒，就先不要動 */
+      wait: function () { if (!host()) return false; var now = Date.now(); if (N.lost) return true; if (N.seats.length > 1 && myFault(now)) { lost('me'); return true; } return !!beatAt && now - beatAt >= 6000 && slept(now); },
+      back: function () { var now = Date.now(); slept(now); woke(now); },
+      online: function () { var now = Date.now(); if (host()) woke(now); else N.lastHost = Math.max(N.lastHost, now - QUIET); } // 剛接上：給對方幾秒回話
+    };
+  }
+  /* 即時遊戲（砰砰大作戰、下樓梯）玩到一半的斷線照顧，兩個遊戲共用：先暫停等人，回來接著玩。
+     N：房間狀態。房主每一格先問 host()，客人問 guest()；傳回 true 就是先停著。
+     o.game      遊戲代號
+     o.waitAll   有一個人斷線就全部停下來等（下樓梯）；false 只有全部人都沒聲音才停（砰砰，平常是電腦代打）
+     o.limit     最多等一個人多久；o.players() 傳回還在玩的真人 [{ i, name, seen, idle }]（idle＝已經出局，不用等他）
+     o.out(i)    等不到了；o.fresh() 大家重新計時；o.end() 這局不玩了；o.tell(w) 告訴客人為什麼停 */
+  var LIVE_END = 60000, liveBox = null;
+  function showLive(text, num) {
+    if (!text) { if (liveBox) liveBox.classList.add('hidden'); return; }
+    if (!liveBox) { liveBox = document.createElement('div'); liveBox.id = 'live-hold'; liveBox.setAttribute('role', 'status'); liveBox.innerHTML = '<span></span><b></b>'; document.body.appendChild(liveBox); }
+    liveBox.classList.remove('hidden'); liveBox.firstChild.textContent = text; liveBox.lastChild.textContent = num > 0 ? num : ''; liveBox.lastChild.classList.toggle('hidden', !(num > 0));
+  }
+  function liveCare(N, o) {
+    var QUIET = 2000, BACK = 1500, ear = roomEar(null, true, 4000), last = 0, from = 0, backAt = 0, askAt = 0, toldAt = 0, spent = {}, w = null, stAt = 0;
+    function linkOk() { return !!(state.mqtt && state.mqtt.connected); }
+    function ask(now, send) { if (now - askAt < 1000) return; askAt = now; if (linkOk()) ear.ask(now, send); }
+    function sec(ms) { return Math.max(1, Math.ceil(ms / 1000)); }
+    function stop(now, next) { // 房主：停著，每 0.25 秒告訴客人一次
+      var same = w && w.t === next.t; w = next; if (!from) from = now; backAt = now + BACK;
+      if (!same || now - toldAt > 250) { toldAt = now; showLive(next.t, next.n); o.tell({ t: next.g || next.t, n: next.n }); }
+      return true;
+    }
+    return {
+      start: function () { last = from = backAt = askAt = toldAt = 0; spent = {}; w = null; stAt = Date.now(); ear.reset(); showLive(''); },
+      stop: function () { last = 0; w = null; ear.reset(); showLive(''); },
+      heard: function () { ear.heard(); },
+      wait: function () { return w; },
+      got: function (x) { stAt = Date.now(); w = x && typeof x.t === 'string' ? { t: x.t.slice(0, 40), n: Math.floor(x.n) || 0 } : null; }, // 客人：收到一格畫面
+      host: function () {
+        var now = Date.now(), gap = last ? now - last : 0; last = now;
+        if (gap > QUIET) { // 我自己切出去或手機睡著，剛回來
+          if (gap > LIVE_END) { o.end(); return true; }
+          o.fresh(); ear.reset(); backAt = now + BACK; if (!from) from = now;
+        }
+        var ps = o.players(), silent = ps.filter(function (p) { return now - p.seen > QUIET; }), all = ps.length > 0 && silent.length === ps.length;
+        if (all) ask(now, function () { mqttPublish(topicToHost(), { game: o.game, type: 'echo', id: state.clientId }, 0); });
+        else if (ear.bad()) ear.reset();
+        if (all && (!linkOk() || ear.bad())) {
+          if (from && now - from > LIVE_END) { o.end(); return true; }
+          N.selfLost = true; return stop(now, { t: '你的連線斷了，正在重連…', g: '房主連線不穩，等他回來…', n: 0 });
+        }
+        if (N.selfLost) { N.selfLost = false; o.fresh(); return stop(now, { t: '連回來了，馬上繼續', n: 0 }); }
+        var wait = silent.filter(function (p) { return !p.idle; }).filter(function (p) {
+          var most = o.waitAll ? Math.min(o.limit, Math.max(3000, 2 * o.limit - (spent[p.i] || 0))) : all ? 9000 : o.limit; // 全部人都沒聲音：多等一下，先確定不是我自己斷線
+          p.left = most - (now - p.seen);
+          if (o.waitAll) spent[p.i] = (spent[p.i] || 0) + Math.min(gap, 1000);
+          if (p.left > 0) return true;
+          if (!all || linkOk()) o.out(p.i); return false;
+        });
+        if (wait.length && (o.waitAll || all)) {
+          wait.sort(function (a, b) { return b.left - a.left; });
+          return stop(now, { t: '等 ' + wait.map(function (p) { return p.name; }).join('、').slice(0, 24) + ' 回來…', n: sec(wait[0].left) });
+        }
+        if (now < backAt) { if (from) { w = null; if (now - toldAt > 250) { toldAt = now; showLive('準備，馬上繼續！', 0); o.tell({ t: '準備，馬上繼續！', n: 0 }); } return true; } }
+        if (from) { from = 0; o.fresh(); showLive(''); toldAt = 0; }
+        return false;
+      },
+      guest: function () {
+        var now = Date.now(), gap = last ? now - last : 0, quiet; last = now;
+        if (gap > QUIET) stAt = Math.max(stAt, now - 1000);     // 我自己剛回來，先給房主一點時間
+        quiet = now - stAt;
+        if (now - N.lastHost > QUIET) ask(now, function () { mqttPublish(topicGuest(state.clientId), { game: o.game, type: 'echo' }, 0); }); else if (ear.bad()) ear.reset();
+        if (quiet < QUIET + 500) { showLive(w ? w.t : '', w ? w.n : 0); return !!w; }
+        if (quiet > LIVE_END) { o.end(); return true; }
+        var me = !linkOk() || ear.bad();
+        showLive(me ? '你的連線斷了，正在重連…' : quiet < 6000 ? '連線不穩，等一下…' : now - N.lastHost < 6000 ? '房主切出去了，等他回來' : '房主斷線了，等他回來', me || quiet < 6000 ? 0 : sec(LIVE_END - quiet));
+        return !!w;
+      }
+    };
+  }
+  Object.assign(window.__stairsBridge, {
+    roomCare: roomCare, liveCare: liveCare, LIVE_END: LIVE_END,
+    lostText: function (who) { return who === 'me' ? '你的連線斷了，正在重連…' : who === 'all' ? '聯絡不到大家，正在重連…' : '房主斷線了，請他打開遊戲'; },
+    awakeHint: function () { return awake.failed ? '<p class="room-awake">這支手機會自己關螢幕，你是房主，請先把「自動鎖定」改成「永不」</p>' : ''; },
+    linked: function () { return !!(state.mqtt && state.mqtt.connected); },
+    updateVoiceUI: updateVoiceUI
+  });
   /* 暗棋橋接：功能跟下樓梯一樣，只有房間各自一間 */
   window.__banqiBridge = Object.assign({}, window.__stairsBridge, {
-    linked: function () { return !!(state.mqtt && state.mqtt.connected); },
-    updateVoiceUI: updateVoiceUI,
     enterRoom: function (token, name) {
       state.banqiRoom = true; state.token = token; state.roomName = name;
       mqttConnect(); waitingRoomVoice();
@@ -9789,7 +9940,6 @@
       state.avalonRoom = true; state.token = token; state.roomName = name;
       mqttConnect(); waitingRoomVoice();
     },
-    resubRoom: resubRoom, relink: relink, heard: function () { return linkAt; }, keepAwake: keepAwake, awakeFailed: function () { return awake.failed; },
     leaveRoom: function () { state.avalonRoom = false; window.__stairsBridge.leaveRoom(); }
   });
 

@@ -451,7 +451,7 @@
   function startHTML(text) {
     var st = NET.state, n = st.seats.filter(function (s) { return s.on; }).length;
     if (st.gone) return '<p>房主不見了，這個房間不能再玩了。</p>';
-    if (!NET.isHost()) return (st.joined ? '<p>速度：<b>' + E.SPEED_LABELS[st.speed] + '</b>（房主選的）</p>' : '') + '<p class="st-wait">' + (st.result && st.result.local ? '等房主回來…' : st.joined ? '等房主按開始' : '正在進房間…') + '</p>';
+    if (!NET.isHost()) return (st.joined ? '<p>速度：<b>' + E.SPEED_LABELS[st.speed] + '</b>（房主選的）</p>' : '') + '<p class="st-wait">' + (st.lost ? BR.lostText(st.lost) : st.result && st.result.local ? '等房主回來…' : st.joined ? '等房主按開始' : '正在進房間…') + '</p>';
     return speedHTML(st.speed) + '<button class="btn btn-pink" data-st="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text + '（' + n + ' 人）') + '</button>';
   }
   var ROOM_SUB = '<div class="st-voice"></div><div class="st-sub"><button data-st="avatar">換人物</button><button data-st="hall">離開房間</button></div>';
