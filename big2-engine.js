@@ -165,6 +165,16 @@
     })(0, []);
     return out;
   }
+  /* 5 張先快速看點數：不是連號、也不是只有兩種點數，就不可能成牌（電腦試打要算很多次） */
+  var SEQ_MASK = {};
+  SEQUENCES.forEach(function (q) { SEQ_MASK[q.reduce(function (m, r) { return m | 1 << r; }, 0)] = true; });
+  function maybeFive(a, b) {
+    var m = 0, n = 0, i;
+    for (i = 0; i < a.length; i++) m |= 1 << rankOf(a[i]);
+    if (b) for (i = 0; i < b.length; i++) m |= 1 << rankOf(b[i]);
+    for (i = m; i; i &= i - 1) n++;
+    return n === 2 || (n === 5 && !!SEQ_MASK[m]);
+  }
   /* 所有合法出法（不含不要）。current=null 表示領出。
      first=true 表示本局第一手，必須帶梅花 3。 */
   function legalPlays(hand, current, first) {
@@ -175,6 +185,7 @@
     sizes.forEach(function (n) {
       combinations(hand, n).forEach(function (cards) {
         if (first && cards.indexOf(CLUB3) < 0) return;
+        if (n === 5 && !maybeFive(cards)) return;
         var combo = classify(cards);
         if (!combo || !beats(combo, current)) return;
         var sig = combo.cards.slice().sort(function (a, b) { return a - b; }).join(',');
@@ -274,6 +285,7 @@
     needs.forEach(function (n) {
       if (n > hand.length) return;
       combinations(hand, n).forEach(function (cards) {
+        if (n + current.count === 5 && !maybeFive(cards, current.cards)) return;
         var v = validateConnect(hand, cards, current);
         if (!v.ok) return;
         var sig = v.combo.connect.added.join(',');
@@ -583,6 +595,107 @@
     return best;
   }
 
+  /* ---------- 會試打的 AI（白癡大老二，2026-12-26） ----------
+     只用看得到的：自己的牌、桌上出過的牌、別家剩幾張。沒看到的牌隨機分給別家，
+     幾種出法各試打到完，挑平均輸贏最好的。試打時四家都用上面的 aiChoose。 */
+  function aiObserve(game, seat) {
+    var seen = [];
+    game.history.forEach(function (h) { h.forEach(function (e) { if (!e.pass) seen = seen.concat(e.cards); }); });
+    return { variant: game.variant, seat: seat, hand: game.hands[seat].slice(), seen: seen,
+      counts: game.hands.map(function (h) { return h.length; }), current: game.current,
+      currentSeat: game.currentSeat, passCount: game.passCount, first: game.firstPlay };
+  }
+  function aiOpts(game, seat) {
+    var min = 13;
+    game.hands.forEach(function (h, i) { if (i !== seat) min = Math.min(min, h.length); });
+    return { oppMinRemaining: min, nextRemaining: game.hands[(seat + 1) % 4].length,
+      canConnect: game.variant === 'idiot' && connectAllowed(game.current, game.currentSeat, seat) };
+  }
+  function aiApply(game, seat, choice) {
+    return !choice ? applyPass(game, seat) : choice.connect
+      ? applyPlay(game, seat, choice.connect.added, { connect: true }) : applyPlay(game, seat, choice.cards);
+  }
+  /* 先憑直覺把出法排名：出完這手後，剩下的牌還要幾手、難不難出去（分數越小越好） */
+  function aiRank(o, unseen) {
+    var hand = o.hand, cur = o.current, next = o.counts[(o.seat + 1) % 4], left = {}, bit = {}, memo = {}, full = (1 << hand.length) - 1;
+    var min = Math.min.apply(null, o.counts.filter(function (_, i) { return i !== o.seat; }));
+    unseen.forEach(function (c) { left[rankOf(c)] = (left[rankOf(c)] || 0) + 1; });
+    hand.forEach(function (c, i) { bit[c] = 1 << i; });
+    function mask(cards) { return cards.reduce(function (m, c) { return m | bit[c]; }, 0); }
+    function one(c) { // 這張單張多容易沒人壓
+      var n = unseen.filter(function (x) { return x > c; }).length; return Math.pow(1 - n / (unseen.length || 1), 3);
+    }
+    function two(rank) { var n = 0; for (var r = rank + 1; r < 16; r++) if (left[r] > 1) n++; return Math.pow(1 - n / 12, 3) * 0.98; }
+    function strength(k) {
+      return k.count === 1 ? one(k.cards[0]) : k.count === 2 ? two(rankOf(k.cards[0])) :
+        k.type === 'straight' ? 0.45 + 0.04 * k.key[1] : k.type === 'fullhouse' ? 0.6 + 0.02 * k.key[1] : 1;
+    }
+    var fives = legalPlays(hand, null, false).filter(function (k) { return k.count === 5; }).map(function (k) {
+      return { m: mask(k.cards), c: k.type === 'straight' ? 0.72 - 0.02 * k.key[1] : k.type === 'fullhouse' ? 0.61 - 0.02 * k.key[1] : -0.25 };
+    });
+    function loose(m) { // 不湊 5 張：單張和對子 [總難度, 最難的那手（留到最後出，不用怕被壓）]
+      var by = {}, sum = 0, max = 0, r, a;
+      function add(c) { sum += c; if (c > max) max = c; }
+      hand.forEach(function (c) { if (m & bit[c]) (by[rankOf(c)] = by[rankOf(c)] || []).push(c); });
+      for (r in by) {
+        a = by[r]; if (a.length > 1) add(1 - two(+r)); if (a.length > 3) add(1 - two(+r));
+        if (a.length % 2) add(1 - one(Math.max.apply(null, a)));
+      }
+      return [sum, max];
+    }
+    function split(m) { // 剩下的牌怎麼拆最好出
+      if (memo[m]) return memo[m]; var best = loose(m);
+      fives.forEach(function (f) {
+        if ((m & f.m) !== f.m) return; var t = split(m & ~f.m), s = t[0] + f.c, x = Math.max(t[1], f.c);
+        if (s - x < best[0] - best[1]) best = [s, x];
+      });
+      return memo[m] = best;
+    }
+    function rest(m) { var t = split(m), n = 0, x; for (x = m; x; x &= x - 1) n++; return t[0] - t[1] + 0.05 * n + (n ? 0.35 : 0); }
+    var list = legalPlays(hand, cur, o.first).map(function (k) { return { k: k, a: k.cards }; });
+    if (o.variant === 'idiot' && connectAllowed(cur, o.currentSeat, o.seat))
+      list = list.concat(legalConnects(hand, cur).map(function (k) { return { k: k, a: k.connect.added }; }));
+    var finish = list.filter(function (x) { return x.a.length === hand.length; });
+    if (finish.length) return finish.slice(0, 1);
+    // 下家剩 1 張、又只能領單張：固定出最大的，別送他贏
+    if (!cur && next === 1 && !o.first && list.every(function (x) { return x.k.count === 1; }))
+      return [list.reduce(function (a, b) { return b.a[0] > a.a[0] ? b : a; })];
+    list.forEach(function (x) {
+      var s = strength(x.k); x.s = rest(full & ~mask(x.a)) - 0.15 * s;
+      if (x.k.count === 1) x.s += (next === 1 ? 2.2 : min === 1 ? 1.1 : 0) * (1 - s);
+      if (x.k.count <= 2 && next === 2) x.s += 0.5 * (1 - s);
+    });
+    if (cur) list.push({ k: null, a: [], s: rest(full) + (min <= 2 ? 0.62 : 0.12) }); // 不要
+    return list.sort(function (a, b) { return a.s - b.s; });
+  }
+  /* 分段想：step() 每次只走試打裡的一手，畫面才不會卡；想夠了回 false。隨時可以拿 best() */
+  function aiThinker(o, worlds, rng) {
+    var known = {}, unseen = [], i, KEEP = 5; rng = rng || Math.random; worlds = worlds || 16;
+    o.seen.concat(o.hand).forEach(function (c) { known[c] = true; });
+    for (i = 0; i < 52; i++) if (!known[i]) unseen.push(i);
+    var picks = aiRank(o, unseen).slice(0, KEEP), sum = picks.map(function () { return 0; }), done = 0, at = 0, hands, game = null, part = [];
+    function shuffle() {
+      for (var j = unseen.length - 1; j > 0; j--) { var k = Math.floor(rng() * (j + 1)), t = unseen[j]; unseen[j] = unseen[k]; unseen[k] = t; }
+      var p = 0; hands = o.counts.map(function (n, s) { if (s === o.seat) return o.hand.slice(); p += n; return unseen.slice(p - n, p).sort(cmpCardAsc); });
+    }
+    function step() {
+      if (picks.length < 2 || done >= worlds) return false;
+      if (!game) {
+        if (!at) shuffle();
+        game = { variant: o.variant, hands: hands.slice(), turn: o.seat, leader: o.seat, current: o.current, currentSeat: o.currentSeat,
+          passCount: o.passCount, firstPlay: o.first, history: [[], [], [], []], lastAction: null, winner: -1, finished: false };
+        aiApply(game, o.seat, picks[at].k);
+      } else aiApply(game, game.turn, aiChoose(game.hands[game.turn], game.current, game.firstPlay, aiOpts(game, game.turn)));
+      if (game.finished) {
+        var z = settle(game.hands, game.winner); part[at] = game.winner === o.seat ? z.winnerGain : -z.bySeat[o.seat].pay; game = null;
+        if (++at === picks.length) { at = 0; done++; part.forEach(function (v, n) { sum[n] += v; }); } // 每種出法都打過才算一輪，比較才公平
+      }
+      return done < worlds;
+    }
+    function best() { var b = 0; sum.forEach(function (v, n) { if (v > sum[b]) b = n; }); return picks[b].k; } // 一輪都沒打完就用直覺
+    return { step: step, best: best, done: function () { return done; } };
+  }
+
   /* ---------- 理牌 ---------- */
   var SORT_MODES = [
     { id: 'size', label: '照大小排' },
@@ -617,7 +730,7 @@
     validateSelection: validateSelection, createGame: createGame,
     applyPlay: applyPlay, applyPass: applyPass,
     scoreHand: scoreHand, settle: settle, sanitizeAmounts: sanitizeAmounts,
-    TIER_AMOUNTS: TIER_AMOUNTS, aiChoose: aiChoose,
+    TIER_AMOUNTS: TIER_AMOUNTS, aiChoose: aiChoose, aiObserve: aiObserve, aiOpts: aiOpts, aiThinker: aiThinker,
     comboCallName: comboCallName, connectAllowed: connectAllowed,
     validateConnect: validateConnect, legalConnects: legalConnects,
     connectHintOptions: connectHintOptions,

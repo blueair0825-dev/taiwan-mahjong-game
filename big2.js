@@ -770,19 +770,27 @@
     var aiPlays = s.ai || !s.connected || s.auto;
     if (!aiPlays) return;
     var sig = B2.round + ':' + seat + ':' + B2.game.history.flat().length;
-    B2.aiTimer = setTimeout(function () {
+    var brain = B2.game.variant === 'idiot' ? B.aiThinker(B.aiObserve(B2.game, seat), 24) : null; // 白癡大老二：會先試打
+    var due = Date.now() + 900 + Math.random() * 500;
+    B2.aiTimer = setTimeout(function tick() {
       if (!B2.active || B2.phase !== 'playing' || !B2.game || B2.game.finished) return;
       if (B2.game.turn !== seat) return;
       if (sig !== B2.round + ':' + seat + ':' + B2.game.history.flat().length) return;
+      if (brain && Date.now() < due) { // 趁停頓時想，一次只想一下下，畫面才不會卡
+        var until = Date.now() + 10, more = true;
+        while (more && Date.now() < until) more = brain.step();
+        B2.aiTimer = setTimeout(tick, more ? 6 : Math.max(0, due - Date.now()));
+        return;
+      }
       var g = B2.game;
       var oppMin = Math.min.apply(null, g.hands.filter(function (_, i) { return i !== seat; })
         .map(function (h) { return h.length; }));
-      var choice = B.aiChoose(g.hands[seat], g.current, g.firstPlay,
+      var choice = brain ? brain.best() : B.aiChoose(g.hands[seat], g.current, g.firstPlay,
         { oppMinRemaining: oppMin, nextRemaining: g.hands[(seat + 1) % 4].length,
           canConnect: g.variant === 'idiot' && B.connectAllowed(g.current, g.currentSeat, seat) });
       if (choice && choice.connect) doPlay(seat, choice.connect.added, true);
       else if (choice) doPlay(seat, choice.cards); else doPass(seat);
-    }, 900 + Math.random() * 500);
+    }, brain ? 30 : due - Date.now());
   }
 
   /* ---------- 進入/離開 ---------- */
