@@ -6,12 +6,12 @@
   var E = window.DrawEngine, BR = window.__drawBridge;
   if (!E || !BR) return;
   var SAVE = 'catmj-draw-room', PAGE = 'catmj-draw-pg-', LAST = 'catmj-draw-last', USED = 'catmj-draw-used';
-  var KEEP = 15 * 60000, OFF = 15000, GRACE = 10000, GAP = 260, EMOS = ['😂', '👏', '❤️', '😱', '🤪', '👍'];
+  var KEEP = 15 * 60000, ROLL = 6000, OFF = 15000, GRACE = 10000, GAP = 260, EMOS = ['😂', '👏', '❤️', '😱', '🤪', '👍'];
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onEmo: function () {} };
   reset();
   function reset() {
     clearTimeout(N.sendTimer); clearTimeout(N.outTimer); clearTimeout(N.emoTimer); clearInterval(N.timer);
-    N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.round = 0; N.rev = 0; N.time = 'normal';
+    N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.dice = null; N.rollEnd = 0; N.round = 0; N.rev = 0; N.time = 'normal';
     N.total = {}; N.g = null; N.v = null; N.pages = {}; N.lack = {}; N.deadline = 0; N.lastHost = 0; N.joined = false; N.hostOff = false; N.mine = null; N.out = []; N.emoBox = [];
     N.sendTimer = N.outTimer = N.emoTimer = 0; N.sentAt = 0; N.sentRev = 0; N.pageAt = 0;
   }
@@ -153,7 +153,7 @@
   function view() {
     var g = N.g, d = [];
     if (g) for (var i = 0; i < g.n; i++) d.push(E.done(g, i) ? 1 : 0);
-    return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, time: N.time, total: N.total, who: N.who, left: left(),
+    return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, time: N.time, total: N.total, who: N.who, left: left(), dice: rolling() ? N.dice : null, roll: rolling() ? N.rollEnd - Date.now() : 0,
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on }; }),
       g: g && { n: g.n, step: g.step, steps: g.steps, choices: g.choices, picks: g.picks, pos: g.pos, done: d, score: E.scores(g), now: g.phase === 'show' ? E.judge(g, g.pos[0], g.pos[1] - 1) : null,
         ver: g.pages.map(function (b) { var o = []; for (var s = 0; s < g.steps; s++) o.push(ver(b[s])); return o; }) } };
@@ -180,9 +180,12 @@
     if (p && !p.skip) { N.pageAt = Date.now(); toGuest(o[0], 'page', { r: N.round, b: o[1], s: o[2], p: p }); }
     N.outTimer = setTimeout(pump, p && !p.skip ? GAP : 0);
   }
+  /* 擲骰子抓位：房主決定結果，大家各自播 6 秒動畫，播完才開始選題目 */
+  function rolling() { return N.phase === 'pick' && !!N.dice && Date.now() < N.rollEnd; }
+  function skipRoll() { if (N.mode !== 'host' || !rolling()) return; N.dice = null; setClock(); changed(); }
   function setClock() {
     var sec = N.phase === 'pick' || N.phase === 'play' ? E.seconds(N.time, N.phase, N.g.step) : 0;
-    N.deadline = sec ? Date.now() + sec * 1000 + 1000 : 0;
+    N.deadline = sec ? (rolling() ? N.rollEnd : Date.now()) + sec * 1000 + 1000 : 0;
   }
   function start() {
     if (N.mode !== 'host' || playing()) return false;
@@ -191,7 +194,8 @@
     var used = read(USED); if (!Array.isArray(used)) used = [];
     var words = E.deal(N.seats.length, window.DrawWords, used);
     write(USED, [].concat.apply(used, words).slice(-150));
-    forget(); N.out = []; N.who = N.seats.map(clean); N.me = playerOf(myId()); N.round++;
+    var r = E.roll(N.seats.length); // 每一局都重新抓位；累計分數記在人身上，不受影響
+    forget(); N.out = []; N.who = r.order.map(function (i) { return clean(N.seats[i]); }); N.dice = r.dice; N.rollEnd = Date.now() + ROLL; N.me = playerOf(myId()); N.round++;
     N.g = E.newGame(N.who.length, N.time, words); N.phase = 'pick'; setClock();
     changed(); publishAd(); BR.syncVoiceScope(); return true;
   }
@@ -226,6 +230,7 @@
   }
   /* 房主專用：不等了（大家手上的馬上交出來）、翻頁、看完了 */
   function hurry() {
+    if (rolling()) { skipRoll(); return; }
     if (N.mode !== 'host' || (N.phase !== 'pick' && N.phase !== 'play')) return;
     N.deadline = Date.now(); changed(); tick();
   }
@@ -319,6 +324,7 @@
     N.joined = true; N.rev = v.rev; N.round = v.round; N.roomName = String(v.name || '').slice(0, 16); N.phase = phase; N.time = E.normTime(v.time); N.total = v.total && typeof v.total === 'object' ? v.total : {};
     N.seats = v.seats.slice(0, E.MAX).map(function (s) { return Object.assign(clean(s), { on: !!s.on }); });
     N.who = v.who.slice(0, E.MAX).map(clean); N.me = playerOf(myId()); N.v = phase === 'room' ? null : v.g; clock(v.left);
+    N.dice = phase === 'pick' && v.roll > 0 && E.goodDice(v.dice, N.who.length) ? v.dice : null; N.rollEnd = N.dice ? Date.now() + Math.min(ROLL, v.roll) : 0;
     if (N.mine && (phase !== 'play' || N.mine.m.step !== N.v.step || N.v.done[N.me])) N.mine = null;
     if (playing()) write(LAST, { id: myId(), ts: Date.now(), room: { roomId: N.token, hostId: N.hostId, name: N.roomName } });
     BR.syncVoiceScope(); N.onChange(); return true;
@@ -361,7 +367,7 @@
     if (N.mode === 'host') sayClosed(); else toHost('bye');
   });
 
-  window.DrawNet = { state: N, EMOS: EMOS, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, updateMe: updateMe, act: act, page: page, hurry: hurry, turn: turn, setTime: setTime,
+  window.DrawNet = { state: N, EMOS: EMOS, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, updateMe: updateMe, act: act, rolling: rolling, skipRoll: skipRoll, page: page, hurry: hurry, turn: turn, setTime: setTime,
     saved: saved, savedGuest: savedGuest, resume: resume, online: online, playing: playing, pending: function () { return !!N.mine; },
     isHost: function () { return N.mode === 'host'; },
     onMessage: function (topic, m) {

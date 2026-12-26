@@ -2,7 +2,7 @@
    畫布和工具跟 draw.js 一樣，class 共用 draw.css，id 用 sk- 開頭 */
 (function () {
   'use strict';
-  var E = window.SketchEngine, NET = window.SketchNet, BR = window.__sketchBridge, THEMES = window.SketchThemes;
+  var ROLL = window.DrawRoll, E = window.SketchEngine, NET = window.SketchNet, BR = window.__sketchBridge, THEMES = window.SketchThemes;
   if (!E || !NET || !BR) return;
   var DRAFT = 'catmj-sketch-draft', PAPER = '#ffffff', NAMES = ['黑色', '紅色', '橘色', '黃色', '綠色', '藍色', '紫色', '咖啡色', '橡皮擦'], THICK = ['細', '中', '粗'];
   var S = { active: false, net: false, page: '', mode: '', key: '', ink: [], cur: null, pid: null, color: 0, last: 0, width: 1, auto: '', look: 0, marks: [], seen: '', sec: -1 };
@@ -122,7 +122,7 @@
   }
   function tickClock() {
     if (!S.active || !S.net) return;
-    var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && ['pick', 'draw', 'guess', 'judge', 'vote'].indexOf(st.phase) >= 0;
+    var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && !NET.rolling() && ['pick', 'draw', 'guess', 'judge', 'vote'].indexOf(st.phase) >= 0;
     if (on && (S.mode === 'draw' || S.mode === 'guess' || S.mode === 'judge') && Date.now() >= st.deadline && S.auto !== S.key && !S.wait) { S.auto = S.key; BR.toast(S.mode === 'judge' ? '時間到，照你勾的公布' : '時間到，幫你交出去了'); hidePanel(); submit(true); }
     if (on && S.mode === 'pick' && Date.now() >= st.deadline && S.auto !== S.key) { S.auto = S.key; sendOwn(true); } // 題目打到一半時間到：就用打好的
     var t = on ? String(left) : ''; if (S.sec === t) return; S.sec = t;
@@ -135,7 +135,7 @@
     if (S.mode === 'draw' && m !== 'draw' && S.cur) { S.cur = null; S.pid = null; }
     S.mode = m; $('sketch').dataset.mode = m;
     show('sk-stage', m === 'draw' || m === 'guess' || m === 'judge' || m === 'show'); show('sk-tools', m === 'draw'); show('sk-guess', m === 'guess');
-    show('sk-body', m === 'pick' || m === 'wait' || m === 'vote'); show('sk-show', m === 'show'); show('sk-judge', m === 'judge'); show('sk-list', m === 'judge' || m === 'show');
+    show('sk-body', m === 'pick' || m === 'wait' || m === 'vote' || m === 'roll'); show('sk-show', m === 'show'); show('sk-judge', m === 'judge'); show('sk-list', m === 'judge' || m === 'show');
     if (m !== 'show') { stop($('sk-canvas')); show('sk-cap', false); show('sk-big', false); $('sk-canvas').style.visibility = ''; }
   }
   function task(big, small) { html($('sk-task'), (small ? '<small>' + small + '</small>' : '') + '<b>' + big + '</b>'); }
@@ -143,7 +143,7 @@
   function update() {
     if (!S.active || !S.net) return;
     var st = NET.state, g = st.v; if (!g) return;
-    var key = [st.token, st.round, E.stage(g)].join('/'), fresh = key !== S.key;
+    var key = [st.token, st.round, NET.rolling() ? 'roll' : E.stage(g)].join('/'), fresh = key !== S.key;
     if (fresh) {
       var d = draft(); S.key = key; S.look = 0; S.sure = 0; S.marks = g.marks[g.at].slice();
       S.cur = null; S.pid = null; S.ink = d.key === key && Array.isArray(d.ink) ? d.ink.filter(function (s) { return s[0] === -1 || E.goodInk([s]); }) : [];
@@ -151,6 +151,7 @@
       if (st.phase !== 'over') { hidePanel(); if (st.phase === 'pick') window.SketchBoard.close(); }
     }
     show('sk-note', st.hostOff);
+    if (NET.rolling()) { rollView(); S.sec = -1; tickClock(); return; } S.rolled = -1;
     if (st.phase === 'reveal' || st.phase === 'over') { showPic(); return; }
     var mine = st.me >= 0 && !g.done[st.me] && !NET.pending(), was = S.mode; S.wait = false;
     if (!mine) { setMode('wait'); waiting(); }
@@ -174,6 +175,15 @@
     }
     if (mine && (fresh || was !== S.mode) && !document.hidden) BR.sfx('turn-mine');
     layout(); paint(); S.sec = -1; tickClock();
+  }
+  /* ---------- 擲骰子抓位（畫面和傳情畫意共用） ---------- */
+  function rollView() {
+    var st = NET.state, step = ROLL.step(st.rollEnd - Date.now()), me = st.me, last = step === 2; setMode('roll');
+    task(last ? '順序排好了！' : '擲骰子抓位', last && me >= 0 ? '你是第 ' + (me + 1) + ' 位' : '點數大的排前面');
+    html($('sk-body'), ROLL.html(st, step, BR.avatarSVG, esc, '照這個順序，一張一張猜大家的圖', NET.isHost()));
+    if (step === 0) ROLL.shake($('sk-body'));
+    if (S.rolled !== step) { S.rolled = step; if (!document.hidden) BR.sfx(step === 0 ? 'b2-deal' : step === 1 ? 'b2-select' : 'turn-mine'); }
+    clearTimeout(S.rollTimer); S.rollTimer = setTimeout(function () { if (S.active && S.net) update(); }, 110);
   }
   function waiting() {
     var st = NET.state, g = st.v, me = st.me, ph = st.phase, todo = st.who.filter(function (_, i) { return !g.done[i]; }), late = st.deadline && Date.now() >= st.deadline;
@@ -258,7 +268,7 @@
   }
   function help() {
     S.page = 'help';
-    showPanel('<h2>玩法說明</h2><div class="st-help dw-help"><p><b>1.</b> 每個人先選一個題目，或<b>自己出題</b>，不要說出來。</p><p><b>2.</b> 大家同時畫自己的題目。</p><p><b>3.</b> 一張一張看圖，其他人同時猜，每張<b>只能猜一次</b>。</p>' +
+    showPanel('<h2>玩法說明</h2><div class="st-help dw-help"><p><b>抓位：</b>每一局先擲骰子，點數大的排前面，照順序猜大家的圖。</p><p><b>1.</b> 每個人先選一個題目，或<b>自己出題</b>，不要說出來。</p><p><b>2.</b> 大家同時畫自己的題目。</p><p><b>3.</b> 一張一張看圖，其他人同時猜，每張<b>只能猜一次</b>。</p>' +
       '<p><b>4.</b> 畫的人看大家的答案，<b>決定誰猜對</b>，按「公布」。</p><p><b>計分：</b>猜對的人 +1 分。<b>全部猜對，畫的人 +' + E.ALL_HIT + ' 分；全部猜錯，畫的人 ' + E.ALL_MISS + ' 分</b>；有對有錯，畫的人不加不扣。</p><p><b>5.</b> 全部看完，每人投一票選<b>最好笑</b>的圖，不能投自己，最高票 +' + E.FUNNY + ' 分。</p>' +
       '<p>圖裡<b>不要寫字</b>。答案跟題目一樣的會先幫你選「對」，按一下可以改。</p></div><button class="btn btn-pink" data-dw="' + (S.net ? 'menu' : 'rooms') + '">知道了</button>');
   }
@@ -381,7 +391,8 @@
   function onBody(e) {
     var b = e.target.closest('[data-pick],[data-vote],[data-dw]'); if (!b) return;
     BR.ensureAudio(); BR.sfx('click');
-    if (b.dataset.pick) NET.act('pick', { c: Number(b.dataset.pick) });
+    if (b.dataset.dw === 'skip-roll') NET.skipRoll();
+    else if (b.dataset.pick) NET.act('pick', { c: Number(b.dataset.pick) });
     else if (b.dataset.vote) { if (NET.act('vote', { b: Number(b.dataset.vote) })) update(); }
     else if (b.dataset.dw === 'reopen') NET.act('reopen');
     else if (b.dataset.dw === 'hurry') {

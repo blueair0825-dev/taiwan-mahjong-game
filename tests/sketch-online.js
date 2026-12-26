@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 超級猜一猜實際操作測試：用 Chrome 開好幾支模擬手機，用手指畫圖、打字猜、評分、公布。
-   用法：node tests/sketch-online.js [all｜3～8（幾個人玩一整局）｜trouble（斷線、重新整理、離開）｜lossy（時間到、掉訊息）｜board（存成績、排行榜、畫廊）｜extra（重播、最好笑獎、主題題庫）｜view（各種螢幕）]   SHOTS=資料夾 會存截圖   OLD=1 模擬舊 iPad
+   用法：node tests/sketch-online.js [all｜3～8（幾個人玩一整局）｜dice（擲骰子抓位）｜trouble（斷線、重新整理、離開）｜lossy（時間到、掉訊息）｜board（存成績、排行榜、畫廊）｜extra（重播、最好笑獎、主題題庫）｜view（各種螢幕）]   SHOTS=資料夾 會存截圖   OLD=1 模擬舊 iPad
    可以同時開好幾個一起跑。連線是本機假的，碰不到家人的大廳。時間加速 8 倍。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, until = T.until, sleep = T.sleep;
@@ -23,6 +23,8 @@ function helper(port) {
     var c = c0.apply(this, arguments), p = c.publish;
     c.publish = function (t, m) { __pub.push([Date.now(), String(m).length]); if (window.__loss && /"game":"sketch"/.test(m) && Math.random() < window.__loss) return; return p.apply(c, arguments); }; return c;
   };
+  /* 其他測試要知道誰是第幾個：順序固定成進房間的先後（骰子照擲），「dice」那組才用真的 */
+  document.addEventListener('DOMContentLoaded', function () { var E = window.SketchEngine; E.__roll = E.roll; E.roll = function (n) { var r = E.__roll(n); r.order.sort(function (a, b) { return a - b; }); return r; }; });
   window.D = {
     i: function () { var s = SketchGame.debug(), n = SketchNet.state; return { screen: __mjPerf.state.screen, mode: s.mode, wait: !!s.wait, panel: vis($('sk-panel')) ? $('sk-panel').innerText : '', phase: n.phase, at: n.v && n.v.at, me: n.me, joined: n.joined, seats: n.seats.map(function (x) { return x.name + (x.on ? '' : '斷'); }),
       done: n.v && n.v.done, score: n.v && n.v.score, task: $('sk-task').innerText, body: vis($('sk-body')) ? $('sk-body').innerText : '', cap: vis($('sk-cap')) ? $('sk-cap').innerText : '', list: vis($('sk-list')) ? $('sk-list').innerText.replace(/\s+/g, ' ') : '', big: vis($('sk-big')) ? $('sk-big').innerText : '', ink: s.ink.length, note: vis($('sk-note')), time: $('sk-time').innerText, errs: __errs.slice() }; },
@@ -198,16 +200,34 @@ async function lossy(mk) {
   await A.do('click("sk-menu")'); await A.do('press("leave")'); await A.do('press("leave")'); ok((await A.i()).screen === 'hall' && await until(async function () { return /超級猜一猜/.test((await B.i()).panel); }), tag + '房主離開，大家回到房間清單');
 }
 /* 擺出最擠的畫面：8 人、名字很長、題目和答案很長 */
+/* 擲骰子抓位：每支手機順序一樣、每局重抓、還沒抓完不能選題目 */
+async function dice(mk) {
+  var tag = '抓位：', ps = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x, 390, 700, 2); }), A = ps[0], B = ps[1], i, got = [], bad1 = [], real = function (P) { return P.ev('(function(){SketchEngine.roll=SketchEngine.__roll})()'); };
+  await room(ps, 'normal'); await real(A);
+  var look = function () { return all(ps, function (p) { return p.ev('(function(){var n=SketchNet.state,b=document.getElementById("sk-body");return {who:n.who.map(function(w){return w.name}),me:n.me,dice:n.dice,roll:SketchNet.rolling(),mode:document.getElementById("sketch").dataset.mode,rows:[].map.call(b.querySelectorAll(".dw-roll-list>div"),function(d){return d.innerText.replace(/\\s+/g," ")}),die:[].map.call(b.querySelectorAll(".dw-die"),function(d){return [Number(d.dataset.v),d.querySelectorAll("u.on").length]}),pick:b.querySelectorAll("[data-pick]").length,time:document.getElementById("sk-time").offsetParent!==null,skip:b.querySelectorAll("[data-dw=skip-roll]").length,left:n.deadline-Date.now(),task:document.getElementById("sk-task").innerText}})()'); }); };
+  for (var r = 0; r < 5; r++) {
+    if (r) await A.ev('SketchNet.state.phase="over";SketchNet.start()'); else await A.do('press("start")');
+    if (!r) { ok(await until(async function () { i = await look(); return i.every(function (x) { return x.mode === 'roll'; }); }, 2500), tag + '按開始後，大家都先看到擲骰子', i); ok(i.every(function (x) { return !x.pick && !x.time && x.rows.length === 4; }), tag + '抓位時不能選題目、沒有倒數', i[1]); ok(i[0].skip === 1 && !i[1].skip, tag + '只有房主有「馬上開始」'); await B.shot('dice-0'); }
+    ok(await until(async function () { i = await look(); return i.every(function (x) { return /^1 /.test(x.rows[0] || ''); }); }, 5000), tag + '第 ' + (r + 1) + ' 局：順序排好', i); if (!r) await B.shot('dice-2');
+    var w = i[0].who, sums = i[0].dice.map(function (d) { return d[0] + d[1]; }); got.push(w.join());
+    if (!i.every(function (x) { return x.who.join() === w.join() && JSON.stringify(x.dice) === JSON.stringify(i[0].dice) && x.die.every(function (d, k) { return d[0] === d[1] && d[0] === i[0].dice[k >> 1][k % 2]; }) && x.rows.every(function (t, k) { return t === (k + 1) + ' ' + (k === x.me ? '你' : w[k]) + ' ' + sums[k] + '點'; }) && x.task.indexOf('第 ' + (x.me + 1) + ' 位') >= 0; })) bad1.push(i);
+    if (r === 1) { await B.reload(); await B.do('press("rejoin")'); }
+    if (r === 3) { ok(await A.do('press("skip-roll")') && await until(async function () { i = await look(); return i.every(function (x) { return x.mode === 'pick'; }); }, 1500), tag + '房主按「馬上開始」，大家一起跳過', i); }
+    else ok(await until(async function () { i = await look(); return i.every(function (x) { return x.mode === 'pick'; }); }, 5000), tag + '第 ' + (r + 1) + ' 局：抓完一起選題目', i);
+    if (!i.every(function (x) { return x.pick >= 3 && x.time && x.left > 40000; })) bad1.push(['時間', i.map(function (x) { return [x.pick, x.time, x.left]; })]);
+  }
+  ok(!bad1.length, tag + '每支手機的順序、點數、提示都一樣，選題目的時間沒有少', bad1[0]); ok(new Set(got).size > 1, tag + '每局重新抓', got); await clean(ps, tag);
+}
 function pose(m, host) {
   var E = SketchEngine, N = SketchNet.state, S = SketchGame.debug(), n = 8, who = [], i, ink = [[0, 1, E.enc([[60, 60], [940, 60], [940, 940], [60, 940], [60, 60]])], [1, 2, E.enc([[200, 700], [500, 200], [800, 700]])]];
   for (i = 0; i < n; i++) who.push({ id: i ? 'p' + i : __mjPerf.state.clientId, name: '很長的名字測試看' + i, avatar: 'handsome', on: i !== 5 });
   if (__mjPerf.state.screen !== 'sketch') SketchGame.open(); S.net = true; S.key = ''; S.browse = m === 'look'; S.panel = false;
-  var W = '一二三四五六七八九十一二三四五六', at = m === 'judge' || m === 'artist' ? 0 : 1, ph = { room: 'room', artist: 'guess', wait: 'judge', show: 'reveal', look: 'over', theme: 'room', words: 'room' }[m] || m, z = who.map(function () { return 0; });
+  var W = '一二三四五六七八九十一二三四五六', at = m === 'judge' || m === 'artist' ? 0 : 1, ph = { room: 'room', roll: 'pick', artist: 'guess', wait: 'judge', show: 'reveal', look: 'over', theme: 'room', words: 'room' }[m] || m, z = who.map(function () { return 0; });
   var g = { n: n, phase: ph, at: at, choices: who.map(function () { return ['天上掉下來的禮物', '癩蛤蟆吃天鵝肉', '熱鍋上的螞蟻', W]; }), picks: who.map(function () { return ph === 'pick' ? -1 : 3; }), guesses: who.map(function (_, b) { return who.map(function (_, k) { return k === b ? null : k === 6 ? '' : W; }); }), marks: who.map(function () { return who.map(function (_, k) { return k % 2; }); }), done: who.map(function (_, k) { return ph === 'judge' ? +(k !== at) : ph === 'guess' && m === 'artist' ? +(k < 3) : 0; }), score: z.map(function (_, k) { return 7 - k; }), votes: z.map(function () { return null; }), fun: z.map(function (_, k) { return m === 'over' || m === 'look' ? 1 : 0; }), ver: who.map(function () { return [1]; }), pages: who.map(function () { return [{ v: 1, d: ink }]; }) };
   if (m === 'show' || m === 'look') g.marks = g.marks.map(function (_, b) { return who.map(function (_, k) { return k !== b && k !== 6 ? 1 : 0; }); }); if (m === 'wait') g.at = 1; N.pages = {}; who.forEach(function (_, b) { N.pages[b + '-0'] = g.pages[b][0]; }); N.total = {}; who.forEach(function (w) { N.total[w.id] = 28; });
   N.mode = host ? 'host' : 'guest'; N.joined = true; N.mine = null; N.roomName = '很長的名字測試看的房間'; N.hostId = who[host ? 0 : 1].id; N.who = who; N.seats = who; N.me = 0; N.round = 1; N.v = g; N.g = g; N.lastHost = Date.now() + 1e9; N.deadline = Date.now() + 9e5; N.phase = ph; N.hostOff = (m === 'wait' || m === 'show') && !host;
   S.page = ''; N.theme = 'home'; if (m === 'words') { var ws = {}; for (i = 0; i < 30; i++) ws['w' + i] = { t: W, ts: i }; SketchBoard.debug().setWords(ws); }
-  if (m === 'look') { S.look = 0; S.key = [N.token, 1, 'over/1'].join('/'); document.getElementById('sk-panel').classList.add('hidden'); S.page = ''; } SketchGame.debug().active = true; N.onChange(); if (m === 'look') { S.browse = true; document.getElementById('sk-panel').classList.add('hidden'); S.panel = false; N.onChange('page'); } if (m === 'theme' || m === 'words') { var bt = document.createElement('button'); bt.dataset.dw = m; document.getElementById('sk-panel').appendChild(bt); bt.click(); } return true;
+  if (m === 'look') { S.look = 0; S.key = [N.token, 1, 'over/1'].join('/'); document.getElementById('sk-panel').classList.add('hidden'); S.page = ''; } SketchGame.debug().active = true; N.dice = m === 'roll' ? E.roll(n).dice : null; N.rollEnd = Date.now() + 3300; N.onChange(); if (m === 'look') { S.browse = true; document.getElementById('sk-panel').classList.add('hidden'); S.panel = false; N.onChange('page'); } if (m === 'theme' || m === 'words') { var bt = document.createElement('button'); bt.dataset.dw = m; document.getElementById('sk-panel').appendChild(bt); bt.click(); } return true;
 }
 function check(m) {
   var out = [], W = innerWidth, H = innerHeight, r = function (e) { return e.getBoundingClientRect(); }, vis = function (e) { return e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden'; }, pn = document.getElementById('sk-panel'), panel = vis(pn), root = panel ? pn : document.getElementById('sketch'), list = document.getElementById('sk-list'), body = document.getElementById('sk-body');
@@ -218,6 +238,7 @@ function check(m) {
     if (e.parentNode === list && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2)) out.push(id + ' 答案被切掉');
   });
   for (var i = 0; i < els.length; i++) for (var j = i + 1; j < els.length; j++) { var x = els[i], y = els[j]; if (x.contains(y) || y.contains(x) || (roll(x) !== roll(y))) continue; var a = r(x), b = r(y); if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) out.push((x.id || x.textContent.slice(0, 6)) + ' 壓到 ' + (y.id || y.textContent.slice(0, 6))); }
+  if (m === 'roll') { var bx = document.getElementById('sk-body'); if (bx.scrollHeight > bx.clientHeight + 1) out.push('要捲動才看得完 ' + bx.scrollHeight + '/' + bx.clientHeight); if (bx.querySelectorAll('.dw-roll-list>div').length !== 8) out.push('沒有 8 個人'); [].forEach.call(bx.querySelectorAll('.dw-roll-list>div'), function (d) { var q = r(d), s = r(d.querySelector('small')); if (s.right > q.right - 1 || d.querySelector('b').clientWidth < 40) out.push('格子太擠 ' + Math.round(s.right - q.right) + ' ' + d.querySelector('b').clientWidth); }); }
   [panel ? pn : body, list].forEach(function (s) { if (vis(s) && s.scrollWidth > s.clientWidth + 1) out.push('可以左右捲'); }); var de = document.scrollingElement; if (de.scrollHeight > H + 1 || de.scrollWidth > W + 1) out.push('整頁可以捲動');
   if (!panel && vis(list) && list.clientHeight < 80) out.push('答案清單太矮 ' + list.clientHeight);
   var cv = document.getElementById('sk-canvas'), side = vis(cv) && !panel ? Math.round(r(cv).width) : 0; if (side && Math.abs(r(cv).width - r(cv).height) > 1) out.push('畫布不是正方形'); if (!panel && m === 'draw' && side < Math.min(W, H) * 0.62) out.push('畫布太小 ' + side); if (!panel && /judge|show|look/.test(m) && side < 100) out.push('圖太小 ' + side);
@@ -227,7 +248,7 @@ async function view(mk, part) {
   var P = await phone(mk, '版面' + part, 390, 760, 1), list = [['iPhone 直', 393, 659], ['iPhone 直 115%', 342, 573], ['iPhone App', 393, 759], ['iPhone App 115%', 342, 660], ['115% 記錄值', 374, 810], ['小手機', 360, 560], ['小手機 115%', 320, 500], ['大手機', 440, 780], ['手機橫', 852, 345], ['手機橫 115%', 741, 300], ['小手機橫', 667, 320],
     ['iPad 直', 768, 954], ['iPad 橫', 1024, 698], ['iPad App 直', 768, 1004], ['iPad App 橫', 1024, 748], ['電腦', 1366, 768], ['iPhone 打字', 393, 400], ['iPhone 打字 115%', 342, 330]].filter(function (_, i) { return i % 4 === part; });
   for (var x of list) {
-    await P.size(x[1], x[2]); await sleep(200); var res = [], modes = /打字/.test(x[0]) ? ['guess', 'pick', 'words'] : ['room', 'pick', 'draw', 'guess', 'artist', 'judge', 'wait', 'show', 'vote', 'over', 'look', 'theme', 'words'], sides = [];
+    await P.size(x[1], x[2]); await sleep(200); var res = [], modes = /打字/.test(x[0]) ? ['guess', 'pick', 'words'] : ['room', 'roll', 'pick', 'draw', 'guess', 'artist', 'judge', 'wait', 'show', 'vote', 'over', 'look', 'theme', 'words'], sides = [];
     for (var m of modes) for (var host of [0, 1]) {
       var e = await P.ev('(' + pose + ')("' + m + '",' + host + ')'); await sleep(110); var f = await P.ev('(' + check + ')("' + m + '")'); if (e !== true || !f || f.err) res.push(m + ' ' + JSON.stringify([e, f])); else { f.bad.forEach(function (t) { res.push(m + (host ? '(房主)' : '') + ' ' + t); }); if (host && f.side) sides.push(m + f.side); }
       if (host) await P.shot('v-' + x[1] + 'x' + x[2] + '-' + m);
@@ -245,6 +266,7 @@ async function hall(mk) {
 T.main(async function (mk) {
   await new Promise(function (r) { fb.listen(0, '127.0.0.1', r); });
   if (WHAT === 'all' || WHAT === 'view') await Promise.all([hall(mk)].concat([0, 1, 2, 3].map(function (p) { return view(mk, p); })));
+  if (WHAT === 'all' || WHAT === 'dice') await dice(mk);
   if (WHAT === 'all' || WHAT === 'trouble') await trouble(mk);
   if (WHAT === 'all' || WHAT === 'board') await board(mk);
   if (WHAT === 'all' || WHAT === 'extra') await extra(mk);

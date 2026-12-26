@@ -16,6 +16,17 @@
   function playerOf(n, step, book) { return (book + shift(n, step)) % n; }                // 這一輪，這一本在誰手上
   function seconds(time, phase, step) { var t = TIMES[normTime(time)]; return phase === 'pick' ? t.pick : t[kind(step)]; }
 
+  /* 開局擲骰子抓位：每人兩顆，點數大的排前面，點數不會重複。
+     order[新位置] = 原本第幾個人；dice[新位置] = 他的兩顆骰子。先決定順序再配點數，每種順序機會一樣 */
+  function roll(n, rng) {
+    rng = rng || Math.random; var order = [], sums = [], i, j, t;
+    function mix(a) { for (i = a.length - 1; i > 0; i--) { j = Math.floor(rng() * (i + 1)); t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+    for (i = 0; i < n; i++) order.push(i); for (i = 2; i <= 12; i++) sums.push(i);
+    return { order: mix(order), dice: mix(sums).slice(0, n).sort(function (a, b) { return b - a; }).map(function (s) {
+      var lo = Math.max(1, s - 6), hi = Math.min(6, s - 1), a = lo + Math.floor(rng() * (hi - lo + 1)); return [a, s - a]; }) };
+  }
+  function goodDice(d, n) { return Array.isArray(d) && d.length === n && d.every(function (x) { return Array.isArray(x) && x.length === 2 && x.every(function (v) { return v % 1 === 0 && v >= 1 && v <= 6; }); }); }
+
   /* ---------- 圖：一張圖是很多筆 [顏色, 粗細, 座標字串]，座標 0～999，每點 4 個字 ---------- */
   function p2(v) { v = Math.max(0, Math.min(SIZE - 1, Math.round(v))); return (v < 36 ? '0' : '') + v.toString(36); }
   function enc(pts) { var s = ''; for (var i = 0; i < pts.length; i++) s += p2(pts[i][0]) + p2(pts[i][1]); return s; }
@@ -153,7 +164,7 @@
     var out = []; for (var k = 0; k < n; k++) out.push(fresh.slice(k * 3, k * 3 + 3));
     return out;
   }
-  var api = { MIN: MIN, MAX: MAX, SIZE: SIZE, TEXT: TEXT, COLORS: COLORS, WIDTHS: WIDTHS, ERASE: ERASE, INK_MAX: INK_MAX, TIMES: TIMES, normTime: normTime, steps: steps, kind: kind, bookOf: bookOf, playerOf: playerOf,
+  var api = { roll: roll, goodDice: goodDice, MIN: MIN, MAX: MAX, SIZE: SIZE, TEXT: TEXT, COLORS: COLORS, WIDTHS: WIDTHS, ERASE: ERASE, INK_MAX: INK_MAX, TIMES: TIMES, normTime: normTime, steps: steps, kind: kind, bookOf: bookOf, playerOf: playerOf,
     seconds: seconds, enc: enc, dec: dec, thin: thin, pack: pack, inkSize: inkSize, hasInk: hasInk, goodInk: goodInk, cleanText: cleanText, newGame: newGame, done: done, word: word, pick: pick, own: own, submit: submit,
     reopen: reopen, skip: skip, allDone: allDone, advance: advance, prompt: prompt, judge: judge, vote: vote, scores: scores, turn: turn, deal: deal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DrawEngine = api;

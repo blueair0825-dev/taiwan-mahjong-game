@@ -2151,6 +2151,18 @@ test('傳情畫意：3～8 人，每本先畫後猜、最後一棒是猜、同�
     for (i = 0; i < st; i++) { var hold = []; for (b = 0; b < n; b++) hold.push(DW.bookOf(n, i, b)); eq(new Set(hold).size, n); }
   }
 });
+test('畫圖遊戲擲骰子抓位：點數不重複、大的在前、每種順序機會一樣、壞資料擋掉', function () {
+  var DE = require(path.join(__dirname, '..', 'draw-engine.js')), SE = require(path.join(__dirname, '..', 'sketch-engine.js')), rng = seeded(5), seen = {}, k, n;
+  eq(SE.roll, DE.roll);
+  for (n = 3; n <= 8; n++) for (k = 0; k < 300; k++) {
+    var r = DE.roll(n, rng), sum = r.dice.map(function (d) { return d[0] + d[1]; });
+    eq(r.order.slice().sort().join(), Array.from({ length: n }, function (_, i) { return i; }).join()); assert(DE.goodDice(r.dice, n), JSON.stringify(r.dice));
+    assert(sum.every(function (s, i) { return !i || s < sum[i - 1]; }), '點數要由大到小、不重複');
+  }
+  for (k = 0; k < 6000; k++) { var o = DE.roll(3, rng).order.join(''); seen[o] = (seen[o] || 0) + 1; }
+  eq(Object.keys(seen).length, 6); Object.keys(seen).forEach(function (o) { assert(seen[o] > 850 && seen[o] < 1150, o + ' ' + seen[o]); });
+  assert(!DE.goodDice([[1, 7], [1, 1], [1, 2]], 3) && !DE.goodDice([[1, 2]], 3) && !DE.goodDice(null, 3) && !DE.goodDice([['1', 2], [1, 1], [2, 2]].map(function (x) { return x.slice(0, 1); }), 3));
+});
 test('傳情畫意：從選題目玩到翻完，內容接得起來', function () {
   for (var n = 3; n <= 8; n++) {
     var g = DW.newGame(n, 'normal', DW.deal(n, DWW, [], seeded(n))), i, turns = 0;

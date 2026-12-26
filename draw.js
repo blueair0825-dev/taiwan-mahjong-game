@@ -1,7 +1,29 @@
 /* 傳情畫意 draw.js — 畫面：選題目、畫圖、猜題、等人、翻本。規則在 draw-engine.js，房間在 draw-net.js，題目在 draw-words.js */
+/* 擲骰子抓位的畫面：傳情畫意、超級猜一猜共用。0 骰子在滾、1 停下來看點數、2 照點數排好 */
+window.DrawRoll = (function () {
+  'use strict';
+  var PIPS = [0, [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+  function dots(v) { var h = ''; for (var i = 0; i < 9; i++) h += '<u' + (PIPS[v].indexOf(i) >= 0 ? ' class="on"' : '') + '></u>'; return h; }
+  function die(v) { return '<i class="dw-die" data-v="' + v + '">' + dots(v) + '</i>'; }
+  return {
+    step: function (left) { return left > 4500 ? 0 : left > 3500 ? 1 : 2; },
+    html: function (st, step, avatar, esc, note, host) {
+      var who = st.who.map(function (w, i) { return i; });
+      if (step < 2) { // 還沒排好：先照進房間的順序站
+        var at = function (i) { for (var k = 0; k < st.seats.length; k++) if (st.seats[k].id === st.who[i].id) return k; return 99; };
+        who.sort(function (a, b) { return at(a) - at(b); });
+      }
+      return '<div class="dw-roll s' + step + (who.length < 5 ? ' few' : '') + '"><div class="dw-roll-list">' + who.map(function (i) {
+        var d = st.dice[i], w = st.who[i];
+        return '<div class="' + (i === st.me ? 'me' : '') + '">' + (step === 2 ? '<em>' + (i + 1) + '</em>' : '') + avatar(w.avatar, 38) + '<span><b>' + (i === st.me ? '你' : esc(w.name)) + '</b><s>' + (step ? die(d[0]) + die(d[1]) + '<small>' + (d[0] + d[1]) + '點</small>' : die(1) + die(1)) + '</s></span></div>';
+      }).join('') + '</div><p>' + (step === 2 ? note : step ? '看看誰的點數最大' : '擲骰子中…') + '</p>' + (host ? '<button type="button" class="dw-soft" data-dw="skip-roll">馬上開始</button>' : '') + '</div>';
+    },
+    shake: function (box) { [].forEach.call(box.querySelectorAll('.dw-die'), function (e) { var v = 1 + Math.floor(Math.random() * 6); e.dataset.v = v; e.innerHTML = dots(v); }); }
+  };
+})();
 (function () {
   'use strict';
-  var E = window.DrawEngine, NET = window.DrawNet, BR = window.__drawBridge;
+  var ROLL = window.DrawRoll, E = window.DrawEngine, NET = window.DrawNet, BR = window.__drawBridge;
   if (!E || !NET || !BR) return;
   var DRAFT = 'catmj-draw-draft', PAPER = '#ffffff', NAMES = ['黑色', '紅色', '橘色', '黃色', '綠色', '藍色', '紫色', '咖啡色', '橡皮擦'], THICK = ['細', '中', '粗'];
   var S = { active: false, net: false, page: '', mode: '', key: '', ink: [], cur: null, pid: null, color: 0, last: 0, width: 1, auto: '', look: null, seen: '', sec: -1 };
@@ -102,7 +124,7 @@
   }
   function tickClock() {
     if (!S.active || !S.net) return;
-    var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && (st.phase === 'pick' || st.phase === 'play');
+    var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && !NET.rolling() && (st.phase === 'pick' || st.phase === 'play');
     if (on && (S.mode === 'draw' || S.mode === 'guess') && Date.now() >= st.deadline && S.auto !== S.key && !S.wait) { S.auto = S.key; BR.toast('時間到，幫你交出去了'); hidePanel(); submit(true); }
     if (on && S.mode === 'pick' && Date.now() >= st.deadline && S.auto !== S.key) { S.auto = S.key; sendOwn(true); } // 題目打到一半時間到：就用打好的
     var t = on ? String(left) : ''; if (S.sec === t) return; S.sec = t;
@@ -115,7 +137,7 @@
     if (S.mode === 'draw' && m !== 'draw' && S.cur) { S.cur = null; S.pid = null; }
     S.mode = m; $('draw').dataset.mode = m;
     show('dw-stage', m === 'draw' || m === 'guess' || m === 'show'); show('dw-tools', m === 'draw'); show('dw-guess', m === 'guess');
-    show('dw-body', m === 'pick' || m === 'wait'); show('dw-show', m === 'show');
+    show('dw-body', m === 'pick' || m === 'wait' || m === 'roll'); show('dw-show', m === 'show');
     if (m !== 'show') { show('dw-cap', false); show('dw-ans', false); show('dw-big', false); $('dw-canvas').style.visibility = ''; }
   }
   function task(big, small) { html($('dw-task'), (small ? '<small>' + small + '</small>' : '') + '<b>' + big + '</b>'); }
@@ -123,7 +145,7 @@
   function update() {
     if (!S.active || !S.net) return;
     var st = NET.state, g = st.v; if (!g) return;
-    var key = [st.token, st.round, st.phase === 'pick' ? 'pick' : st.phase === 'play' ? g.step : 'show'].join('/'), fresh = key !== S.key;
+    var key = [st.token, st.round, st.phase === 'pick' ? (NET.rolling() ? 'roll' : 'pick') : st.phase === 'play' ? g.step : 'show'].join('/'), fresh = key !== S.key;
     if (fresh) {
       var d = draft(); S.key = key; S.look = null; S.sure = 0;
       S.cur = null; S.pid = null; S.ink = d.key === key && Array.isArray(d.ink) ? d.ink.filter(function (s) { return s[0] === -1 || E.goodInk([s]); }) : [];
@@ -131,6 +153,7 @@
       if (st.phase !== 'over') hidePanel();
     }
     show('dw-note', st.hostOff);
+    if (NET.rolling()) { rollView(); S.sec = -1; tickClock(); return; } S.rolled = -1;
     if (st.phase === 'show' || st.phase === 'over') { showBook(); return; }
     var mine = st.me >= 0 && !g.done[st.me] && !NET.pending(), was = S.mode; S.wait = false;
     if (!mine) { setMode('wait'); waiting(); }
@@ -148,6 +171,15 @@
     }
     if (mine && (fresh || was !== S.mode) && !document.hidden) BR.sfx('turn-mine');
     layout(); paint(); S.sec = -1; tickClock();
+  }
+  /* ---------- 擲骰子抓位（畫面和超級猜一猜共用） ---------- */
+  function rollView() {
+    var st = NET.state, step = ROLL.step(st.rollEnd - Date.now()), me = st.me, last = step === 2; setMode('roll');
+    task(last ? '順序排好了！' : '擲骰子抓位', last && me >= 0 ? '你傳給 ' + esc(name((me + 1) % st.who.length)) : '點數大的排前面');
+    html($('dw-body'), ROLL.html(st, step, BR.avatarSVG, esc, '照這個順序傳，最後一位傳給第 1 位', NET.isHost()));
+    if (step === 0) ROLL.shake($('dw-body'));
+    if (S.rolled !== step) { S.rolled = step; if (!document.hidden) BR.sfx(step === 0 ? 'b2-deal' : step === 1 ? 'b2-select' : 'turn-mine'); }
+    clearTimeout(S.rollTimer); S.rollTimer = setTimeout(function () { if (S.active && S.net) update(); }, 110);
   }
   function waiting() {
     var st = NET.state, g = st.v, me = st.me, todo = st.who.filter(function (_, i) { return !g.done[i]; }), late = st.deadline && Date.now() >= st.deadline;
@@ -239,7 +271,7 @@
   }
   function help() {
     S.page = 'help';
-    showPanel('<h2>玩法說明</h2><div class="st-help dw-help"><p><b>1.</b> 每人有一本，先選一個題目，或<b>自己出題</b>，不要說出來。</p><p><b>2.</b> 照題目畫圖，傳給下一位。</p><p><b>3.</b> 下一位只看得到圖，寫下他猜的。</p>' +
+    showPanel('<h2>玩法說明</h2><div class="st-help dw-help"><p><b>抓位：</b>每一局先擲骰子，點數大的排前面，照順序傳。</p><p><b>1.</b> 每人有一本，先選一個題目，或<b>自己出題</b>，不要說出來。</p><p><b>2.</b> 照題目畫圖，傳給下一位。</p><p><b>3.</b> 下一位只看得到圖，寫下他猜的。</p>' +
       '<p><b>4.</b> 再下一位只看得到字，照著畫。就這樣一直傳。</p><p><b>5.</b> 最後一起翻本子，看題目怎麼歪掉。</p><p><b>計分：</b>猜中他畫的東西，<b>猜的人和畫的人各得 1 分</b>。翻本時由其他人按「猜對／沒猜對」；沒人按或平手，字一樣才算對。</p>' +
       '<p>圖裡<b>不要寫字</b>。單數人玩的時候，題目會直接給下一位畫。</p></div><button class="btn btn-pink" data-dw="' + (S.net ? 'menu' : 'rooms') + '">知道了</button>');
   }
@@ -326,7 +358,8 @@
   function onBody(e) {
     var b = e.target.closest('[data-pick],[data-dw]'); if (!b) return;
     BR.ensureAudio(); BR.sfx('click');
-    if (b.dataset.pick) NET.act('pick', { c: Number(b.dataset.pick) });
+    if (b.dataset.dw === 'skip-roll') NET.skipRoll();
+    else if (b.dataset.pick) NET.act('pick', { c: Number(b.dataset.pick) });
     else if (b.dataset.dw === 'reopen') NET.act('reopen');
     else if (b.dataset.dw === 'hurry') {
       if (S.sure) { S.sure = 0; NET.hurry(); return; }

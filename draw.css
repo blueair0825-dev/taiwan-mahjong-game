@@ -49,6 +49,23 @@
 .dw-people span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px;font-weight:900}
 .dw-people small{font-size:14px;font-weight:700}
 .dw-soft{width:min(340px,100%)}
+/* 擲骰子抓位 */
+.dw-roll{margin:auto;width:min(460px,100%);display:flex;flex-direction:column;gap:12px;align-items:center}
+.dw-roll-list{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.dw-roll-list>div{min-width:0;position:relative;display:flex;align-items:center;gap:6px;padding:6px;border-radius:12px;border:2px solid #5f88ad;background:rgba(0,0,0,.28)}
+.dw-roll-list>div.me{border-color:#ffe100;background:#5a4300}
+.dw-roll-list em{position:absolute;z-index:1;box-shadow:0 0 0 2px #14263f;left:-3px;top:-4px;width:26px;height:26px;border-radius:50%;background:#ff8f00;color:#fff;font-style:normal;font-size:18px;font-weight:900;line-height:26px;text-align:center}
+.dw-roll-list svg,.dw-roll-list img{flex:none}
+.dw-roll-list span{flex:1;min-width:0}
+.dw-roll-list b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:18px;font-weight:900;line-height:1.25}
+.dw-roll-list s{display:flex;align-items:center;gap:4px;text-decoration:none}
+.dw-roll-list small{font-size:15px;font-weight:900;white-space:nowrap;color:#ffe9b0}
+.dw-die{flex:none;display:grid;grid-template-columns:repeat(3,1fr);width:26px;height:26px;padding:3px;box-sizing:border-box;border-radius:6px;background:#fff}
+.dw-die u{width:5px;height:5px;margin:auto;border-radius:50%}
+.dw-die u.on{background:#263238}
+.dw-die[data-v="1"] u.on{width:8px;height:8px;background:#c62828}
+.dw-roll.few{gap:16px}
+.dw-roll p{margin:0;font-size:19px;font-weight:900;text-align:center}
 /* 翻本 */
 .dw-cap,.dw-ans{flex:none;text-align:center;font-size:20px;line-height:1.3;overflow-wrap:anywhere}
 .dw-cap{min-height:27px}
@@ -100,17 +117,20 @@
 .dw-land .dw-widths{width:100%}
 .dw-land .dw-row .dw-widths button{flex:1}
 .dw-land .dw-body{grid-column:1/3;grid-row:3/7}
-.dw-land[data-mode="wait"] .dw-head,.dw-land[data-mode="pick"] .dw-head{grid-column:1/3;flex-wrap:nowrap}
-.dw-land[data-mode="wait"] .dw-note,.dw-land[data-mode="pick"] .dw-note{grid-column:1/3}
+.dw-land[data-mode="roll"] .dw-head,.dw-land[data-mode="wait"] .dw-head,.dw-land[data-mode="pick"] .dw-head{grid-column:1/3;flex-wrap:nowrap}
+.dw-land[data-mode="roll"] .dw-note,.dw-land[data-mode="wait"] .dw-note,.dw-land[data-mode="pick"] .dw-note{grid-column:1/3}
 .dw-land .dw-pick{width:min(900px,100%)}
 .dw-land .dw-words{flex-direction:row;width:100%}
 .dw-land .dw-own{flex-direction:row}
 .dw-land .dw-own input{flex:1;width:auto}
 .dw-land .dw-words .btn{flex:1;min-width:0}
+.dw-land .dw-roll{width:min(900px,100%)}
+.dw-land .dw-roll-list{grid-template-columns:repeat(4,1fr)}
 /* 小手機 */
 @media (max-width:350px){
   .dw-vote button{font-size:16px;padding:2px 3px}.dw-vote span{font-size:15px;padding:4px 5px}
   .dw-colors{gap:2px}
+  .dw-roll-list>div{padding:6px 4px;gap:4px}.dw-roll-list svg,.dw-roll-list img{width:32px;height:32px}.dw-roll-list s{gap:3px}
   .dw-colors button{height:36px}.dw-row button{font-size:16px}.dw-row .dw-widths button{width:35px}.dw-task b{font-size:22px}.dw-clock{font-size:19px;padding:4px 7px}
 }
 /* 橫拿的手機：高度小 */
@@ -124,6 +144,7 @@
   .dw-cap{font-size:17px}.dw-ans{font-size:17px;min-height:0}.dw-ans em{font-size:21px}.dw-ans small{font-size:15px}
   .dw-react{gap:3px}.dw-react button{height:36px;font-size:20px}.dw-row #dw-next,.dw-row #dw-prev{min-height:42px;font-size:18px}#dw-host{line-height:40px}
   .dw-pick{gap:9px}.dw-own input{height:46px}.dw-words .btn{min-height:52px;font-size:22px}.dw-words,.dw-wait{gap:7px}.dw-people{grid-template-columns:repeat(8,1fr);gap:4px}.dw-wait{width:100%}.dw-wait p{font-size:18px}
+  .dw-roll,.dw-roll.few{gap:7px}.dw-roll p{font-size:16px}
   .dw-guess button{min-height:44px}.dw-guess input{height:46px;font-size:20px}
 }
 /* 平板、電腦 */
@@ -132,6 +153,7 @@
   .dw-task b{font-size:34px}.dw-task small{font-size:19px}.dw-clock{font-size:28px}#dw-menu,.dw-row button,.dw-soft{font-size:22px;min-height:56px}
   .dw-colors button{height:56px;font-size:22px}.dw-row .dw-widths button{width:58px}.dw-row .dw-go,.dw-guess button{font-size:25px}
   .dw-cap{font-size:26px}.dw-ans{font-size:26px;min-height:82px}.dw-ans em{font-size:36px}.dw-ans small{font-size:23px}.dw-big b{font-size:64px}.dw-big small{font-size:28px}
+  .dw-roll-list b{font-size:23px}.dw-roll-list small{font-size:19px}.dw-roll p{font-size:24px}.dw-die{width:36px;height:36px;padding:4px}.dw-die u{width:7px;height:7px}.dw-die[data-v="1"] u.on{width:11px;height:11px}.dw-roll{width:min(620px,100%)}
   .dw-react button{height:58px;font-size:32px}.dw-wait,.dw-words,.dw-pick{width:min(620px,100%)}.dw-people span{font-size:21px}.dw-people small{font-size:18px}
 }
 @media (orientation:landscape) and (max-height:600px){#dw-panel .st-card{width:min(600px,100%)}#dw-panel .dw-seats>div{min-height:64px}}
