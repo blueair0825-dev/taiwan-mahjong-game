@@ -9,7 +9,7 @@
   var ROOM = 'catmj-boom-room', SOLO = 'catmj-boom-solo', KEEP = 15 * 60000, OFF = 15000, MAX = E.MAX, SEND = 170;
   var TURN = 30000, NOPE = 4000, GIVE = 20000, PLACE = 25000, BOOM = 3600; // 出牌、喊休想、恩惠選牌、放炸彈、爆炸畫面
   var AIS = [['張飛', 'zhangfei'], ['關公', 'guangong'], ['劉備', 'liubei'], ['趙雲', 'zhaoyun'], ['孔明', 'glasses'], ['黃忠', 'uncle'], ['貂蟬', 'beauty']]; // 前四個和 engine.js 的 AI_IDENTITIES 一樣
-  var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onOver: function () {} }, out = [], outTimer = null;
+  var N = { mode: null, rooms: {}, slow: 2, onChange: function () {}, onRooms: function () {}, onOver: function () {} }, out = [], outTimer = null;
   reset();
   function reset() {
     clearTimeout(N.stepTimer); clearTimeout(N.nopeTimer); clearInterval(N.timer); out = [];
@@ -159,6 +159,8 @@
     }
     N.due = 0; plan(true); changed();
   }
+  function hold(i) { return robot(i) ? N.slow * 1000 : 0; } // 電腦動作多停幾秒，讓大家看清楚（真人的動作不加）
+  function lastBy(g) { var l = g.log[g.log.length - 1]; return !l ? -1 : l[1] === 'did' && l[4] === 'favor' ? l[3] : l[2]; } // 上一步是誰做的（恩惠是給牌的人）
   function humans() { return N.who.some(function (w, i) { return !w.ai && N.g.alive[i]; }); }
   function robot(i) { return !!N.who[i] && (N.who[i].ai || away(i)); }
   function level() { return N.mode === 'solo' ? N.level : 'normal'; }
@@ -167,10 +169,10 @@
     var g = N.g, ply = g.ply, p = E.actor(g), ms, run, still = function () { return N.g === g && g.ply === ply && N.phase === 'playing'; }, quick = !humans(), wait = function (t) { if (fresh || !N.due) N.due = Date.now() + t; return left(); };
     if (g.phase === 'boom') { ms = wait(BOOM); run = function () { E.next(g); stepped(); }; }
     else if (g.phase === 'nope') { // 不管有沒有人有「休想」都等一樣久，才不會洩漏；自己跟電腦玩、手上又沒有，就不用等
-      ms = quick ? wait(900) : N.mode === 'solo' && !E.canNope(g, g.hands[N.me], N.me) ? wait(1900) : wait(NOPE) + (N.mode === 'host' ? 500 : 0);
-      run = function () { E.close(g); stepped(); }; if (fresh) robotNope(g, still, quick ? 400 : 800 + Math.random() * 800);
+      var more = hold(g.pend.last); ms = quick ? wait(900 + more) : N.mode === 'solo' && !E.canNope(g, g.hands[N.me], N.me) ? wait(1900 + more) : wait(NOPE + more) + (N.mode === 'host' ? 500 : 0);
+      run = function () { E.close(g); stepped(); }; if (fresh) robotNope(g, still, more + (quick ? 400 : 800 + Math.random() * 800));
     }
-    else if (robot(p)) { N.due = 0; ms = quick ? 700 : g.phase === 'bomb' ? 3000 : g.phase === 'give' ? 1600 : 1700 + Math.random() * 1000; run = function () { aiTurn(p); }; }
+    else if (robot(p)) { N.due = 0; ms = hold(lastBy(g)) + (quick ? 700 : g.phase === 'bomb' ? 3000 : g.phase === 'give' ? 1600 : 1700 + Math.random() * 1000); run = function () { aiTurn(p); }; }
     else if (N.mode === 'solo') { N.due = 0; return; } // 自己跟電腦玩：慢慢想
     else { ms = wait(g.phase === 'give' ? GIVE : g.phase === 'bomb' ? PLACE : TURN) + 600; run = function () { E.auto(g, p); stepped(); }; }
     N.stepTimer = setTimeout(function () { if (still()) run(); }, ms);
@@ -271,6 +273,7 @@
     act: act, saved: saved, resume: resume, needHand: needHand, forget: function () { forget(ROOM); }, left: left, boss: boss,
     off: function (i) { return boss() ? away(i) : !!(N.who[i] && N.who[i].off); },
     isHost: function () { return N.mode === 'host'; },
+    setSlow: function (n) { N.slow = n; }, // 下一步開始算
     onMessage: function (topic, m) {
       if (N.mode === 'host' && topic === BR.topicToHost()) hostMessage(m);
       else if (N.mode === 'guest' && (topic === BR.topicGuest(myId()) || topic === BR.topicGuest('all'))) guestMessage(m);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 爆炸貓實際操作測試：用 Chrome 開好幾支模擬手機，按畫面上的按鈕出牌、摸牌、喊休想、放炸彈。
-   用法：node tests/boom-online.js [2～5（幾個人玩一整局）｜trouble（斷線、重新整理、離開）｜lossy（時間到、掉訊息）｜solo（跟電腦玩）｜board（排行榜）｜view0～view3（各種螢幕）｜all]
+   用法：node tests/boom-online.js [2～5（幾個人玩一整局）｜trouble（斷線、重新整理、離開）｜lossy（時間到、掉訊息）｜solo（跟電腦玩）｜slow（看牌時間，真實速度）｜board（排行榜）｜view0～view3（各種螢幕）｜all]
    各部分互不相干，可以同時跑。SHOTS=資料夾 會存截圖   OLD=1 模擬舊 iPad。連線和雲端都是本機假的，碰不到家人的大廳。時間加速 8 倍。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, until = T.until, sleep = T.sleep;
@@ -40,7 +40,7 @@ function helper(port) {
       var n = BoomNet.state, v = n.v, E = BoomEngine, a = function (x, y) { if (!D.a(x, y)) { __errs.push('按不到 ' + x + ' ' + y + ' ' + v.phase + ' 選了' + Boom.debug().sel); return false; } return true; };
       if (n.phase !== 'playing' || !v || !n.sec || vis($('bm-panel')) || BoomNet.needHand() || (n.sent && Date.now() - n.sent < 3000) || n.me < 0 || !v.alive[n.me]) return false;
       if (v.phase === 'nope') { if (E.wantNope(v, n.sec.hand, n.me, 'normal')) { a('nope'); return 'nope'; } return false; }
-      if (E.actor(v) !== n.me || (v.phase !== 'bomb' && !q('#bm-acts button').length)) return false; // 還寫著「送出中」
+      if (E.actor(v) !== n.me || (v.phase !== 'bomb' && v.phase !== 'give' && !q('#bm-acts button').length)) return false; // 還寫著「送出中」（給牌的按鈕要先點牌才會亮）
       if (v.phase === 'give') { D.sel(E.cheapest(n.sec.hand)); a('give'); return 'give'; }
       if (v.phase === 'bomb') { if (Math.random() < 0.3) a('any'); else { a('at', Math.random() < 0.5 ? 0 : v.deck); a('put'); } return 'place'; }
       var t = E.think(v, n.sec, n.me, 'normal'), c = t.cards; if (t.draw) { a('draw'); return 'draw'; }
@@ -140,6 +140,23 @@ async function solo(mk) {
   ok(await play([P], async function (x) { return x[0].phase === 'over' && /贏了/.test(x[0].panel); }, 70000), tag + '玩到結束', await P.i()); await P.shot('solo-over');
   ok(await P.do('press("solo")') && (await P.i()).phase === 'playing', tag + '再玩一局'); await P.do('click("bm-menu")'); await P.do('press("help")'); await P.shot('help'); await P.do('press("menu")'); await P.do('press("hall")'); ok((await P.i()).screen === 'hall', tag + '回大廳'); ok(!DB.leaderboard || !DB.leaderboard.boom, tag + '單人的成績不上榜'); await clean([P], tag);
 }
+/* 看牌時間：真實速度，量電腦每一步停多久 */
+async function slow(mk) {
+  await all([1, 2, 3], async function (n) {
+    var tag = '看牌時間多 ' + n + ' 秒：', P = await phone(mk, '看牌' + n, 393, 659, 1), t;
+    await P.do('press("setup")'); if (n === 2) ok(await P.ev('document.querySelector("[data-bm=slow][aria-pressed=true]").dataset.v') === '2', tag + '沒選過就是 2 秒');
+    if (n === 1) await P.do('press("slow","1")'); await P.do('press("solo")');
+    if (n === 3) { await P.do('click("bm-menu")'); ok(await P.do('press("slow","3")') && /看牌\s*時間/.test((await P.i()).panel), tag + '玩到一半可以改'); await P.do('press("close")'); }
+    await P.ev('(function(){var N=BoomNet.state,E=BoomEngine,last=null;window.__t=[];setInterval(function(){var g=N.g;if(!g||N.phase!=="playing")return;if(!last||last.ply!==g.ply){var now=Date.now();if(last)__t.push([last.ph,last.who,now-last.at,last.prev]);last={prev:last?last.who:0,ply:g.ply,ph:g.phase,who:g.phase==="nope"?g.pend.last:E.actor(g),at:now};}if(g.phase==="play"&&g.turn===0){g.hands[0]=["defuse","cat1"];BoomNet.act("draw");}else if(g.phase==="bomb"&&g.turn===0)BoomNet.act("place",{at:-1});else if(g.phase==="give"&&g.give.p===0)BoomNet.act("give",{c:g.hands[0][0]})},20)})()');
+    await sleep(40000); t = await P.ev('__t.slice(1)'); var ai = t.filter(function (x) { return x[1] > 0 && x[0] !== 'boom'; }), play = ai.filter(function (x) { return x[0] === 'play'; }), nope = ai.filter(function (x) { return x[0] === 'nope'; });
+    console.log('    ' + tag + JSON.stringify(ai.map(function (x) { return (x[3] === 0 ? '真人後 ' : '') + x[0] + ' ' + (x[2] / 1000).toFixed(1); })));
+    var me = play.filter(function (x) { return x[3] === 0; }), pc = play.filter(function (x) { return x[3] !== 0; });
+    ok(pc.length && pc.every(function (x) { return x[2] >= 1650 + n * 1000 && x[2] <= 3000 + n * 1000; }), tag + '電腦動作完都有多停', pc);
+    ok(me.length && me.every(function (x) { return x[2] >= 1650 && x[2] <= 3000; }), tag + '真人動作完不多停', me);
+    ok(nope.every(function (x) { return x[2] >= 750 + n * 1000 && x[2] <= 4300 + n * 1000; }), tag + '電腦出的牌都有多停', nope); await P.reload(); await P.do('press("setup")');
+    ok(await P.ev('document.querySelector("[data-bm=slow][aria-pressed=true]").dataset.v') === String(n), tag + '關掉重開還記得'); await clean([P], tag);
+  });
+}
 async function board(mk) {
   var tag = '排行榜：', P = await phone(mk, '阿公', 393, 659), one = function (ts, w) { return { ts: ts, n: 3, ps: [{ n: '阿公', a: 'uncle', w: w ? 0 : 1, d: 2, x: 1 }, { n: '阿嬤<b>', a: 'aunt', w: w, d: 1, x: 0 }] }; }, n = Date.now(), t;
   await P.ev('BoomNet.state.onOver(' + JSON.stringify(one(n, 1)) + ')'); await until(function () { return DB.leaderboard; }); await sleep(200); down = true; await P.ev('BoomNet.state.onOver(' + JSON.stringify(one(n + 1, 1)) + ')'); await sleep(300); ok(await P.ev('Object.keys(BoomBoard.debug().queue).length') === 1, tag + '連不上先留在手機'); down = false;
@@ -152,12 +169,12 @@ async function board(mk) {
 var SIZES = [[393, 659], [342, 573], [375, 553], [326, 481], [360, 560], [852, 345], [741, 300], [667, 331], [768, 954], [1024, 698], [1366, 768], [320, 454]];
 async function view(mk, part) {
   await all(SIZES.filter(function (_, k) { return k % 4 === part; }), async function (s) {
-    var tag = '畫面 ' + s.join('×') + '：', P = await phone(mk, '帥氣的阿公', s[0], s[1], 1), out = [], put = function (g) { return P.ev('(function(){var N=BoomNet.state,g=N.g;clearTimeout(N.stepTimer);clearTimeout(N.nopeTimer);Boom.debug().sel="";Boom.debug().ask=null;' + g + ';N.v=BoomEngine.view(g);N.sec=BoomEngine.secret(g,0);N.onChange()})()'); }, look = async function (l) { await sleep(40); var f = await P.do('fit()'); if (!Array.isArray(f) || f.length) out.push([l, f && f.slice ? f.slice(0, 3) : f]); if (/^(4輪到我|5選牌|3休想|4放炸彈|5爆炸|3結果)$/.test(l) || (f && f.length)) await P.shot('v' + s[0] + 'x' + s[1] + '-' + l); };
-    await look('首頁'); await P.do('press("setup")'); await look('設定'); await P.do('press("ready")'); await P.do('press("help")'); await look('說明'); await P.do('press("ready")'); await P.do('press("rooms")'); await P.do('press("create")'); await look('房間');
+    var tag = '畫面 ' + s.join('×') + '：', P = await phone(mk, '帥氣的阿公', s[0], s[1], 1), out = [], put = function (g) { return P.ev('(function(){var N=BoomNet.state,g=N.g;clearTimeout(N.stepTimer);clearTimeout(N.nopeTimer);Boom.debug().sel="";Boom.debug().ask=null;' + g + ';N.v=BoomEngine.view(g);N.sec=BoomEngine.secret(g,0);N.onChange()})()'); }, look = async function (l) { await sleep(40); var f = await P.do('fit()'); if (!Array.isArray(f) || f.length) out.push([l, f && f.slice ? f.slice(0, 3) : f]); if (/^(4輪到我|5選牌|3休想|4放炸彈|5爆炸|3結果|設定|選單|房間有電腦)$/.test(l) || (f && f.length)) await P.shot('v' + s[0] + 'x' + s[1] + '-' + l); };
+    await look('首頁'); await P.do('press("setup")'); await look('設定'); await P.do('press("ready")'); await P.do('press("help")'); await look('說明'); await P.do('press("ready")'); await P.do('press("rooms")'); await P.do('press("create")'); await look('房間'); await P.do('press("ai","1")'); await look('房間有電腦');
     for (var n of [2, 3, 4, 5]) {
       await P.do('press("hall")'); if ((await P.i()).screen === 'hall') await P.enter(); await P.ev('localStorage.setItem("catmj-boom-pref",JSON.stringify({ai:' + (n - 1) + '}))'); await P.do('press("setup")'); await P.do('press("solo")');
       await put('N.who.forEach(function(w,i){if(i)w.name=["張飛","家裡最會唬爛的人","關公"][i%3]});g.turn=0;g.left=4;g.atk=true;g.phase="play";g.pend=null;g.hands[0]=BoomEngine.KINDS.slice(1).concat("cat1","cat1");g.peek[0]=["bomb","defuse","cat5"];g.pile=BoomEngine.KINDS.slice(1);g.log=[[1,"did",1,0,"favor"],[2,"defused",1,-1,""]];g.seq=2'); await look(n + '輪到我');
-      await P.do('sel("cat1")'); await look(n + '選貓'); await P.do('a("three")'); if (n > 2) { await look(n + '選人'); await P.do('a("who",1)'); } await look(n + '選牌'); await P.do('a("back")');
+      await P.do('sel("cat1")'); await look(n + '選貓'); if (n === 2) { await P.do('click("bm-menu")'); await look('選單'); await P.do('press("close")'); } await P.do('a("three")'); if (n > 2) { await look(n + '選人'); await P.do('a("who",1)'); } await look(n + '選牌'); await P.do('a("back")');
       await put('g.phase="nope";g.pend={p:1,t:"three",cards:["cat1","cat1","cat1"],to:0,want:"future",n:0,last:1}'); await look(n + '休想');
       await put('g.phase="give";g.pend=null;g.give={p:0,to:1}'); await look(n + '恩惠'); await put('g.phase="bomb";g.give=null'); await look(n + '放炸彈'); await put('g.phase="boom"'); await look(n + '爆炸');
       if (n > 2) { await put('g.phase="play";g.alive[0]=0;g.turn=1'); await look(n + '出局'); }
@@ -169,7 +186,7 @@ async function view(mk, part) {
 fb.listen(0, '127.0.0.1', function () {
   T.main(async function (mk) {
     for (var n = 2; n < 6; n++) if (WHAT === 'all' || WHAT === String(n)) { DB = {}; await full(mk, n); }
-    for (var x of [['trouble', trouble], ['lossy', lossy], ['solo', solo], ['board', board]]) if (WHAT === 'all' || WHAT === x[0]) { DB = {}; await x[1](mk); }
+    for (var x of [['trouble', trouble], ['lossy', lossy], ['solo', solo], ['slow', slow], ['board', board]]) if (WHAT === 'all' || WHAT === x[0]) { DB = {}; await x[1](mk); }
     for (var v = 0; v < 4; v++) if (WHAT === 'all' || WHAT === 'view' + v) await view(mk, v);
     console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0);
   }).catch(function (e) { console.error(e); process.exit(1); });

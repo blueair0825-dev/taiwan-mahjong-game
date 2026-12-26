@@ -7,7 +7,7 @@
   var ACT = { pair: '兩張一樣', three: '三張一樣', five: '五張不同' };
   var S = { active: false, page: '', panel: false, sel: '', ask: null, at: 0, askAt: '', seen: 0, note: 0, ply: -1 };
   function $(id) { return document.getElementById(id); }
-  function pref() { var p; try { p = JSON.parse(localStorage.getItem(PREF)); } catch (e) {} p = p || {}; return { ai: Math.max(1, Math.min(4, Math.floor(p.ai) || 3)), level: E.normLevel(p.level) }; }
+  function pref() { var p; try { p = JSON.parse(localStorage.getItem(PREF)); } catch (e) {} p = p || {}; return { ai: Math.max(1, Math.min(4, Math.floor(p.ai) || 3)), level: E.normLevel(p.level), slow: Math.max(1, Math.min(3, Math.floor(p.slow) || 2)) }; }
   function setPref(o) { try { localStorage.setItem(PREF, JSON.stringify(Object.assign(pref(), o))); } catch (e) {} }
   function name(i) { return i === N.me ? '我' : BR.esc((N.who[i] || {}).name || ''); }
   function you(i) { return i === N.me ? '你' : name(i); }
@@ -145,7 +145,7 @@
   }
   function clock() {
     var v = N.v, t = Math.ceil(NET.left() / 1000), on = N.phase === 'playing' && !!v && v.phase !== 'boom' && t > 0, mine = v && E.actor(v) === N.me;
-    if (v && v.phase === 'nope') t = Math.min(4, t);
+    if (v && v.phase === 'nope') t = Math.min(7, t);
     $('bm-time').textContent = on ? t : ''; $('bm-time').classList.toggle('low', on && t <= 10 && v.phase !== 'nope');
     var s = $('bm-sec'); if (s) s.textContent = on ? ' ' + t : '';
     if (on && mine && (t === 8 || t === 3) && S.beep !== v.ply + '/' + t) { S.beep = v.ply + '/' + t; BR.sfx('turn-mine'); }
@@ -162,6 +162,7 @@
   function hidePanel() { $('bm-voice-home').appendChild($('voice-bar-boom')); $('bm-panel').classList.add('hidden'); S.panel = false; S.page = ''; }
   function choices(kind, now, list) { return '<div class="st-choices">' + list.map(function (o) { return '<button data-bm="' + kind + '" data-v="' + o[0] + '" aria-pressed="' + (String(now) === String(o[0])) + '">' + o[1] + '</button>'; }).join('') + '</div>'; }
   function aiHTML(n, min, max) { return '<b>電腦</b><div class="bm-num"><button data-bm="ai" data-v="-1"' + (n <= min ? ' disabled' : '') + ' aria-label="少一個電腦">−</button><span>' + n + ' 個</span><button data-bm="ai" data-v="1"' + (n >= max ? ' disabled' : '') + ' aria-label="多一個電腦">+</button></div>'; }
+  function slowHTML() { return '<b>看牌<br>時間</b>' + choices('slow', pref().slow, [1, 2, 3].map(function (n) { return [n, n + ' 秒']; })); } // 電腦每動一步多停幾秒
   var SUB = '<div class="st-sub"><button data-bm="help">玩法說明</button><button data-bm="avatar">換人物</button></div><div class="st-sub"><button data-bm="hall">回大廳</button></div>';
   function showReady() {
     S.page = 'ready'; blank();
@@ -170,18 +171,18 @@
   }
   function showSetup() {
     S.page = 'setup'; var p = pref();
-    showPanel('<h2>跟電腦玩</h2><div class="bm-set">' + aiHTML(p.ai, 1, 4) + '<b>厲害</b>' + choices('level', p.level, Object.keys(LV).map(function (k) { return [k, LV[k]]; })) + '</div><button class="btn btn-pink" data-bm="solo">開始</button><div class="st-sub"><button data-bm="ready">返回</button></div>');
+    showPanel('<h2>跟電腦玩</h2><div class="bm-set">' + aiHTML(p.ai, 1, 4) + '<b>厲害</b>' + choices('level', p.level, Object.keys(LV).map(function (k) { return [k, LV[k]]; })) + slowHTML() + '</div><button class="btn btn-pink" data-bm="solo">開始</button><div class="st-sub"><button data-bm="ready">返回</button></div>');
   }
   function help(back) {
     showPanel('<h2>玩法說明</h2><div class="st-help bm-help"><p>輪到你：想出幾張牌都可以，也可以不出，<b>最後摸一張牌</b>結束。摸到<b>爆炸貓</b>又沒有「拆除」就出局，<b>最後留下的人贏</b>。</p>' +
       E.KINDS.slice(0, 8).map(function (k) { return '<p class="bm-one">' + card(k) + '<span><b>' + C[k][0] + '</b><br>' + C[k][2] + '</span></p>'; }).join('') +
       '<p class="bm-one">' + card('cat1') + '<span><b>貓星人卡（5 種）</b><br>一張沒有用，要湊一樣的</span></p>' +
       '<p><b>兩張一樣：</b>隨機抽別人一張牌。<br><b>三張一樣：</b>指定要哪種牌，他有就要給你。<br><b>五張都不同：</b>從出過的牌拿回一張。<br>不只貓星人卡，什麼牌都可以湊。</p>' +
-      '<p>有人出牌後會等 <b>4 秒</b>，讓大家喊「休想」；「休想」也可以被別人再擋回去。</p><p>被攻擊時再出「攻擊」，剩下的回合會加上去，丟給下一位。</p><p>連線時每次 <b>30 秒</b>，時間到會自動摸牌。</p></div><button class="btn btn-pink" data-bm="' + back + '">知道了</button>');
+      '<p>有人出牌後會停幾秒（連線時至少 <b>4 秒</b>），讓大家喊「休想」；「休想」也可以被別人再擋回去。</p><p>被攻擊時再出「攻擊」，剩下的回合會加上去，丟給下一位。</p><p>連線時每次 <b>30 秒</b>，時間到會自動摸牌。</p></div><button class="btn btn-pink" data-bm="' + back + '">知道了</button>');
   }
   function menu() {
     if (N.phase !== 'playing') return; S.page = 'menu'; var net = N.mode !== 'solo', play = N.me >= 0;
-    showPanel('<h2>選單</h2><button class="btn btn-pink" data-bm="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') +
+    showPanel('<h2>選單</h2><button class="btn btn-pink" data-bm="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') + (NET.boss() ? '<div class="bm-set">' + slowHTML() + '</div>' : '') +
       '<div class="st-sub"><button data-bm="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-bm="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div><div class="st-sub"><button data-bm="help">玩法說明</button>' + (NET.isHost() ? '<button data-bm="stop">結束這一局</button>' : '') + '</div>' +
       '<div class="st-sub"><button data-bm="hall">' + (!net ? '離開（下次可以繼續）' : NET.isHost() ? '關閉房間' : play ? '離開（電腦代打）' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
   }
@@ -205,7 +206,7 @@
   function startHTML(text) {
     var n = N.seats.filter(function (s) { return s.on; }).length + N.ai;
     if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : N.hostOff ? '房主斷線，等他回來…' : '等房主按開始') + '</p>';
-    return '<div class="bm-set">' + aiHTML(N.ai, 0, E.MAX - N.seats.length) + '</div><button class="btn btn-pink" data-bm="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text) + '</button>';
+    return '<div class="bm-set">' + aiHTML(N.ai, 0, E.MAX - N.seats.length) + (N.ai && N.phase !== 'over' ? slowHTML() : '') + '</div><button class="btn btn-pink" data-bm="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text) + '</button>';
   }
   function roomSub(over) { return '<div class="st-voice"></div><div class="st-sub">' + (over ? '' : '<button data-bm="help">玩法說明</button><button data-bm="avatar">換人物</button>') + '<button data-bm="hall">離開房間</button></div>'; }
   function showRoom() { S.page = 'room'; blank(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + roomSub()); BR.updateVoiceUI(); }
@@ -238,6 +239,7 @@
     BR.ensureAudio(); BR.sfx('click');
     if (a === 'ai') { if (room) NET.setRoom({ ai: N.ai + Number(v) }); else { setPref({ ai: pref().ai + Number(v) }); showSetup(); } }
     else if (a === 'level') { setPref({ level: v }); showSetup(); }
+    else if (a === 'slow') { setPref({ slow: Number(v) }); NET.setSlow(pref().slow); if (S.page === 'menu') menu(); else if (S.page === 'room') showRoom(); else showSetup(); }
     else if (a === 'setup') { NET.leave(true); showSetup(); }
     else if (a === 'solo') { var p = pref(); NET.leave(true); S.round = 0; S.over = ''; NET.solo(p.ai, p.level); }
     else if (a === 'resume') { S.round = 0; if (!NET.resume(true)) showReady(); }
@@ -262,7 +264,7 @@
     $('bm-panel').addEventListener('click', function (e) { var b = e.target.closest('[data-bm]'); if (b) onPanel(b); });
     setInterval(function () { if (S.active && N.phase === 'playing') clock(); }, 250);
     setInterval(function () { if (!N.mode) onRooms(); }, 2000);
-    N.onChange = onNet; N.onRooms = onRooms;
+    NET.setSlow(pref().slow); N.onChange = onNet; N.onRooms = onRooms;
   }
   bind();
   window.Boom = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bm: 'join', room: id } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; } };
