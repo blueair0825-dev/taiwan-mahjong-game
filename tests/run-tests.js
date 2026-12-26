@@ -878,7 +878,7 @@ test('兩種大老二：四家電腦整局打完，牌不會多也不會少', fu
   }
 });
 
-test('白癡大老二會試打的電腦：不偷看牌、下家剩 1 張先出最大單張、整局合法', function () {
+test('大老二會試打的電腦（兩種都用）：不偷看牌、下家剩 1 張先出最大單張、整局合法', function () {
   var c = B2.cardId, names = function (k) { return k ? k.cards.join() : ''; };
   var mk = function (hands) { var g = B2.createGame(hands, { variant: 'idiot' }); g.turn = 0; g.firstPlay = false; return g; };
   var think = function (g, s, n, seed) { var t = B2.aiThinker(B2.aiObserve(g, s), n, seeded(seed)); while (t.step()); return t.best(); };
@@ -887,8 +887,10 @@ test('白癡大老二會試打的電腦：不偷看牌、下家剩 1 張先出�
   eq(names(think(mk([me, x, y, z]), 0, 6, 5)), names(think(mk([me, z, x, y]), 0, 6, 5)), '出的牌也一樣');
   eq(names(think(mk([[c(4, 0), c(9, 1), c(13, 2)], [c(5, 0)], y, z]), 0, 4, 1)), String(c(13, 2)), '下家剩 1 張，先出最大的單張');
   eq(names(B2.aiThinker(B2.aiObserve(mk([[c(9, 1), c(9, 2)], x, y, z]), 0), 4).best()), [c(9, 2), c(9, 1)].join(), '能出完就出完');
+  var plain = B2.createGame([[c(3, 1), c(3, 2)], [c(5, 0), c(6, 0)], y, z], { variant: 'normal' }); plain.turn = 0; plain.firstPlay = false; plain.current = B2.classify([c(3, 0)]); plain.currentSeat = 3;
+  assert(!(B2.aiThinker(B2.aiObserve(plain, 0), 2).best() || {}).connect, '一般大老二不能接牌');
   for (var n = 0; n < 6; n++) {
-    var g = B2.createGame(B2.deal(seeded(70 + n)), { variant: 'idiot' }), steps = 0;
+    var g = B2.createGame(B2.deal(seeded(70 + n)), { variant: n % 2 ? 'normal' : 'idiot' }), steps = 0;
     while (!g.finished && steps++ < 400) {
       var before = JSON.stringify(g), p = think(g, g.turn, 1, n * 1000 + steps); eq(JSON.stringify(g), before, '想的時候不能動到真的牌局');
       var r = !p ? B2.applyPass(g, g.turn) : p.connect ? B2.applyPlay(g, g.turn, p.connect.added, { connect: true }) : B2.applyPlay(g, g.turn, p.cards); assert(r.ok, r.reason);
