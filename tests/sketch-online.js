@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 超級猜一猜實際操作測試：用 Chrome 開好幾支模擬手機，用手指畫圖、打字猜、評分、公布。
-   用法：node tests/sketch-online.js [all｜3～8（幾個人玩一整局）｜dice（擲骰子抓位）｜trouble（斷線、重新整理、離開）｜lossy（時間到、掉訊息）｜board（存成績、排行榜、畫廊）｜extra（重播、最好笑獎、主題題庫）｜view（各種螢幕）]   SHOTS=資料夾 會存截圖   OLD=1 模擬舊 iPad
+   用法：node tests/sketch-online.js [all｜3～8（幾個人玩一整局）｜dice（擲骰子抓位）｜left（還沒好的人）｜trouble（斷線、重新整理、離開）｜lossy（時間到、掉訊息）｜board（存成績、排行榜、畫廊）｜extra（重播、最好笑獎、主題題庫）｜view（各種螢幕）]   SHOTS=資料夾 會存截圖   OLD=1 模擬舊 iPad
    可以同時開好幾個一起跑。連線是本機假的，碰不到家人的大廳。時間加速 8 倍。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, until = T.until, sleep = T.sleep;
@@ -29,6 +29,7 @@ function helper(port) {
     i: function () { var s = SketchGame.debug(), n = SketchNet.state; return { screen: __mjPerf.state.screen, mode: s.mode, wait: !!s.wait, panel: vis($('sk-panel')) ? $('sk-panel').innerText : '', phase: n.phase, at: n.v && n.v.at, me: n.me, joined: n.joined, seats: n.seats.map(function (x) { return x.name + (x.on ? '' : '斷'); }),
       done: n.v && n.v.done, score: n.v && n.v.score, task: $('sk-task').innerText, body: vis($('sk-body')) ? $('sk-body').innerText : '', cap: vis($('sk-cap')) ? $('sk-cap').innerText : '', list: vis($('sk-list')) ? $('sk-list').innerText.replace(/\s+/g, ' ') : '', big: vis($('sk-big')) ? $('sk-big').innerText : '', ink: s.ink.length, note: vis($('sk-note')), time: $('sk-time').innerText, errs: __errs.slice() }; },
     press: function (a, v) { var b = [].slice.call(document.querySelectorAll('#sketch [data-dw="' + a + '"]')).filter(function (x) { return vis(x) && !x.disabled && (v == null || x.dataset.v === String(v)); })[0]; if (!b) return false; b.click(); return true; },
+    left: function () { var e = $('sk-left'), n = SketchNet.state; return { t: vis(e) ? e.innerText : '', want: n.v ? n.v.done.filter(function (x) { return !x; }).length : 0, mine: !!n.v && n.me >= 0 && !n.v.done[n.me] }; },
     pick: function (k) { var b = document.querySelectorAll('#sketch [data-pick]')[k]; if (!vis(b)) return false; b.click(); return true; },
     vote: function (k) { var b = document.querySelector('#sketch [data-vote' + (k == null ? '' : '="' + k + '"') + ']'); if (!vis(b)) return false; b.click(); return true; },
     click: function (id) { var b = $(id); if (!vis(b) || b.disabled) return false; b.click(); return true; },
@@ -115,6 +116,16 @@ async function full(mk, n) {
   var r = await A.do('rate()'); ok(r.max <= 10, tag + '房主每秒最多 ' + r.max + ' 則（上限 10），最大一則 ' + Math.round(r.big / 1024) + ' KB', r);
   ok(await A.do('press("start")') && await playUntil(ps, async function () { var i = await A.i(); return i.phase === 'over'; }, 60000), tag + '可以再玩一整局'); sc = await A.ev('SketchNet.state.who.map(function(w){return SketchNet.state.total[w.id]})'); ok(JSON.stringify(sc) === JSON.stringify(want.map(function (x, j) { return x - (j ? 1 : 0); })), tag + '累計分數有留著（第二局大家都猜錯，各扣 1 分，阿公最好笑）', [sc, want]);
   await clean(ps, tag);
+}
+/* 還沒好的人：選題目、畫圖、猜、投票都看得到；最後一個人知道大家在等他 */
+async function left(mk) {
+  var tag = '還沒好：', ps = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x); }), B = ps[1], one = async function (P, word, shot) {
+    ok(await until(async function () { var l = await P.do('left()'); return l.want > 1 && l.t.indexOf('還沒' + word + ' ' + l.want + ' 人：你、') === 0; }), tag + word + '：列出還沒好的人', await P.do('left()'));
+    await until(async function () { var l = await P.do('left()'); if (l.want === 1) return true; await all(ps.filter(function (p) { return p !== P; }), act); return null; }, 20000);
+    ok(await until(async function () { return (await P.do('left()')).t === '只剩你還沒' + word + '，大家在等你'; }), tag + word + '：最後一個人知道大家在等他', await P.do('left()')); if (shot) await P.shot(shot); await act(P);
+  };
+  await room(ps, 'free'); await ps[0].do('press("start")'); await one(B, '選題目'); await one(B, '畫好', 'left-draw'); await one(B, '猜', 'left-guess');
+  ok(await playUntil(ps, phaseIs(B, 'vote'), 40000), tag + '玩到投票'); await one(B, '投票', 'left-vote'); ok(await allAt(ps, function (x) { return x.phase === 'over'; }), tag + '全部投完就結束'); ok(!(await B.do('left()')).t, tag + '結束後不再顯示'); for (var p of ps) { var i = await p.i(); ok(!i.errs.length, tag + p.name + ' 沒有程式錯誤', i.errs); }
 }
 async function trouble(mk) {
   var tag = '狀況：', ps = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x); }), A = ps[0], B = ps[1], C = ps[2], M = ps[3], i;
@@ -231,7 +242,7 @@ function pose(m, host) {
 }
 function check(m) {
   var out = [], W = innerWidth, H = innerHeight, r = function (e) { return e.getBoundingClientRect(); }, vis = function (e) { return e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden'; }, pn = document.getElementById('sk-panel'), panel = vis(pn), root = panel ? pn : document.getElementById('sketch'), list = document.getElementById('sk-list'), body = document.getElementById('sk-body');
-  var els = [].slice.call(root.querySelectorAll('button,input,canvas,#sk-list,#sk-list>div,#sk-task b,#sk-cap,#sk-big b')).filter(vis), roll = function (e) { return panel ? pn : list.contains(e) && e !== list ? list : body.contains(e) ? body : null; };
+  var els = [].slice.call(root.querySelectorAll('button,input,canvas,#sk-left,#sk-list,#sk-list>div,#sk-task b,#sk-cap,#sk-big b')).filter(vis), roll = function (e) { return panel ? pn : list.contains(e) && e !== list ? list : body.contains(e) ? body : null; };
   els.forEach(function (e) {
     var q = r(e), id = e.id || e.textContent.slice(0, 8); if (q.left < -1 || q.right > W + 1 || (!roll(e) && (q.top < -1 || q.bottom > H + 1))) out.push(id + ' 超出 ' + [q.left, q.top, q.right, q.bottom].map(Math.round));
     if (e.tagName === 'BUTTON') { if (q.height < 31 || q.width < 31) out.push(id + ' 太小 ' + Math.round(q.width) + 'x' + Math.round(q.height)); if (e.scrollWidth > e.clientWidth + 1) out.push(id + ' 字被切掉'); }
@@ -267,6 +278,7 @@ T.main(async function (mk) {
   await new Promise(function (r) { fb.listen(0, '127.0.0.1', r); });
   if (WHAT === 'all' || WHAT === 'view') await Promise.all([hall(mk)].concat([0, 1, 2, 3].map(function (p) { return view(mk, p); })));
   if (WHAT === 'all' || WHAT === 'dice') await dice(mk);
+  if (WHAT === 'all' || WHAT === 'left') await left(mk);
   if (WHAT === 'all' || WHAT === 'trouble') await trouble(mk);
   if (WHAT === 'all' || WHAT === 'board') await board(mk);
   if (WHAT === 'all' || WHAT === 'extra') await extra(mk);

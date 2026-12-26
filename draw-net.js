@@ -7,7 +7,7 @@
   if (!E || !BR) return;
   var SAVE = 'catmj-draw-room', PAGE = 'catmj-draw-pg-', LAST = 'catmj-draw-last', USED = 'catmj-draw-used';
   var KEEP = 15 * 60000, ROLL = 6000, OFF = 15000, GRACE = 10000, GAP = 260, EMOS = ['😂', '👏', '❤️', '😱', '🤪', '👍'];
-  var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onEmo: function () {} };
+  var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onEmo: function () {}, onOver: function () {} };
   reset();
   function reset() {
     clearTimeout(N.sendTimer); clearTimeout(N.outTimer); clearTimeout(N.emoTimer); clearInterval(N.timer);
@@ -234,11 +234,16 @@
     if (N.mode !== 'host' || (N.phase !== 'pick' && N.phase !== 'play')) return;
     N.deadline = Date.now(); changed(); tick();
   }
-  function turn(dir) {
-    if (N.mode !== 'host' || N.phase !== 'show') return;
+  /* 這一頁還沒評分的人（第幾個玩家）。畫的、猜的不能投；斷線、離開的不等，免得卡住 */
+  function unvoted() {
+    var j = N.phase === 'show' && N.v && N.v.now, l = []; if (!j || !Array.isArray(j.by)) return l;
+    N.who.forEach(function (_, i) { if (j.by.indexOf(i) < 0 && online(i) && !(j.votes && j.votes[i])) l.push(i); }); return l;
+  }
+  function turn(dir, force) {
+    if (N.mode !== 'host' || N.phase !== 'show' || (dir > 0 && !force && unvoted().length)) return;
     var p = E.turn(N.g.pos, dir, N.g.n);
     if (p) N.g.pos = p; else if (dir > 0) {
-      N.phase = N.g.phase = 'over'; forget();
+      N.phase = N.g.phase = 'over'; forget(); N.onOver(N.g, N.who);
       E.scores(N.g).forEach(function (n, i) { var id = N.who[i].id; N.total[id] = (N.total[id] || 0) + n; });
     } else return;
     changed(); if (N.phase === 'over') { drop(SAVE); publishAd(); }
@@ -367,7 +372,7 @@
     if (N.mode === 'host') sayClosed(); else toHost('bye');
   });
 
-  window.DrawNet = { state: N, EMOS: EMOS, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, updateMe: updateMe, act: act, rolling: rolling, skipRoll: skipRoll, page: page, hurry: hurry, turn: turn, setTime: setTime,
+  window.DrawNet = { state: N, EMOS: EMOS, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, updateMe: updateMe, act: act, rolling: rolling, skipRoll: skipRoll, page: page, hurry: hurry, turn: turn, unvoted: unvoted, setTime: setTime,
     saved: saved, savedGuest: savedGuest, resume: resume, online: online, playing: playing, pending: function () { return !!N.mine; },
     isHost: function () { return N.mode === 'host'; },
     onMessage: function (topic, m) {

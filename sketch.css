@@ -74,10 +74,10 @@
 .lb-tabs-5 i{font-style:normal}
 @media (max-width:480px){.lb-tabs-5 i{display:none}.lb-tabs-5 button{font-size:clamp(.85rem,4vw,1.1rem)}}
 /* 畫廊 */
-#sk-gallery{z-index:85;background:rgba(3,25,17,.72);padding:calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
-#sk-gallery .sk-gcard{width:min(820px,97vw);display:flex;flex-direction:column;overflow:hidden}
-#sk-gallery h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#sk-g-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+#sk-gallery,#dw-gallery{z-index:85;background:rgba(3,25,17,.72);padding:calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
+#sk-gallery .sk-gcard,#dw-gallery .sk-gcard{width:min(820px,97vw);display:flex;flex-direction:column;overflow:hidden}
+#sk-gallery h2,#dw-gallery h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sk-g-body,#dw-g-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
 .sk-game{margin-bottom:16px}
 .sk-game h3{margin:0 0 6px;font-size:20px;color:#ffd76e}
 .sk-game h3 small{display:block;font-size:16px;color:#cfe9da;overflow-wrap:anywhere}

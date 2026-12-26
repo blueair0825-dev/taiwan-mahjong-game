@@ -91,16 +91,18 @@
     $('av-mid').innerHTML = h;
   }
   function why(v) { return v.why === 'reject' ? '連續否決五次' : v.why === 'quest' ? '三個任務失敗' : v.why === 'kill' ? '刺客猜中了，' + name(v.target) + ' 就是梅林' : '刺客猜 ' + name(v.target) + '，猜錯了'; }
+  function lostText() { return N.lost === 'me' ? '你的連線斷了，正在重連…' : '房主斷線了，請他打開遊戲'; }
   function buttons(v) {
     var foot = '', yes = '', no = '', dis = NET.sending(), dim = false, yb = $('av-yes'), nb = $('av-no');
-    if (N.hostOff) foot = '房主斷線，等他回來…'; else if (NET.sending()) foot = '送出中…'; else if (N.me < 0) foot = '👀 觀戰中，下一局就能玩';
+    var gone = NET.offNames(), warn = N.lost || gone.length;
+    if (N.lost) foot = lostText(); else if (gone.length) foot = gone.length > 1 ? gone[0] + ' 等 ' + gone.length + ' 個人斷線了' : gone[0] + ' 斷線了，等他回來'; else if (NET.sending()) foot = '送出中…'; else if (N.me < 0) foot = '👀 觀戰中，下一局就能玩';
     else if (N.mine != null && v.phase === 'vote' && !v.done.every(Boolean)) foot = '你投了' + (N.mine ? '同意' : '反對') + '，等其他人'; else if (N.mine != null && v.phase === 'quest') foot = '出好了，等其他人';
     if (picking()) { yes = S.team.length === want() ? '開始投票' : '還差 ' + (want() - S.team.length) + ' 個人'; dim = S.team.length !== want(); }
     else if (mine('pick') && NET.noLeader() && v.team.length === want()) yes = '討論好了，開始投票';
     else if (voting()) { yes = seal(0, '同意'); no = seal(1, '反對'); } else if (going()) { yes = seal(2, '成功'); no = seal(3, '失敗'); }
     else if (killing()) { yes = S.to >= 0 ? '就是 ' + BR.esc((N.who[S.to] || {}).name || '') : '先點一個人'; dim = S.to < 0; }
     else if (mine('look') && !v.done[N.me] && N.mine == null) yes = '看我的身分'; else if (N.phase === 'playing' && NET.isHost() && (v.phase === 'voted' || v.phase === 'quested')) yes = '下一步 ▶'; else if (N.phase === 'over') yes = '看結果';
-    $('av-foot').textContent = foot; $('av-foot').classList.toggle('hidden', !foot);
+    $('av-foot').textContent = foot; $('av-foot').classList.toggle('hidden', !foot); $('av-foot').classList.toggle('warn', !!warn);
     yb.innerHTML = yes; yb.disabled = dis || dim; yb.classList.toggle('hidden', !yes); nb.innerHTML = no; nb.disabled = dis; nb.classList.toggle('hidden', !no);
     $('av-id').classList.toggle('hidden', !card() || v.phase === 'over' || v.phase === 'look'); $('av-id').innerHTML = '<i class="av-back"></i><span>' + (S.open ? '蓋起來' : '身分') + '</span>';
   }
@@ -171,8 +173,8 @@
     return '<div class="st-seats av-list">' + N.seats.map(function (s) { return '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 34, s.name) + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : s.id === N.hostId ? '房主' : '準備好了') + '</small></div>'; }).join('') + (NET.bots() ? '<div><i>🤖</i><span>電腦</span><small>補 ' + NET.bots() + ' 個</small></div>' : '') + '</div>';
   }
   function startHTML(text) {
-    var n = N.seats.length + NET.bots(); if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : N.hostOff ? '房主斷線，等他回來…' : n + ' 個人玩・等房主按開始') + '</p>';
-    return '<p>幾個人玩？真人不夠，電腦會補</p><div class="st-choices av-total">' + [5, 6, 7, 8].map(function (k) { return '<button data-av="total" data-v="' + k + '" aria-pressed="' + (n === k) + '"' + (k < N.seats.length ? ' disabled' : '') + '>' + k + ' 人</button>'; }).join('') + '</div><button class="btn btn-pink" data-av="start">' + text + '</button>';
+    var n = N.seats.length + NET.bots(); if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : N.lost ? lostText() : n + ' 個人玩・等房主按開始') + '</p>';
+    return '<p>幾個人玩？真人不夠，電腦會補</p><div class="st-choices av-total">' + [5, 6, 7, 8].map(function (k) { return '<button data-av="total" data-v="' + k + '" aria-pressed="' + (n === k) + '"' + (k < N.seats.length ? ' disabled' : '') + '>' + k + ' 人</button>'; }).join('') + '</div><button class="btn btn-pink" data-av="start">' + text + '</button>' + (BR.awakeFailed() ? '<p class="av-awake">這支手機會自己關螢幕，你是房主，請先把「自動鎖定」改成「永不」</p>' : '');
   }
   function showRoom() { S.page = 'room'; blank(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + '<div class="st-voice"></div><div class="st-sub"><button data-av="help">玩法說明</button><button data-av="avatar">換人物</button></div><div class="st-sub"><button data-av="hall">離開房間</button></div>'); BR.updateVoiceUI(); }
   function showOver() {

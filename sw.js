@@ -4,7 +4,7 @@
      帶 ?v=版號 的靜態檔走快取優先；MQTT 連線、語音中繼（Metered）等 API 永遠不快取。
    - 圖示 PNG 另外內嵌 base64：上傳工具只接受文字檔，PNG 檔若還沒上傳到 GitHub，
      service worker 會直接把內嵌圖示送出去，安裝圖示不缺圖。 */
-var VERSION = '20261226-128';
+var VERSION = '20261226-129';
 var CACHE = 'family-hall-' + VERSION;
 var SHELL = [
   './',
@@ -56,6 +56,7 @@ var SHELL = [
   './sketch-net.js?v=' + VERSION,
   './sketch.js?v=' + VERSION,
   './sketch-board.js?v=' + VERSION,
+  './draw-board.js?v=' + VERSION,
   './bluff.css?v=' + VERSION,
   './bluff-engine.js?v=' + VERSION,
   './bluff-net.js?v=' + VERSION,

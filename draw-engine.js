@@ -149,6 +149,44 @@
     }
     return out;
   }
+  /* ---------- 存起來的一局：books[b] 是第 b 個人的本子，w 題目，p 每一棒：{ d: 1 } 有圖、{ t 猜的字, ok 猜對 1 }、{ x: 1 } 沒交 ---------- */
+  function record(g, who, ts) {
+    if (!g.pages.some(function (b) { return b.some(function (p) { return p && p.d; }); })) return null;
+    return { ts: ts, players: who.map(function (w) { return { name: w.name, avatar: w.avatar }; }),
+      books: g.pages.map(function (pages, b) {
+        var l = []; for (var s = 0; s < g.steps; s++) { var p = pages[s], j; if (p && p.d) l.push({ d: 1 }); else if (p && p.t) { j = judge(g, b, s); l.push({ t: p.t, ok: j && j.ok ? 1 : 0 }); } else l.push({ x: 1 }); }
+        return { w: word(g, b), p: l };
+      }) };
+  }
+  /* 雲端拿回來的先檢查，壞的整局不要。每一頁補上：by 誰做的、k 種類、task 他要畫什麼、from 他猜的是第幾棒的圖（-1 沒有圖） */
+  function normGame(r) {
+    var n = r && Array.isArray(r.players) ? r.players.length : 0, st = steps(n), i, b, s; if (n < MIN || n > MAX || !(r.ts > 0) || !Array.isArray(r.books) || r.books.length !== n) return null;
+    var out = { ts: Number(r.ts), players: [], books: [], score: [] };
+    for (i = 0; i < n; i++) { var p = r.players[i]; if (!p || !cleanText(p.name)) return null; out.players.push({ name: cleanText(p.name), avatar: String(p.avatar || '') }); out.score.push(0); }
+    for (b = 0; b < n; b++) {
+      var bk = r.books[b], w = bk && cleanText(bk.w), list = [], pic = -1; if (!w || !Array.isArray(bk.p) || bk.p.length !== st) return null; var task = w;
+      for (s = 0; s < st; s++) {
+        var x = bk.p[s] || {}, by = playerOf(n, s, b), t = cleanText(x.t);
+        if (kind(s) === 'draw') { if (x.d === 1) { list.push({ k: 'd', by: by, task: task }); pic = s; } else list.push({ k: 'x', by: by }); }
+        else if (!t) list.push({ k: 'x', by: by });
+        else { var ok = pic >= 0 && x.ok === 1 ? 1 : 0; list.push({ k: 't', by: by, t: t, ok: ok, from: pic }); if (ok) { out.score[by]++; out.score[list[pic].by]++; } task = t; }
+      }
+      out.books.push({ w: w, pages: list });
+    }
+    return out;
+  }
+  /* 用名字認人。pts 總分、hits 猜對、tries 猜過、got 自己的圖被猜中、asked 自己的圖被猜過；list 要新的在前（頭像用最新的） */
+  function standings(list) {
+    var by = Object.create(null), out = [];
+    list.forEach(function (g) {
+      var seen = Object.create(null), row = g.players.map(function (p) { var r = by[p.name]; if (!r) { r = by[p.name] = { name: p.name, avatar: p.avatar, games: 0, pts: 0, hits: 0, tries: 0, got: 0, asked: 0 }; out.push(r); } return r; });
+      row.forEach(function (r, i) { if (!seen[r.name]) { seen[r.name] = 1; r.games++; } r.pts += g.score[i]; });
+      g.books.forEach(function (bk) { bk.pages.forEach(function (p) { if (p.k !== 't' || p.from < 0) return; var a = row[bk.pages[p.from].by]; row[p.by].tries++; row[p.by].hits += p.ok; a.asked++; a.got += p.ok; }); });
+    });
+    out.sort(function (a, b) { return b.pts - a.pts || b.hits / (b.tries || 1) - a.hits / (a.tries || 1) || (a.name < b.name ? -1 : 1); });
+    out.forEach(function (r) { r.rank = 1 + out.filter(function (x) { return x.pts > r.pts; }).length; });
+    return out;
+  }
   /* 翻本：每本第 0 頁是題目，後面一棒一頁 */
   function turn(pos, dir, n) {
     var last = steps(n), b = pos[0], p = pos[1] + dir;
@@ -164,7 +202,7 @@
     var out = []; for (var k = 0; k < n; k++) out.push(fresh.slice(k * 3, k * 3 + 3));
     return out;
   }
-  var api = { roll: roll, goodDice: goodDice, MIN: MIN, MAX: MAX, SIZE: SIZE, TEXT: TEXT, COLORS: COLORS, WIDTHS: WIDTHS, ERASE: ERASE, INK_MAX: INK_MAX, TIMES: TIMES, normTime: normTime, steps: steps, kind: kind, bookOf: bookOf, playerOf: playerOf,
+  var api = { record: record, normGame: normGame, standings: standings, roll: roll, goodDice: goodDice, MIN: MIN, MAX: MAX, SIZE: SIZE, TEXT: TEXT, COLORS: COLORS, WIDTHS: WIDTHS, ERASE: ERASE, INK_MAX: INK_MAX, TIMES: TIMES, normTime: normTime, steps: steps, kind: kind, bookOf: bookOf, playerOf: playerOf,
     seconds: seconds, enc: enc, dec: dec, thin: thin, pack: pack, inkSize: inkSize, hasInk: hasInk, goodInk: goodInk, cleanText: cleanText, newGame: newGame, done: done, word: word, pick: pick, own: own, submit: submit,
     reopen: reopen, skip: skip, allDone: allDone, advance: advance, prompt: prompt, judge: judge, vote: vote, scores: scores, turn: turn, deal: deal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DrawEngine = api;

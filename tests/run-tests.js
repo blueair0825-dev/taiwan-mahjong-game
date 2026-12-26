@@ -2218,9 +2218,21 @@ test('傳情畫意：題庫沒有重複、不會太長；發題不重複、避�
   eq(new Set(DWW).size, DWW.length); assert(DWW.length > 250); DWW.forEach(function (w) { assert(Array.from(w).length <= 8, w); });
   var used = DWW.slice(0, 150), d = [].concat.apply([], DW.deal(8, DWW, used)); eq(new Set(d).size, 24); d.forEach(function (w) { assert(used.indexOf(w) < 0); }); eq([].concat.apply([], DW.deal(8, DWW, DWW)).length, 24);
 });
+test('傳情畫意：存一局、分數和遊戲裡一樣、壞資料擋掉、累計排名', function () {
+  for (var n = 3; n <= 8; n++) {
+    var who = Array.from({ length: n }, function (_, i) { return { name: '人' + i, avatar: 'a' }; }), g = DW.newGame(n, 'x', DW.deal(n, DWW)), i, k = 0; for (i = 0; i < n; i++) DW.pick(g, i, 0); DW.advance(g);
+    while (g.phase === 'play') { for (i = 0; i < n; i++) { if ((i * 7 + g.step * 3) % 5 === 4) DW.skip(g, i); else { var b = DW.bookOf(n, g.step, i), get = function (x, s) { return g.pages[x][s]; }, q = DW.prompt(b, g.step - 1, DW.word(g, b), get); DW.submit(g, i, DW.kind(g.step) === 'draw' ? { v: 1, step: g.step, d: dwInk(++k) } : { v: 1, step: g.step, t: k++ % 2 && q && q.t ? q.t : '亂猜' + k }); } } DW.advance(g); }
+    g.phase = 'over'; var r = JSON.parse(JSON.stringify(DW.record(g, who, 9))), m = DW.normGame(r); eq(m.score, DW.scores(g), n + ' 人'); eq(m.books.map(function (b) { return b.w; }), g.picks.map(function (_, b) { return DW.word(g, b); }));
+    m.books.forEach(function (bk, b) { bk.pages.forEach(function (p, s) { var o = g.pages[b][s]; eq(p.k, o.skip ? 'x' : o.d ? 'd' : 't'); eq(p.by, DW.playerOf(n, s, b)); if (p.k === 't') eq(p.t, o.t); if (p.k === 'd') eq(p.task, DW.prompt(b, s, DW.word(g, b), function (x, y) { return g.pages[x][y]; }).t); }); });
+    var st = DW.standings([m, m]); eq(st.length, n); eq(st.reduce(function (a, x) { return a + x.pts; }, 0), 2 * m.score.reduce(function (a, x) { return a + x; }, 0)); eq(st.reduce(function (a, x) { return a + x.hits - x.got; }, 0), 0); st.forEach(function (x) { eq(x.games, 2); assert(x.hits <= x.tries && x.got <= x.asked); });
+  }
+  [null, {}, { ts: 1, players: [1, 2, 3], books: [1, 2, 3] }, Object.assign({}, r, { books: [] }), Object.assign({}, r, { ts: 'x' }), Object.assign({}, r, { books: r.books.map(function (b) { return { w: b.w, p: [] }; }) })].forEach(function (x) { eq(DW.normGame(x), null); });
+  r.books[0].p[0] = { x: 1 }; r.books[0].p[1] = { t: '編的', ok: 1 }; eq(DW.normGame(r).books[0].pages[1].ok, 0, '沒有圖的不能有分'); r.players[0].name = '__proto__'; eq(DW.standings([DW.normGame(r)]).length, 8);
+  g = DW.newGame(3, 'x', DW.deal(3, DWW)); eq(DW.record(g, who, 1), null, '都沒畫不存');
+});
 test('傳情畫意：檔案都有掛上，離線快取有包含', function () {
   var html = read('index.html'), sw = read('sw.js');
-  ['draw.css', 'draw-words.js', 'draw-engine.js', 'draw-net.js', 'draw.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  ['draw.css', 'draw-words.js', 'draw-engine.js', 'draw-net.js', 'draw.js', 'draw-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
 });
 
 section('超級猜一猜');

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 阿瓦隆實際操作測試：用 Chrome 開好幾支模擬手機，按畫面上的按鈕挑人、投票、出任務、刺殺。
-   用法：node tests/avalon-online.js [all｜solo（自己加電腦）｜5～8（幾個真人）｜trouble（斷線、重新整理、離開）｜lossy（掉訊息）｜view0～view3（各種螢幕）]
+   用法：node tests/avalon-online.js [all｜solo（自己加電腦）｜5～8（幾個真人）｜drop（自動重連、斷線提示、螢幕不關）｜trouble（斷線、重新整理、離開）｜lossy（掉訊息）｜view0～view3（各種螢幕）]
    SHOTS=資料夾 會存截圖   OLD=1 模擬舊 iPad。連線是本機假的，碰不到家人的大廳。時間加速 8 倍。 */
 'use strict';
 var T = require('./banqi-online.js'), E = require('../avalon-engine.js'), WHAT = process.argv[2] || 'all', bad = 0, until = T.until, sleep = T.sleep;
@@ -18,9 +18,16 @@ function ok(c, name, more) { console.log((c ? '  ✓ ' : '  ✗ ') + name + (c |
 function helper(port) {
   var f0 = window.fetch; window.fetch = function (u, o) { return f0.call(window, String(u).replace(/^https:\/\/[^\/]*firebasedatabase\.app/, 'http://127.0.0.1:' + port), o); };
   var $ = function (i) { return document.getElementById(i); }, vis = function (e) { return !!e && e.offsetParent !== null; }, c0 = window.mqtt.connect;
+  window.__deaf = 0; window.__subs = 0; window.__cuts = 0; window.__wake = [];
+  if (window.__noWake) Object.defineProperty(navigator, 'wakeLock', { value: undefined, configurable: true });
+  else Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: function () { var h = [], l = { addEventListener: function (k, f) { h.push(f); }, release: function () { __wake.push('放'); h.forEach(function (f) { f(); }); } }; window.__lock = l; __wake.push('要'); return Promise.resolve(l); } } });
   window.__pub = []; window.__loss = 0; window.__leak = [];
   window.mqtt.connect = function () {
-    var c = c0.apply(this, arguments), p = c.publish;
+    var c = c0.apply(this, arguments), p = c.publish, on = c.on, sub = c.subscribe;
+    /* __deaf：房間的消息都收不到，大廳的正常。1 重新登記就好，2 要整條重連才好 */
+    c.on = function (k, f) { return on.call(c, k, k === 'message' ? function (t) { if (window.__deaf && /\/(guest|tohost)/.test(t)) return; return f.apply(this, arguments); } : f); };
+    c.subscribe = function (t) { if (window.__deaf === 1 && /\/guest\//.test(t)) window.__deaf = 0; __subs++; return sub.apply(c, arguments); };
+    c.stream = { destroy: function () { __cuts++; if (window.__deaf === 2) window.__deaf = 0; c.drop(); setTimeout(function () { c.go(); }, 2000); } };
     c.publish = function (t, m) {
       __pub.push([Date.now(), String(m).length]); var o = JSON.parse(m), S = AvalonNet.state;
       if (o.game === 'avalon' && S.g) {
@@ -74,8 +81,8 @@ function helper(port) {
     rate: function () { var m = 0; __pub.forEach(function (x, i) { var n = 0; for (var j = i; j < __pub.length && __pub[j][0] < x[0] + 1000; j++) n++; m = Math.max(m, n); }); return { max: m, big: Math.max.apply(null, __pub.map(function (x) { return x[1]; })) }; }
   };
 }
-async function phone(mk, name, w, h, k) {
-  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')');
+async function phone(mk, name, w, h, k, pre) {
+  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; if (pre) await P.pre(pre); await P.pre('(' + helper + ')(' + fb.address().port + ')');
   P.i = function () { return P.ev('D.i()'); }; P.do = function (f) { return P.ev('D.' + f); };
   P.enter = async function () { await until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000); await P.ev('document.getElementById("btn-enter-avalon").click()'); };
   P.reload = async function () { await P.go(); await P.enter(); };
@@ -139,6 +146,25 @@ async function trouble(mk) {
   ok(!games().length, tag + '中途結束的不記成績', games()); ok(await begin(ps) && (await X.i()).me >= 0, tag + '觀戰的人下一局就能玩'); await C.do('press("seen")'); await C.do('click("av-menu")'); await C.do('press("hall")'); await C.do('press("hall")'); ok(await until(async function () { return (await C.i()).screen === 'hall' && (await A.i()).seats.length === 4; }), tag + '客人離開回大廳');
   rest = ps.filter(function (p) { return p !== C; }); ok(await play(rest, over, '', 60000), tag + '有人離開也玩得完', brief(await infos(rest))); ok(await until(function () { return games().length === 1; }) && games()[0].ps.length === 4 && !games()[0].ps.some(function (p) { return p.n === C.name; }), tag + '離開的人不記成績，其他人有記', games()); await A.do('press("hall")'); ok(await when(rest.slice(1), function (x) { return x.page === 'ready' && !x.phase; }), tag + '房主關房間，客人回到首頁'); await clean(ps, tag);
 }
+/* 斷線：自己修好、說清楚是誰斷、房主看得到、房主自己斷網時不會叫電腦代打、螢幕不自動關 */
+async function drop(mk) {
+  var tag = '斷線：', ps = await all(NAMES.slice(0, 5), function (x) { return phone(mk, x, 390, 700, 4, x === '阿公' ? 'window.__noWake=1' : ''); }), A = ps[0], B = ps[1], C = ps[2], i, seen;
+  var foot = function (P, re, ms) { return until(async function () { return re.test((await P.i()).foot); }, ms || 6000); }, fine = async function (l) { ok(!(await infos(l)).some(function (x) { return /斷線/.test(x.foot); }), tag + '其他人的畫面沒有亂說斷線', (await infos(l)).map(function (x) { return x.foot; })); };
+  await room(ps); ok(/自動鎖定/.test((await A.i()).panel), tag + '不支援不關螢幕的手機，會提醒房主去設定'); await A.shot('drop-room'); ok(await B.ev('__wake.join("")') === '要', tag + '進房間就不讓螢幕自動關'); await B.ev('__lock.release();document.dispatchEvent(new Event("visibilitychange"))'); ok(await B.ev('__wake.join("")') === '要放要', tag + '切出去再回來會再要一次', await B.ev('__wake.join("")'));
+  await begin(ps); await all(ps, function (p) { return p.do('press("seen")'); });
+  for (var k of [1, 2]) {
+    await B.ev('(function(){var f=document.getElementById("av-foot");window.__foots=[];if(window.__mo)__mo.disconnect();window.__mo=new MutationObserver(function(){__foots.push(f.textContent)});__mo.observe(f,{childList:true,characterData:true,subtree:true})})();__cuts=0;__deaf=' + k); /* 修得快時提示一閃就過，所以全部記下來 */ ok(await until(async function () { return /你的連線斷了/.test(await B.ev('__foots.join()')); }, 6000) && !/房主/.test(await B.ev('__foots.join()')), tag + '（收不到房間消息 ' + k + '）他的畫面寫自己斷線，不怪房主', await B.ev('__foots.join()')); if (k === 2) { await B.shot('drop-me'); }
+    ok(await until(async function () { return await B.ev('!__deaf') && !/斷/.test((await B.i()).foot); }, 9000), tag + (k === 1 ? '重新登記房間就修好' : '整條重連修好'), await B.i()); ok(await B.ev('__cuts') === k - 1, tag + '該不該整條重連是對的', await B.ev('__cuts')); await sleep(800); await fine(ps); ok((await B.i()).ply === (await A.i()).ply, tag + '修好後跟大家同步');
+  }
+  await C.ev('__T.net(false)'); ok(await foot(C, /你的連線斷了/), tag + '網路斷的人看到自己斷線'); ok(await foot(A, /爸爸 斷線了/, 8000), tag + '房主看得到誰斷線', (await A.i()).foot); await A.shot('drop-host'); i = await A.do('fit()'); ok(Array.isArray(i) && !i.length, tag + '房主的提示放得下', i);
+  await C.ev('__T.net(true)'); ok(await until(async function () { return !(await A.i()).foot && !(await C.i()).foot; }), tag + '回來後兩邊都恢復', [(await A.i()).foot, (await C.i()).foot]);
+  // 房主自己斷網：不是大家斷線，電腦不能亂代打
+  i = await A.i(); await A.ev('__T.net(false)'); ok(await foot(A, /你的連線斷了/), tag + '房主斷網，房主看到自己斷線'); ok(await foot(B, /房主斷線了/, 9000), tag + '真的是房主斷線，大家才寫房主斷線', (await B.i()).foot); await B.shot('drop-boss'); await sleep(7000);
+  seen = await A.i(); ok(!/不在/.test(seen.ring), tag + '房主斷網時不會把大家當成不在', seen.ring); await A.ev('__T.net(true)'); ok(await until(async function () { return (await infos(ps)).every(function (x) { return !/斷/.test(x.foot); }); }), tag + '房主回來，大家都恢復', (await infos(ps)).map(function (x) { return x.foot; }));
+  // 房主手機睡著
+  await A.send('Page.setWebLifecycleState', { state: 'frozen' }); ok(await foot(B, /房主斷線了/, 9000), tag + '房主手機睡著，寫房主斷線'); await A.send('Page.setWebLifecycleState', { state: 'active' }); await sleep(300); ok(!/不在/.test((await A.i()).ring), tag + '剛醒來不會說大家不在', (await A.i()).ring); ok(await until(async function () { return (await infos(ps)).every(function (x) { return !/斷/.test(x.foot); }); }), tag + '醒來就恢復');
+  ok(await play(ps, over, '', 60000), tag + '最後玩得完', brief(await infos(ps))); await B.do('press("hall")'); ok(await until(async function () { return /放$/.test(await B.ev('__wake.join("")')); }), tag + '離開房間，螢幕恢復會自動關'); await clean(ps, tag);
+}
 async function lossy(mk) {
   var tag = '訊號差：', ps = await all(NAMES.slice(0, 5), function (x) { return phone(mk, x); }); await room(ps); await begin(ps); await all(ps, function (p) { return p.ev('__loss=0.25'); });
   ok(await play(ps, over, '', 75000), tag + '掉四分之一的訊息也能玩完', brief(await infos(ps))); await clean(ps, tag);
@@ -172,7 +198,7 @@ async function view(mk, part) {
     for (var n of [5, 8]) {
       await put('N.seats=N.seats.slice(0,1);for(var i=1;i<' + n + ';i++)N.seats.push({id:"p"+i,name:["家裡最會唬爛的人","阿嬤","小明"][i%3],avatar:"uncle",on:true,seen:9e15});N.phase="room";N.v=null;N.g=null;N.onChange()'); await look(n + '人房間');
       await put('N.who=N.seats.map(function(s){return {id:s.id,name:s.name,avatar:s.avatar}});N.me=0;N.game++;N.g=E.newGame(' + n + ');N.g.roles=E.CAST.slice(0,' + n + ');N.g.leader=0;N.phase="playing";show()'); await look(n + '人身分'); await P.ev('document.querySelector("[data-av=seen]").click();clearTimeout(AvalonNet.state.stepTimer)');
-      await put('wipe();G.phase="pick";show()'); await P.do('seat(0)'); await P.do('seat(1)'); await look(n + '人我挑'); for (var ld = 1; ld < n; ld++) { await put('G.leader=' + ld + ';wipe();show()'); await sleep(30); var lf = await P.do('fit()'); if (!Array.isArray(lf) || lf.length) out.push([n + '人隊長在第 ' + ld + ' 位', lf && lf.slice ? lf.slice(0, 3) : lf]); if (await P.ev('document.querySelectorAll(".av-seat.lead .crown").length') !== 1) out.push('沒有隊長布條'); } await put('G.team=[0,1,2,3,4].slice(0,E.size(G));G.leader=1;G.rejects=4;wipe();G.phase="vote";show()'); await look(n + '人投票');
+      await put('wipe();G.phase="pick";show()'); await P.do('seat(0)'); await P.do('seat(1)'); await look(n + '人我挑'); for (var ld = 1; ld < n; ld++) { await put('G.leader=' + ld + ';wipe();show()'); await sleep(30); var lf = await P.do('fit()'); if (!Array.isArray(lf) || lf.length) out.push([n + '人隊長在第 ' + ld + ' 位', lf && lf.slice ? lf.slice(0, 3) : lf]); if (await P.ev('document.querySelectorAll(".av-seat.lead .crown").length') !== 1) out.push('沒有隊長布條'); } await put('G.team=[0,1,2,3,4].slice(0,E.size(G));G.leader=1;G.rejects=4;wipe();G.phase="vote";show()'); await look(n + '人投票'); await put('N.seats[1].on=false;show()'); await look(n + '人有人斷線'); await put('N.lost="me";show()'); await look(n + '人自己斷線'); await put('N.lost="";N.seats[1].on=true;show()');
       await put('for(var i=0;i<G.n;i++)E.vote(G,i,i%3>0);show()'); await look(n + '人票數'); await put('G.phase="quest";wipe();show()'); await look(n + '人任務'); await put('G.team.forEach(function(i){E.act(G,i,!E.ROLES[G.roles[i]].evil)});show()'); await look(n + '人結果');
       await put('while(G.log.length<8)G.log.push(JSON.parse(JSON.stringify(G.log[0])));show()'); await P.do('click("av-log")'); await look(n + '人紀錄'); await P.do('press("back")'); await put('G.phase="kill";G.team=[];G.roles[0]="assassin";G.roles[2]="merlin";show()'); await P.do('seat(1)'); await look(n + '人刺殺'); await put('E.kill(G,0,1);N.phase="over";show()'); await look(n + '人結束');
     }
@@ -181,7 +207,7 @@ async function view(mk, part) {
 }
 fb.listen(0, '127.0.0.1', function () { T.main(async function (mk) {
   if (/^\d$/.test(WHAT)) await full(mk, Number(WHAT)); if (WHAT === 'all') for (var n = 5; n < 9; n++) await full(mk, n);
-  for (var x of [['solo', solo], ['trouble', trouble], ['lossy', lossy], ['board', board], ['music', music]]) if (WHAT === 'all' || WHAT === x[0]) await x[1](mk);
+  for (var x of [['solo', solo], ['drop', drop], ['trouble', trouble], ['lossy', lossy], ['board', board], ['music', music]]) if (WHAT === 'all' || WHAT === x[0]) await x[1](mk);
   for (var v = 0; v < 4; v++) if (WHAT === 'all' || WHAT === 'view' + v) await view(mk, v);
   console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0);
 }).catch(function (e) { console.error(e); process.exit(1); }); });

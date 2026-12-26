@@ -5434,6 +5434,33 @@
     try { c.stream.destroy(); } catch (e) {} // 斷掉後會自己重連、補訂閱
   }
   setInterval(checkLink, 1500);
+  /* 大廳的消息收得到、房間的收不到：重新登記房間；還是不行就整條重連（給各遊戲的房間用） */
+  function resubRoom() {
+    Object.keys(state.subscribedTopics).forEach(function (t) { if (t.indexOf(topicBase() + '/') === 0) delete state.subscribedTopics[t]; });
+    ensureSubscriptions();
+  }
+  function relink() {
+    var c = state.mqtt; if (!c || !c.connected || !c.stream) return;
+    linkCutAt = linkAt = Date.now(); try { c.stream.destroy(); } catch (e) {}
+  }
+  /* 在房間裡不要自動關螢幕。舊手機沒有這功能、省電模式會拒絕：failed() 會是 true，請他自己去設定 */
+  var awake = { want: false, lock: null, asking: false, failed: false, then: null };
+  function grabAwake() {
+    if (!awake.want || awake.lock || awake.asking || document.hidden) return;
+    var done = function (bad) { var was = awake.failed; awake.asking = false; awake.failed = bad; if (was !== bad && awake.want && awake.then) awake.then(); };
+    if (!navigator.wakeLock) { done(true); return; }
+    awake.asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      if (!awake.want) { awake.asking = false; l.release(); return; }
+      awake.lock = l; l.addEventListener('release', function () { if (awake.lock === l) awake.lock = null; }); done(false);
+    }, function () { done(true); });
+  }
+  function keepAwake(on, then) {
+    awake.want = !!on; awake.then = then || null; if (on) { grabAwake(); return; }
+    awake.failed = false; if (awake.lock) { var l = awake.lock; awake.lock = null; l.release(); }
+  }
+  document.addEventListener('visibilitychange', grabAwake); // 切出去再回來，手機會自己放掉，要再要一次
+  document.addEventListener('click', grabAwake);
   document.addEventListener('visibilitychange', function () { if (document.hidden) linkBack = true; else checkLink(); });
   window.addEventListener('online', function () { linkBack = true; checkLink(); });
   function mqttConnect(onReady) {
@@ -9762,6 +9789,7 @@
       state.avalonRoom = true; state.token = token; state.roomName = name;
       mqttConnect(); waitingRoomVoice();
     },
+    resubRoom: resubRoom, relink: relink, heard: function () { return linkAt; }, keepAwake: keepAwake, awakeFailed: function () { return awake.failed; },
     leaveRoom: function () { state.avalonRoom = false; window.__stairsBridge.leaveRoom(); }
   });
 

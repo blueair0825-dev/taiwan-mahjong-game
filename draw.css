@@ -11,6 +11,8 @@
 #dw-menu,.dw-soft,.dw-row button{min-height:46px;padding:4px 12px;border-radius:12px;border:2px solid #b9822e;background:linear-gradient(180deg,#fff3cf,#f3d488);color:#5a3418;font-size:18px;font-weight:900;white-space:nowrap}
 #dw-menu{flex:none}
 .dw-note{flex:none;text-align:center;font-size:17px;font-weight:900;border-radius:10px;background:#c62828;padding:3px 6px}
+.dw-left{flex:none;text-align:center;font-size:16px;line-height:1.25;color:#ffe9b0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dw-left.last{color:#ffe100}
 .dw-stage{flex:1 1 0;min-height:0;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #dw-canvas{display:block;flex:none;background:#fff;border-radius:10px}
 #draw[data-mode="draw"] .dw-stage{touch-action:none}
@@ -81,6 +83,10 @@
 .dw-vote button[aria-pressed=true]{border-color:#ff8f00;background:#ffe9b0}
 .dw-vote span{flex:none;font-size:17px;font-weight:900;padding:4px 8px;border-radius:10px;background:rgba(0,0,0,.35);white-space:nowrap}
 .dw-vote span.yes{background:#1d7a4c}
+.dw-vote{flex-wrap:wrap}
+.dw-vote p{width:100%;margin:0;text-align:center;font-size:17px;font-weight:900;line-height:1.25;color:#ffe9b0;overflow-wrap:anywhere}
+.dw-vote p.me{color:#ffe100}.dw-vote p.all{color:#a5f3b5}
+.dw-row #dw-next:disabled{opacity:1;background:#59697c}
 .dw-win{font-size:22px!important;font-weight:900;color:#c62828;overflow-wrap:anywhere}
 #dw-panel .dw-seats .win{border-color:#ff8f00;background:#fff3c4}
 #dw-panel .dw-seats b{font-size:21px;line-height:1.2;color:#c62828}
@@ -106,7 +112,10 @@
 .dw-land .dw-stage{grid-column:1;grid-row:1/7}
 .dw-land .dw-head{grid-column:2;grid-row:1;flex-wrap:wrap}
 .dw-land .dw-note{grid-column:2;grid-row:2}
-.dw-land .dw-cap{grid-column:2;grid-row:3}
+.dw-land .dw-cap,.dw-land .dw-left{grid-column:2;grid-row:3;min-width:0}
+.dw-land .dw-left{white-space:normal;max-height:2.5em}
+.dw-land[data-mode="pick"] .dw-left,.dw-land[data-mode="vote"] .dw-left{grid-column:1/3}
+.dw-land[data-mode="pick"] .dw-body,.dw-land[data-mode="vote"] .dw-body{grid-row:4/7}
 .dw-land .dw-ans{grid-column:2;grid-row:4}
 .dw-land .dw-tools,.dw-land .dw-guess,.dw-land .dw-show{grid-column:2;grid-row:6}
 .dw-land .dw-guess{flex-direction:column}
@@ -126,6 +135,10 @@
 .dw-land .dw-words .btn{flex:1;min-width:0}
 .dw-land .dw-roll{width:min(900px,100%)}
 .dw-land .dw-roll-list{grid-template-columns:repeat(4,1fr)}
+/* 位子小的時候：等評分先收起表情列，選完再放回來 */
+.dw-land .dw-show.wait .dw-react,.dw-land .dw-vote p.all{display:none}
+@media (max-height:520px){.dw-show.wait .dw-react,.dw-vote p.all{display:none}}
+@media (min-height:560px){.dw-left{white-space:normal;max-height:2.5em}} /* 直拿的手機上下有空位，放得下兩行 */
 /* 小手機 */
 @media (max-width:350px){
   .dw-vote button{font-size:16px;padding:2px 3px}.dw-vote span{font-size:15px;padding:4px 5px}
@@ -135,13 +148,14 @@
 }
 /* 橫拿的手機：高度小 */
 @media (max-height:480px){
+  .dw-vote{gap:2px 6px}.dw-vote p{font-size:15px;line-height:1.15}
   .dw-vote button{min-height:36px;font-size:16px}.dw-vote span{font-size:15px;padding:3px 6px}
   #draw.dw-land{grid-template-columns:minmax(0,1fr) minmax(250px,50%)}
   .dw-task b{font-size:21px}.dw-task small{font-size:13px}.dw-clock{font-size:18px;padding:2px 8px}
   .dw-head{min-height:40px;gap:4px 6px}#dw-menu{min-height:36px;font-size:16px;padding:2px 8px}
   .dw-tools{gap:4px}.dw-colors button{height:32px;font-size:16px;border-width:2px}.dw-row button{min-height:36px;font-size:16px}
   .dw-row .dw-go{min-height:40px;font-size:18px}
-  .dw-cap{font-size:17px}.dw-ans{font-size:17px;min-height:0}.dw-ans em{font-size:21px}.dw-ans small{font-size:15px}
+  .dw-left{font-size:14px;line-height:1.2}.dw-cap{font-size:17px}.dw-ans{font-size:17px;min-height:0}.dw-ans em{font-size:21px}.dw-ans small{font-size:15px}
   .dw-react{gap:3px}.dw-react button{height:36px;font-size:20px}.dw-row #dw-next,.dw-row #dw-prev{min-height:42px;font-size:18px}#dw-host{line-height:40px}
   .dw-pick{gap:9px}.dw-own input{height:46px}.dw-words .btn{min-height:52px;font-size:22px}.dw-words,.dw-wait{gap:7px}.dw-people{grid-template-columns:repeat(8,1fr);gap:4px}.dw-wait{width:100%}.dw-wait p{font-size:18px}
   .dw-roll,.dw-roll.few{gap:7px}.dw-roll p{font-size:16px}
@@ -149,12 +163,27 @@
 }
 /* 平板、電腦 */
 @media (min-width:640px) and (min-height:600px){
+  .dw-vote p{font-size:22px}
   .dw-vote button{min-height:60px;font-size:25px}.dw-vote span{font-size:23px}
   .dw-task b{font-size:34px}.dw-task small{font-size:19px}.dw-clock{font-size:28px}#dw-menu,.dw-row button,.dw-soft{font-size:22px;min-height:56px}
   .dw-colors button{height:56px;font-size:22px}.dw-row .dw-widths button{width:58px}.dw-row .dw-go,.dw-guess button{font-size:25px}
-  .dw-cap{font-size:26px}.dw-ans{font-size:26px;min-height:82px}.dw-ans em{font-size:36px}.dw-ans small{font-size:23px}.dw-big b{font-size:64px}.dw-big small{font-size:28px}
+  .dw-left{font-size:21px}.dw-cap{font-size:26px}.dw-ans{font-size:26px;min-height:82px}.dw-ans em{font-size:36px}.dw-ans small{font-size:23px}.dw-big b{font-size:64px}.dw-big small{font-size:28px}
   .dw-roll-list b{font-size:23px}.dw-roll-list small{font-size:19px}.dw-roll p{font-size:24px}.dw-die{width:36px;height:36px;padding:4px}.dw-die u{width:7px;height:7px}.dw-die[data-v="1"] u.on{width:11px;height:11px}.dw-roll{width:min(620px,100%)}
   .dw-react button{height:58px;font-size:32px}.dw-wait,.dw-words,.dw-pick{width:min(620px,100%)}.dw-people span{font-size:21px}.dw-people small{font-size:18px}
 }
 @media (orientation:landscape) and (max-height:600px){#dw-panel .st-card{width:min(600px,100%)}#dw-panel .dw-seats>div{min-height:64px}}
 @media (max-height:330px){.dw-cap{font-size:15px}.dw-ans{font-size:15px}.dw-ans em{font-size:18px}.dw-ans small{font-size:14px}.dw-land .dw-task b{font-size:18px}.dw-show{gap:3px}.dw-react button{height:32px}.dw-row #dw-next,.dw-row #dw-prev{min-height:36px}#dw-host{line-height:36px}}
+/* 畫廊（外框、縮圖沿用 sketch.css） */
+.dw-cover em{font-style:normal;font-size:15px;line-height:1;color:#b9822e}
+.dw-cover .end{color:#c62828}
+.dw-page{display:block;box-sizing:border-box;width:min(420px,100%);margin:0 auto;padding:9px 10px;border-radius:14px;border:3px solid #9fb4c8;background:#fff;color:#222;text-align:center;font-family:inherit}
+.dw-page small{display:block;font-size:17px;font-weight:700;color:#555}
+.dw-page small u{text-decoration:none;font-weight:900;color:#1557a8}
+.dw-page b{display:block;font-size:27px;font-weight:900;line-height:1.25;overflow-wrap:anywhere}
+.dw-page.word{border-color:#d9a441;background:#fff3cf}.dw-page.word b{color:#c62828}
+.dw-page.yes{border-color:#1d9d4a;background:#d9f7df}
+.dw-page.none{opacity:.7}
+.dw-page.pic{border-color:#d9a441}.dw-page.pic .sk-big{width:100%;min-width:0;margin:5px 0}.dw-page.pic .sk-big+small{font-size:15px;color:#8a7a6a}
+.dw-arrow{margin:2px 0;text-align:center;font-size:18px;line-height:1.2;color:#ffd76e}
+.dw-turn{display:flex;gap:8px;width:min(420px,100%);margin:0 auto}
+.dw-turn .sk-more{flex:1}.dw-turn .sk-more:disabled{opacity:.4}

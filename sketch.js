@@ -133,7 +133,7 @@
   /* ---------- 畫面 ---------- */
   function setMode(m) {
     if (S.mode === 'draw' && m !== 'draw' && S.cur) { S.cur = null; S.pid = null; }
-    S.mode = m; $('sketch').dataset.mode = m;
+    S.mode = m; $('sketch').dataset.mode = m; show('sk-left', false);
     show('sk-stage', m === 'draw' || m === 'guess' || m === 'judge' || m === 'show'); show('sk-tools', m === 'draw'); show('sk-guess', m === 'guess');
     show('sk-body', m === 'pick' || m === 'wait' || m === 'vote' || m === 'roll'); show('sk-show', m === 'show'); show('sk-judge', m === 'judge'); show('sk-list', m === 'judge' || m === 'show');
     if (m !== 'show') { stop($('sk-canvas')); show('sk-cap', false); show('sk-big', false); $('sk-canvas').style.visibility = ''; }
@@ -173,6 +173,7 @@
       }
       $('sk-send').disabled = S.wait;
     }
+    if (mine && st.phase !== 'judge') leftLine(); // 評分只有畫的人要做
     if (mine && (fresh || was !== S.mode) && !document.hidden) BR.sfx('turn-mine');
     layout(); paint(); S.sec = -1; tickClock();
   }
@@ -184,6 +185,13 @@
     if (step === 0) ROLL.shake($('sk-body'));
     if (S.rolled !== step) { S.rolled = step; if (!document.hidden) BR.sfx(step === 0 ? 'b2-deal' : step === 1 ? 'b2-select' : 'turn-mine'); }
     clearTimeout(S.rollTimer); S.rollTimer = setTimeout(function () { if (S.active && S.net) update(); }, 110);
+  }
+  /* 還沒好的人：自己還在做也看得到，最後一個才知道大家在等他 */
+  function leftLine() {
+    var st = NET.state, g = st.v, l = []; if (!g) return;
+    st.who.forEach(function (w, i) { if (g.done[i]) return; var a = Array.from(w.name), t = i === st.me ? '你' : esc(a.length > 5 ? a.slice(0, 4).join('') + '…' : w.name) + (NET.online(i) ? '' : '（斷線）'); if (i === st.me) l.unshift(t); else l.push(t); });
+    var el = $('sk-left'), word = st.phase === 'pick' ? '選題目' : st.phase === 'draw' ? '畫好' : st.phase === 'vote' ? '投票' : '猜';
+    html(el, '<b>' + (l.length === 1 && st.me >= 0 && !g.done[st.me] ? '只剩你還沒' + word + '，大家在等你' : '還沒' + word + ' ' + l.length + ' 人：' + l.join('、')) + '</b>'); el.classList.toggle('last', l.length === 1); show('sk-left', l.length > 0);
   }
   function waiting() {
     var st = NET.state, g = st.v, me = st.me, ph = st.phase, todo = st.who.filter(function (_, i) { return !g.done[i]; }), late = st.deadline && Date.now() >= st.deadline;
