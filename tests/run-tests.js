@@ -1356,14 +1356,14 @@ test('大廳：有人開房間等你，只列還沒開始、有位子、別人�
   a.H.hallOnMessage(T, hallRoomMsg({ humans: 4 })); assert(!show(), '坐滿不列');
   a.H.hallOnMessage(T, hallRoomMsg({ status: 'playing' })); assert(!show() && a.$('hall-hot').classList.contains('hidden'), '開打不列');
 });
-test('大廳：13 個遊戲都有分類、不重複，標題寫的數量正確，連線遊戲都能直接加入', function () {
+test('大廳：14 個遊戲都有分類、不重複，標題寫的數量正確，連線遊戲都能直接加入', function () {
   var html = read('index.html'), hall = read('hall.js'), part = html.slice(html.indexOf('id="hall-games"'), html.indexOf('id="btn-hall-leaderboard"')), sum = 0;
   part.split('data-group="').slice(1).forEach(function (g) {
     var n = (g.match(/id="btn-enter-/g) || []).length; sum += n;
     eq(Number(/<small>(\d+) 個遊戲/.exec(g)[1]), n); assert(part.indexOf('data-cat="' + g.slice(0, g.indexOf('"')) + '"') > 0);
   });
   eq(sum, (html.match(/id="btn-enter-(?!hall")/g) || []).length);
-  (part.match(/id="btn-enter-\w+/g) || []).forEach(function (x) { var g = x.slice(14); if (g !== 'eleven') assert(hall.indexOf("['" + g + "', '") > 0, g + ' 沒列進「有人開房間等你」'); });
+  (part.match(/id="btn-enter-\w+/g) || []).forEach(function (x) { var g = x.slice(14); if (g !== 'eleven' && g !== 'bang') assert(hall.indexOf("['" + g + "', '") > 0, g + ' 沒列進「有人開房間等你」'); });
   ['avalon', 'banqi', 'big2', 'bluff', 'boom', 'draw', 'sketch', 'spy', 'stairs', 'tale'].forEach(function (g) { assert(/joinRoom:/.test(read(g + '.js')), g); });
 });
 
@@ -2332,6 +2332,20 @@ test('十一點半：電腦對打都玩得完，牌不重複，籌碼對', funct
 test('十一點半：新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
   ['eleven.css', 'eleven-engine.js', 'eleven-game.js', 'eleven.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.ev-card') > 0);
+});
+
+/* ---------- 砰砰大作戰 ---------- */
+test('砰砰大作戰：三種難度電腦對打都分得出結果，炸彈和人不會跑出地圖', function () {
+  var BB = require(path.join(__dirname, '..', 'bang-engine.js'));
+  ['easy', 'normal', 'hard'].forEach(function (lv) {
+    for (var i = 0; i < 6; i++) { var g = BB.create(lv, null, true), n = 0; while (!g.over && n++ < 60 * 400) { BB.step(g, {}, 1 / 60); g.events = []; }
+      assert(g.over, lv + ' 沒打完'); g.players.forEach(function (p) { assert(p.x >= 0 && p.y >= 0 && p.x < BB.W && p.y < BB.H, lv + ' 跑出地圖'); }); }
+  });
+});
+test('砰砰大作戰：新檔都接進網頁、離線清單和舊 iPad，大廳音樂不會跟它的音樂一起響', function () {
+  var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
+  ['bang.css', 'bang-engine.js', 'bang-draw.js', 'bang-music.js', 'bang.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  assert(rd('old-ipad.css').indexOf('#bg-stick') > 0); assert(rd('sound.js').indexOf("state.screen === 'bang'") > 0); assert(rd('app.js').indexOf("'tale', 'bang']") > 0); assert(rd('hall.js').indexOf("state.screen === 'bang' ? 'hall'") > 0);
 });
 
 /* ---------- 誰是臥底 ---------- */

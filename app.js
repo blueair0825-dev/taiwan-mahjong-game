@@ -2588,7 +2588,7 @@
   }
   function showScreen(id) {
     state.screen = id;
-    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs', 'banqi', 'draw', 'sketch', 'bluff', 'eleven', 'spy', 'boom', 'avalon', 'tale'].forEach(function (s) {
+    ['entry', 'hall', 'home', 'lobby', 'game', 'big2', 'stairs', 'banqi', 'draw', 'sketch', 'bluff', 'eleven', 'spy', 'boom', 'avalon', 'tale', 'bang'].forEach(function (s) {
       var el = $(s); if (el) el.classList.toggle('hidden', s !== id);
     });
     updateVoiceUI();

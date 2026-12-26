@@ -198,7 +198,7 @@
               131, 0, 196, 0, 175, 0, 196, 0, 147, 0, 131, 0, 131, 0, 0, 0];
   function scheduleBGM() {
     if (!AC || !state.musicOn || AC.state !== 'running' || paused) return;
-    if (state.screen === 'hall' || state.screen === 'entry' || state.screen === 'avalon') { nextNoteTime = 0; return; } // 大廳不播音樂；阿瓦隆有自己的營火配樂
+    if (state.screen === 'hall' || state.screen === 'entry' || state.screen === 'avalon' || state.screen === 'bang') { nextNoteTime = 0; return; } // 大廳不播音樂；阿瓦隆、砰砰大作戰有自己的配樂
     var spb = 60 / 132 / 2;
     // 關音樂、切背景或 context suspended 後 nextNoteTime 會過期；
     // 舊版 while 會一次排入大量過期音符，造成爆音、卡頓甚至之後沒聲。

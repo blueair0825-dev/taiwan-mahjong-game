@@ -209,7 +209,7 @@
     if (state.mode === 'host' || state.mode === 'guest')
       return (state.game || state.inMatch) ? 'game' : 'room';
     // 下樓梯自己玩：仍算在大廳，家人看得到、語音也不斷
-    return state.screen === 'stairs' || state.screen === 'banqi' || state.screen === 'draw' || state.screen === 'sketch' || state.screen === 'bluff' || state.screen === 'eleven' || state.screen === 'spy' || state.screen === 'boom' || state.screen === 'avalon' || state.screen === 'tale' ? 'hall' : state.screen;
+    return state.screen === 'stairs' || state.screen === 'banqi' || state.screen === 'draw' || state.screen === 'sketch' || state.screen === 'bluff' || state.screen === 'eleven' || state.screen === 'spy' || state.screen === 'boom' || state.screen === 'avalon' || state.screen === 'tale' || state.screen === 'bang' ? 'hall' : state.screen;
   }
   function publishHallPresence() {
     if (!state.hallJoined) return;

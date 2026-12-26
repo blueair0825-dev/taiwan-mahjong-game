@@ -13,6 +13,7 @@ var DEMOS = ('entry hall hallrooms hallbig2 avatar records leaderboard lb-b lb-c
 var VIEWS = { // 沒有 demo 的畫面：自己開
   'x-大廳麻將': 'hall(1);C("btn-enter-mahjong")', 'x-大廳白癡': 'hall(1);C("btn-enter-idiot2")', 'x-大廳選單': 'hall(1);C("btn-hall-menu")',
   'x-單人麻將': 'solo()', 'x-單人選單': 'solo();C("btn-game-menu")', 'x-單人聊天': 'solo();C("btn-menu-chat")', 'x-下樓梯': 'hall(1);C("btn-enter-stairs")', 'x-暗棋選單': 'hall(1);C("btn-enter-banqi")', 'x-暗棋': 'hall(1);C("btn-enter-banqi");__T.press("solo")', 'x-大老二單人': 'hall(1);C("btn-enter-big2");C("btn-hall-big2-single")',
+  'x-砰砰首頁': 'hall(1);C("btn-enter-bang")', 'x-砰砰選單': 'hall(1);C("btn-enter-bang");C("bg-btn-start");C("bg-btn-menu")', 'x-砰砰玩': 'hall(1);C("btn-enter-bang");C("bg-btn-start")',
   'x-離開確認': 'solo();U("leave-confirm-overlay")', 'x-回大廳確認': 'solo();U("home-confirm-overlay")', 'x-轉向': 'solo();U("orientation-overlay")'
 };
 ['photo', 'rules', 'install', 'test', 'layout-test', 'voice-check', 'kick', 'single-setup', 'st-board', 'lb-promo'].forEach(function (n) { VIEWS['x-窗' + n] = 'hall(1);U("' + n + '-overlay")'; });
