@@ -59,3 +59,18 @@
 /* 平板橫拿：方向盤和按鈕放地圖兩邊，道具放按鈕上面，地圖才夠大 */
 @media(min-width:900px) and (min-height:561px) and (orientation:landscape){#bg-pad{bottom:40px}#bg-stats{display:block;position:absolute;right:40px;bottom:190px}#bg-pad.swap #bg-stats{right:auto;left:40px}}
 @media(hover:hover) and (pointer:fine) and (min-width:700px){#bg-play #bg-pad{position:static}#bg-play #bg-stats{display:flex;position:static}}
+/* 連線 */
+#bang #bg-rooms{background:#1f8a68}
+#bg-faces .me{box-shadow:0 0 0 2px #d93f75}
+#bg-faces b{max-width:5.2em;overflow:hidden;text-overflow:ellipsis}
+#bg-stats.watch,#bg-stick.watch,#bg-btn-bomb.watch{visibility:hidden}
+.bg-ai{width:100%;display:flex;align-items:center;justify-content:space-between}
+.bg-ai b{font-size:19px;color:#8a4b08}.bg-ai span{font-size:21px;font-weight:900}
+.bg-ai button{width:72px;min-height:48px;border-radius:12px;border:2px solid #0f5c36;background:#1d7a4c;color:#fff;font-size:26px;font-weight:900;line-height:1}
+.bg-ai button:disabled{opacity:.4}
+#bg-panel .st-choices button{font-size:18px;font-weight:900}
+#bg-panel .st-seats i{font-style:normal;font-size:30px;line-height:38px}
+#bg-panel .st-seats>div{min-height:80px}
+#bg-panel .st-rank i{width:26px}#bg-panel .st-rank small{font-size:15px;font-weight:700}
+@media(max-width:400px){#bg-faces div{margin:0 2px;padding:1px 6px 1px 2px}#bg-faces b{max-width:3.9em}}
+@media(orientation:landscape) and (max-height:600px){#bg-panel .st-card{width:min(600px,100%)}#bg-panel .st-rank{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}

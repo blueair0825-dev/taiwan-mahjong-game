@@ -205,7 +205,7 @@
     }, 4000);
   }
   function hallStatus() {
-    if (state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom || state.bluffRoom || state.spyRoom || state.boomRoom || state.avalonRoom || state.taleRoom) return 'room';
+    if (state.big2Active || state.stairsRoom || state.banqiRoom || state.drawRoom || state.sketchRoom || state.bluffRoom || state.spyRoom || state.boomRoom || state.avalonRoom || state.taleRoom || state.bangRoom) return 'room';
     if (state.mode === 'host' || state.mode === 'guest')
       return (state.game || state.inMatch) ? 'game' : 'room';
     // 下樓梯自己玩：仍算在大廳，家人看得到、語音也不斷
@@ -309,6 +309,7 @@
       if (/^avalon-/.test(msg.type)) { if (window.AvalonNet) AvalonNet.onRoom(msg); return; }
       if (/^spy-/.test(msg.type)) { if (window.SpyNet) SpyNet.onRoom(msg); return; }
       if (/^bluff-/.test(msg.type)) { if (window.BluffNet) BluffNet.onRoom(msg); return; }
+      if (/^bang-/.test(msg.type)) { if (window.BangNet) BangNet.onRoom(msg); return; }
       if (/^boom-/.test(msg.type)) { if (window.BoomNet) BoomNet.onRoom(msg); return; }
       if (/^sketch-/.test(msg.type)) { if (window.SketchNet) SketchNet.onRoom(msg); return; }
       if (msg.type === 'room-closed') {
@@ -338,7 +339,7 @@
     ['sketch', '超級猜一猜', '畫', '猜', 'SketchNet', 'SketchGame', 8], ['tale', '妙語說書人', '妙', '語', 'TaleNet', 'Tale', 8],
     ['spy', '誰是臥底', '臥', '底', 'SpyNet', 'Spy', 8], ['avalon', '阿瓦隆', '阿', '隆', 'AvalonNet', 'Avalon', 8],
     ['bluff', '吹牛骰子', '吹', '牛', 'BluffNet', 'Bluff', 8], ['boom', '爆炸貓', '爆', '貓', 'BoomNet', 'Boom', 5],
-    ['stairs', '小朋友下樓梯', '下', '↓', 'StairsNet', 'Stairs', 4]];
+    ['stairs', '小朋友下樓梯', '下', '↓', 'StairsNet', 'Stairs', 4], ['bang', '砰砰大作戰', '砰', '💣', 'BangNet', 'Bang', 4]];
   var hotSig = '';
   function waitingRooms() { // 還沒開始、還有位子、不是自己開的
     var now = Date.now(), base = MJ.sortHallRooms(Object.keys(state.hallRooms).map(function (id) { return state.hallRooms[id]; }), now), out = [];

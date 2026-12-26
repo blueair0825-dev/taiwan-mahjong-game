@@ -45,7 +45,7 @@ async function heads(phone) {
   var n = await P.ev('(' + async function () {
     var BR = __stairsBridge, ids = BR.AVATAR_IDS, box = document.createElement('div'); box.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:#dff0d0;z-index:999;overflow:hidden'; document.body.appendChild(box); var made = 0;
     for (var i = 0; i < ids.length; i++) await new Promise(function (go) {
-      var id = ids[i], t = setTimeout(go, 3000), ph = window.MJPhotos && MJPhotos.valid(id) ? MJPhotos.get(id) : ''; BangDraw.setMe(id, BR.avatarSVG(id, 100), window.MJBirds && MJBirds[id], ph || null, function () {
+      var id = ids[i], t = setTimeout(go, 3000), ph = window.MJPhotos && MJPhotos.valid(id) ? MJPhotos.get(id) : ''; BangDraw.make(id, BR.avatarSVG(id, 100), window.MJBirds && MJBirds[id], ph || null, function (m) { BangDraw.seat(0, m);
         clearTimeout(t); made++; ['down', 'right', 'up'].forEach(function (d, k) { var c = document.createElement('canvas'); c.style.cssText = 'width:44px;height:44px' + (k === 2 ? ';margin-right:12px' : ''); box.appendChild(c); BangDraw.icon(c, 44, function (g) { BangDraw.animal(g, 0, d, 0.2, k > 0); }, 0.75, 0.13); }); go(); });
     });
     return [made, ids.length];

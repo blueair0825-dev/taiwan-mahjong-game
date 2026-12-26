@@ -14,13 +14,16 @@
   function oval(g, x, y, a, b, f, line, rot) {
     g.beginPath(); g.ellipse(x, y, a, b, rot || 0, 0, 7); if (f) { g.fillStyle = f; g.fill(); } if (line) g.stroke();
   }
-  /* ---------- 自己：頭像當頭（往上走也看得到臉），身體另外畫 ---------- */
+  /* ---------- 真人：頭像當頭（往上走也看得到臉），身體另外畫 ---------- */
   var ANIMAL = { cat: ['#00897b', '#ffa726'], dog: ['#c62828', '#d7a86e'], panda: ['#43a047', '#ffffff'], rabbit: ['#ec407a', '#fafafa'] };
-  var SHIRT = ['#e05545', '#1565c0', '#2e7d32', '#ef8a17', '#7b4bb3', '#00897b'], me = null, meNo = 0;
+  var SHIRT = ['#e05545', '#1565c0', '#2e7d32', '#ef8a17', '#7b4bb3', '#00897b'];
+  /* 每個位子的樣子：真人是 make 做好的那份，電腦是 WHO 的第幾隻 */
+  var seats = [0, 1, 2, 3];
+  function seat(i, who) { seats[i] = who; }
   function sheet(fn) { var c = document.createElement('canvas'); c.width = c.height = 220; fn(c.getContext('2d')); return c; }
   /* svg：大廳的頭像；bird：小鳥狗狗的資料；photo：自己的照片（沒有就 null） */
-  function setMe(id, svg, bird, photo, done) {
-    var no = ++meNo, round = !!photo || /^dog[a-o]$/.test(id), shirt = /<path d="M13 100[^>]*fill="(#[0-9a-fA-F]+)"/.exec(svg), skin = /rx="25" ry="27" fill="(#[0-9a-fA-F]+)"/.exec(svg);
+  function make(id, svg, bird, photo, done) {
+    var round = !!photo || /^dog[a-o]$/.test(id), shirt = /<path d="M13 100[^>]*fill="(#[0-9a-fA-F]+)"/.exec(svg), skin = /rx="25" ry="27" fill="(#[0-9a-fA-F]+)"/.exec(svg);
     var m = { shirt: bird ? bird.shirt : ANIMAL[id] ? ANIMAL[id][0] : shirt ? shirt[1] : SHIRT[id.charCodeAt(id.length - 1) % SHIRT.length],
       skin: ANIMAL[id] ? ANIMAL[id][1] : skin ? skin[1] : '#ffd9a8', size: round || bird ? 0.98 : 1.16, flip: !!bird && !round };
     /* 拿掉圓底、反光、衣服、脖子，只留頭 */
@@ -30,14 +33,13 @@
     svg = svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace(/width="\d+" height="\d+"/, 'width="200" height="200"');
     var im = new Image();
     im.onload = function () {
-      if (no !== meNo) return; /* 又換了別的頭像 */
       var pure = sheet(function (g) {
         if (round) { g.fillStyle = '#fff'; g.beginPath(); g.arc(110, 110, 98, 0, 7); g.fill(); g.beginPath(); g.arc(110, 110, 91, 0, 7); g.clip(); }
         g.drawImage(im, 10, 10, 200, 200);
       });
       var dark = sheet(function (g) { g.drawImage(pure, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = LINE; g.fillRect(0, 0, 220, 220); });
       m.head = sheet(function (g) { for (var i = 0; i < 24; i++) g.drawImage(dark, Math.cos(i * Math.PI / 12) * 5, Math.sin(i * Math.PI / 12) * 5); g.drawImage(pure, 0, 0); });
-      me = m; if (done) done();
+      done(m);
     };
     im.src = photo || (bird ? bird.img : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
   }
@@ -56,8 +58,8 @@
   }
   /* 角色：原點在腳下那格的中心，單位是一格 */
   function animal(g, i, dir, step, moving, mood) {
-    if (i === 0 && me) { person(g, me, dir, step, moving, mood); return; }
-    var w = WHO[i], sx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0, back = dir === 'up', k = moving ? Math.sin(step * 9) : 0;
+    var q = seats[i]; if (typeof q !== 'number') { person(g, q, dir, step, moving, mood); return; }
+    var w = WHO[q], sx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0, back = dir === 'up', k = moving ? Math.sin(step * 9) : 0;
     g.lineWidth = 0.045; g.strokeStyle = LINE; g.lineJoin = 'round';
     oval(g, 0, 0.4, 0.3, 0.09, 'rgba(70,60,50,.22)');
     oval(g, -0.13, 0.36 - Math.max(0, k) * 0.1, 0.1, 0.075, w.c, 1);
@@ -163,8 +165,9 @@
 
   var bg = document.createElement('canvas'), key = '';
   function at(g, u, x, y) { g.setTransform(u, 0, 0, u, Math.round((x + PAD - 0.5) * u), Math.round((y + PAD - 0.5) * u)); }
+  /* st.me：自己是第幾位（沒寫就是 0，-1 是在旁邊看）；fx.names：要寫在頭上的名字 */
   function scene(cv, u, st, fx, now) {
-    var g = cv.getContext('2d'), x, y, i;
+    var g = cv.getContext('2d'), x, y, i, me = st.me == null ? 0 : st.me;
     /* 不會動的地圖先畫好一張，有變才重畫，手機才不會卡 */
     var k = u + '|' + st.g.join('');
     if (k !== key) {
@@ -196,7 +199,7 @@
       });
     });
     /* 重疊時自己永遠在最上面，其他人照前後位置 */
-    st.players.slice().sort(function (a, b) { return (a.i === 0) - (b.i === 0) || a.y - b.y; }).forEach(function (p) {
+    st.players.slice().sort(function (a, b) { return (a.i === me) - (b.i === me) || a.y - b.y; }).forEach(function (p) {
       var dead = st.time - p.diedAt + (fx.after || 0);
       if (!p.alive) {
         if (dead > 1.2) return;
@@ -214,7 +217,13 @@
       if (p.curse) {
         g.save(); g.translate(0.36, -0.52 + Math.sin(now * 8) * 0.04); oval(g, 0, 0, 0.27, 0.27, '#7a5b9c'); skull(g); g.restore();
       }
-      if (!p.ai) { g.translate(0, -0.78 + Math.sin(now * 5) * 0.04); g.fillStyle = '#d93f75'; g.strokeStyle = '#fff'; g.lineWidth = 0.05; g.beginPath(); g.moveTo(-0.15, -0.1); g.lineTo(0.15, -0.1); g.lineTo(0, 0.1); g.closePath(); g.stroke(); g.fill(); }
+      if (p.i === me) { g.translate(0, -0.78 + Math.sin(now * 5) * 0.04); g.fillStyle = '#d93f75'; g.strokeStyle = '#fff'; g.lineWidth = 0.05; g.beginPath(); g.moveTo(-0.15, -0.1); g.lineTo(0.15, -0.1); g.lineTo(0, 0.1); g.closePath(); g.stroke(); g.fill(); }
+    });
+    if (fx.names) st.players.forEach(function (p) {
+      if (!p.alive || !fx.names[p.i]) return;
+      var X = (p.x + PAD - 0.5) * u, Y = (p.y + PAD + 0.06) * u; g.setTransform(1, 0, 0, 1, 0, 0); g.font = '900 ' + Math.round(u * 0.36) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      var half = g.measureText(fx.names[p.i]).width / 2 + 2; X = Math.max(half, Math.min(cv.width - half, X));
+      g.strokeStyle = p.i === me ? '#d93f75' : LINE; g.lineWidth = u * 0.14; g.strokeText(fx.names[p.i], X, Y); g.fillStyle = '#fff'; g.fillText(fx.names[p.i], X, Y);
     });
     st.bombs.forEach(function (q) {
       if (!(q.fly > 0)) return;
@@ -244,5 +253,5 @@
     p(-94, 95, 0.95, function (c) { animal(c, 1, 'right', 0); }); p(94, 95, 0.95, function (c) { animal(c, 3, 'left', 0); });
     p(47, 103, 0.95, function (c) { animal(c, 2, 'left', 0); }); p(-38, 94, 1.25, function (c) { animal(c, 0, 'down', 0); }); p(12, 121, 0.6, function (c) { bomb(c, 1.05); });
   }
-  window.BangDraw = { setMe: setMe, PAD: PAD, WHO: WHO, ITEM: ITEM, scene: scene, animal: animal, bomb: bomb, item: item, icon: icon, poster: poster };
+  window.BangDraw = { make: make, seat: seat, PAD: PAD, WHO: WHO, ITEM: ITEM, scene: scene, animal: animal, bomb: bomb, item: item, icon: icon, poster: poster };
 })();

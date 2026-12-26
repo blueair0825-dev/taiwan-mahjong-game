@@ -1363,8 +1363,8 @@ test('大廳：14 個遊戲都有分類、不重複，標題寫的數量正確�
     eq(Number(/<small>(\d+) 個遊戲/.exec(g)[1]), n); assert(part.indexOf('data-cat="' + g.slice(0, g.indexOf('"')) + '"') > 0);
   });
   eq(sum, (html.match(/id="btn-enter-(?!hall")/g) || []).length);
-  (part.match(/id="btn-enter-\w+/g) || []).forEach(function (x) { var g = x.slice(14); if (g !== 'eleven' && g !== 'bang') assert(hall.indexOf("['" + g + "', '") > 0, g + ' 沒列進「有人開房間等你」'); });
-  ['avalon', 'banqi', 'big2', 'bluff', 'boom', 'draw', 'sketch', 'spy', 'stairs', 'tale'].forEach(function (g) { assert(/joinRoom:/.test(read(g + '.js')), g); });
+  (part.match(/id="btn-enter-\w+/g) || []).forEach(function (x) { var g = x.slice(14); if (g !== 'eleven') assert(hall.indexOf("['" + g + "', '") > 0, g + ' 沒列進「有人開房間等你」'); });
+  ['avalon', 'bang', 'banqi', 'big2', 'bluff', 'boom', 'draw', 'sketch', 'spy', 'stairs', 'tale'].forEach(function (g) { assert(/joinRoom:/.test(read(g + '.js')), g); });
 });
 
 test('大廳：主程式有把 hall.js 需要的功能全部接上', function () {
@@ -2344,8 +2344,48 @@ test('砰砰大作戰：三種難度電腦對打都分得出結果，炸彈和�
 });
 test('砰砰大作戰：新檔都接進網頁、離線清單和舊 iPad，大廳音樂不會跟它的音樂一起響', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
-  ['bang.css', 'bang-engine.js', 'bang-draw.js', 'bang-music.js', 'bang.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  ['bang.css', 'bang-engine.js', 'bang-draw.js', 'bang-music.js', 'bang-sync.js', 'bang-net.js', 'bang.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
   assert(rd('old-ipad.css').indexOf('#bg-stick') > 0); assert(rd('sound.js').indexOf("state.screen === 'bang'") > 0); assert(rd('app.js').indexOf("'tale', 'bang']") > 0); assert(rd('hall.js').indexOf("state.screen === 'bang' ? 'hall'") > 0);
+});
+
+/* 模擬一位房主、三位客人：lag 毫秒延遲、loss 掉包、every 幾格送一次。大家亂走亂放炸彈，量自己看到的位置差多少 */
+var BY = require('../bang-sync.js');
+function bangOnline(seed, lag, loss, every, secs) {
+  var BB = require('../bang-engine.js'), R = seeded(seed + 900), h = BY.createHost('easy', 4, 4, seeded(seed)), now = 0, q = [], truth = {}, seen = [], made = 0, got = [0, 0, 0], D = Object.keys(BB.DIRS), mind = [{}, {}, {}, {}];
+  var us = [1, 2, 3].map(function (i) { var u = BY.createGuest(4, i); if (every > 3) { u.want = BY.WANT_SLOW; u.slow = true; } return u; });
+  function send(f) { if (R() >= loss) q.push([now + lag * (0.8 + R() * 0.4), f]); }
+  function key(m) { if (!(m.t-- > 0)) { m.t = 6 + Math.floor(R() * 10); m.d = R() < 0.1 ? null : D[Math.floor(R() * 4)]; m.d2 = R() < 0.4 ? D[Math.floor(R() * 4)] : null; return { d: m.d, d2: m.d2, bomb: R() < 0.12 }; } return { d: m.d, d2: m.d2 }; }
+  for (var fr = 1; fr < secs * 60; fr++) {
+    now += 1000 / 60; q.sort(function (a, b) { return a[0] - b[0]; }); while (q.length && q[0][0] <= now) q.shift()[1]();
+    h.g.players.forEach(function (p) { p.shield = false; p.safe = 1; });
+    made += BY.hostStep(h, 0, key(mind[0]), now).filter(function (e) { return e.t === 'boom'; }).length;
+    truth[h.tick] = h.g.players.map(function (p) { return [p.x, p.y, p.frozen > 0 || p.thaw > 0 || !!p.curse]; });
+    if (fr % every === 0) { var m = JSON.stringify(BY.hostPacket(h)); us.forEach(function (u) { send(function () { assert(BY.guestPacket(u, JSON.parse(m)), '封包不合格'); }); }); }
+    us.forEach(function (u, k) {
+      BY.guestAdvance(u, 1 / 60, key(mind[u.me])); got[k] += BY.takeFresh(u).filter(function (e) { return e.t === 'boom'; }).length;
+      if (fr % every === 0) { var a = BY.guestInput(u); if (a) send(function () { BY.hostInput(h, u.me, a.k, a.d, now); }); }
+      if (u.tick > 60) { var p = u.g.players[u.me]; seen.push([u.tick, u.me, p.x, p.y]); }
+    });
+  }
+  var err = seen.filter(function (s) { return truth[s[0]] && !truth[s[0]][s[1]][2]; }).map(function (s) { var t = truth[s[0]][s[1]]; return Math.abs(s[2] - t[0]) + Math.abs(s[3] - t[1]); }).sort(function (a, b) { return a - b; });
+  return { p95: err[Math.floor(err.length * 0.95)], n: err.length, made: made, got: got };
+}
+test('砰砰連線：一般網路（延遲、掉包 5%）自己的位置跟房主一樣，爆炸聲不漏不重複', function () {
+  for (var i = 0; i < 4; i++) { var r = bangOnline(i, 60, 0.05, 3, 25); assert(r.n > 2000 && r.p95 < 0.1, '誤差 ' + r.p95); r.got.forEach(function (n) { assert(Math.abs(n - r.made) <= 3, '爆炸聲 ' + n + '/' + r.made); }); }
+});
+test('砰砰連線：備用線路（慢、送得少）也不會跑掉', function () {
+  for (var i = 0; i < 4; i++) { var r = bangOnline(i, 150, 0.02, 12, 25); assert(r.p95 < 0.6, '誤差 ' + r.p95); }
+});
+test('砰砰連線：狀態打包再還原一樣；格式不對、亂按的資料不會用', function () {
+  var BB = require('../bang-engine.js'), g = BB.create('hard', seeded(5), true), k = BB.create('easy', seeded(6)); while (g.time < 30 && !g.over) { BB.step(g, {}, 1 / 60); g.events = []; }
+  var d = JSON.parse(JSON.stringify(BY.pack(g))); assert(BY.okState(d, 4)); BY.unpack(k, d); eq(k.g, g.g); eq(k.items, g.items); eq(k.bombs.length, g.bombs.length);
+  assert(!BY.okState(d, 3) && !BY.okState(null, 4) && !BY.okState({ t: 1 }, 4)); d.p[0][0] = 99; assert(!BY.okState(d, 4)); d.p[0][0] = '<b>'; assert(!BY.okState(d, 4));
+  var h = BY.createHost('easy', 2, 3); assert(!BY.hostInput(h, 1, 5, '9<a', 0) && !BY.hostInput(h, 9, 5, 'A', 0) && !BY.hostInput(h, 1, NaN, 'A', 0) && BY.hostInput(h, 1, 5, 'AB', 0)); eq(h.g.players.map(function (p) { return p.ai; }), [false, false, true]);
+});
+test('砰砰連線：晚到的炸彈鍵會補放，同一下重複送也只放一顆', function () {
+  var h = BY.createHost('easy', 2, 2, seeded(1)), i; for (i = 0; i < 200; i++) BY.hostStep(h, 0, {}, 0);
+  var s = 'A'.repeat(5) + BY.enc({ bomb: true }) + 'A'.repeat(5); BY.hostInput(h, 1, h.tick - 2, s, 0); BY.hostStep(h, 0, {}, 0); eq(h.g.bombs.length, 1);
+  h.g.players[1].bombs = 5; h.g.players[1].x = 5; h.g.players[1].y = 1; h.g.g = h.g.g.map(function (c) { return c === 2 ? 0 : c; }); BY.hostInput(h, 1, h.tick - 3, s, 0); for (i = 0; i < 5; i++) BY.hostStep(h, 0, {}, 0); eq(h.g.bombs.length, 1);
 });
 
 /* ---------- 誰是臥底 ---------- */
