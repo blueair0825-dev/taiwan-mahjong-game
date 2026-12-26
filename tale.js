@@ -211,5 +211,5 @@
     setInterval(function () { if (!N.mode) onRooms(); }, 2000); N.onChange = onNet; N.onRooms = onRooms; N.onDrop = REC.stopPlay; R.onChange = onRec;
   }
   bind();
-  window.Tale = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { tp: 'join', room: id } }); }, onAvatarChange: function () { if (S.active && N.mode) NET.updateMe(); }, debug: function () { return S; } };
+  window.Tale = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { tp: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { tp: same ? 'resume' : 'create' } }); }, onAvatarChange: function () { if (S.active && N.mode) NET.updateMe(); }, debug: function () { return S; } };
 })();

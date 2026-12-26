@@ -64,9 +64,9 @@
   }
   function create() {
     var me = myInfo();
-    forget(); drop(LAST); enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16));
+    forget(); drop(LAST); var b = BR.newRoom(me.name); enter('host', b.token, b.name);
     N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true;
-    changed(); publishAd();
+    b.fill(N); changed(); publishAd();
   }
   function join(room) {
     enter('guest', room.roomId, room.name);
@@ -370,7 +370,7 @@
   });
   window.addEventListener('pagehide', function (e) {
     if (e.persisted || !N.mode || playing()) return; // 玩到一半可能只是重新整理，等他回來
-    if (N.mode === 'host') sayClosed(); else toHost('bye');
+    if (N.mode !== 'host') toHost('bye'); // 房主可能只是重新整理，等他回來（等不到，客人 25 秒後會回大廳）
   });
 
   window.SketchNet = { state: N, EMOS: EMOS, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, updateMe: updateMe, act: act, rolling: rolling, skipRoll: skipRoll, page: page, hurry: hurry, next: next, setTime: setTime, setTheme: setTheme,

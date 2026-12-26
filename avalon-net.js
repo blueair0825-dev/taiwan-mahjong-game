@@ -56,7 +56,7 @@
 
   /* ---------- 進出 ---------- */
   function enter(mode, token, name) { reset(); N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room'; N.timer = setInterval(beat, 2000); BR.enterRoom(token, name); care.enter(); }
-  function create() { var me = myInfo(); enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16)); N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true; changed(); }
+  function create() { var me = myInfo(); var b = BR.newRoom(me.name); enter('host', b.token, b.name); N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true; b.fill(N); changed(); }
   function join(room) { enter('guest', room.roomId, room.name); N.hostId = room.hostId; N.lastHost = Date.now(); N.onChange(); knock(room.roomId, 0); }
   function knock(token, n) { if (N.token !== token || N.joined || n > 6) return; toHost('join', myInfo()); setTimeout(function () { knock(token, n + 1); }, 600); }
   function sayClosed() { out = []; post({ id: 'all', type: 'closed', token: N.token }); BR.mqttPublish(BR.topicHallRooms(), { type: 'avalon-closed', roomId: N.token, hostClientId: myId() }, 1); }
@@ -196,7 +196,7 @@
     if (!N.mode || document.hidden) return;
     care.back(); if (!boss() && N.joined) toHost('sync', {}, 0); beat();
   });
-  window.addEventListener('pagehide', function (e) { if (e.persisted || !N.mode || N.phase === 'playing') return; if (boss()) sayClosed(); else toHost('bye'); });
+  window.addEventListener('pagehide', function (e) { if (e.persisted || !N.mode || N.phase === 'playing') return; if (!boss()) toHost('bye'); }); // 房主可能只是重新整理，等他回來
 
   window.AvalonNet = { state: N, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, stop: stop, skip: skip, hurry: hurry, lazy: lazy, offNames: function () { return boss() && N.phase === 'playing' ? N.seats.filter(function (s) { return !s.on && playerOf(s.id) >= 0; }).map(function (s) { return s.name; }) : []; }, setTotal: setTotal, bots: bots, updateMe: updateMe, act: act, sending: sending, saved: saved, resume: resume, off: off, noLeader: noLeader, isHost: boss,
     onMessage: function (topic, m) {

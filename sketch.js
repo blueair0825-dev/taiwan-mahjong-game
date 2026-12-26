@@ -451,5 +451,5 @@
     NET.state.onChange = onNet; NET.state.onRooms = onRooms; NET.state.onEmo = onEmo;
   }
   bind();
-  window.SketchGame = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { dw: 'join', room: id } }); }, paint: paintTo, play: play, medal: medal, artistText: artistText, onAvatarChange: onAvatarChange, debug: function () { return S; } };
+  window.SketchGame = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { dw: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { dw: same ? 'resume' : 'create' } }); }, paint: paintTo, play: play, medal: medal, artistText: artistText, onAvatarChange: onAvatarChange, debug: function () { return S; } };
 })();

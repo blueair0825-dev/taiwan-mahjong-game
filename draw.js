@@ -420,5 +420,5 @@ window.DrawRoll = (function () {
     NET.state.onChange = onNet; NET.state.onRooms = onRooms; NET.state.onEmo = onEmo;
   }
   bind();
-  window.DrawGame = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { dw: 'join', room: id } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; } };
+  window.DrawGame = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { dw: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { dw: same ? 'resume' : 'create' } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; } };
 })();

@@ -51,9 +51,9 @@
   }
   function create() {
     var me = myInfo();
-    enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16));
+    var b = BR.newRoom(me.name); enter('host', b.token, b.name);
     N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true;
-    changed();
+    b.fill(N); changed();
   }
   function join(room) {
     enter('guest', room.roomId, room.name);
@@ -228,7 +228,7 @@
   });
   window.addEventListener('pagehide', function (e) {
     if (e.persisted || !N.mode || N.phase === 'playing') return; // 下到一半可能只是重新整理，等他回來
-    if (N.mode === 'host') sayClosed(); else toHost('bye');
+    if (N.mode !== 'host') toHost('bye'); // 房主可能只是重新整理，等他回來（等不到，客人 25 秒後會回大廳）
   });
 
   window.BanqiNet = { state: N, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, updateMe: updateMe,

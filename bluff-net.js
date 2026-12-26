@@ -66,8 +66,8 @@
     N.timer = setInterval(beat, 2000); if (mode !== 'solo') { BR.enterRoom(token, name); care.enter(); }
   }
   function create() {
-    var me = myInfo(); enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16));
-    N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true; changed();
+    var me = myInfo(); var b = BR.newRoom(me.name); enter('host', b.token, b.name);
+    N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true; b.fill(N); changed();
   }
   function solo(ai, per, level) {
     var me = myInfo(); enter('solo', null, ''); N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true;
@@ -250,7 +250,7 @@
   });
   window.addEventListener('pagehide', function (e) {
     if (e.persisted || !N.mode || N.mode === 'solo' || N.phase === 'playing') return; // 玩到一半可能只是重新整理
-    if (N.mode === 'host') sayClosed(); else toHost('bye');
+    if (N.mode !== 'host') toHost('bye'); // 房主可能只是重新整理，等他回來（等不到，客人 25 秒後會回大廳）
   });
 
   window.BluffNet = { state: N, TURN: TURN, AIS: AIS, rooms: rooms, onRoom: onRoom, create: create, solo: solo, join: join, leave: leave, start: start, stop: stop, skip: skip, setRoom: setRoom, updateMe: updateMe,

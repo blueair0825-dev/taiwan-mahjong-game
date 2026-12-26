@@ -22,7 +22,7 @@ function inject(K, old) {
   window.addEventListener('unhandledrejection', function (e) { errs.push('Promise ' + String(e.reason && e.reason.stack || e.reason).slice(0, 200)); });
   try { ['voice-blocked', 'music', 'sfx'].forEach(function (k, i) { localStorage.setItem('catmj-' + k, i ? '0' : '1'); }); } catch (e) {}
   var out = [], busy = false, dying = false;
-  window.addEventListener('pagehide', function () { dying = true; }, true);
+  ['beforeunload', 'pagehide'].forEach(function (k) { window.addEventListener(k, function () { dying = true; }, true); });
   function pump() { if (busy || !out.length || !up) return; busy = true; var b = out.splice(0); fetch('/pub', { method: 'POST', body: JSON.stringify(b) }).then(function () { busy = false; pump(); }, function () { busy = false; }); }
   window.mqtt = { connect: function () {
     var h = {}, subs = {}, es, c = C = { connected: false, on: function (k, f) { (h[k] = h[k] || []).push(f); return c; }, subscribe: function (t) { subs[t] = 1; }, unsubscribe: function (t) { delete subs[t]; }, end: function () {},

@@ -209,5 +209,5 @@
     N.onChange = onNet; N.onRooms = onRooms;
   }
   bind();
-  window.Bluff = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bl: 'join', room: id } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; } };
+  window.Bluff = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bl: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { bl: same ? 'resume-net' : 'create' } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; } };
 })();

@@ -614,6 +614,6 @@
     if (window.ResizeObserver) new ResizeObserver(function () { resize(); }).observe($('st-stage'));
   }
   bind(); bindNet();
-  window.Stairs = { open: open, joinRoom: function (id) { open(); netAct('join', { dataset: { room: id } }); }, pause: pause, onAvatarChange: onAvatarChange, onConfig: onConfig, paintSnap: paintSnap,
+  window.Stairs = { open: open, joinRoom: function (id) { open(); netAct('join', { dataset: { room: id } }); }, back: function () { open(); netAct('create'); }, pause: pause, onAvatarChange: onAvatarChange, onConfig: onConfig, paintSnap: paintSnap,
     debug: function () { return S; } };
 })();

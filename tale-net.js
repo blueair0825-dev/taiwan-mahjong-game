@@ -58,8 +58,8 @@
   /* ---------- 進出 ---------- */
   function enter(mode, token, name) { reset(); N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room'; N.timer = setInterval(beat, 2000); BR.enterRoom(token, name); care.enter(); }
   function create() {
-    var me = myInfo(); enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16));
-    N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true; changed();
+    var me = myInfo(); var b = BR.newRoom(me.name); enter('host', b.token, b.name);
+    N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true; b.fill(N); changed();
   }
   function join(room) { enter('guest', room.roomId, room.name); N.hostId = room.hostId; N.lastHost = Date.now(); N.onChange(); knock(room.roomId, 0); }
   function knock(token, n) { if (N.token !== token || N.joined || n > 6) return; toHost('join', myInfo()); setTimeout(function () { knock(token, n + 1); }, 600); }
@@ -242,7 +242,7 @@
     if (!N.mode || document.hidden) return;
     care.back(); if (!boss() && N.joined) toHost('sync', {}, 0); beat();
   });
-  window.addEventListener('pagehide', function (e) { if (e.persisted || !N.mode || N.phase === 'playing') return; if (boss()) sayClosed(); else toHost('bye'); });
+  window.addEventListener('pagehide', function (e) { if (e.persisted || !N.mode || N.phase === 'playing') return; if (!boss()) toHost('bye'); }); // 房主可能只是重新整理，等他回來
 
   window.TaleNet = { state: N, rooms: rooms, onRoom: onRoom, create: create, join: join, leave: leave, start: start, stop: stop, skip: skip, setTime: setTime, updateMe: updateMe, act: act, tell: tell, talk: talk, saved: saved, resume: resume, left: left, fresh: fresh, myVote: myVote,
     sending: function () { return !!N.want; }, off: function (i) { return boss() ? away(i) : !!(N.who[i] && N.who[i].off); }, isHost: boss,

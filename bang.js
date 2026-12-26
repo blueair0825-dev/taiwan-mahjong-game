@@ -367,5 +367,5 @@
   $('hall').onclick = $('menu-hall').onclick = function () { BR.sfx('click'); leave(); };
   setInterval(function () { if (BR.state.screen === 'bang') { music(); if (net) dress(); else if (!st) face(); } }, 300);
   home();
-  window.Bang = { open: enter, leave: leave, joinRoom: function (id) { enter(); onPanel({ dataset: { bg: 'join', room: id } }); }, onAvatarChange: function () { if (BR.state.screen === 'bang' && N.mode) NET.updateMe(); }, debug: function () { return st; } };
+  window.Bang = { open: enter, leave: leave, joinRoom: function (id) { enter(); onPanel({ dataset: { bg: 'join', room: id } }); }, back: function () { enter(); onPanel({ dataset: { bg: 'create' } }); }, onAvatarChange: function () { if (BR.state.screen === 'bang' && N.mode) NET.updateMe(); }, debug: function () { return st; } };
 })();

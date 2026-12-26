@@ -401,5 +401,5 @@
     NET.state.onChange = onNet; NET.state.onRooms = onRooms;
   }
   bind();
-  window.Banqi = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bq: 'join', room: id } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; }, tap: tap };
+  window.Banqi = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bq: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { bq: same ? 'resume-net' : 'create' } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; }, tap: tap };
 })();

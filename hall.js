@@ -192,7 +192,7 @@
     });
     startHallTimer();
     maybeAutoEnableHallVoice();
-    if (!opts.auto) toast(state.voice.auto ? '進大廳了，語音預設打開，選要玩的遊戲'
+    if (!opts.auto && !readBack()) toast(state.voice.auto ? '進大廳了，語音預設打開，選要玩的遊戲'
       : '進大廳了，選要玩的遊戲');
   }
   function startHallTimer() {
@@ -349,13 +349,14 @@
       });
       list.forEach(function (r) {
         var host = r.hostClientId || r.hostId || '', p = state.hallPeople[host];
-        if (r.playing || r.status === 'playing' || r.humans >= (g[6] || 4) || host === state.clientId) return;
+        if (r.playing || r.status === 'playing' || r.humans >= (g[6] || 4) || host === state.clientId || r.roomId === backId) return;
         out.push({ g: g, id: r.roomId, n: r.humans, who: r.hostName || (p && p.name) || '', name: r.name });
       });
     });
     return out;
   }
   function renderHot() {
+    renderBack();
     var box = $('hall-hot'), listEl = $('hall-hot-list');
     if (!box || !listEl) return;
     var list = waitingRooms(), sig = JSON.stringify(list.map(function (r) { return [r.g[0], r.id, r.n, r.who, r.name]; }));
@@ -366,13 +367,94 @@
     var above = canMove && $('hall-games').getBoundingClientRect().top + cats.offsetHeight + box.offsetHeight < cats.getBoundingClientRect().bottom;
     var before = canMove ? hall.scrollHeight : 0, at = hall.scrollTop;
     listEl.innerHTML = list.map(function (r) {
-      return '<div class="hall-game-card"><div class="hall-game-tile hall-game-tile-' + r.g[0].replace('idiot2', 'idiot') + '" aria-hidden="true"><span class="hall-game-tile-top">' + r.g[2] +
-        '</span><span class="hall-game-tile-bottom">' + r.g[3] + '</span></div><div class="hall-game-main"><div class="hall-game-name">' + r.g[1] + '</div>' +
+      return '<div class="hall-game-card">' + tile(r.g) + '<div class="hall-game-main"><div class="hall-game-name">' + r.g[1] + '</div>' +
         '<div class="hall-hot-who"><span>' + esc(r.who ? r.who + '開的' : r.name) + '</span> <span>' + r.n + ' 人在等</span></div></div>' +
         '<button class="btn btn-pink hall-game-enter" data-hot="' + r.g[0] + '" data-room="' + esc(r.id) + '">加入</button></div>';
     }).join('');
     box.classList.toggle('hidden', !list.length);
     if (above) hall.scrollTop = at + hall.scrollHeight - before;
+  }
+  /* ---------- 回去繼續玩（全部連線遊戲共用） ----------
+     在連線房間裡時，每秒把「哪個遊戲、哪一間」記在自己手機。
+     自己按離開、房間關掉：忘記。重新整理、把遊戲滑掉：網頁直接沒了，記的還在，下次進大廳就問要不要回去。
+     客人要等到房間還在報平安才能按；房主的房間在自己手機，直接接回，接不回來的就用同一間房重開。 */
+  var BACK = 'catmj-back', BACK_MS = 30 * 60000, SEEK_MS = 12000, here = null, seekAt = 0, backSig = '', reopen = null, sureTill = 0;
+  var KEEPS = ['round', 'game', 'wins', 'score', 'total', 'time', 'theme', 'speed', 'level', 'per', 'ai', 'hearts', 'heal']; // 重開同一間房時留著的設定和戰績
+  function hotOf(game) { return HOT.filter(function (x) { return x[0] === game; })[0]; }
+  function whereNow() { // 我現在在哪間連線房間
+    var b = window.Big2 && Big2._state, i, N, r = null;
+    if (b && b.active && (b.mode === 'host' || b.mode === 'guest')) return { g: b.variant === 'idiot' ? 'idiot2' : 'big2', id: b.token, name: b.roomName, host: b.mode === 'host', spec: !!b.spectator,
+      alone: b.mode === 'host' && !b.specs.length && b.seats.filter(function (s) { return s && !s.ai; }).length < 2, variant: b.variant, amounts: b.amounts };
+    if (state.token && (state.mode === 'host' || state.mode === 'guest')) return { g: 'mahjong', id: state.token, name: state.roomName, host: state.mode === 'host', spec: !!state.spectator,
+      alone: state.mode === 'host' && !state.spectators.length && state.lobbySeats.filter(Boolean).length < 2 };
+    for (i = 0; i < HOT.length; i++) {
+      N = HOT[i][4] && window[HOT[i][4]] && window[HOT[i][4]].state; if (!N || !N.token || (N.mode !== 'host' && N.mode !== 'guest')) continue;
+      r = { g: HOT[i][0], id: N.token, name: N.roomName, host: N.mode === 'host', rev: N.rev, live: N.phase !== 'room' && N.phase !== 'over', keep: {} };
+      if (r.host) KEEPS.forEach(function (k) { if (N[k] != null) r.keep[k] = N[k]; }); return r;
+    }
+    return null;
+  }
+  function readBack() {
+    try { var r = JSON.parse(localStorage.getItem(BACK)); return r && r.me === state.clientId && hotOf(r.g) && /^[0-9a-f]{20,80}$/.test(r.id) && Date.now() - r.ts < BACK_MS ? r : null; } catch (e) { return null; }
+  }
+  function dropBack() { try { localStorage.removeItem(BACK); } catch (e) {} }
+  function trackBack() {
+    var r = whereNow();
+    if (r) { r.me = state.clientId; r.ts = Date.now(); here = r.id; try { localStorage.setItem(BACK, JSON.stringify(r)); } catch (e) {} return; }
+    if (!here) return;
+    if (state.hostLost !== here) dropBack(); // 房主不見才被送回大廳的：先記著，他回來就能回去
+    here = null; seekAt = 0;
+  }
+  function backRoom(r) { // 回得去嗎：resume 接回自己開的那局、reopen 用同一間房重開、join 走進去、seek 還在找
+    var g = hotOf(r.g), s, list, room;
+    if (r.host && g[4]) { if (!window[g[4]]) return null; s = window[g[4]].saved && window[g[4]].saved(); return { how: s && s.token === r.id ? 'resume' : 'reopen' }; }
+    if (r.host && r.alone) return { how: 'reopen' };
+    list = g[4] ? (window[g[4]] ? window[g[4]].rooms() : []) : MJ.sortHallRooms(Object.keys(state.hallRooms).map(function (k) { return state.hallRooms[k]; }), Date.now());
+    room = list.filter(function (x) { return x.roomId === r.id; })[0]; if (room) return { how: 'join', room: room };
+    if (!seekAt) seekAt = Date.now(); return Date.now() - seekAt < SEEK_MS ? { how: 'seek' } : null;
+  }
+  function tile(g) { return '<div class="hall-game-tile hall-game-tile-' + g[0].replace('idiot2', 'idiot') + '" aria-hidden="true"><span class="hall-game-tile-top">' + g[2] + '</span><span class="hall-game-tile-bottom">' + g[3] + '</span></div>'; }
+  var backId = ''; // 卡片上那一間：下面「有人開房間等你」就不重複列
+  function renderBack() {
+    var box = $('hall-again'); if (!box || !box.classList) return;
+    var r = !here && state.hallJoined ? readBack() : null, w = r && backRoom(r); backId = w ? r.id : '';
+    var sig = w ? JSON.stringify([r.id, r.name, w.how, r.live]) : ''; if (sig === backSig) return; backSig = sig;
+    box.classList.toggle('hidden', !w); if (!w) { box.innerHTML = ''; return; }
+    var g = hotOf(r.g), note = w.how === 'seek' ? '正在找這間房…' : w.how === 'reopen' && (r.live || !g[4]) ? '那一局沒有留下來，可以重新開始' : '';
+    box.innerHTML = '<div class="hall-again-top">' + tile(g) + '<div class="hall-again-main"><b>你剛剛在玩</b><strong>' + g[1] + '</strong><span>' + esc(r.name || '') + '</span></div></div>' + (note ? '<p>' + note + '</p>' : '') +
+      '<div class="hall-again-row"><button type="button" class="btn btn-mint" data-again="go"' + (w.how === 'seek' ? ' disabled' : '') + '>▶ ' + (w.how === 'reopen' ? '回到房間' : '回去繼續玩') + '</button><button type="button" class="btn btn-cream" data-again="no">' + (Date.now() < sureTill ? '再按一次' : '不玩了') + '</button></div>';
+  }
+  /* 開新房間都來這裡拿房號：平常給新的；「重開同一間」就給原本的，戰績和設定也放回去 */
+  function newRoom(name) {
+    var r = reopen; reopen = null;
+    return { token: r ? r.id : window.MJHall.randomToken(), name: r && r.name || (name + '的房間').slice(0, 16),
+      fill: function (N) { if (!r) return; N.rev = (r.rev || 0) + 5; Object.keys(r.keep || {}).forEach(function (k) { if (KEEPS.indexOf(k) >= 0 && k in N) N[k] = r.keep[k]; }); } };
+  }
+  function goBack() {
+    var r = readBack(), w = r && backRoom(r), g = r && hotOf(r.g); if (!w || w.how === 'seek') { renderBack(); return; }
+    if (w.how === 'join') {
+      if (g[5]) window[g[5]].joinRoom(r.id); else if (r.g === 'mahjong') joinHallRoom(r.id, !!r.spec); else Big2.joinRoom(w.room, !!r.spec);
+    } else {
+      if (w.how === 'reopen') reopen = r;
+      if (g[5]) window[g[5]].back(w.how === 'resume'); else if (r.g === 'mahjong') startHost({ fromHall: true, roomName: r.name }); else Big2.createRoom(r.name, r.amounts, r.variant);
+      reopen = null;
+    }
+    trackBack(); renderBack();
+  }
+  function noBack() { // 不玩了：跟房間裡的人說一聲，免得他們一直等
+    var r = readBack(), w = r && backRoom(r), g = r && hotOf(r.g), net = g && g[4] && window[g[4]];
+    if (net && w && w.how !== 'seek') {
+      if (w.how === 'join') net.join(w.room); else if (w.how === 'resume') net.resume(); else { reopen = r; net.create(); reopen = null; }
+      net.leave();
+    }
+    dropBack(); renderBack(); renderHot();
+  }
+  function onAgain(e) {
+    var b = e.target.closest && e.target.closest('[data-again]'); if (!b || b.disabled) return; ensureAudio(); sfx('click');
+    if (b.getAttribute('data-again') === 'go') { goBack(); return; }
+    if (Date.now() < sureTill) { sureTill = 0; noBack(); return; }
+    sureTill = Date.now() + 5000; backSig = ''; renderBack(); // 先問一次，5 秒沒按就恢復
+    setTimeout(function () { if (sureTill && Date.now() >= sureTill) { sureTill = 0; backSig = ''; renderBack(); } }, 5100);
   }
   function joinHot(game, id) {
     var g = HOT.filter(function (x) { return x[0] === game; })[0]; if (!g) return;
@@ -582,6 +664,10 @@
       ensureAudio(); sfx('click');
       if (b.getAttribute('data-cat')) setCat(b.getAttribute('data-cat')); else joinHot(b.getAttribute('data-hot'), b.getAttribute('data-room'));
     });
+    if (window.addEventListener) {
+      $('hall-again').addEventListener('click', onAgain); setInterval(function () { trackBack(); if (state.screen === 'hall') renderHot(); }, 1000);
+      window.addEventListener('pagehide', trackBack);
+    }
     $('btn-hall-back').addEventListener('click', function () {
       ensureAudio(); sfx('click'); setHallView('games');
     });
@@ -612,6 +698,7 @@
     publishHallPresence: publishHallPresence, publishHallRoomAd: publishHallRoomAd,
     publishHallRoomClosed: publishHallRoomClosed, hallChatOn: hallChatOn, chatSeen: chatSeen,
     publishHallChat: publishHallChat, pruneHall: pruneHall, hallOnMessage: hallOnMessage,
+    newRoom: newRoom, randomToken: null,
     renderHall: renderHall, closeHallMenu: closeHallMenu
   };
 })(window);

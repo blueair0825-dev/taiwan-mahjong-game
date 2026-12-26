@@ -653,6 +653,7 @@
     cancelJoinSearch: cancelJoinSearch, openSingleSetup: openSingleSetup,
     openTestMenu: openTestMenu, refreshToggles: refreshToggles, stopVoice: stopVoice
   });
+  HALL.randomToken = function () { return randomToken(); };
   var topicHallPresence = HALL.topicHallPresence, topicHallRooms = HALL.topicHallRooms,
     topicHallChat = HALL.topicHallChat, topicHallVoice = HALL.topicHallVoice,
     topicPhoto = HALL.topicPhoto, setHallView = HALL.setHallView, enterHall = HALL.enterHall,
@@ -5587,7 +5588,7 @@
     state.pendingNextHand = false; state.pendingRematch = false;
     state.processedActions = {};
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
-    state.token = randomToken();
+    state.token = HALL.newRoom(name).token;
     state.roomCode = MJ.randomRoomCode();
     state.roomCodeReady = false;
     state.lobbySeats = [{ clientId: state.clientId, name: name, avatar: state.avatarId, connected: true, hv: true }, null, null, null];
@@ -9722,7 +9723,7 @@
     updateVoiceUI: updateVoiceUI, stopVoice: stopVoice, isClientSpeaking: isClientSpeaking,
     setBig2Spectator: setBig2Spectator,
     toggleMusic: toggleMusic, toggleSfx: toggleSfx,
-    roomEar: roomEar, randomToken: randomToken, topicToHost: topicToHost, topicGuest: topicGuest,
+    roomEar: roomEar, randomToken: randomToken, newRoom: HALL.newRoom, topicToHost: topicToHost, topicGuest: topicGuest,
     topicHallRooms: topicHallRooms, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
     lbSubmit: lbSubmit, lbFetch: lbFetch,
     lbSubmitLeave: lbSubmitLeave, confirmLeavePenalty: confirmLeavePenalty,
@@ -9738,7 +9739,7 @@
     playSound: SND.playSound, toggleMusic: toggleMusic, toggleSfx: toggleSfx,
     closeTestMenu: closeTestMenu, AI_NAMES: AI_NAMES, AI_AVATARS: AI_AVATARS,
     backToHall: function () { showScreen('hall'); setHallView('games'); publishHallPresence(); maybeAutoEnableHallVoice(); },
-    AVATAR_IDS: MJ.AVATAR_IDS, normalizeAvatarId: MJ.normalizeAvatarId, randomToken: randomToken, mqttPublish: mqttPublish,
+    AVATAR_IDS: MJ.AVATAR_IDS, normalizeAvatarId: MJ.normalizeAvatarId, randomToken: randomToken, newRoom: HALL.newRoom, mqttPublish: mqttPublish,
     roomEar: roomEar, topicToHost: topicToHost, topicGuest: topicGuest, topicHallRooms: topicHallRooms,
     iceServers: voiceIceServers, loadTurnServers: loadTurnServers,
     // 進出下樓梯房間：房間訊息與語音都跟著 token 走
@@ -9783,7 +9784,7 @@
       enter: function () { fixer.clear(); beatAt = deafAt = 0; keepAwake(true, function () { if (N.phase === 'room') N.onChange(); }); },
       reset: function () { N.lost = ''; fixer.clear(); beatAt = deafAt = 0; keepAwake(false); },
       beat: function (now) { slept(now); },
-      guest: function (now) { var quiet = now - N.lastHost, me = quiet > QUIET && myFault(now); if (quiet > QUIET) heal(now, me); lost(me ? 'me' : quiet > OFF ? 'host' : ''); return N.lost === 'host' && quiet > 25000; },
+      guest: function (now) { var quiet = now - N.lastHost, me = quiet > QUIET && myFault(now); if (quiet > QUIET) heal(now, me); lost(me ? 'me' : quiet > OFF ? 'host' : ''); if (N.lost !== 'host' || quiet <= 25000) return false; state.hostLost = N.token; return true; }, // 房主不見：大廳記得這間，他回來就能回去
       /* 房主看誰斷線，傳回幾個人；-1 是我自己斷線，不要當成大家都斷線。
          所有人一起沒聲音（deafAt）：多半是我收不到，一直修到真的聽到有人為止；玩到一半就先停著等，不要把大家當成離開 */
       host: function (now) {

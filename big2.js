@@ -845,7 +845,7 @@
     BR.ensureAudio(true); BR.sfx('click');
     var m = me();
     B2.variant = normVariant(variant);
-    B2.mode = 'host'; B2.token = BR.randomToken();
+    B2.mode = 'host'; B2.token = BR.newRoom(m.name).token;
     B2.roomName = roomName || (m.name + '的房間'); B2.mySeat = 0;
     B2.specs = []; B2.wantSeq = 0; setMyRole(false, true); resetHostInfo();
     B2.seats = [{ clientId: m.clientId, name: m.name, avatar: m.avatar, ai: false, connected: true, money: 0 },
@@ -2170,7 +2170,7 @@
   document.addEventListener('DOMContentLoaded', init);
 
   window.Big2 = {
-    joinRoom: joinRoom,
+    joinRoom: joinRoom, createRoom: createRoom,
     isActive: function () { return B2.active; },
     isHost: function () { return B2.active && B2.mode === 'host'; },
     variant: function () { return B2.variant; },

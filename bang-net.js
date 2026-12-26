@@ -76,9 +76,9 @@
   }
   function create(level) {
     var me = myInfo();
-    enter('host', BR.randomToken(), (me.name + '的房間').slice(0, 16));
+    var b = BR.newRoom(me.name); enter('host', b.token, b.name);
     N.hostId = me.id; N.level = E.LEVELS[level] ? level : 'easy'; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true;
-    publishAd(); N.onChange();
+    b.fill(N); publishAd(); N.onChange();
   }
   function join(room) {
     enter('guest', room.roomId, room.name);
@@ -418,6 +418,7 @@
   window.addEventListener('pagehide', function (e) {
     if (e.persisted || !N.mode) return;
     if (N.mode === 'host') {
+      if (N.phase !== 'playing') return; // 還沒開始：可能只是重新整理，等他回來
       guests().forEach(function (s) { toGuest(s.id, 'closed'); });
       BR.mqttPublish(BR.topicHallRooms(), { type: 'bang-closed', roomId: N.token, hostClientId: myId() }, 1);
     } else toHost(N.phase === 'playing' && N.me >= 0 ? 'gone' : 'bye'); // 玩到一半可能只是重新整理，等他回來

@@ -5242,6 +5242,31 @@ html,body{height:var(--app-h)}
   #center-badge .remain{font-size:1.05rem}
 }
 
+/* ===== 大廳最上面：回去繼續玩剛剛那間房 ===== */
+#hall-again{flex:none;box-sizing:border-box;width:96vw;max-width:560px;margin:0 0 8px;padding:12px 14px;background:#fff0a8;border:5px solid #1d7a4c;border-radius:24px;color:#4a2c14}
+#hall-again.hidden{display:none}
+.hall-again-top{display:flex;align-items:center}
+.hall-again-main{flex:1;min-width:0;margin-left:12px;display:flex;flex-direction:column;line-height:1.3;font-weight:900}
+.hall-again-main b{font-size:18px;color:#0f5c36}
+.hall-again-main strong{font-size:26px}
+.hall-again-main span{font-size:18px;color:#6d3b12;overflow-wrap:anywhere}
+#hall-again p{text-wrap:balance;margin:8px 0 0;font-size:18px;font-weight:900;color:#8c1d14;line-height:1.35}
+.hall-again-row{display:flex;margin-top:10px}
+.hall-again-row .btn{min-height:58px;padding:8px 6px;font-size:22px;white-space:nowrap}
+.hall-again-row .btn:first-child{flex:1 1 auto;margin-right:10px}
+.hall-again-row .btn:last-child{flex:0 0 auto;min-width:106px;font-size:19px}
+@media (max-width:359px){.hall-again-row .btn{font-size:19px}.hall-again-row .btn:last-child{font-size:17px;min-width:92px}}
+@media (orientation:landscape) and (max-height:520px){
+  #hall-again{max-width:860px;display:flex;flex-wrap:wrap;align-items:center;padding:6px 12px;margin-bottom:5px}
+  #hall-again.hidden{display:none}
+  .hall-again-top{flex:1 1 0;min-width:0}
+  #hall-again p{order:3;flex:1 0 100%;margin:4px 0 0;font-size:16px}
+  .hall-again-row{margin:0 0 0 10px}
+  .hall-again-row .btn{min-height:50px;font-size:19px}
+  .hall-again-main strong{font-size:21px}
+  .hall-again-main b,.hall-again-main span{font-size:15px}
+}
+
 /* ===== 大廳分類：上面一排分類按鈕（捲動時留在上面）、有人開房間等你、每類一個標題 ===== */
 #hall{overflow-anchor:none}
 .hall-cats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;position:-webkit-sticky;position:sticky;top:-8px;z-index:5;background:#ffefcf;padding:10px 0 6px;margin-top:-4px}

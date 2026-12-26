@@ -229,5 +229,5 @@
   if (window.AvalonArt) {
     var A = window.AvalonArt, css = document.createElement('style'); css.textContent = Object.keys(A.role || {}).map(function (r) { return '#avalon .av-r-' + r + '{background-image:url(' + A.role[r] + ')}'; }).join('') + '#avalon .av-back{background-image:url(' + A.back + ')}#avalon .av-seal{background-image:url(' + A.seal + ')}'; document.head.appendChild(css);
     $('avalon').style.setProperty('--wood', 'url(' + A.wood + ')'); $('avalon').classList.add('art'); [].forEach.call(document.querySelectorAll('.av-camp'), function (e) { e.style.backgroundImage = 'url(' + window.AvalonArt.camp + ')'; }); if (document.querySelector('link[href*="old-ipad"]')) $('avalon').classList.add('still'); } // 舊 iPad：火焰不動，免得卡
-  window.Avalon = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { av: 'join', room: id } }); }, onAvatarChange: function () { if (S.active && N.mode) NET.updateMe(); }, debug: function () { return S; } };
+  window.Avalon = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { av: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { av: same ? 'resume' : 'create' } }); }, onAvatarChange: function () { if (S.active && N.mode) NET.updateMe(); }, debug: function () { return S; } };
 })();

@@ -152,5 +152,5 @@
     setInterval(function () { if (!N.mode) onRooms(); }, 2000); N.onChange = onNet; N.onRooms = onRooms;
   }
   bind();
-  window.Spy = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { sp: 'join', room: id } }); }, onAvatarChange: function () { if (S.active && N.mode) NET.updateMe(); }, debug: function () { return S; } };
+  window.Spy = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { sp: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { sp: same ? 'resume' : 'create' } }); }, onAvatarChange: function () { if (S.active && N.mode) NET.updateMe(); }, debug: function () { return S; } };
 })();

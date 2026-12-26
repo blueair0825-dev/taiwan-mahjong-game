@@ -268,5 +268,5 @@
     NET.setSlow(pref().slow); N.onChange = onNet; N.onRooms = onRooms;
   }
   bind();
-  window.Boom = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bm: 'join', room: id } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; } };
+  window.Boom = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bm: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { bm: same ? 'resume-net' : 'create' } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; } };
 })();
