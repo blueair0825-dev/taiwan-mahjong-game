@@ -8,6 +8,7 @@ var G = { // net：房間；note：斷線提示；stage：玩到哪一步；due�
   spy: { net: 'SpyNet', note: 'sp-foot', panel: 'sp-panel', n: 4, stage: 'N.v.ply', due: 'N.due' },
   draw: { net: 'DrawNet', note: 'dw-task', panel: 'dw-panel', n: 3, stage: 'N.phase+"/"+N.v.done.join()', due: 'N.deadline' },
   sketch: { net: 'SketchNet', note: 'sk-task', panel: 'sk-panel', n: 3, stage: 'N.phase+"/"+N.v.done.join()', due: 'N.deadline' },
+  eleven: { net: 'ElevenNet', note: 'ev-msg', panel: 'ev-panel', n: 3, stage: 'N.v.ply', due: 'N.due' },
   bluff: { net: 'BluffNet', note: 'bl-foot', panel: 'bl-panel', n: 3, stage: 'N.v.ply', due: 'N.due' },
   banqi: { net: 'BanqiNet', note: 'bq-status', panel: 'bq-panel', n: 3, stage: 'N.v.ply', due: '__free.x' }, // 沒有倒數
   avalon: { net: 'AvalonNet', note: 'av-foot', panel: 'av-panel', n: 3, stage: 'N.v.ply', due: '__free.x' }

@@ -1384,8 +1384,8 @@ test('大廳：14 個遊戲都有分類、不重複，標題寫的數量正確�
     eq(Number(/<small>(\d+) 個遊戲/.exec(g)[1]), n); assert(part.indexOf('data-cat="' + g.slice(0, g.indexOf('"')) + '"') > 0);
   });
   eq(sum, (html.match(/id="btn-enter-(?!hall")/g) || []).length);
-  (part.match(/id="btn-enter-\w+/g) || []).forEach(function (x) { var g = x.slice(14); if (g !== 'eleven') assert(hall.indexOf("['" + g + "', '") > 0, g + ' 沒列進「有人開房間等你」'); });
-  ['avalon', 'bang', 'banqi', 'big2', 'bluff', 'boom', 'draw', 'sketch', 'spy', 'stairs', 'tale'].forEach(function (g) { assert(/joinRoom:/.test(read(g + '.js')), g); });
+  (part.match(/id="btn-enter-\w+/g) || []).forEach(function (x) { var g = x.slice(14); assert(hall.indexOf("['" + g + "', '") > 0, g + ' 沒列進「有人開房間等你」'); });
+  ['avalon', 'bang', 'banqi', 'big2', 'bluff', 'boom', 'draw', 'eleven', 'sketch', 'spy', 'stairs', 'tale'].forEach(function (g) { assert(/joinRoom:/.test(read(g + '.js')), g); });
 });
 
 test('大廳：主程式有把 hall.js 需要的功能全部接上', function () {
@@ -2370,13 +2370,15 @@ test('十一點半：點數、牌型和倍數', function () {
 });
 test('十一點半：電腦對打都玩得完，牌不重複，籌碼對', function () {
   for (var i = 0; i < 2000; i++) {
-    var g = EV.newGame([10, 50, 100, 10].slice(0, 1 + i % 4)), s = 0; while (g.phase === 'play' && s++ < 60) { var p = g.turn; if (EV.think(g, p)) EV.hit(g, p); else EV.stand(g, p); }
-    eq(g.phase, 'over'); eq(new Set(g.deck.concat.apply(g.deck, g.hands)).size, 52); g.results.forEach(function (r, k) { eq(r.chips, r.times * g.bets[k]); });
+    var n = 2 + i % 5, m = [], s = 0; for (var j = 0; j < n; j++) m.push(j % 3 ? 1000 : 30); var g = EV.newGame(m, i % n); for (j = 0; j < n; j++) if (j !== g.dealer) assert(EV.bet(g, j, EV.aiBet(g, j)), '押不了'); assert(EV.deal(g));
+    while (g.phase === 'play' && s++ < 90) { var p = g.turn; if (EV.think(g, p)) { EV.hit(g, p); assert(EV.view(g).pend === p && EV.secret(g, (p + 1) % n).c === -1); EV.open(g, p); } else EV.stand(g, p); }
+    eq(g.phase, 'over'); eq(new Set(g.deck.concat.apply(g.deck, g.hands)).size, 52); g.results.forEach(function (r, k) { if (k !== g.dealer) eq(r.chips, r.times * g.bets[k]); assert(g.money[k] >= 0); });
   }
 });
 test('十一點半：新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
-  ['eleven.css', 'eleven-engine.js', 'eleven-game.js', 'eleven.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.ev-card') > 0);
+  ['eleven.css', 'eleven-engine.js', 'eleven-net.js', 'eleven-peek.js', 'poker-cards.js', 'eleven.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.ev-seat') > 0);
+  'shdc'.split('').forEach(function (s) { for (var i = 1; i < 14; i++) ['', 'big-'].forEach(function (b) { assert(fs.existsSync(path.join(__dirname, '..', 'cards', b + s + ('0' + i).slice(-2) + '.webp')), s + i); }); });
 });
 
 /* ---------- 砰砰大作戰 ---------- */

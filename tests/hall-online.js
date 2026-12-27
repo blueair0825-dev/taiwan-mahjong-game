@@ -4,8 +4,8 @@
 'use strict';
 var T = require('./banqi-online.js'), fs = require('fs'), sleep = T.sleep, until = T.until, bad = 0, mode = process.argv[2] || 'join0', SHOTS = process.env.SHOTS;
 function ok(v, name, more) { if (!v) bad++; console.log((v ? '  ✓ ' : '  ✗ ') + name + (v ? '' : ' ' + JSON.stringify(more))); }
-var KEY = { banqi: 'bq', draw: 'dw', sketch: 'dw', tale: 'tp', spy: 'sp', avalon: 'av', bluff: 'bl', boom: 'bm', stairs: 'st', bang: 'bg' };
-var SETS = [['mahjong', 'big2', 'idiot2', 'banqi'], ['draw', 'sketch', 'tale', 'spy'], ['avalon', 'bluff', 'boom'], ['stairs', 'bang']];
+var KEY = { banqi: 'bq', draw: 'dw', sketch: 'dw', tale: 'tp', spy: 'sp', avalon: 'av', bluff: 'bl', eleven: 'evp', boom: 'bm', stairs: 'st', bang: 'bg' };
+var SETS = [['mahjong', 'big2', 'idiot2', 'banqi'], ['draw', 'sketch', 'tale', 'spy'], ['avalon', 'bluff', 'boom'], ['stairs', 'bang', 'eleven']];
 function hallReady(P) { return until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000); }
 async function phone(mk, name, w, h) { var P = await mk(name, w, h, 1, true); await P.go(); await P.ev('__T.enter("' + name + '")'); ok(await hallReady(P), name + ' 進大廳'); return P; }
 var HOT = '[].map.call(document.querySelectorAll("#hall-hot:not(.hidden) .hall-game-card"),function(c){return c.innerText.replace(/\\s+/g," ")})';

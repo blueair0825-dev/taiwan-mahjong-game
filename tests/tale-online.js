@@ -174,7 +174,7 @@ async function long(mk) {
 }
 /* 每個連線遊戲的房間，語音列都要有連線圖 */
 async function maps(mk) {
-  var tag = '連線圖：', list = { big2: 'Big2', stairs: 'StairsNet', banqi: 'BanqiNet', draw: 'DrawNet', sketch: 'SketchNet', bluff: 'BluffNet', spy: 'SpyNet', boom: 'BoomNet', avalon: 'AvalonNet', tale: 'TaleNet' };
+  var tag = '連線圖：', list = { big2: 'Big2', stairs: 'StairsNet', banqi: 'BanqiNet', draw: 'DrawNet', sketch: 'SketchNet', bluff: 'BluffNet', eleven: 'ElevenNet', spy: 'SpyNet', boom: 'BoomNet', avalon: 'AvalonNet', tale: 'TaleNet' };
   await all(Object.keys(list), async function (g) {
     var P = await phone(mk, '阿公', 360, 640, 4); await P.do('press("hall")'); await P.ev('document.getElementById("btn-enter-' + g + '").click()'); await sleep(200); var key = { stairs: 'st', banqi: 'bq', draw: 'dw', sketch: 'dw' }[g]; if (key) for (var act of ['rooms', 'create']) { await P.ev('(function(){var b=[].filter.call(document.querySelectorAll("#' + g + ' [data-' + key + '=' + act + ']"),function(x){return x.offsetParent})[0];if(b)b.click()})()'); await sleep(200); } else if (g !== 'big2') await P.ev(list[g] + '.create()'); await sleep(300);
     if (g === 'big2') { console.log('  （大老二原本就有，另外看）'); await P.close(); return; }

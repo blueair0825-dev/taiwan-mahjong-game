@@ -4,7 +4,7 @@
      帶 ?v=版號 的靜態檔走快取優先；MQTT 連線、語音中繼（Metered）等 API 永遠不快取。
    - 圖示 PNG 另外內嵌 base64：上傳工具只接受文字檔，PNG 檔若還沒上傳到 GitHub，
      service worker 會直接把內嵌圖示送出去，安裝圖示不缺圖。 */
-var VERSION = '20261227-131';
+var VERSION = '20261227-132';
 var CACHE = 'family-hall-' + VERSION;
 var SHELL = [
   './',
@@ -64,7 +64,9 @@ var SHELL = [
   './bluff-board.js?v=' + VERSION,
   './eleven.css?v=' + VERSION,
   './eleven-engine.js?v=' + VERSION,
-  './eleven-game.js?v=' + VERSION,
+  './poker-cards.js?v=' + VERSION,
+  './eleven-net.js?v=' + VERSION,
+  './eleven-peek.js?v=' + VERSION,
   './eleven.js?v=' + VERSION,
   './spy.css?v=' + VERSION,
   './spy-words.js?v=' + VERSION,
@@ -1033,6 +1035,7 @@ function iconResponse(name) {
 }
 /* 妙語說書人的 168 張圖（約 15 MB）：另外存一份，遊戲改版不用重新下載；圖有改就改 tale.js 的 ART，並把這裡的數字加 1 */
 var TALE_CACHE = 'catmj-tale-cards-1';
+var CARD_CACHE = 'catmj-poker-cards-1'; // 撲克牌牌面：不跟版本走，換圖才改名字
 var SONG_CACHE = 'catmj-avalon-song-1'; // 阿瓦隆的營火配樂（約 0.7 MB），一樣另外存
 self.addEventListener('install', function (e) {
   e.waitUntil(
@@ -1051,7 +1054,7 @@ self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (keys) {
       return Promise.all(keys.map(function (k) {
-        return k === CACHE || k === TALE_CACHE || k === SONG_CACHE ? null : caches.delete(k);
+        return k === CACHE || k === TALE_CACHE || k === CARD_CACHE || k === SONG_CACHE ? null : caches.delete(k);
       }));
     }).then(function () { return self.clients.claim(); })
   );
@@ -1084,8 +1087,8 @@ self.addEventListener('fetch', function (e) {
     }
     return;
   }
-  if (/\/tale-cards\/\d{2,3}\.jpg$/.test(url.pathname)) {
-    e.respondWith(caches.open(TALE_CACHE).then(function (c) {
+  if (/\/(tale-cards\/\d{2,3}\.jpg|cards\/(big-)?[shdc]\d\d\.webp)$/.test(url.pathname)) {
+    e.respondWith(caches.open(/\.webp$/.test(url.pathname) ? CARD_CACHE : TALE_CACHE).then(function (c) {
       var key = url.origin + url.pathname + '?v=' + url.searchParams.get('v');
       return c.match(key).then(function (hit) {
         return hit || fetch(req).then(function (r) { if (r.ok) c.put(key, r.clone()); return r; });

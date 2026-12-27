@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /* 大廳「回去繼續玩」：重新整理、把遊戲滑掉再打開，一進大廳就看得到剛剛那間房，按一下就回去。
-   用法：node tests/back-room.js mahjong｜big2｜idiot2｜banqi｜draw｜sketch｜tale｜spy｜avalon｜bluff｜boom｜stairs｜bang   （SHOTS=資料夾 會拍照）
+   用法：node tests/back-room.js mahjong｜big2｜idiot2｜banqi｜draw｜sketch｜tale｜spy｜avalon｜bluff｜eleven｜boom｜stairs｜bang   （SHOTS=資料夾 會拍照）
          node tests/back-room.js views      各種螢幕的版面
    假連線、假手機，碰不到家人的大廳。時間加速 6 倍。 */
 'use strict';
 var T = require('./banqi-online.js'), MODE = process.argv[2] || 'banqi', G = MODE === 'lost' ? 'banqi' : MODE, bad = 0, until = T.until, sleep = T.sleep;
-var NET = { banqi: 'BanqiNet', draw: 'DrawNet', sketch: 'SketchNet', tale: 'TaleNet', spy: 'SpyNet', avalon: 'AvalonNet', bluff: 'BluffNet', boom: 'BoomNet', stairs: 'StairsNet', bang: 'BangNet' }[G];
+var NET = { banqi: 'BanqiNet', draw: 'DrawNet', sketch: 'SketchNet', tale: 'TaleNet', spy: 'SpyNet', avalon: 'AvalonNet', bluff: 'BluffNet', eleven: 'ElevenNet', boom: 'BoomNet', stairs: 'StairsNet', bang: 'BangNet' }[G];
 var LIVE = G === 'stairs' || G === 'bang', TABLE = !NET, N = { draw: 3, sketch: 3, tale: 3, spy: 4 }[G] || 2;
 function ok(c, name, more) { console.log((c ? '  ✓ ' : '  ✗ ') + G + '：' + name + (c || more == null ? '' : ' — ' + JSON.stringify(more).slice(0, 600))); if (!c) bad++; return !!c; }
 function helper() {
@@ -33,7 +33,7 @@ function inRoom(P, id, live) { return until(async function () { var w = await P.
 async function room(ps) {
   var A = ps[0]; await A.ev('document.getElementById("btn-enter-' + G + '").click()'); await sleep(300);
   if (TABLE) await A.ev('document.getElementById("btn-hall-' + (G === 'mahjong' ? '' : G + '-') + 'create").click()');
-  else await A.ev('window[' + JSON.stringify({ banqi: 'Banqi', draw: 'DrawGame', sketch: 'SketchGame', tale: 'Tale', spy: 'Spy', avalon: 'Avalon', bluff: 'Bluff', boom: 'Boom', stairs: 'Stairs', bang: 'Bang' }[G]) + '].back(false)');
+  else await A.ev('window[' + JSON.stringify({ banqi: 'Banqi', draw: 'DrawGame', sketch: 'SketchGame', tale: 'Tale', spy: 'Spy', avalon: 'Avalon', bluff: 'Bluff', eleven: 'Eleven', boom: 'Boom', stairs: 'Stairs', bang: 'Bang' }[G]) + '].back(false)');
   await all(ps.slice(1), async function (p) { await until(function () { return p.ev('!!document.querySelector("#hall-hot [data-hot=' + G + ']")'); }, 9000); await p.ev('document.querySelector("#hall-hot [data-hot=' + G + ']").click()'); });
   var w = await until(async function () { var x = await A.w(); return x.n === ps.length && x; }, 9000); ok(w, '大家都進房間', await A.w()); return (await A.w()).id;
 }
