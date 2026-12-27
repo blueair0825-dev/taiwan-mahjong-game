@@ -100,6 +100,7 @@
   }
 
   /* ---------- 交出去 ---------- */
+  function king(svg, id) { return BR.hostAvatar(svg, id === NET.state.hostId); } // 「房主」牌子放頭像下面
   function name(i) { return (NET.state.who[i] || {}).name || '？'; }
   function submit(auto) {
     if (S.cur) finish();
@@ -181,7 +182,7 @@
   function rollView() {
     var st = NET.state, step = ROLL.step(st.rollEnd - Date.now()), me = st.me, last = step === 2; setMode('roll');
     task(last ? '順序排好了！' : '擲骰子抓位', last && me >= 0 ? '你是第 ' + (me + 1) + ' 位' : '點數大的排前面');
-    html($('sk-body'), ROLL.html(st, step, BR.avatarSVG, esc, '照這個順序，一張一張猜大家的圖', NET.isHost()));
+    html($('sk-body'), ROLL.html(st, step, BR.avatarSVG, esc, '照這個順序，一張一張猜大家的圖', NET.isHost(), king));
     if (step === 0) ROLL.shake($('sk-body'));
     if (S.rolled !== step) { S.rolled = step; if (!document.hidden) BR.sfx(step === 0 ? 'b2-deal' : step === 1 ? 'b2-select' : 'turn-mine'); }
     clearTimeout(S.rollTimer); S.rollTimer = setTimeout(function () { if (S.active && S.net) update(); }, 110);
@@ -200,7 +201,7 @@
       ph === 'pick' ? '大家選題目' : ph === 'draw' ? '大家畫圖' : ph === 'vote' ? '大家選最好笑的' : nth(g.at) + (artist ? '・題目：' + esc(E.word(g, g.at)) : ''));
     html($('sk-body'), '<div class="dw-wait"><p>' + (me < 0 ? '下一局就會跟大家一起玩。' : said ? '你猜：' + esc(said) + '<br>' : '') + (ph === 'judge' ? '看看 ' + esc(name(g.at)) + ' 覺得誰猜對' : todo.length ? '還在等 ' + todo.length + ' 個人' : '馬上繼續…') + '</p><div class="dw-people">' + st.who.map(function (w, i) {
       var on = NET.online(i), at = i === g.at, ok = g.done[i];
-      return '<div class="' + (ok ? 'ok' : on ? '' : 'off') + '">' + BR.avatarSVG(w.avatar, 44) + '<span>' + esc(w.name) + '</span><small>' + (ph === 'judge' ? (at ? (on ? '評分中' : '斷線') : g.guesses[g.at][i] ? '猜了' : '沒猜') : ph === 'guess' && at ? '畫的人' : ok ? '✓ 好了' : !on ? '斷線' : ph === 'pick' ? '選題目' : ph === 'draw' ? '畫圖中' : ph === 'vote' ? '投票中' : '想答案') + '</small></div>';
+      return '<div class="' + (ok ? 'ok' : on ? '' : 'off') + '">' + king(BR.avatarSVG(w.avatar, 44), w.id) + '<span>' + esc(w.name) + '</span><small>' + (ph === 'judge' ? (at ? (on ? '評分中' : '斷線') : g.guesses[g.at][i] ? '猜了' : '沒猜') : ph === 'guess' && at ? '畫的人' : ok ? '✓ 好了' : !on ? '斷線' : ph === 'pick' ? '選題目' : ph === 'draw' ? '畫圖中' : ph === 'vote' ? '投票中' : '想答案') + '</small></div>';
     }).join('') + '</div>' + (me >= 0 && ph === 'draw' && g.done[me] && todo.length && !late ? '<button type="button" class="dw-soft" data-dw="reopen">✏️ 我要再改一下</button>' : '') +
       (NET.isHost() && todo.length ? '<button type="button" class="dw-soft" data-dw="hurry">' + (S.sure ? '再按一次：大家馬上交' : '不等了，繼續') + '</button>' : '') + '</div>');
   }
@@ -281,17 +282,17 @@
       '<p>圖裡<b>不要寫字</b>。答案跟題目一樣的會先幫你選「對」，按一下可以改。</p></div><button class="btn btn-pink" data-dw="' + (S.net ? 'menu' : 'rooms') + '">知道了</button>');
   }
   function menu() {
-    var st = NET.state, busy = NET.isHost() && ['pick', 'draw', 'guess', 'judge', 'vote'].indexOf(st.phase) >= 0; S.page = 'menu';
-    showPanel('<h2>選單</h2><button class="btn btn-pink" data-dw="close">繼續玩</button><div class="st-voice"></div>' +
+    var st = NET.state, busy = NET.isHost() && ['pick', 'draw', 'guess', 'judge', 'vote'].indexOf(st.phase) >= 0; S.page = 'menu'; S.boss = st.hostId;
+    showPanel('<h2>選單</h2>' + BR.hostLine(st) + '<button class="btn btn-pink" data-dw="close">繼續玩</button><div class="st-voice"></div>' +
       '<div class="st-sub"><button data-dw="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-dw="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
       (busy ? '<div class="st-sub"><button data-dw="hurry-menu">不等了，大家馬上交</button></div>' : '') +
-      '<div class="st-sub"><button data-dw="help">玩法說明</button><button data-dw="leave">離開房間</button></div>');
+      '<div class="st-sub"><button data-dw="help">玩法說明</button><button data-dw="leave">' + (NET.isHost() ? BR.hasOthers(st) ? '離開（換別人當房主）' : '關閉房間' : '離開房間') + '</button></div>');
   }
   function seatsHTML() {
     var st = NET.state, h = '';
     for (var i = 0; i < Math.max(E.MIN, st.seats.length); i++) {
       var s = st.seats[i];
-      h += s ? '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 40) + '<span>' + esc(s.name) + '</span><small>' + (!s.on ? '斷線' : s.id === st.hostId ? '房主' : '準備好了') + '</small></div>' : '<div class="empty"><span>空位</span></div>';
+      h += s ? '<div class="' + (s.on ? '' : 'off') + '">' + king(BR.avatarSVG(s.avatar, 40), s.id) + '<span>' + esc(s.name) + '</span><small>' + (!s.on ? '斷線' : '準備好了') + '</small></div>' : '<div class="empty"><span>空位</span></div>';
     }
     return '<div class="st-seats dw-seats">' + h + '</div>';
   }
@@ -301,8 +302,8 @@
     var win = list.filter(function (x) { return x.n === top; }).map(function (x) { return esc(x.w.name); });
     var late = st.seats.filter(function (s) { return !st.who.some(function (w) { return w.id === s.id; }); });
     return '<p class="dw-win">' + (top > 0 ? '🏆 ' + win.join('、') + '　' + top + ' 分' : '這局太難了，沒有贏家') + '</p>' + funnyHTML() + '<div class="st-seats dw-seats">' + list.map(function (x) {
-      return '<div class="' + (top > 0 && x.n === top ? 'win' : '') + (x.on ? '' : ' off') + '">' + BR.avatarSVG(x.w.avatar, 40) + '<span>' + esc(x.w.name) + '</span><b>' + x.n + ' 分</b><small>第 ' + (1 + list.filter(function (y) { return y.n > x.n; }).length) + ' 名</small><small>' + (x.on ? '累計 ' + (st.total[x.w.id] | 0) : '離開了') + '</small></div>';
-    }).join('') + late.map(function (s) { return '<div>' + BR.avatarSVG(s.avatar, 40) + '<span>' + esc(s.name) + '</span><small>下一局加入</small></div>'; }).join('') + '</div>';
+      return '<div class="' + (top > 0 && x.n === top ? 'win' : '') + (x.on ? '' : ' off') + '">' + king(BR.avatarSVG(x.w.avatar, 40), x.w.id) + '<span>' + esc(x.w.name) + '</span><b>' + x.n + ' 分</b><small>第 ' + (1 + list.filter(function (y) { return y.n > x.n; }).length) + ' 名</small><small>' + (x.on ? '累計 ' + (st.total[x.w.id] | 0) : '離開了') + '</small></div>';
+    }).join('') + late.map(function (s) { return '<div>' + king(BR.avatarSVG(s.avatar, 40), s.id) + '<span>' + esc(s.name) + '</span><small>下一局加入</small></div>'; }).join('') + '</div>';
   }
   function funnyHTML() {
     var st = NET.state, f = st.v.fun, l = E.best(f); return l.length ? '<p class="sk-fun">🏅 最好笑：<b>' + l.map(function (i) { return esc(name(i)); }).join('、') + '</b>（' + f[l[0]] + ' 票）+' + E.FUNNY + ' 分</p>' : '';
@@ -349,11 +350,13 @@
   function onNet(why) {
     if (!S.active || !S.net) return;
     if (why === 'closed') { S.net = false; NET.leave(); idle(); showRooms(); return; }
+    if (why === 'leave') { leave(); return; } // 等房主時，在框裡按了離開
     var st = NET.state;
     if (st.phase === 'room') { if (!S.panel || (S.page !== 'theme' && S.page !== 'words')) showRoom(); return; } // 正在挑主題、寫題目：不要打斷
     if (why === 'page' && (S.mode === 'draw' || S.mode === 'pick')) return; // 別人的圖到了，不要打擾正在畫的人
     if (st.phase !== 'over') S.browse = false;
     update();
+    if (S.panel && S.page === 'menu' && S.boss !== st.hostId) menu(); // 換房主了，選單的字跟著換
   }
 
   /* ---------- 進出與按鈕 ---------- */
@@ -394,7 +397,7 @@
     else if (act === 'rooms') showRooms();
     else if (act === 'help') help();
     else if (act === 'hurry-menu') { if (sure(b, '確定？再按一次')) { hidePanel(); NET.hurry(); } }
-    else if (act === 'leave') { if (sure(b, NET.isHost() ? '會結束這一局，再按一次' : '確定離開？再按一次')) leave(); }
+    else if (act === 'leave') { if (sure(b, NET.isHost() ? (BR.hasOthers(NET.state) ? '會換別人當房主，再按一次' : '房間會關掉，再按一次') : '確定離開？再按一次')) leave(); }
     else if (act === 'hall') leave();
   }
   function onBody(e) {

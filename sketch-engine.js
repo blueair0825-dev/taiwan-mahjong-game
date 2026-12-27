@@ -57,7 +57,7 @@
     g.phase = 'reveal'; return true;
   }
   /* 最好笑獎：一人一票，不能投自己，也不能投沒畫的 */
-  function drawn(g, i) { return !!(g.pages[i][0] && g.pages[i][0].d); }
+  function drawn(g, i) { var p = g.pages[i][0]; return !!p && (!!p.d || (!!p.lost && !p.skip)); } // lost：剛換房主，這張正在跟大家要
   function vote(g, i, b) {
     if (g.phase !== 'vote' || !inGame(g, i) || done(g, i) || b % 1 || !inGame(g, b) || b === i || !drawn(g, b)) return false;
     g.votes[i] = b; return true;

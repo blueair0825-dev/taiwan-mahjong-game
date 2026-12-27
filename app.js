@@ -9840,9 +9840,15 @@
      o.hold()（可以不給）連線都正常，但遊戲停著在等某個玩家：傳回 { title, more }，用同一個框說；沒在等就傳回 null */
   var HEIR_AT = 60000, HEIR_SHOW = 30000;
   function roomHeir(N, o) {
-    var timer = null, bak = null, here = {}, saidAt = 0, FRESH = 7000;
+    var timer = null, bak = null, here = {}, saidAt = 0, lostAt = 0, FRESH = 7000;
     function me() { return state.clientId; }
     function say(topic, m) { return mqttPublish(topic, Object.assign({ game: o.game, he: N.epoch, hid: N.hostId }, m), m.type === 'handoff' ? 1 : 0); }
+    /* 除了房主，還有誰也不在：備份裡本來就斷線的，或房主不見後一直沒聲音的（剛開始先等大家報到，免得誤認） */
+    function gone(now) {
+      return (bak ? bak.seats : []).filter(function (s) { return s.id !== N.hostId && s.id !== me() && now - (here[s.id] || 0) >= FRESH && (!s.on || now - lostAt > FRESH + 1000); }).map(function (s) { return s.name; });
+    }
+    /* 兩個人各寫一行，三個人以上接在一起，框才放得下 */
+    function offText(l) { return l.length < 3 ? l.map(function (n) { return n + ' 斷線了'; }).join('\n') : l.slice(0, 3).map(function (n) { var a = Array.from(n); return a.length > 5 ? a.slice(0, 4).join('') + '…' : n; }).join('、') + (l.length > 3 ? ' 等 ' + l.length + ' 人' : '') + ' 斷線了'; }
     function nameOf(id) { var s = (bak && bak.seats || []).concat(N.seats).filter(function (x) { return x.id === id; })[0]; return s ? s.name : '家人'; }
     /* 接手順序：正在玩的人照座位，再來觀戰的人；電腦和不在線上的不算 */
     function order(b, host) {
@@ -9868,13 +9874,15 @@
         if (N.epoch && now - saidAt >= 2000) { saidAt = now; say(topicToHost(), { type: 'newhost', id: me() }); } // 舊房主回來時聽得到
         if (N.lost) waitBox({ title: BR().lostText(N.lost), leave: o.leave }); else calm(); return;
       }
-      if (N.mode !== 'guest' || !N.joined || !N.lost) { calm(); return; }
-      if (N.lost !== 'host') { waitBox({ title: BR().lostText(N.lost), leave: o.leave }); return; }
+      if (N.mode !== 'guest' || !N.joined || !N.lost) { lostAt = 0; calm(); return; }
+      if (N.lost !== 'host') { lostAt = 0; waitBox({ title: BR().lostText(N.lost), leave: o.leave }); return; }
+      if (!lostAt) lostAt = now;
       if (!document.hidden && now - saidAt >= 2000) { saidAt = now; say(topicGuest('all'), { type: 'here', id: me() }); }
       id = bak && (next(now) || order(bak, N.hostId)[0]); left = Math.ceil((HEIR_AT - quiet) / 1000);
       if (id && left <= 0 && next(now) === me()) { take(N.epoch + 1, false); return; }
-      waitBox({ title: nameOf(N.hostId) + ' 斷線了' + (id && quiet >= HEIR_AT - HEIR_SHOW ? '' : '，等他回來…'), num: id && quiet >= HEIR_AT - HEIR_SHOW ? left : 0,
-        sub: !id || quiet < HEIR_AT - HEIR_SHOW ? '' : left > 0 ? '秒後換' + (id === me() ? '你' : ' ' + nameOf(id) + ' ') + '當房主' : '正在換人當房主…', leave: o.leave });
+      var off = [nameOf(N.hostId)].concat(gone(now)), late = id && quiet >= HEIR_AT - HEIR_SHOW;
+      waitBox({ title: offText(off) + (late || off.length > 1 ? '' : '，等他回來…'), num: late ? left : 0,
+        sub: !late ? off.length > 1 ? '等他們回來…' : '' : left > 0 ? '秒後換' + (id === me() ? '你' : ' ' + nameOf(id) + ' ') + '當房主' : '正在換人當房主…', leave: o.leave });
     }
     function calm() { var w = o.hold && N.joined ? o.hold() : null; if (w) w.leave = o.leave; waitBox(w); }
     function BR() { return window.__stairsBridge; }
@@ -9910,6 +9918,59 @@
         if (hid && he > N.epoch) { if (hid !== me()) { down(he, hid); return true; } N.epoch = he; } // 我重開同一間房：接回原本的任數
         else if (hid && he && he === N.epoch && hid < me()) { down(he, hid); return true; }
         return mine;
+      }
+    };
+  }
+  /* 換房主時保住大家的圖，傳情畫意、超級猜一猜共用（接手的人用自己手上存的，少的跟大家要）。
+     N.g.pages[第幾本][第幾頁]：{ v, d 圖 或 t 字 }、沒交 { v, skip }、我手上沒有 { v, lost }；N.pages['本-頁']：客人手上存的
+     o.toHost(種類, 內容)、o.toGuest(誰, 種類, 內容)；o.good(p) 檢查別人給的，壞的回 null；o.keep(本, 頁, p) 存進手機；o.send(本, 頁) 轉給大家
+     o.changed()；o.none(本, 頁)（可以不給）大家都沒有這張；o.tick() 接著往下走 */
+  var USED_WORDS = 'catmj-draw-used';
+  function roomPages(N, o) {
+    var timer = 0, asked = 0, GAP = 260;
+    function gaps() { var l = []; if (N.g) N.g.pages.forEach(function (row, b) { row.forEach(function (p, i) { if (p && p.lost) l.push([b, i, p.v]); }); }); return l; }
+    /* 一次問一個人，問完兩輪還是沒有就當作沒交，免得大家卡在「收圖中」。晚點有人回來再問一次 */
+    function chase() {
+      clearTimeout(timer); var l = N.mode === 'host' ? gaps() : [], on; if (!l.length) return;
+      on = N.seats.filter(function (s) { return s.on && s.id !== state.clientId; });
+      if (!N.lost) {
+        if (asked >= Math.max(6, on.length * 2)) { l.forEach(function (x) { N.g.pages[x[0]][x[1]] = { v: x[2], skip: 1, lost: 1 }; if (o.none) o.none(x[0], x[1]); }); o.changed(); o.tick(); return; }
+        if (on.length) o.toGuest(on[asked % on.length].id, 'lack', { r: N.round, l: l.slice(0, 8) }); asked++;
+      }
+      timer = setTimeout(chase, 900);
+    }
+    return {
+      stop: function () { clearTimeout(timer); asked = 0; },
+      again: function () { asked = 0; chase(); },
+      take: function (ver, have) { // 我接手：手上有的直接用，少的先記成 lost
+        return ver.map(function (row, b) { return row.map(function (v, i) {
+          var p = have[b + '-' + i]; p = !v ? null : v < 0 ? { v: -v, skip: 1 } : p && p.v === v ? p : { v: v, lost: 1 }; if (p && !p.lost) o.keep(b, i, p); return p;
+        }); });
+      },
+      down: function (g) { var out = {}; if (g) g.pages.forEach(function (row, b) { row.forEach(function (x, i) { if (x && !x.skip && !x.lost) out[b + '-' + i] = x; }); }); return out; }, // 我不是房主了：手上的圖留著，新房主可能會要
+      own: function (b, s, m) { var p = o.good(m), row = N.v && N.v.ver[b]; if (p && (p.d || p.t) && row && row[s] === p.v) N.pages[b + '-' + s] = p; }, // 房主收到我交的了：自己也留一份
+      lack: function (m) { // 房主少圖，我有就給
+        if (m.r !== N.round || !Array.isArray(m.l)) return;
+        m.l.slice(0, 8).filter(function (x) { var p = Array.isArray(x) && N.pages[x[0] + '-' + x[1]]; return p && p.v === x[2]; }).forEach(function (x, i) {
+          setTimeout(function () { var p = N.pages[x[0] + '-' + x[1]]; if (p && N.mode === 'guest' && N.round === m.r) o.toHost('page', { r: m.r, b: x[0], s: x[1], p: p }); }, i * GAP);
+        });
+      },
+      found: function (m) {
+        var old = N.g && m.r === N.round && N.g.pages[m.b] && N.g.pages[m.b][m.s], p = old && old.lost && o.good(m.p); if (!p || p.v !== old.v) return;
+        N.g.pages[m.b][m.s] = p; o.keep(m.b, m.s, p); o.send(m.b, m.s); o.changed();
+      },
+      page: function (b, s) { // 那一頁；還沒收到回 null，沒交回 { skip: 1 }
+        if (N.mode === 'host') { var h = N.g && N.g.pages[b] && N.g.pages[b][s]; return h && (h.skip || !h.lost) ? h : null; }
+        var v = N.v && N.v.ver[b] && N.v.ver[b][s], p = N.pages[b + '-' + s];
+        return v < 0 ? { skip: 1 } : v > 0 && p && p.v === v ? p : null;
+      },
+      flush: function () { // 我要離開了：還在排隊的圖先送完再交棒
+        N.out.splice(0, 8).forEach(function (x) { var p = N.g && N.g.pages[x[1]] && N.g.pages[x[1]][x[2]]; if (p && (p.d || p.t)) o.toGuest('all', 'page', { r: N.round, b: x[1], s: x[2], p: p }); });
+      },
+      used: function () { try { var l = JSON.parse(localStorage.getItem(USED_WORDS)); return Array.isArray(l) ? l : []; } catch (e) { return []; } },
+      remember: function (words) { // 看過的題目每支手機都記，換房主也不會馬上抽到一樣的
+        var l = [].concat.apply([], words.map(function (w) { return w.slice(0, 3); }));
+        try { localStorage.setItem(USED_WORDS, JSON.stringify(this.used().filter(function (w) { return l.indexOf(w) < 0; }).concat(l).slice(-150))); } catch (e) {}
       }
     };
   }
@@ -9989,7 +10050,7 @@
     /* 選單用：房主是誰（可能只是在觀戰，座位上看不到牌子）、還有沒有別的真人在 */
     hostLine: function (N) { var s = N.seats.filter(function (x) { return x.id === N.hostId; })[0]; return N.mode === 'solo' ? '' : '<p>房主：' + (N.mode === 'host' ? '我' : s ? esc(s.name) : '') + '</p>'; },
     hasOthers: function (N) { return N.seats.filter(function (s) { return s.on; }).length > 1; },
-    roomCare: roomCare, roomHeir: roomHeir, liveCare: liveCare, LIVE_END: LIVE_END,
+    roomCare: roomCare, roomHeir: roomHeir, roomPages: roomPages, liveCare: liveCare, LIVE_END: LIVE_END,
     lostText: function (who) { return who === 'me' ? '你的連線斷了，正在重連…' : who === 'all' ? '聯絡不到大家，正在重連…' : '房主斷線了，請他打開遊戲'; },
     awakeHint: function () { return awake.failed ? '<p class="room-awake">這支手機會自己關螢幕，你是房主，請先把「自動鎖定」改成「永不」</p>' : ''; },
     linked: function () { return !!(state.mqtt && state.mqtt.connected); },

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 妙語說書人實際操作測試：用 Chrome 開好幾支模擬手機，按畫面上的按鈕選圖、錄音（假的麥克風）、出圖、投票。
-   用法：node tests/tale-online.js [3～8（幾個人玩）｜trouble（斷線、重新整理、離開）｜drop（自動重連、房主斷網先暫停、螢幕常亮）｜lossy（時間到、掉訊息）｜voice（語音開著時錄音和重聽）｜long（10 秒錄音）｜maps（每個遊戲都有連線圖）｜view0～view7（各種螢幕）]
+   用法：node tests/tale-online.js [3～8（幾個人玩）｜trouble（斷線、重新整理、離開）｜drop（自動重連、房主斷網先暫停、螢幕常亮）｜lossy（時間到、掉訊息）｜voice（語音開著時錄音和重聽）｜long（10 秒錄音）｜maps（每個遊戲都有連線圖）｜view0～view16（各種螢幕）]
    SHOTS=資料夾 會存截圖   OLD=1 模擬舊 iPad。連線是本機假的，碰不到家人的大廳。時間加速 8 倍。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, until = T.until, sleep = T.sleep;
@@ -39,13 +39,18 @@ function helper() {
       if (v.phase === 'vote') { var c = right && n.g ? 0 : any(v.table.filter(function (x) { return h.out.indexOf(x) < 0; })); D.card(c); return D.tap('yes'); } return false;
     },
     fit: function () {
+      var tagBad = []; [].forEach.call(document.querySelectorAll('#tale .host-av'), function (h) { // 「房主」「代打」牌子：不蓋頭像、名字、分數，不出格
+        var R = function (e) { return e.getBoundingClientRect(); }, cell = h.parentNode, c = R(cell), av = h.querySelector('.avatar'); if (!c.width) return; if (vis($('tl-panel')) !== !!h.closest('#tl-panel') || vis($('tl-big'))) return; var last = av && R(av).width ? R(av).bottom : 0; if (last && R(av).width < 18) tagBad.push('頭像太小');
+        [].forEach.call(h.querySelectorAll('.host-tag'), function (t) { var q = R(t); if (q.top < last - 0.5 || q.height < 15) tagBad.push('牌子蓋到上面'); last = q.bottom; if (q.left < c.left - 1 || q.right > c.right + 1 || q.bottom > c.bottom + 1) tagBad.push('牌子出格 ' + [q.left - c.left, q.right - c.right, q.bottom - c.bottom].map(Math.round));
+          [].forEach.call(cell.children, function (e) { if (e === h) return; var z = R(e); if (z.width && Math.min(z.right, q.right) - Math.max(z.left, q.left) > 1 && Math.min(z.bottom, q.bottom) - Math.max(z.top, q.top) > 1) tagBad.push('牌子蓋到 ' + e.textContent.slice(0, 6)); }); }); });
+      if (tagBad.length) return tagBad; if (!vis($('tl-big')) && !document.querySelector('#tale .host-tag') && TaleNet.state.mode && /over|room|playing/.test(TaleNet.state.phase) && !/選單|說明/.test($('tl-panel').innerText)) return ['沒有房主牌子'];
       var r = function (e) { return e.getBoundingClientRect(); }, W = innerWidth, H = innerHeight, bad = [], big = vis($('tl-big')), ids = (big ? ['tl-pic', 'tl-one'] : ['tl-round', 'tl-time', 'tl-voice', 'tl-menu', 'tl-who', 'tl-clue', 'tl-cards', 'tl-foot']).map($).filter(vis);
       if (vis($('tl-panel'))) { var card = document.querySelector('#tl-panel .st-card'); [].forEach.call(card.querySelectorAll('button,span,small,p,b,h2'), function (e) { var q = r(e), c = r(card); if (q.width && (q.left < c.left - 1 || q.right > c.right + 1)) bad.push('面板裡超出 ' + e.textContent.slice(0, 12)); if (e.tagName === 'BUTTON' && e.scrollWidth > e.clientWidth + 1) bad.push('按鈕字太長 ' + e.textContent); }); return bad; }
       var all = big ? ids.concat([].slice.call(document.querySelectorAll('#tl-big h3,#tl-big .tl-say,#tl-big .tl-row'))) : ids, nm = function (e) { return e.id || e.className || e.tagName; };
       all.forEach(function (e, i) { var q = r(e); if (q.left < -1 || q.top < -1 || q.right > W + 1 || q.bottom > H + 1) bad.push(nm(e) + ' 超出畫面 ' + Math.round(q.bottom) + '/' + H); if (e.scrollWidth > e.clientWidth + 2 || e.scrollHeight > e.clientHeight + 2) bad.push(nm(e) + ' 內容放不下 ' + [e.scrollWidth, e.clientWidth, e.scrollHeight, e.clientHeight]);
         all.slice(i + 1).forEach(function (o) { if (e.contains(o) || o.contains(e)) return; var p = r(o); if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) bad.push(nm(e) + ' 蓋到 ' + nm(o)); }); });
       var a = big ? $('tl-pic') : $('tl-cards'); if (big) { var o1 = r($('tl-one')), pc = r(a); if (o1.top < pc.top - 1 || o1.bottom > pc.bottom + 1) bad.push('大圖超出 ' + [o1.height, pc.height].map(Math.round)); if (o1.width < 110) bad.push('大圖太小 ' + Math.round(o1.width)); [].forEach.call(document.querySelectorAll('#tl-big button'), function (b) { var q = r(b); if (b.scrollWidth > b.clientWidth + 1 || q.height < 40) bad.push('按鈕 ' + b.textContent + ' ' + Math.round(q.height)); }); return bad; }
-      var A = r(a), cs = document.querySelectorAll('.tl-card'); [].forEach.call(cs, function (c) { var q = r(c); if (q.left < A.left - 1 || q.right > A.right + 1 || q.top < A.top - 1 || q.bottom > A.bottom + 1) bad.push('圖卡超出'); [].forEach.call(c.querySelectorAll('.tl-tag,.tl-got,.avatar'), function (e) { var z = r(e); if (z.top < q.top || z.bottom > q.bottom + 1) bad.push('卡上的字超出'); }); }); if (cs.length && r(cs[0]).width < 62) bad.push('圖太小 ' + Math.round(r(cs[0]).width));
+      var A = r(a), cs = document.querySelectorAll('.tl-card'); [].forEach.call(cs, function (c) { var q = r(c); if (q.left < A.left - 1 || q.right > A.right + 1 || q.top < A.top - 1 || q.bottom > A.bottom + 1) bad.push('圖卡超出'); [].forEach.call(c.querySelectorAll('.tl-tag,.tl-got,.avatar'), function (e) { var z = r(e); if (z.top < q.top || z.bottom > q.bottom + 1) bad.push('卡上的字超出'); }); var tg = c.querySelector('.tl-tag'); if (tg) [].forEach.call(c.querySelectorAll('.tl-got i,.tl-got .avatar'), function (e) { if (r(e).bottom > r(tg).top + 0.5) bad.push('票數被名字蓋到 ' + Math.round(r(e).bottom - r(tg).top)); }); }); if (cs.length && r(cs[0]).width < 62) bad.push('圖太小 ' + Math.round(r(cs[0]).width));
       [].forEach.call(document.querySelectorAll('.tl-p'), function (s) { var a = r(s); [].forEach.call(s.querySelectorAll('small,u,em'), function (e) { var q = r(e); if (q.left < a.left - 1 || q.right > a.right + 1 || q.bottom > a.bottom + 1) bad.push('座位裡超出 ' + e.textContent); }); if (r(s).width < 36) bad.push('座位太窄'); });
       [].forEach.call(document.querySelectorAll('#tl-foot button,.tl-head button'), function (b) { var q = r(b); if (b.scrollWidth > b.clientWidth + 1 || q.height < 37 || q.right > W + 1) bad.push('按鈕 ' + b.textContent); }); return bad;
     },
@@ -113,7 +118,7 @@ async function trouble(mk) {
   await A.do('press("time","free")'); ok(await until(async function () { return (await A.i()).seats.length === 6; }) && await begin(ps) && (await X.i()).me >= 0, tag + '觀戰的人下一局就能玩'); i = await A.i(); ok(!i.left && !i.clock, tag + '不限時沒有倒數'); if (i.st === 0) { await A.do('tap("skip")'); ok((await A.i()).st === 0, tag + '自己是說書人時沒有跳過'); } else { await A.do('tap("skip")'); ok(/再按一次/.test((await A.i()).foot), tag + '跳過先問一次'); await A.do('tap("skip")'); ok(await when(ps, function (x) { return x.skip === i.st; }), tag + '房主可以跳過'); }
   is = await infos(ps); S = ps[is[0].st]; await S.ev('navigator.mediaDevices.getUserMedia=function(){return Promise.reject(new DOMException("x","NotAllowedError"))}'); await S.do('card(' + is[is[0].st].hand[0] + ')'); await S.do('tap("yes")'); await S.do('tap("talk")'); ok(await when([S], function (x) { return x.rec === 'free' && /直接大聲說/.test(x.big); }), tag + '不給麥克風，直接說', await S.i()); await S.do('tap("send")'); ok(await when(ps, function (x) { return x.gp === 'play' && !x.clipK; }), tag + '沒有錄音也能繼續', await infos(ps)); var other = ps.filter(function (p) { return p !== S; })[0]; ok(/沒有錄音/.test((await other.i()).foot), tag + '畫面說明這輪沒有錄音');
   var C = ps[3]; await C.do('click("tl-menu")'); await C.do('press("hall")'); ok(/再按一次/.test((await C.i()).panel), tag + '離開先問一次'); await C.do('press("hall")'); ok(await until(async function () { return (await C.i()).screen === 'hall' && (await A.i()).seats.length === 5; }), tag + '客人離開回大廳'); rest = ps.filter(function (p) { return p !== C; });
-  ok(await play(rest, over, 90000), tag + '有人離開也玩得完', await infos(rest)); await A.do('press("hall")'); ok(await when(rest.slice(1), function (x) { return x.page === 'ready' && !x.phase; }), tag + '房主關房間，客人回到首頁'); await clean(ps, tag);
+  ok(await play(rest, over, 90000), tag + '有人離開也玩得完', await infos(rest)); await A.do('press("hall")'); ok(await until(async function () { return (await all(rest.slice(1), function (p) { return p.ev('(TaleNet.isHost()?1:0)+"/"+TaleNet.state.seats.length'); })).sort().reverse().join() === '1/4,0/4,0/4,0/4'; }), tag + '房主離開，換別人當房主，大家還在房間', await infos(rest)); await clean(ps, tag);
 }
 /* 自己收不到消息：說清楚、自動修好；房主斷網：倒數先停、不跳過說書人；螢幕不自動關 */
 async function drop(mk) {
@@ -182,9 +187,9 @@ async function maps(mk) {
     await see('enable'); var hit = await until(function () { return see('map'); }, 6000); await sleep(150); ok(hit && await P.ev('!document.getElementById("voice-check-overlay").classList.contains("hidden")'), tag + g + ' 的房間按得到，會打開', hit); await P.shot('map-' + g); await clean([P], tag + g + ' '); await P.close();
   });
 }
-var SIZES = [[393, 659], [374, 700], [342, 573], [326, 481], [360, 560], [852, 345], [741, 300], [667, 331], [768, 954], [1024, 698], [1180, 750], [374, 810], [320, 454]];
+var SIZES = [[393, 659], [374, 700], [342, 573], [326, 481], [360, 560], [852, 345], [741, 300], [667, 331], [768, 954], [1024, 698], [1180, 750], [374, 810], [320, 454], [430, 739], [374, 643], [430, 880], [374, 765]];
 async function view(mk, part) {
-  for (var s of SIZES.filter(function (_, k) { return k % 8 === part; })) {
+  for (var s of SIZES.filter(function (_, k) { return k % 17 === part; })) {
     var tag = '畫面 ' + s.join('×') + '：', P = await phone(mk, '帥氣的阿公', s[0], s[1], 1), out = [], look = async function (l) { await sleep(130); var f = await P.do('fit()'); if (!Array.isArray(f) || f.length) out.push([l, f && f.slice ? f.slice(0, 3) : f]); await P.shot('v' + s[0] + 'x' + s[1] + '-' + l); };
     var put = function (g) { return P.ev('(function(){var N=TaleNet.state,E=TaleEngine;clearTimeout(N.stepTimer);clearInterval(N.timer);var show=function(){N.v=E.view(N.g);N.mine=N.me<0?null:Object.assign({r:N.game,d:N.g.d},E.mine(N.g,N.me));N.due=Date.now()+180000;N.onChange()};' + g + '})()'); };
     await look('首頁'); await P.do('press("help")'); await look('說明'); await P.do('press("back")'); await P.do('press("rooms")'); await P.do('press("create")'); await sleep(100);
@@ -196,12 +201,19 @@ async function view(mk, part) {
       await put('var a=N.g.table.map(function(t,k){return t.by===1?k:-1}).filter(function(k){return k>=0})[0];N.who.forEach(function(_,i){E.vote(N.g,i,a)});E.closeVote(N.g);show()'); await look(n + '人公布全中'); await P.ev('document.querySelector(".tl-card.ans").click()'); await look(n + '人公布放大'); await P.do('tap("shut")');
       await put('E.next(N.g);N.g.phase="over";N.g.score=N.g.score.map(function(x,i){return i%3?20+i:33});N.g.table=[{c:1,by:0}];N.g.gain=N.g.score.map(function(){return 3});N.phase="over";show()'); await look(n + '人結果'); await P.do('press("peek")');
     }
+    // 房主又是代打（現在不會發生，版面先做好）：每個人都放兩個牌子，最擠
+    await P.ev('window.__ha=__taleBridge.hostAvatar;__taleBridge.hostAvatar=function(s){return __ha(s,true,true)}'); await P.do('press("hall")'); await P.ev('document.getElementById("btn-enter-tale").click()'); await P.do('press("rooms")'); await P.do('press("create")'); await sleep(100);
+    for (n of [3, 5, 8]) {
+      await put('N.phase="room";N.v=null;N.g=null;N.seats=N.seats.slice(0,1);for(var i=1;i<' + n + ';i++)N.seats.push({id:"p"+i,name:["家裡最會唬爛的人","阿嬤","小明"][i%3],avatar:"uncle",on:true,seen:9e15});N.onChange()'); await look(n + '人兩牌房間');
+      await put('N.who=N.seats.map(function(s){return {id:s.id,name:s.name,avatar:s.avatar}});N.me=0;N.game++;N.g=E.newGame(' + n + ');N.g.st=1;N.g.score=N.g.score.map(function(){return 27});N.phase="playing";show()'); await look(n + '人兩牌別人想'); await put('E.tell(N.g,1,N.g.hands[1][0]);show()'); await look(n + '人兩牌出圖'); await put('E.play(N.g,0,N.g.hands[0][0]);E.closePlay(N.g);show()'); await look(n + '人兩牌投票');
+      await put('var a=N.g.table.map(function(t,k){return t.by===1?k:-1}).filter(function(k){return k>=0})[0];N.who.forEach(function(_,i){E.vote(N.g,i,a)});E.closeVote(N.g);show()'); await look(n + '人兩牌公布'); await put('E.next(N.g);N.g.phase="over";N.g.score=N.g.score.map(function(x,i){return i%3?20+i:33});N.g.table=[{c:1,by:0}];N.g.gain=N.g.score.map(function(){return 3});N.phase="over";show()'); await look(n + '人兩牌結果'); await P.do('press("peek")');
+    }
     ok(!out.length, tag + '全部放得下、沒有互相蓋到', out.slice(0, 6)); await clean([P], tag); await P.close();
   }
 }
 T.main(async function (mk) {
   if (/^\d$/.test(WHAT)) await full(mk, Number(WHAT)); if (WHAT === 'all') for (var n = 3; n < 9; n++) await full(mk, n);
   for (var x of [['trouble', trouble], ['drop', drop], ['lossy', lossy], ['storm', storm], ['voice', voice], ['long', long], ['maps', maps]]) if (WHAT === 'all' || WHAT === x[0]) await x[1](mk);
-  for (var v = 0; v < 8; v++) if (WHAT === 'all' || WHAT === 'view' + v) await view(mk, v);
+  for (var v = 0; v < 17; v++) if (WHAT === 'all' || WHAT === 'view' + v) await view(mk, v);
   console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0);
 }).catch(function (e) { console.error(e); process.exit(1); });

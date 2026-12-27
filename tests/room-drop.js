@@ -6,8 +6,8 @@ var T = require('./banqi-online.js'), WHAT = process.argv[2], bad = 0, until = T
 var G = { // net：房間；note：斷線提示；stage：玩到哪一步；due：把這一步的時間改成剩幾毫秒（遊戲時間）
   boom: { heir: 1, net: 'BoomNet', note: 'bm-title', panel: 'bm-panel', n: 3, stage: 'N.v.ply', due: 'N.due' },
   spy: { heir: 1, net: 'SpyNet', note: 'sp-foot', panel: 'sp-panel', n: 4, stage: 'N.v.ply', due: 'N.due' },
-  draw: { net: 'DrawNet', note: 'dw-task', panel: 'dw-panel', n: 3, stage: 'N.phase+"/"+N.v.done.join()', due: 'N.deadline' },
-  sketch: { net: 'SketchNet', note: 'sk-task', panel: 'sk-panel', n: 3, stage: 'N.phase+"/"+N.v.done.join()', due: 'N.deadline' },
+  draw: { heir: 1, net: 'DrawNet', note: 'dw-task', panel: 'dw-panel', n: 3, stage: 'N.phase+"/"+N.v.done.join()', due: 'N.deadline' },
+  sketch: { heir: 1, net: 'SketchNet', note: 'sk-task', panel: 'sk-panel', n: 3, stage: 'N.phase+"/"+N.v.done.join()', due: 'N.deadline' },
   eleven: { net: 'ElevenNet', note: 'ev-msg', panel: 'ev-panel', n: 3, stage: 'N.v.ply', due: 'N.due' },
   bluff: { heir: 1, net: 'BluffNet', note: 'bl-foot', panel: 'bl-panel', n: 3, stage: 'N.v.ply', due: 'N.due' },
   eleven: { heir: 1, net: 'ElevenNet', note: 'ev-msg', panel: 'ev-panel', n: 3, stage: '[N.round,N.v.phase,N.v.ply].join()', due: 'N.due' },

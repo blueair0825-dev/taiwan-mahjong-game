@@ -30,11 +30,10 @@
 .tl-card.pick{border-color:#ffe100;box-shadow:0 0 0 3px #d50000}
 .tl-card.ans{border-color:#ffe100;box-shadow:0 0 0 3px #ff8f00}
 .tl-no{position:absolute;left:0;top:0;min-width:30px;font-size:21px;font-weight:900;line-height:30px;background:#5a3418;color:#fff;border-radius:0 0 11px 0;text-align:center}
-.tl-tag{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.8);color:#fff;font-size:16px;font-weight:900;padding:3px 1px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-tag{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.8);color:#fff;font-size:16px;line-height:24px;font-weight:900;padding:3px 1px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tl-card.pick .tl-tag{background:#d50000}
 .tl-card.ans .tl-tag{background:#ffe100;color:#4a2c14}
-.tl-got{position:absolute;left:1px;right:1px;bottom:29px;display:flex;flex-wrap:wrap;justify-content:center}
-#tale[data-n=many] .tl-got{bottom:25px}
+.tl-got{position:absolute;left:1px;right:1px;bottom:31px;display:flex;flex-wrap:wrap;justify-content:center}
 .tl-got .avatar{border-radius:50%;background:#fff;margin:1px;box-shadow:0 0 0 1px #1b1036}
 .tl-got i{font-style:normal;font-size:17px;font-weight:900;background:#fff;color:#4a2c14;border-radius:9px;padding:0 7px}
 .tl-foot{flex:none;min-height:54px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:900;text-align:center}
@@ -68,7 +67,7 @@
 .tl-help p{font-size:16px!important;line-height:1.4!important}
 #tl-panel .tl-rank{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px}
 .tl-rank div{min-width:0;padding:3px 6px!important;gap:5px!important}
-.tl-rank span:not(.avatar){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-rank span:not(.avatar):not(.host-av){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tl-rank small{font-size:15px;font-weight:900;white-space:nowrap}
 #tale[data-n=many] .tl-p{margin:0 1px}
 @media (orientation:portrait) and (max-height:620px){
@@ -77,7 +76,7 @@
 }
 @media (min-width:640px) and (min-height:600px){
   #tale{gap:10px;padding:12px}.tl-head b{font-size:27px}.tl-head button{font-size:22px;min-height:54px;padding:4px 20px}.tl-time{font-size:36px;min-width:110px}
-  .tl-p b,.tl-p small{font-size:19px}.tl-p u,.tl-p em{font-size:18px}.tl-clue small{font-size:20px}.tl-clue b{font-size:30px}.tl-no{font-size:28px;line-height:40px;min-width:42px}.tl-tag{font-size:20px}.tl-got{bottom:36px}
+  .tl-p b,.tl-p small{font-size:19px}.tl-p u,.tl-p em{font-size:18px}.tl-clue small{font-size:20px}.tl-clue b{font-size:30px}.tl-no{font-size:28px;line-height:40px;min-width:42px}.tl-tag{font-size:20px;line-height:30px}.tl-got{bottom:37px}
   .tl-foot{font-size:22px;min-height:68px}.tl-foot button{min-height:62px;font-size:25px;padding:4px 30px}.tl-big h3{font-size:27px;min-height:54px}.tl-big h3 button{font-size:21px;min-height:52px}.tl-say{font-size:27px}.tl-say small{font-size:20px}.tl-row{max-width:760px}.tl-row button{min-height:70px;font-size:27px}.tl-ar{width:70px;height:96px;margin-top:-48px;font-size:36px}
   #tl-panel .st-card{width:min(560px,100%)}
 }
@@ -100,5 +99,9 @@
 @media (orientation:landscape) and (max-height:480px) and (max-width:720px){
   .tl-head button{padding:2px 5px}.tl-time{min-width:32px}
 }
+/* 「房主」「代打」牌子在很矮的螢幕：頭像和牌子縮小，圖卡才不會變小 */
+@media (orientation:portrait) and (max-height:500px){.tl-p{padding:1px 1px 0}.tl-p .avatar{width:20px!important;height:20px!important}.tl-p b,.tl-p small{line-height:1.15}}
+@media (orientation:portrait) and (max-height:460px){.tl-foot{min-height:42px}.tl-foot button{min-height:40px}.tl-clue b,.tl-clue small{line-height:1.15}.tl-p .host-tag{line-height:13px;margin-top:0}}
+@media (orientation:landscape) and (max-height:330px){.tl-p .two-av .host-tag{line-height:13px;margin-top:0}}
 .hall-game-tile-tale .hall-game-tile-top{color:#5b2a9d}
 .hall-game-tile-tale .hall-game-tile-bottom{color:#c2185b}
