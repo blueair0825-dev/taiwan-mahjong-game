@@ -448,15 +448,13 @@
       return s && !s.ai && !s.empty && s.connected && !s.left && !s.auto && !s.ready;
     });
   }
-  /* 房主不在時由誰接手：先打牌的人（自己在打的優先、開代打的其次），再來觀戰的人。
+  /* 房主不在時由誰接手：先打牌的人（照座位），再來觀戰的人。
      able 是新版手機的名單（舊版不會當房主）；所有人用同一份資料算，順序一定一樣。 */
   function heirOrder(seats, specs, hostId, able) {
     function ok(s) {
       return s && !s.ai && s.connected && !s.left && s.clientId !== hostId && !!(able || {})[s.clientId];
     }
-    var on = seats.filter(ok);
-    return on.filter(function (s) { return !s.auto; })
-      .concat(on.filter(function (s) { return s.auto; }), specs.filter(ok))
+    return seats.filter(ok).concat(specs.filter(ok)) // 上場的照座位，觀戰的排最後
       .map(function (s) { return s.clientId; });
   }
   /* 開場抓位：order[新座位]=舊座位。人、頭像、輸贏整個搬過去，觀戰的人繼續看原本那個人 */

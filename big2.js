@@ -17,7 +17,7 @@
     // 觀戰：spectator=自己在觀戰（這時 mySeat 是正在看的那家）；specs=房主的權威名單
     spectator: false, specs: [], wantSeq: 0, kickAsk: '',
     // 換房主：epoch 每換一次加 1，大家只聽編號最新的房主；canHost=新版手機名單
-    epoch: 0, canHost: {}, hostMiss: 0, lastTick: 0, echoAt: 0, hostNote: '',
+    epoch: 0, canHost: {}, lastTick: 0, echoAt: 0, hostNote: '',
     // 等待房間／打牌中房主不見：每秒檢查，hostGoneAt=從什麼時候開始不見的（0=房主還在）
     awayTimer: null, awayTickAt: 0, hostGoneAt: 0, selfHiddenAt: 0,
     // 大家都按「再來一局」才開始：myReady=我按了沒；forceOk=等超過 60 秒，可以先開始
@@ -148,6 +148,9 @@
     return '<div class="avatar b2-face" data-b2-cid="' + esc(s.cid || '') + '">' +
       BR.avatarSVG(s.avatar) + (seat == null ? '' : watchersHTML(seat)) + (extra || '') + '</div>';
   }
+  /* 頭像正下方的「房主」「代打」牌子，跟其他遊戲共用；兩個可以同時出現 */
+  function isKing(cid) { return !!cid && (B2.mode === 'host' ? cid === BR.state.clientId : B2.mode === 'guest' && !!B2.view && cid === B2.view.hostId); }
+  function tagFace(s, seat, extra) { return window.__stairsBridge.hostAvatar(faceHTML(s, seat, extra), isKing(s.cid), seat != null && isProxied(s)); }
   function watchersHTML(seat) {
     var list = ((B2.view && B2.view.specs) || []).filter(function (x) {
       return x.connected && x.watch === seat;
@@ -356,7 +359,7 @@
       var st = !x.connected ? '斷線中' : x.want ? '排隊等上場'
         : v.phase !== 'lobby' && v.seats[x.watch] ? '在看 ' + v.seats[x.watch].name : '觀戰中';
       return '<div class="b2-seat-row b2-spec-row' + (x.connected ? '' : ' off') + '">' +
-        faceHTML(x) + '<div class="who">' + esc(x.name) +
+        tagFace(x) + '<div class="who">' + esc(x.name) +
         (x.cid === BR.state.clientId ? '（你）' : '') + '</div><div class="st">' + esc(st) + '</div>' +
         (B2.mode === 'host' && x.cid !== BR.state.clientId
           ? '<button class="b2-kick" data-b2-kick="' + esc(x.cid) + '">' +
@@ -366,7 +369,7 @@
   function renderSpecs() {
     if (!B2.active) return;
     var v = B2.view, room = B2.mode === 'host' || B2.mode === 'guest';
-    $('b2-menu-specs').innerHTML = room ? specsHTML(v) : '';
+    $('b2-menu-specs').innerHTML = room ? (v ? '<div class="b2-spec-title">房主：' + (B2.mode === 'host' ? '我' : esc(hostNameOf(v))) + '</div>' : '') + specsHTML(v) : '';
     if (v && v.phase === 'lobby') { renderLobby(); return; }
     var on = room && !!v, text = '', q = 0;
     if (on) {
@@ -674,6 +677,8 @@
     if (checkReady()) return;
     if (B2.phase === 'settled') showSettle();
   }
+  function showMyAuto(on) { if (B2.view && !B2.view.spectator && B2.view.seats[B2.view.mySeat]) { B2.view.seats[B2.view.mySeat].auto = on; render(); } }
+  var wish = BR.autoWish(function (on) { BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-auto', clientId: BR.state.clientId, on: on }); }, showMyAuto); // 沒送到會補送（共用）
   function toggleAuto() {
     var v = B2.view;
     if (!v || v.phase === 'lobby') { toast('開始遊戲後才能代打喔'); return; }
@@ -682,10 +687,8 @@
     var on = !myAuto();
     B2.selected = {}; B2.hintIdx = -1;
     if (B2.mode === 'guest') {
-      BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-auto',
-        clientId: BR.state.clientId, on: on });
-      v.seats[v.mySeat].auto = on; // 先顯示，房主的畫面資料隨後確認
-      render();
+      var sent = wish.set(on, !on); showMyAuto(on); // 先顯示，房主的畫面資料隨後確認
+      if (!sent) return;
     } else setSeatAuto(B2.mySeat, on);
     toast(on ? '代打開啟，電腦幫你打；回來按「換我打」接手' : '取消代打，換你自己打了');
   }
@@ -964,7 +967,7 @@
     B2.spectator = false; B2.specs = []; BR.state.spectator = false;
     if (BR.state.hallJoined) BR.switchVoiceScope('hall');
     else { BR.stopVoice(true); BR.state.voice.scope = 'hall'; }
-    B2.active = false; B2.mode = null; B2.game = null; B2.view = null; B2.phase = 'lobby';
+    wish.clear(); B2.active = false; B2.mode = null; B2.game = null; B2.view = null; B2.phase = 'lobby';
     BR.state.big2Active = false;
     BR.state.token = null; BR.state.roomName = '';
     hideOverlays();
@@ -981,20 +984,19 @@
     B2.pingTimer = setInterval(function () {
       if (B2.mode !== 'guest') return;
       sendPing();
-      checkHostAlive();
     }, 4000);
-    clearInterval(B2.awayTimer); B2.awayTickAt = Date.now(); B2.hostGoneAt = 0;
-    B2.awayTimer = setInterval(awayTick, 1000);
+    startAway();
   }
   function sendPing() { // 順便帶「按好了沒」，漏掉的會自動補上；bg=我切到桌面了
     BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-ping', clientId: BR.state.clientId,
       ready: B2.view ? B2.myReady : undefined, round: B2.round, bg: document.hidden || undefined }, 0);
   }
-  /* ---------- 房主不見了：大字倒數，時間到換人（等待房間、打牌中） ---------- */
-  var HOST_HINT_MS = 9000, HOST_SWITCH_MS = 30000, HEIR_STEP_MS = 8000;
+  /* ---------- 房主不見了：時間、輪到誰、框都跟其他遊戲共用（app.js 的 heirWatch、boxOwner）。等待房間、打牌中、結算都一樣 ---------- */
+  var HOST_HINT_MS = 9000, HOST_LOST_MS = 15000, heirs = BR.heirWatch(), box = BR.boxOwner();
   function stopAway() {
-    clearInterval(B2.awayTimer); B2.awayTimer = null; B2.hostGoneAt = 0; renderAway();
+    clearInterval(B2.awayTimer); B2.awayTimer = null; B2.hostGoneAt = 0; box.reset(); heirs.clear();
   }
+  function startAway() { clearInterval(B2.awayTimer); B2.awayTickAt = Date.now(); B2.hostGoneAt = 0; B2.awayTimer = setInterval(awayTick, 1000); }
   /* 我聽不見房間（app.js 的 roomEar，共用）：自己修，修好後補拿畫面，不怪別人 */
   var hostEar = BR.roomEar(heardAgain), guestEar = BR.roomEar(askView);
   function heardAgain() { var now = Date.now(); Object.keys(B2.guestLastSeen).forEach(function (id) { if (now - B2.guestLastSeen[id] < 300000) B2.guestLastSeen[id] = now; }); }
@@ -1003,56 +1005,34 @@
   function awayTick() {
     var now = Date.now(), slept = now - B2.awayTickAt > 5000;
     B2.awayTickAt = now;
-    var up = BR.state.mqtt && BR.state.mqtt.connected;
+    var up = BR.state.mqtt && BR.state.mqtt.connected, leave = function () { leaveToHall(); };
+    if (B2.mode === 'host') {
+      if (!box.meLost(now, B2.seats.concat(B2.specs).some(function (s) { return s && !s.ai && !s.left && s.connected && s.clientId !== BR.state.clientId; }), hostEar, leave)) box.set(null);
+      return;
+    }
     if (B2.mode === 'guest') {
       if (slept || !up || document.hidden) guestEar.reset();
       else if (now - B2.lastHostSeen > 5000 && now - (B2.echoAskAt || 0) > 1900) { // 寄一封給自己：收得到才證明是房主不在，不是自己的網路壞了
         B2.echoAskAt = now; guestEar.ask(now, function () { BR.mqttPublish(BR.topicGuest(BR.state.clientId), { game: 'big2', type: 'b2-echo' }, 0); });
       }
     }
-    if (B2.mode !== 'guest' || !B2.view || B2.phase === 'settled') { // 結算有自己的換人方式
-      B2.hostGoneAt = 0; renderAway(); return;
-    }
+    if (B2.mode !== 'guest' || !B2.view) { B2.hostGoneAt = 0; box.set(null); return; }
+    var mine = !slept && box.meLost(now, true, guestEar, leave);
     // 自己在背景、剛醒來或自己斷線：不能怪房主，重新計時
     if (slept || !up || document.hidden) {
-      B2.lastHostSeen = now; B2.hostGoneAt = 0; renderAway(); return;
+      B2.lastHostSeen = now; B2.hostGoneAt = 0; if (!mine) box.set(null); return;
     }
-    var silent = now - B2.lastHostSeen;
+    var silent = now - B2.lastHostSeen, snap = B2.view.snap;
     B2.hostGoneAt = silent > HOST_HINT_MS && now - B2.echoAt < 6000 ? B2.lastHostSeen : 0;
-    var snap = B2.view.snap;
-    if (B2.hostGoneAt && snap) {
-      var rank = heirsOf(snap).indexOf(BR.state.clientId);
-      // 排第一的先接；他也不在的話，每隔 8 秒換下一位
-      if (rank >= 0 && silent >= HOST_SWITCH_MS + rank * HEIR_STEP_MS)
-        becomeHost(snap, B2.epoch + 1, false);
-    }
-    renderAway();
-  }
-  /* 全桌都停住了，所以放在手牌區（字最大），不蓋棄牌 */
-  function renderAway() {
-    var el = $('away-banner'); if (!el) return;
-    var on = B2.active && B2.mode === 'guest' && !!B2.hostGoneAt && !!B2.view;
-    if (!on) { if (B2.awayShown) { B2.awayShown = false; el.classList.add('hidden'); } return; }
-    B2.awayShown = true;
-    var left = Math.ceil((HOST_SWITCH_MS - (Date.now() - B2.hostGoneAt)) / 1000);
-    var can = B2.view.snap && heirsOf(B2.view.snap).length;
-    var play = B2.phase === 'playing';
-    el.classList.remove('hidden', 'is-strip', 'is-line'); el.classList.add('is-host');
-    $('away-title').textContent = '房主 ' + hostNameOf(B2.view) + ' 離開了';
-    $('away-num').textContent = left; $('away-num').classList.toggle('hidden', !can || left <= 0);
-    $('away-sub').textContent = !can ? '沒有人可以接手，現在離開不扣分'
-      : left <= 0 ? '正在換人當房主，請等一下…'
-      : '秒後自動換房主' + (play ? '，牌局會繼續' : '');
-    var bottom = window.innerHeight - 4;
-    var top = play ? $('b2-table').getBoundingClientRect().bottom + 4 : bottom - Math.min(250, bottom * 0.45);
-    var tall = Math.max(74, bottom - top); top = bottom - tall; // 橫拿時空間小，也不能超出畫面
-    el.style.left = '50%'; el.style.width = ''; el.style.top = top + 'px'; el.style.height = tall + 'px';
-    el.style.setProperty('--away-num', Math.round(Math.min(150, Math.max(tall < 90 ? 38 : 54, tall * 0.5))) + 'px');
+    if (!B2.hostGoneAt || silent <= HOST_LOST_MS || !snap) { heirs.calm(); if (!mine) box.set(null); return; }
+    box.keep();
+    if (heirs.tick({ quiet: silent, order: heirsOf(snap), host: { id: snap.hostId, name: hostNameOf(B2.view) }, leave: leave,
+      seats: snap.seats.concat(snap.specs).filter(function (s) { return s && !s.ai && !s.left; }).map(function (s) { return { id: s.clientId, name: s.name, on: s.connected }; }),
+      say: function () { BR.mqttPublish(BR.topicGuest('all'), { game: 'big2', type: 'b2-here', id: BR.state.clientId }, 0); } })) becomeHost(snap, B2.epoch + 1, false);
   }
   /* ---------- 換房主 ---------- */
-  var HOST_MISS_MAX = 8; // 結算畫面：每 4 秒問一次，連續 8 次沒回應（約 32 秒）才算房主斷線
   function resetHostInfo() {
-    B2.epoch = 0; B2.canHost = {}; B2.hostMiss = 0; B2.lastTick = 0; B2.echoAt = 0;
+    B2.epoch = 0; B2.canHost = {}; B2.lastTick = 0; B2.echoAt = 0;
     B2.hostNote = ''; B2.selfHiddenAt = 0; hostEar.reset(); guestEar.reset(); clearReady(); stopAway();
   }
   function roomSnap() {
@@ -1068,38 +1048,22 @@
     return B.heirOrder(snap.seats, snap.specs, snap.hostId, snap.canHost);
   }
   function handOff() { // 房主要離開：交給下一位，成功交出去回傳 true
-    var snap = roomSnap(), heir = heirsOf(snap)[0];
+    var snap = roomSnap(), all = heirsOf(snap), now = Date.now();
+    var heir = all.filter(function (id) { return now - (B2.guestLastSeen[id] || 0) < 10000; })[0] || (box.lostAt() ? all[0] : ''); // 要最近還有聲音的人；我自己斷線時分不出來，就給第一個
     if (!heir) return false;
     BR.mqttPublish(BR.topicGuest(heir), { game: 'big2', type: 'b2-handoff',
       epoch: B2.epoch + 1, snap: snap });
     return true;
   }
-  function checkHostAlive() { // 客人每 4 秒檢查一次
-    var now = Date.now(), slept = now - B2.lastTick > 9000;
-    B2.lastTick = now;
-    var up = BR.state.mqtt && BR.state.mqtt.connected;
-    // 自己剛從背景回來或自己斷線：重新算，不能怪房主
-    if (slept || !up || document.hidden || B2.phase !== 'settled') { B2.hostMiss = 0; return; }
-    B2.hostMiss++;
-    // 寄一封給自己：收得到才證明是房主斷線，不是自己的網路壞了
-    if (B2.hostMiss >= 4) BR.mqttPublish(BR.topicGuest(BR.state.clientId),
-      { game: 'big2', type: 'b2-echo' }, 0);
-    if (B2.hostMiss < HOST_MISS_MAX || now - B2.echoAt > 9000) return;
-    showSettle(); // 換成「房主斷線了」
-    var snap = B2.view && B2.view.snap;
-    if (!snap) return;
-    var rank = heirsOf(snap).indexOf(BR.state.clientId);
-    // 排第一的先接；他也不在的話，每隔約 12 秒換下一位
-    if (rank >= 0 && B2.hostMiss >= HOST_MISS_MAX + rank * 3) becomeHost(snap, B2.epoch + 1, false);
-  }
   function becomeHost(snap, epoch, left) {
-    var id = BR.state.clientId, now = Date.now(), oldName = '';
+    var id = BR.state.clientId, now = Date.now(), oldName = '', myWish = wish.take();
     function mine(x) { return x && x.clientId === id; }
     if (!snap || !(snap.seats.some(mine) || snap.specs.some(mine))) return;
-    var phase = snap.phase || 'settled';
+    var phase = snap.phase || 'settled', quiet = {}; // quiet：房主不見時也一直沒聲音的人，馬上由電腦代打，不用再等一次
+    if (!left) snap.seats.concat(snap.specs).forEach(function (s) { if (s && !s.ai && s.clientId !== id && !heirs.fresh(s.clientId, now)) quiet[s.clientId] = 1; });
     clearInterval(B2.pingTimer); clearInterval(B2.joinTimer); clearTimeout(B2.aiTimer);
     stopAway(); stopDraw(); // 抓位抓到一半換房主：座位照舊，直接開始
-    B2.mode = 'host'; B2.epoch = epoch; B2.hostMiss = 0;
+    B2.mode = 'host'; B2.epoch = epoch;
     clearTimeout(B2.readyTimer); B2.readyTimer = null; B2.forceOk = !!(B2.view && B2.view.forceOk);
     B2.seats = snap.seats; B2.specs = snap.specs; B2.wantSeq = snap.wantSeq || 0;
     B2.game = snap.game; B2.settle = snap.settle; B2.round = snap.round; B2.phase = phase;
@@ -1112,8 +1076,8 @@
     B2.guestLastSeen = {};
     B2.seats.concat(B2.specs).forEach(function (s) {
       if (!s || s.ai) return;
-      B2.guestLastSeen[s.clientId] = now;
-      if (s.clientId === id) { s.connected = true; s.left = false; s.ready = phase === 'settled' && B2.myReady; }
+      B2.guestLastSeen[s.clientId] = quiet[s.clientId] ? now - 15000 : now; if (quiet[s.clientId]) s.connected = false;
+      if (s.clientId === id) { if (myWish !== null) s.auto = myWish; s.connected = true; s.left = false; s.ready = phase === 'settled' && B2.myReady; }
       if (s.clientId === snap.hostId) {
         oldName = s.name; s.connected = false; s.auto = false; s.left = left;
       }
@@ -1124,7 +1088,7 @@
       B2.seats = B.rotateSeats(markGone(), B2.specs).seats;
     }
     syncHostRole();
-    B2.hostNote = (oldName || '房主') + (left ? ' 離開了' : ' 斷線了') + '，現在你是房主';
+    B2.hostNote = (oldName || '房主') + (left ? ' 離開了' : ' 斷線了') + '，現在換你當房主';
     BR.ensureSubscriptions();
     startWatchdog();
     refreshView(); render(); broadcast(); claimHost();
@@ -1145,12 +1109,13 @@
     var e = msg.epoch || 0;
     if (e < B2.epoch || (e === B2.epoch && msg.clientId > BR.state.clientId)) { claimHost(); return; }
     // 我斷線時已經有人接手：退回一般玩家，重新加入
+    var boss = B2.seats.concat(B2.specs).filter(function (s) { return s && s.clientId === msg.clientId; })[0];
     clearTimeout(B2.aiTimer); clearReady(); clearInterval(B2.watchdog); stopDraw();
     hideOverlays();
     joinRoom({ roomId: B2.token, name: B2.roomName, variant: B2.variant, amounts: B2.amounts },
       B2.spectator);
     B2.epoch = e;
-    toast('你剛剛斷線了，已經換人當房主，幫你接回來');
+    toast('你剛剛斷線了，現在換 ' + (boss ? boss.name : '家人') + ' 當房主');
   }
   function hostNameOf(v) {
     var h = v.seats.concat(v.specs).filter(function (x) { return x.cid && x.cid === v.hostId; })[0];
@@ -1189,7 +1154,6 @@
   }
   function settleNote() {
     if (B2.mode !== 'guest' && B2.mode !== 'host') return '';
-    if (B2.mode === 'guest' && B2.hostMiss >= HOST_MISS_MAX) return '房主斷線了，正在換人當房主，請等一下';
     var seats = settleSeats(), waits = B.nextWaiting(seats);
     var names = waits.map(function (i) { return seats[i].name; }).join('、');
     var me = !B2.spectator && waits.indexOf(B2.mySeat) >= 0;
@@ -1210,7 +1174,7 @@
     s.connected = on; return true;
   }
   function startWatchdog() {
-    clearInterval(B2.watchdog);
+    clearInterval(B2.watchdog); startAway();
     B2.watchdog = setInterval(function () {
       if (B2.mode !== 'host') return;
       var now = Date.now(), slept = B2.lastTick && now - B2.lastTick > 9000;
@@ -1253,6 +1217,7 @@
   function onMessage(topic, msg) {
     if (!msg || msg.game !== 'big2') return;
     if (B2.mode === 'host' && topic === BR.topicToHost()) hostOnMessage(msg);
+    else if (B2.mode === 'guest' && msg.type === 'b2-here') heirs.hear(msg.id);
     else if (B2.mode === 'guest' && topic === BR.topicGuest(BR.state.clientId)) guestOnMessage(msg);
   }
   function hostOnMessage(msg) {
@@ -1330,7 +1295,8 @@
     } else if (msg.type === 'b2-force') {
       if (msg.round === B2.round) forceStart(seat);
     } else if (msg.type === 'b2-auto') { // 客人開關代打
-      setSeatAuto(seat, !!msg.on);
+      if (!!B2.seats[seat].auto === !!msg.on && !B2.seats[seat].idle) sendView(msg.clientId); // 補送的：已經是了，回他一聲就好
+      else setSeatAuto(seat, !!msg.on);
     } else if (msg.type === 'b2-chat') {
       relayChat(B2.seats[seat], String(msg.text || '').slice(0, 200));
     } else if (msg.type === 'b2-leave') {
@@ -1370,12 +1336,10 @@
     var newHost = (msg.epoch || 0) > B2.epoch;
     B2.epoch = msg.epoch || 0;
     B2.lastHostSeen = Date.now();
-    var wasMissing = B2.hostMiss >= HOST_MISS_MAX;
-    B2.hostMiss = 0;
     if (msg.type === 'b2-view' && msg.view) {
       var wasPhase = B2.phase, firstView = !B2.view, wasDraw = !!(B2.view && B2.view.draw);
       if (!Array.isArray(msg.view.specs)) msg.view.specs = []; // 房主是舊版
-      B2.view = msg.view;
+      B2.view = msg.view; var mySt = !msg.view.spectator && msg.view.phase !== 'lobby' && msg.view.seats[msg.view.mySeat]; if (mySt) mySt.auto = wish.seen(!!mySt.auto);
       setMyRole(!!msg.view.spectator, firstView);
       if (firstView && msg.view.spectator) toast('進來觀戰了，點頭像換看誰，請不要報牌喔');
       B2.variant = normVariant(msg.view.variant || B2.variant);
@@ -1400,7 +1364,7 @@
         B2.myReady = false; B2.hostNote = '';
       }
       if (newHost && !firstView) {
-        B2.hostNote = '房主換成 ' + hostNameOf(msg.view) + ' 了';
+        B2.hostNote = '現在換 ' + hostNameOf(msg.view) + ' 當房主';
         toast(B2.hostNote);
       }
       render();
@@ -1429,10 +1393,9 @@
       if (!B2.spectator && B2.phase === 'playing' && !msg.view.draw && B2.view.turn === B2.mySeat &&
           B2.lastTurnSeat !== B2.mySeat && !myAuto()) BR.sfx('turn-mine');
       B2.lastTurnSeat = msg.view.draw ? -1 : B2.view.turn;
-      if (B2.phase === 'settled' && wasPhase === 'settled' && (newHost || wasMissing)) showSettle();
+      if (B2.phase === 'settled' && wasPhase === 'settled' && newHost) showSettle();
     } else if (msg.type === 'b2-pong') {
       if (msg.no && B2.view && B2.view.no !== msg.no && Date.now() - (B2.askAt || 0) > 3000) askView(); // 漏了一版畫面
-      if (wasMissing && B2.phase === 'settled') showSettle();
     } else if (msg.type === 'b2-chat' && msg.chat) {
       appendChat(msg.chat);
     } else if (msg.type === 'b2-reject') {
@@ -1561,11 +1524,10 @@
       var n = Math.min(s.count, 13);
       for (var i = 0; i < n; i++) backs += '<div class="b2-back"></div>';
       el.className = 'b2-seat ' + pair[1] + (v.turn === seat && v.phase === 'playing' ? ' turn' : '') +
-        (passes[seat] ? ' passed' : '') + (isProxied(s) ? ' proxied' : '');
+        (passes[seat] ? ' passed' : '') + (isProxied(s) || isKing(s.cid) ? ' tagged' : '');
       el.dataset.seat = seat;
       // 「不要」貼在頭像下緣，不佔牌桌中間棄牌的位置
-      el.innerHTML = faceHTML(s, seat,
-        (isProxied(s) ? '<div class="b2-proxy">電腦代打中</div>' : '') +
+      el.innerHTML = tagFace(s, seat,
         (passes[seat] ? '<div class="b2-pass">我過</div>' : '')) +
         plateHTML(s, s.count) + '<div class="b2-backs">' + backs + '</div>';
     });
@@ -1609,7 +1571,7 @@
     }
     renderStatus();
     // 自己的頭像（名字、剩幾張、輸贏寫在旁邊的 b2-status）
-    $('b2-me-plate').innerHTML = faceHTML(v.seats[v.mySeat], v.mySeat);
+    $('b2-me-plate').innerHTML = tagFace(v.seats[v.mySeat], v.mySeat);
     renderHand();
     updateButtons();
     renderChatBadge();
@@ -1697,7 +1659,7 @@
       var aiIdx = 0;
       seats = B2.seats.map(function (s, i) {
         if (s) return { name: s.name, avatar: s.avatar, cid: s.clientId,
-          st: s.clientId === BR.state.clientId ? '房主（你）' : (s.connected ? '已加入' : '斷線中') };
+          st: s.clientId === BR.state.clientId ? '你' : (s.connected ? '已加入' : '斷線中') };
         var a = aiSeat(aiIdx++);
         return { name: a.name, avatar: a.avatar, st: '沒人坐就由電腦打' };
       });
@@ -1713,7 +1675,7 @@
       $('b2-btn-start').classList.add('hidden');
     }
     list.innerHTML = seats.map(function (s) {
-      return '<div class="b2-seat-row">' + faceHTML(s) +
+      return '<div class="b2-seat-row">' + tagFace(s) +
         '<div class="who">' + esc(s.name) + '</div><div class="st">' + esc(s.st) + '</div></div>';
     }).join('') + specsHTML(B2.view);
     var role = $('b2-btn-lobby-role');
@@ -1802,7 +1764,6 @@
     $('b2-btn-next').classList.toggle('hidden', !canAskNext());
     var on = B2.myReady && !B2.spectator &&
       !(B2.mode === 'host' && !B.nextWaiting(seats).length);
-    $('b2-btn-next').disabled = B2.mode === 'guest' && B2.hostMiss >= HOST_MISS_MAX;
     $('b2-btn-next').textContent = on ? '✓ 準備好了，等其他人' : '再來一局';
     $('b2-btn-next').classList.toggle('on', on);
     $('b2-btn-force').classList.toggle('hidden', !(on && v.forceOk && B.nextWaiting(seats).length));
@@ -1936,6 +1897,7 @@
         : '現在改，下一局生效（這一局照 ' + amountsText(B2.amounts) + ' 算）');
     $('b2-menu-auto').classList.toggle('hidden', !B2.view || B2.view.phase === 'lobby' || B2.spectator);
     $('b2-menu-auto').textContent = myAuto() ? '🤖 取消代打（換我打）' : '🤖 開啟代打';
+    $('b2-menu-leave').textContent = B2.mode === 'host' && heirsOf({ seats: B2.seats, specs: B2.specs, hostId: BR.state.clientId, canHost: B2.canHost }).length ? '回大廳（換別人當房主）' : '回大廳';
     $('b2-menu-rules').textContent = gameName() + '規則';
     $('b2-menu-music').textContent = '音樂：' + (BR.state.musicOn ? '開' : '關');
     $('b2-menu-sfx').textContent = '音效：' + (BR.state.sfxOn ? '開' : '關');
@@ -2207,7 +2169,7 @@
       });
       return false;
     },
-    _render: render, // 測試用
+    _render: render, _refresh: refreshView, // 測試用
     _state: B2
   };
 })();

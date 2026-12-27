@@ -921,11 +921,11 @@ test('大老二觀戰換位：要休息的先下來、照排隊先後坐電腦�
   eq(ids(r), 'A,ai1,C,D', '排隊的人斷線就先不上場');
 });
 
-test('大老二換房主：打牌的人優先、代打其次、再來觀戰；離開、斷線、電腦、舊版都不接', function () {
+test('大老二換房主：打牌的人照座位、再來觀戰；離開、斷線、電腦、舊版都不接', function () {
   var S = function (id, o) { return Object.assign({ clientId: id, ai: false, connected: true }, o); };
   var able = { A: 1, B: 1, C: 1, D: 1, E: 1, F: 1 };
   eq(B2.heirOrder([S('A'), S('B', { auto: true }), S('C'), S('D')], [S('E'), S('F', { connected: false })], 'A', able),
-    ['C', 'D', 'B', 'E']);
+    ['B', 'C', 'D', 'E']);
   eq(B2.heirOrder([S('A'), S('B', { left: true }), S('C', { connected: false }), S('ai', { ai: true })], [], 'A', able), []);
   eq(B2.heirOrder([S('A'), S('B'), S('X'), null], [], 'A', able), ['B'], '舊版手機不接');
   eq(B2.heirOrder([S('B'), S('C')], [S('A')], 'A', able), ['B', 'C'], '房主在觀戰也一樣');
