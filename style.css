@@ -1680,9 +1680,12 @@ html,body{overflow-x:clip}
   padding:10px 22px;font-size:1.15rem;white-space:nowrap;font-weight:900;box-shadow:0 10px 30px rgba(0,0,0,.45);
   max-width:92vw;text-align:center}
 #connecting-hint.hidden{display:none}
-/* 房主頭像角落的小牌子：全部連線遊戲共用 */
-.host-av{position:relative;display:inline-block;flex:none;line-height:0;overflow:visible!important}
-.host-tag{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);padding:1px 3px;border-radius:6px;border:1px solid #5a3200;background:#ffd23f;color:#3a1d00;font-size:12px;line-height:14px;font-weight:900;white-space:nowrap}
+/* 「房主」「代打」小牌子：全部連線遊戲共用，一律放在頭像正下方、不蓋到頭像 */
+.host-av{display:inline-flex;flex-direction:column;align-items:center;flex:none;line-height:0;overflow:visible!important}
+.host-tag{position:relative;z-index:1;display:block;margin-top:1px;padding:0 3px;border-radius:6px;border:1px solid #5a3200;background:#ffd23f;color:#3a1d00;font-size:12px;line-height:15px;font-weight:900;white-space:nowrap}
+/* 斷線、電腦代打：頭像變暗、橘色牌子 */
+.off-av .avatar{opacity:.45}
+.off-av .host-tag{background:#ff9d2e}
 /* 等房主回來、換房主的框：全部連線遊戲共用，浮在畫面正中間，蓋住遊戲（反正都要等） */
 #wait-box,#wait-box .wait-ask{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;background:rgba(4,32,24,.6)}
 #wait-box{z-index:380}

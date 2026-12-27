@@ -29,8 +29,8 @@
     $('bl-seats').innerHTML = N.who.map(function (w, i) {
       var dead = !v.left[i] && !(show && v.show && v.show.loser === i), last = v.hist.filter(function (h) { return h[0] === i; }).pop(), at = order.indexOf(i), open = show && at >= 0 && at < S.opened;
       var peek = !show && N.me >= 0 && !v.left[N.me] && N.dice && N.dice[i], ds = open ? v.dice[i] : peek ? N.dice[i] : null, f = v.show ? v.show.f : v.bid ? v.bid.f : 0;
-      return '<div class="bl-seat' + (i === N.me ? ' me' : '') + (N.mode !== 'solo' && w.id === N.hostId ? ' boss' : '') + (!show && v.turn === i ? ' turn' : '') + (peek ? ' open' : '') + (dead ? ' dead' : '') + (done && v.show && v.show.loser === i ? ' lose' : '') + '">' +
-        '<span class="bl-who">' + BR.hostAvatar(BR.avatarSVG(w.avatar, 34, w.name), N.mode !== 'solo' && w.id === N.hostId) + '<b>' + (i === N.me ? '我' : BR.esc(w.name)) + '</b><small>' + (dead ? '出局' : (NET.off(i) ? '代打・' : '') + '剩 ' + v.left[i] + ' 顆') + '</small></span>' +
+      return '<div class="bl-seat' + (i === N.me ? ' me' : '') + (N.mode !== 'solo' && w.id === N.hostId || !dead && NET.off(i) ? ' boss' : '') + (!show && v.turn === i ? ' turn' : '') + (peek ? ' open' : '') + (dead ? ' dead' : '') + (done && v.show && v.show.loser === i ? ' lose' : '') + '">' +
+        '<span class="bl-who">' + BR.hostAvatar(BR.avatarSVG(w.avatar, 34, w.name), N.mode !== 'solo' && w.id === N.hostId, !dead && NET.off(i)) + '<b>' + (i === N.me ? '我' : BR.esc(w.name)) + '</b><small>' + (dead ? '出局' : '剩 ' + v.left[i] + ' 顆') + '</small></span>' +
         (show || peek ? '<span class="bl-row">' + (dead ? '' : ds ? ds.map(function (d) { return die(d, f && (d === 1 || d === f) ? 'hit' : ''); }).join('') : (v.dice || [])[i].map(function () { return die(0); }).join('')) + '</span>' :
           last ? '<em>' + last[1] + ' 個 ' + last[2] + '</em>' : '') + '</div>';
     }).join('');
