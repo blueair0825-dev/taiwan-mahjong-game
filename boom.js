@@ -14,8 +14,8 @@
   function act(t) { return ACT[t] || (E.known(t) ? C[t][0] : ''); }
   function hand() { return N.sec ? N.sec.hand : []; }
   function alive() { return N.me >= 0 && !!N.v && !!N.v.alive[N.me]; }
-  function my(phase) { return N.phase === 'playing' && !!N.v && N.v.phase === phase && E.actor(N.v) === N.me && alive() && !!N.sec && !NET.needHand(); }
-  function mayNope() { return N.phase === 'playing' && !!N.v && alive() && E.canNope(N.v, hand(), N.me); }
+  function my(phase) { return N.phase === 'playing' && !!N.v && N.v.phase === phase && E.actor(N.v) === N.me && alive() && !NET.auto() && !!N.sec && !NET.needHand(); }
+  function mayNope() { return N.phase === 'playing' && !!N.v && alive() && !NET.auto() && E.canNope(N.v, hand(), N.me); }
   function busy() { return N.sent && Date.now() - N.sent < 3000; }
   function targets() { var v = N.v; return N.who.map(function (w, i) { return i; }).filter(function (i) { return i !== N.me && v.alive[i] && v.cnt[i] > 0; }); }
 
@@ -46,6 +46,7 @@
       if (a.n) return you(a.last) + '喊<b class="no">休想！</b><br>' + (a.n % 2 ? you(a.p) + '的「' + act(a.t) + '」被擋掉了' : '「' + act(a.t) + '」又有效了');
       return you(a.p) + '出了<b>「' + act(a.t) + '」</b>' + (a.to >= 0 ? '<br>' + (a.t === 'favor' ? '請 ' + you(a.to) + ' 給一張牌' : a.t === 'three' ? '跟 ' + you(a.to) + ' 要「' + C[a.want][0] + '」' : '要抽 ' + you(a.to) + ' 一張牌') : a.want ? '<br>要拿回「' + C[a.want][0] + '」' : '');
     }
+    if (NET.auto() && E.actor(v) === N.me && v.phase !== 'bomb') return '電腦正在幫你想…';
     if (v.phase === 'give') return v.give.p === N.me ? '選一張牌給 ' + name(v.give.to) : '等 ' + name(v.give.p) + ' 選一張牌<br>給 ' + you(v.give.to);
     if (v.phase === 'bomb') return you(v.turn) + '摸到<b class="no">爆炸貓！</b><br>' + (v.turn === N.me ? '還好你有「拆除」' : '有「拆除」，正在偷放炸彈');
     if (v.phase === 'boom') return you(v.turn) + '摸到<b class="no">爆炸貓！</b>'; if (v.phase === 'over') return name(v.winner) + ' 贏了！';
@@ -90,7 +91,7 @@
       var give = my('give'), turn = my('play'), kinds = E.KINDS.filter(function (k) { return h.indexOf(k) >= 0; }), html = kinds.map(function (k) { return '<button type="button" data-k="' + k + '" aria-pressed="' + (S.sel === k) + '" aria-label="' + C[k][0] + ' ' + E.count(h, k) + ' 張">' + card(k, '', E.count(h, k)) + '</button>'; }).join('') || '<p>' + (N.sec ? '手上沒有牌了' : '發牌中…') + '</p>';
       if (S.handHTML !== html) { S.handHTML = html; $('bm-hand').innerHTML = html; }
       $('bm-info').innerHTML = S.sel ? '<b>' + C[S.sel][0] + '</b>：' + C[S.sel][2] : give ? '點一張牌，再按「給他這張」' : turn ? '點牌看說明。不想出牌就直接摸牌' : '點牌可以看說明';
-      $('bm-acts').innerHTML = busy() ? '<p>送出中…</p>' : acts(v, h, kinds, give, turn);
+      $('bm-acts').innerHTML = NET.auto() ? '<p>電腦幫你玩中</p>' + btn('auto', '換我玩', 'mine') : busy() ? '<p>送出中…</p>' : acts(v, h, kinds, give, turn);
     }
     if (!me && v.phase !== 'over') foot = N.me < 0 ? '👀 觀戰中' : '你出局了，看看誰會贏';
     $('bm-foot').textContent = foot; $('bm-foot').classList.toggle('hidden', !foot); title();
@@ -126,7 +127,7 @@
   }
   function chosen(i) { var a = S.ask; a.to = i; if (a.t === 'three') { a.step = 'want'; draw(); } else send('play', { c: a.cards, to: i }); }
   function onTable(b) {
-    var a = b.dataset.a, x = b.dataset.v, k = S.sel, q = S.ask; if (busy() || !N.v) return; BR.ensureAudio();
+    var a = b.dataset.a, x = b.dataset.v, k = S.sel, q = S.ask; if (a === 'auto') { BR.ensureAudio(); BR.sfx('click'); NET.setAuto(false); return; } if (busy() || !N.v) return; BR.ensureAudio();
     if (a === 'nope') { if (mayNope()) send('nope'); return; }
     if (a === 'give') { if (my('give') && k) send('give', { c: k }); return; }
     if (my('bomb')) {
@@ -178,11 +179,11 @@
       E.KINDS.slice(0, 8).map(function (k) { return '<p class="bm-one">' + card(k) + '<span><b>' + C[k][0] + '</b><br>' + C[k][2] + '</span></p>'; }).join('') +
       '<p class="bm-one">' + card('cat1') + '<span><b>貓星人卡（5 種）</b><br>一張沒有用，要湊一樣的</span></p>' +
       '<p><b>兩張一樣：</b>隨機抽別人一張牌。<br><b>三張一樣：</b>指定要哪種牌，他有就要給你。<br><b>五張都不同：</b>從出過的牌拿回一張。<br>不只貓星人卡，什麼牌都可以湊。</p>' +
-      '<p>有人出牌後會停幾秒（連線時至少 <b>4 秒</b>），讓大家喊「休想」；「休想」也可以被別人再擋回去。</p><p>被攻擊時再出「攻擊」，剩下的回合會加上去，丟給下一位。</p><p>連線時每次 <b>30 秒</b>，時間到會自動摸牌。</p></div><button class="btn btn-pink" data-bm="' + back + '">知道了</button>');
+      '<p>有人出牌後會停幾秒（連線時至少 <b>4 秒</b>），讓大家喊「休想」；「休想」也可以被別人再擋回去。</p><p>被攻擊時再出「攻擊」，剩下的回合會加上去，丟給下一位。</p><p>連線時每次 <b>30 秒</b>，時間到會自動摸牌。</p><p><b>要暫時離開：</b>選單按「開啟代打」，電腦會幫你玩；回來按「換我玩」就接手。</p></div><button class="btn btn-pink" data-bm="' + back + '">知道了</button>');
   }
   function menu() {
     if (N.phase !== 'playing') return; S.page = 'menu'; var net = N.mode !== 'solo', play = N.me >= 0;
-    showPanel('<h2>選單</h2>' + BR.hostLine(N) + '<button class="btn btn-pink" data-bm="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') + (NET.boss() ? '<div class="bm-set">' + slowHTML() + '</div>' : '') +
+    showPanel('<h2>選單</h2>' + BR.hostLine(N) + '<button class="btn btn-pink" data-bm="close">繼續玩</button>' + (NET.canAuto() ? '<button class="btn btn-mint" data-bm="auto">' + (NET.auto() ? '🤖 取消代打（換我玩）' : '🤖 開啟代打') + '</button>' : '') + (net ? '<div class="st-voice"></div>' : '') + (NET.boss() ? '<div class="bm-set">' + slowHTML() + '</div>' : '') +
       '<div class="st-sub"><button data-bm="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-bm="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div><div class="st-sub"><button data-bm="help">玩法說明</button>' + (NET.isHost() ? '<button data-bm="stop">結束這一局</button>' : '') + '</div>' +
       '<div class="st-sub"><button data-bm="hall">' + (!net ? '離開（下次可以繼續）' : NET.isHost() ? (BR.hasOthers(N) ? '離開（換別人當房主）' : '關閉房間') : play ? '離開（電腦代打）' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
   }
@@ -251,6 +252,7 @@
     else if (a === 'join') { var r = NET.rooms().filter(function (x) { return x.roomId === b.dataset.room; })[0]; if (!r) { BR.toast('這個房間剛剛關掉了'); showRooms(); } else { S.round = 0; NET.join(r); } }
     else if (a === 'net-start') NET.start();
     else if (a === 'close') hidePanel();
+    else if (a === 'auto') { hidePanel(); S.ask = null; S.sel = ''; NET.setAuto(!NET.auto()); }
     else if (a === 'ready') showReady(); else if (a === 'menu') { if (N.phase === 'playing') menu(); else onNet(); } else if (a === 'room') { S.page = ''; onNet(); }
     else if (a === 'help') { var from = S.page; S.page = 'help'; help(from === 'menu' ? 'menu' : N.mode ? 'room' : 'ready'); }
     else if (a === 'stop' || a === 'hall') {

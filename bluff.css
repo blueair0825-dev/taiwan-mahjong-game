@@ -50,6 +50,9 @@
 #bl-say{background:linear-gradient(180deg,#2eb82e,#0b7a1c)}
 #bl-say.no{background:#6b6355;font-size:18px}
 #bl-call{background:linear-gradient(180deg,#ff3b30,#b00000)}
+.bl-auto{flex:none;display:flex;align-items:center;justify-content:center;min-height:58px;background:rgba(0,0,0,.3);border-radius:12px;padding:3px 8px}
+.bl-auto b{font-size:20px;color:#ffe6a3;margin-right:12px}
+.bl-auto button{min-height:48px;padding:2px 22px;border-radius:14px;border:3px solid #fff;background:linear-gradient(180deg,#ff9d2e,#d84c00);color:#fff;font-size:22px;font-weight:900}
 .bl-foot{flex:none;text-align:center;font-size:19px;font-weight:900;min-height:44px;line-height:1.3;color:#ffe6a3}
 #bl-next{flex:none;align-self:center;min-height:50px;padding:4px 26px;border-radius:999px;border:3px solid #fff;background:#1565c0;color:#fff;font-size:20px;font-weight:900}
 /* 人多：每一格矮一點 */
@@ -78,7 +81,7 @@
   #bluff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:4px 10px}
   .bl-head{grid-column:2;grid-row:1;min-height:36px}
   .bl-seats{grid-column:1;grid-row:1/6;align-content:center}
-  .bl-mid{grid-column:2;grid-row:2;gap:1px}.bl-mine{grid-column:2;grid-row:3}.bl-pad{grid-column:2;grid-row:4;width:100%}.bl-foot,#bl-next{grid-column:2;grid-row:5;justify-self:center}
+  .bl-auto{grid-column:2;grid-row:4}.bl-mid{grid-column:2;grid-row:2;gap:1px}.bl-mine{grid-column:2;grid-row:3}.bl-pad{grid-column:2;grid-row:4;width:100%}.bl-foot,#bl-next{grid-column:2;grid-row:5;justify-self:center}
 }
 @media (orientation:landscape) and (max-height:480px){
   .bl-head b{font-size:18px}.bl-head button{min-height:36px;font-size:16px}.bl-time{font-size:22px}

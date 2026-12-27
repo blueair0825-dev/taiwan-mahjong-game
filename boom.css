@@ -59,6 +59,7 @@
 #boom .draw{background:linear-gradient(180deg,#ff8f1f,#c24e00)}
 #boom .no:not(b){background:linear-gradient(180deg,#ff3b30,#b00000);font-size:26px}
 #boom .alt{background:#4a5288}
+#boom .mine{background:linear-gradient(180deg,#ff9d2e,#d84c00)}
 #boom button:disabled{filter:grayscale(1);opacity:.65}
 .bm-pick{flex:none;display:flex;flex-direction:column;gap:7px;background:rgba(0,0,0,.45);border-radius:12px;padding:8px}
 .bm-pick p{margin:0;text-align:center;font-size:19px;font-weight:900;color:#ffe6a3}

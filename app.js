@@ -9923,6 +9923,24 @@
       seen: function (now) { if (want === null) return now; if (now === want) { clear(); return now; } real = now; return want; },
       take: function () { var w = want; clear(); return w; } }; // 換我當房主：直接照我按的
   }
+  /* 自己開代打，吹牛骰子和爆炸貓共用。N.seats[].auto＝這個人開了代打；補送用 autoWish。
+     o.send(on)：客人送給房主。o.can()：現在能不能開。o.turned(id)：房主改完，重新排這一步並送畫面 */
+  function roomAuto(N, o) {
+    var wish = autoWish(o.send, function (on) { show(on); N.onChange(); });
+    function me() { return N.seats.filter(function (s) { return s.id === state.clientId; })[0]; }
+    function show(on) { var s = me(), w = N.who[N.me]; if (s) s.auto = on; if (w) w.off = on; }
+    function put(s, on) { s.auto = !!on; o.turned(s.id); }
+    return { clear: wish.clear,
+      mine: function () { var s = me(); return !!(o.can() && s && s.auto); },
+      set: function (on) {
+        if (!o.can()) { toast('現在不能代打喔'); return; }
+        if (N.mode === 'guest') { var sent = wish.set(on, !on); show(on); N.onChange(); if (!sent) return; } else put(me(), on);
+        toast(on ? '代打開啟，電腦幫你玩；回來按「換我玩」接手' : '取消代打，換你自己玩了');
+      },
+      hear: function (s, on) { if (N.phase !== 'playing' || !!s.auto === !!on) return false; put(s, on); toast(s.name + (on ? ' 開啟代打' : ' 取消代打，自己玩了')); return true; }, // 房主收到；false＝本來就是了，回他畫面就好
+      seen: function () { var s = me(); if (N.phase !== 'playing' || !s) { wish.clear(); return; } var on = wish.seen(!!s.auto); if (on !== !!s.auto) show(on); }, // 客人收到畫面
+      take: function () { var w = wish.take(), s = me(); if (w !== null && s) s.auto = w; } }; // 換我當房主
+  }
   function roomHeir(N, o) {
     var timer = null, bak = null, saidAt = 0, watch = heirWatch();
     function me() { return state.clientId; }
@@ -10120,7 +10138,7 @@
     /* 選單用：房主是誰（可能只是在觀戰，座位上看不到牌子）、還有沒有別的真人在 */
     hostLine: function (N) { var s = N.seats.filter(function (x) { return x.id === N.hostId; })[0]; return N.mode === 'solo' ? '' : '<p>房主：' + (N.mode === 'host' ? '我' : s ? esc(s.name) : '') + '</p>'; },
     hasOthers: function (N) { return N.seats.filter(function (s) { return s.on; }).length > 1; },
-    roomCare: roomCare, roomHeir: roomHeir, roomPages: roomPages, liveCare: liveCare, LIVE_END: LIVE_END,
+    roomCare: roomCare, roomHeir: roomHeir, roomAuto: roomAuto, roomPages: roomPages, liveCare: liveCare, LIVE_END: LIVE_END,
     lostText: function (who) { return who === 'me' ? '你的連線斷了，正在重連…' : who === 'all' ? '聯絡不到大家，正在重連…' : '房主斷線了，請他打開遊戲'; },
     awakeHint: function () { return awake.failed ? '<p class="room-awake">這支手機會自己關螢幕，你是房主，請先把「自動鎖定」改成「永不」</p>' : ''; },
     linked: function () { return !!(state.mqtt && state.mqtt.connected); },

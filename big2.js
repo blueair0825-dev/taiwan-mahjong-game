@@ -141,7 +141,7 @@
     var c = B.cardOf(id);
     return '<div class="b2-card ' + cls + (c.red ? ' red' : '') + '">' +
       '<div class="corner"><div class="r">' + c.label + '</div><div class="s">' + c.suitChar + '</div></div>' +
-      '<div class="pip">' + c.suitChar + '</div></div>';
+      '<div class="pip">' + c.suitChar + '</div>' + window.PokerCards.face(c.label, c.suitChar) + '</div>';
   }
   /* 頭像：帶 clientId，說話時才知道要亮哪一個 */
   function faceHTML(s, seat, extra) {
@@ -797,7 +797,7 @@
   function enterScreen() {
     B2.active = true;
     BR.state.big2Active = true;
-    BR.showScreen('big2');
+    BR.showScreen('big2'); window.PokerCards.preload(); // 先抓好牌面，發牌才不會慢慢冒出來
     BR.updateVoiceUI();
     render();
   }
@@ -1587,7 +1587,7 @@
       return '<div class="b2-card b2-hand-card' + (c.red ? ' red' : '') +
         (B2.selected[id] ? ' sel' : '') + '" data-id="' + id + '">' +
         '<div class="corner"><div class="r">' + c.label + '</div><div class="s">' + c.suitChar + '</div></div>' +
-        '<div class="pip">' + c.suitChar + '</div></div>';
+        '<div class="pip">' + c.suitChar + '</div>' + window.PokerCards.face(c.label, c.suitChar) + '</div>';
     }).join('');
     Array.prototype.forEach.call(handEl.children, function (el) {
       el.addEventListener('click', function () {

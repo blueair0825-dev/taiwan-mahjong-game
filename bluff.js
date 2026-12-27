@@ -17,7 +17,7 @@
   function name(i) { return i === N.me ? '我' : BR.esc((N.who[i] || {}).name || ''); }
   function hits(d, f) { return d.filter(function (x) { return x === 1 || x === f; }).length; }
   function myDice() { return N.me >= 0 && N.dice && N.dice[N.me] || null; }
-  function myTurn() { return N.phase === 'playing' && N.v && N.v.phase === 'bid' && N.v.turn === N.me && N.v.left[N.me] > 0; }
+  function myTurn() { return N.phase === 'playing' && N.v && N.v.phase === 'bid' && N.v.turn === N.me && N.v.left[N.me] > 0 && !NET.auto(); }
 
   /* ---------- 牌桌 ---------- */
   function draw() {
@@ -57,9 +57,9 @@
     }, OPEN);
   }
   function mine(show, done) {
-    var v = N.v, d = myDice(), turn = myTurn(), alive = N.me >= 0 && v.left[N.me] > 0, total = E.total(v), foot = '';
-    $('bl-mine').classList.toggle('hidden', show || !alive); $('bl-pad').classList.toggle('hidden', !turn);
-    if (alive && !show && v.turn === N.me && S.pick !== v.ply + '') { // 輪到我：先幫忙放好一個比較大的
+    var v = N.v, d = myDice(), turn = myTurn(), alive = N.me >= 0 && v.left[N.me] > 0, auto = NET.auto(), total = E.total(v), foot = '';
+    $('bl-mine').classList.toggle('hidden', show || !alive); $('bl-pad').classList.toggle('hidden', !turn); $('bl-auto').classList.toggle('hidden', !auto || show);
+    if (turn && S.pick !== v.ply + '') { // 輪到我：先幫忙放好一個比較大的
       S.pick = v.ply + ''; var b = E.minBid(v); S.f = v.bid ? v.bid.f : most(d); S.q = v.bid ? v.bid.q + 1 : Math.max(1, Math.round(total / 3)); if (!E.legal(v, S.q, S.f) && b) { S.q = b.q; S.f = b.f; }
       BR.sfx('turn-mine');
     }
@@ -75,7 +75,7 @@
     }
     if (N.lost) foot = BR.lostText(N.lost); else if (N.sent && Date.now() - N.sent < 3000) foot = '送出中…';
     else if (show) foot = '';
-    else if (turn) foot = ''; else foot = (alive ? '' : N.me < 0 ? '👀 觀戰中・' : '你出局了，看得到大家的骰子・') + '等 ' + name(v.turn) + (N.who[v.turn].ai || NET.off(v.turn) ? '想一下…' : '…');
+    else if (turn || auto) foot = ''; else foot = (alive ? '' : N.me < 0 ? '👀 觀戰中・' : '你出局了，看得到大家的骰子・') + '等 ' + name(v.turn) + (N.who[v.turn].ai || NET.off(v.turn) ? '想一下…' : '…');
     $('bl-foot').textContent = foot.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"); $('bl-foot').classList.toggle('hidden', !foot); $('bl-foot').classList.toggle('room-lost', !!N.lost);
     $('bl-next').classList.toggle('hidden', !(show && done && v.phase === 'show' && NET.boss()));
   }
@@ -117,12 +117,12 @@
     showPanel('<h2>玩法說明</h2><div class="st-help bl-help"><p>每人蓋著骰子，只看得到<b>自己的</b>。輪流喊「全部人加起來，<b>至少有幾個幾</b>」。</p>' +
       '<p><b>越喊越大：</b>個數變多，點數隨便選；個數一樣，點數要變大。</p><p><b>1 點是百搭</b>，可以當任何數字，所以只喊 2～6。</p>' +
       '<p><b>抓：</b>輪到你，不信上一個人就按「抓」，大家開骰子。不夠，喊的人少一顆；夠或剛好，抓的人少一顆。</p>' +
-      '<p>輸的人下一輪先喊。骰子沒了就出局，<b>最後留下的人贏</b>。</p><p><b>30 秒</b>沒按會自動喊最小的。出局的人看得到大家的骰子，不要爆料喔！</p></div><button class="btn btn-pink" data-bl="' + back + '">知道了</button>');
+      '<p>輸的人下一輪先喊。骰子沒了就出局，<b>最後留下的人贏</b>。</p><p><b>30 秒</b>沒按會自動喊最小的。出局的人看得到大家的骰子，不要爆料喔！</p><p><b>要暫時離開：</b>選單按「開啟代打」，電腦會幫你玩；回來按「換我玩」就接手。</p></div><button class="btn btn-pink" data-bl="' + back + '">知道了</button>');
   }
   function menu() {
     if (N.phase !== 'playing') return; S.page = 'menu';
     var net = N.mode !== 'solo', play = N.me >= 0;
-    showPanel('<h2>選單</h2>' + BR.hostLine(N) + '<button class="btn btn-pink" data-bl="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') +
+    showPanel('<h2>選單</h2>' + BR.hostLine(N) + '<button class="btn btn-pink" data-bl="close">繼續玩</button>' + (NET.canAuto() ? '<button class="btn btn-mint" data-bl="auto">' + (NET.auto() ? '🤖 取消代打（換我玩）' : '🤖 開啟代打') + '</button>' : '') + (net ? '<div class="st-voice"></div>' : '') +
       '<div class="st-sub"><button data-bl="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-bl="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div><div class="st-sub"><button data-bl="help">玩法說明</button>' + (NET.isHost() ? '<button data-bl="stop">結束這一局</button>' : '') + '</div>' +
       '<div class="st-sub"><button data-bl="hall">' + (!net ? '離開（下次可以繼續）' : NET.isHost() ? (BR.hasOthers(N) ? '離開（換別人當房主）' : '關閉房間') : play ? '離開（電腦代打）' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
   }
@@ -157,7 +157,7 @@
       '<button class="btn btn-pink" data-bl="solo">再玩一局</button><div class="st-sub"><button data-bl="peek">看骰子</button><button data-bl="setup">改設定</button></div><div class="st-sub"><button data-bl="hall">回大廳</button></div>'));
     if (net) BR.updateVoiceUI();
   }
-  function blank() { if (N.v && N.mode) return; ['bl-seats', 'bl-mid', 'bl-mine', 'bl-time'].forEach(function (i) { $(i).innerHTML = ''; }); ['bl-pad', 'bl-next', 'bl-foot'].forEach(function (i) { $(i).classList.add('hidden'); }); S.key = ''; }
+  function blank() { if (N.v && N.mode) return; ['bl-seats', 'bl-mid', 'bl-mine', 'bl-time'].forEach(function (i) { $(i).innerHTML = ''; }); ['bl-pad', 'bl-auto', 'bl-next', 'bl-foot'].forEach(function (i) { $(i).classList.add('hidden'); }); S.key = ''; }
   function onNet(why) {
     if (!S.active || !N.mode) return;
     if (why === 'closed') { NET.leave(); showReady(); return; }
@@ -189,6 +189,7 @@
     else if (a === 'join') { var r = NET.rooms().filter(function (x) { return x.roomId === b.dataset.room; })[0]; if (!r) { BR.toast('這個房間剛剛關掉了'); showRooms(); } else { S.round = 0; NET.join(r); } }
     else if (a === 'net-start') NET.start();
     else if (a === 'close') hidePanel();
+    else if (a === 'auto') { hidePanel(); NET.setAuto(!NET.auto()); }
     else if (a === 'peek') { hidePanel(); draw(); $('bl-next').classList.remove('hidden'); $('bl-next').textContent = '看結果'; }
     else if (a === 'ready') showReady(); else if (a === 'menu') menu(); else if (a === 'room') showRoom();
     else if (a === 'help') { var from = S.page; S.page = 'help'; help(from === 'menu' ? 'menu' : N.mode ? 'room' : 'ready'); }
@@ -207,6 +208,7 @@
     $('bl-panel').addEventListener('click', function (e) { var b = e.target.closest('[data-bl]'); if (b) onPanel(b); });
     setInterval(function () { if (S.active && N.phase === 'playing') clock(); }, 250);
     setInterval(function () { if (!N.mode) onRooms(); }, 2000);
+    $('bl-auto').querySelector('button').addEventListener('click', function () { BR.ensureAudio(); BR.sfx('click'); NET.setAuto(false); });
     N.onChange = onNet; N.onRooms = onRooms;
   }
   bind();
