@@ -34,12 +34,12 @@
   function tag(i) {
     var v = N.v, r = v.results && v.results[i];
     if (r && counted(i)) return ['<i class="' + (r.chips > 0 ? 'win' : r.chips < 0 ? 'lose' : '') + '">' + (r.chips > 0 ? '+' : '') + r.chips + '</i>'];
-    if (v.phase === 'bet' && i !== v.dealer && !v.bets[i]) return ['<i>想押多少…</i>'];
+    if (v.phase === 'bet' && i !== v.dealer && !v.bets[i]) return ['<i>' + (i === N.me ? '想押多少…' : '押注中') + '</i>']; // 旁邊的位置窄，字要短
     return [i === v.dealer ? '<i>當莊</i>' : '<i>押 ' + v.bets[i] + '</i>'];
   }
   function seatHTML(i, at) {
-    var v = N.v, w = N.who[i], me = i === N.me, money = v.money[i] - (v.results && !counted(i) ? v.results[i].chips : 0);
-    return '<div class="ev-who"><span class="ev-av">' + BR.avatarSVG(w.avatar, 48, w.name) + (i === v.dealer ? '<em>莊</em>' : '') + '</span><span class="ev-id"><b>' + (me ? '我' : BR.esc(w.name)) + (NET.off(i) ? '<small>代打</small>' : '') + '</b><small class="ev-chip">$' + money + '</small>' + tag(i)[0] + '</span></div>' +
+    var v = N.v, w = N.who[i], me = i === N.me, king = !solo() && w.id === N.hostId, off = NET.off(i), av = BR.hostAvatar(BR.avatarSVG(w.avatar, 48, w.name), king, off), tags = (av.match(/host-tag/g) || []).length, money = v.money[i] - (v.results && !counted(i) ? v.results[i].chips : 0);
+    return '<div class="ev-who"><span class="ev-av' + (tags ? ' tags t' + tags : '') + '">' + av + (i === v.dealer ? '<em>莊</em>' : '') + '</span><span class="ev-id"><b>' + (me ? '我' : BR.esc(w.name)) + '</b><small class="ev-chip">$' + money + '</small>' + tag(i)[0] + '</span></div>' +
       '<div class="ev-hand" data-n="' + (v.hands[i].length + (v.pend === i ? 1 : 0)) + '">' + handHTML(i) + '<u class="' + (/爆/.test(score(i)) ? 'bad' : '') + '">' + score(i) + '</u></div>';
   }
   /* 直拿時每一家放多高（單位是 --k）：[最少要多高, {座位: 高度}, 牌堆高度]，多的空間平均分在中間。矮的螢幕改用 SHORT */
@@ -49,9 +49,17 @@
     var a = $('ev-area'), n = N.v.n, W = a.clientWidth, H = a.clientHeight, side = innerWidth > innerHeight, k = 0, e = 0, t = TALL[n], sh; if (!W) return;
     function fit(x) { return Math.min(1.9, W / 372, H / x[0]); }
     if (!side) { if (SHORT[n] && fit(t) < fit(SHORT[n]) * 0.88) { t = SHORT[n]; sh = true; } k = fit(t); e = (H - t[0] * k) / 3; }
-    a.classList.toggle('short', !!sh); $('eleven').style.setProperty('--k', side ? '' : k + 'px');
+    a.classList.toggle('short', !!sh);
+    a.classList.toggle('tiny', (side ? Math.min(1.7, innerWidth * 0.00119, innerHeight * 0.00262) : k) < 1); // 自己和對面放兩排牌子時，頭像剩不到 15px
+    $('eleven').style.setProperty('--k', side ? '' : k + 'px');
     [].forEach.call($('ev-seats').children, function (s) { var p = s.className.split(' ')[1].replace(/^R/, 'L'), y = t[1][p], i = Object.keys(t[1]).indexOf(p); s.style.top = side || y == null ? '' : y * k + e * (i + 1) + 'px'; });
     document.querySelector('.ev-mid').style.top = side ? '' : t[2] * k + e * (t[3] + (n === 2 ? 0.5 : 0)) + 'px';
+    if (!side) squeeze('.LU', '.LL'), squeeze('.RU', '.RL');
+  }
+  function squeeze(up, low) { // 旁邊上下兩家：上面那家有牌子會變高，碰到下面那家就把頭像縮小，剩太小就只留牌子
+    var a = document.querySelector('#ev-seats ' + up), b = document.querySelector('#ev-seats ' + low), v = a && a.querySelector('.ev-av.tags'), f, over; if (!v || !b) return;
+    v.style.removeProperty('--av'); v.classList.remove('noface'); over = a.querySelector('.ev-who').getBoundingClientRect().bottom - b.getBoundingClientRect().top + 1; if (over <= 0) return;
+    f = v.querySelector('.avatar').getBoundingClientRect().width - over; if (f < 15) v.classList.add('noface'); else v.style.setProperty('--av', f + 'px');
   }
   function draw() {
     var v = N.v; if (!v || !S.active) return;
@@ -164,10 +172,10 @@
       '<p>籌碼輸光可以再領 1000。多人玩時每一步限時 30 秒，斷線會由電腦代打。</p></div><button class="btn btn-pink" data-evp="' + back + '">知道了</button>');
   }
   function menu() {
-    if (N.phase !== 'playing') return; S.page = 'menu'; var net = !solo();
-    showPanel('<h2>選單</h2><button class="btn btn-pink" data-evp="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') + '<div class="st-sub"><button data-evp="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-evp="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
+    if (N.phase !== 'playing') return; S.page = 'menu'; S.boss = N.hostId; var net = !solo();
+    showPanel('<h2>選單</h2>' + BR.hostLine(N) + '<button class="btn btn-pink" data-evp="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') + '<div class="st-sub"><button data-evp="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-evp="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
       '<div class="st-sub"><button data-evp="help">玩法說明</button><button data-evp="rank">看排名</button></div>' + (NET.isHost() ? '<div class="st-sub"><button data-evp="stop">結束這一桌</button></div>' : solo() ? '<div class="st-sub"><button data-evp="setup">改電腦人數</button></div>' : '') +
-      '<div class="st-sub"><button data-evp="hall">' + (!net ? '離開（下次可以繼續）' : NET.isHost() ? '關閉房間' : N.me >= 0 ? '離開（電腦代打）' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
+      '<div class="st-sub"><button data-evp="hall">' + (!net ? '離開（下次可以繼續）' : NET.isHost() ? (BR.hasOthers(N) ? '離開（換別人當房主）' : '關閉房間') : N.me >= 0 ? '離開（電腦代打）' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
   }
   function showRank() { // 輪完一圈：比誰籌碼多，領過的要扣掉
     var v = N.v; if (!v) return; var end = v.phase === 'over' && N.rank, rows = N.who.map(function (w, i) { return { i: i, w: w, m: v.money[i], a: NET.again(i) }; }); rows.forEach(function (r) { r.net = r.m - r.a * E.START; }); rows.sort(function (a, b) { return b.net - a.net; });
@@ -189,7 +197,7 @@
   }
   function showRoom() {
     S.page = 'room'; blank(); var n = N.seats.filter(function (s) { return s.on; }).length + N.ai;
-    showPanel('<h2>' + BR.esc(N.roomName) + '</h2><div class="st-seats bl-list">' + N.seats.map(function (s) { return '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 38, s.name) + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : s.id === N.hostId ? '房主' : '準備好了') + '</small></div>'; }).join('') +
+    showPanel('<h2>' + BR.esc(N.roomName) + '</h2><div class="st-seats bl-list">' + N.seats.map(function (s) { return '<div class="' + (s.on ? '' : 'off') + '">' + BR.hostAvatar(BR.avatarSVG(s.avatar, 38, s.name), s.id === N.hostId) + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : '準備好了') + '</small></div>'; }).join('') +
       (N.ai ? '<div><i>🤖</i><span>電腦</span><small>' + N.ai + ' 個</small></div>' : '') + (n < 2 ? '<div class="empty"><span>空位</span></div>' : '') + '</div>' +
       (!NET.isHost() ? '<p class="st-wait">' + (!N.joined ? '正在進房間…' : N.lost ? BR.lostText(N.lost) : '等房主按開始') + '</p>' : aiHTML(N.ai, 0, E.MAX - N.seats.length) + '<p>開始後隨機抓位置，每局換人當莊</p><button class="btn btn-pink" data-evp="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : '開始遊戲') + '</button>' + BR.awakeHint()) +
       '<div class="st-voice"></div><div class="st-sub"><button data-evp="help">玩法說明</button><button data-evp="avatar">換人物</button><button data-evp="hall">離開房間</button></div>'); BR.updateVoiceUI();
@@ -198,8 +206,9 @@
   function onNet(why) {
     if (!S.active || !N.mode) return;
     if (why === 'closed') { NET.leave(); showReady(); return; }
+    if (why === 'leave') { leave(); return; } // 等房主時，在框裡按了離開
     if (N.phase === 'room') { if (S.page !== 'help' && S.page !== 'avatar') showRoom(); return; }
-    if (S.panel && ['menu', 'help', 'rank'].indexOf(S.page) < 0) hidePanel(); draw();
+    if (S.panel && ['menu', 'help', 'rank'].indexOf(S.page) < 0) hidePanel(); else if (S.panel && S.page === 'menu' && S.boss !== N.hostId) menu(); draw(); // 換房主了，選單的字跟著換
   }
 
   /* ---------- 進出與按鈕 ---------- */
@@ -223,7 +232,7 @@
     else if (a === 'ready') showReady(); else if (a === 'menu') menu(); else if (a === 'room') showRoom();
     else if (a === 'help') { var from = S.page; S.page = 'help'; help(from === 'menu' ? 'menu' : N.mode ? 'room' : 'ready'); }
     else if (a === 'stop' || a === 'hall') {
-      if (N.mode && !solo() && N.phase === 'playing' && (N.me >= 0 || room) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = a === 'stop' ? '籌碼會重算，再按一次' : room ? '大家都會離開，再按一次' : '確定離開？再按一次'; return; }
+      if (N.mode && !solo() && N.phase === 'playing' && (N.me >= 0 || room) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = a === 'stop' ? '籌碼會重算，再按一次' : room ? (BR.hasOthers(N) ? '會換別人當房主，再按一次' : '房間會關掉，再按一次') : '確定離開？再按一次'; return; }
       if (a === 'stop') { S.page = ''; NET.stop(); } else leave();
     }
   }

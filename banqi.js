@@ -29,7 +29,7 @@
   function layout() {
     var box = $('banqi'); if (!S.active || !box.clientWidth) return;
     var cs = getComputedStyle(box), W = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
-      H = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), side = 90, bars = 128, edge = 10, best = null;
+      H = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), side = 90, bars = S.tags ? 160 : 128, edge = 10, best = null;
     [['side', 4, 8], ['side', 8, 4], ['bars', 4, 8], ['bars', 8, 4]].forEach(function (o) {
       if (o[0] === 'bars' && !S.net && W < 500) return; // 單人多一顆「重新開始」，窄手機放上面會把名牌擠扁
       var c = Math.floor(Math.min((W - edge - (o[0] === 'side' ? side : 0)) / o[1], (H - edge - (o[0] === 'bars' ? bars : 0)) / o[2]));
@@ -61,7 +61,7 @@
       chips += '<span class="bq-chip">' + pieceHTML(Number(p)) + (count[p] > 1 ? '<i>' + count[p] + '</i>' : '') + '</span>';
     });
     var on = !S.net || NET.online(i);
-    var html = '<div class="bq-who">' + BR.avatarSVG(w.avatar, 42) + '<div><b class="bq-name">' + BR.esc(w.name) + '</b><span class="bq-color ' +
+    var html = '<div class="bq-who">' + BR.hostAvatar(BR.avatarSVG(w.avatar, 42), S.net && !!w.id && w.id === NET.state.hostId) + '<div><b class="bq-name">' + BR.esc(w.name) + '</b><span class="bq-color ' +
       (color === 0 ? 'red' : color === 1 ? 'black' : '') + '">' + (!on ? '斷線' : color === 0 ? '紅棋' : color === 1 ? '黑棋' : '未定') + '</span></div></div>' +
       '<div class="bq-chips" aria-label="吃掉的棋">' + chips + '</div>';
     if (el._h !== html) { el._h = html; el.innerHTML = html; }
@@ -71,7 +71,7 @@
     var v = S.v, left = E.QUIET_MAX - v.quiet;
     if (S.phase === 'over') return '結束了';
     if (S.net && NET.state.lost) return BR.lostText(NET.state.lost);
-    if (S.net && !(NET.online(0) && NET.online(1))) return '有人斷線，等他回來';
+    if (S.net && !(NET.online(0) && NET.online(1))) return myTurn() ? '對方斷線\n你先下' : '有人斷線';
     if (myTurn() && v.run >= 0) return '可以再吃！不吃按停手';
     var t = myTurn() ? (v.colors ? '換你了' : '換你，翻一顆') : v.run >= 0 ? names(v.turn).name + ' 連吃' : '換 ' + names(v.turn).name;
     return left <= 10 && !v.over ? t + '\n剩 ' + left + ' 步和局' : t;
@@ -102,9 +102,10 @@
     $('bq-hint').classList.toggle('hidden', S.net || S.phase !== 'playing' || (myTurn() && v.run >= 0));
     $('bq-again').classList.toggle('hidden', S.net || (S.phase !== 'playing' && S.phase !== 'over'));
     $('bq-hint').disabled = !myTurn() || !!S.hinting;
-    $('bq-watch').classList.toggle('hidden', !(S.net && S.me < 0));
     var wait = S.net && S.phase === 'playing' && !NET.state.lost && !(NET.online(0) && NET.online(1)) && (S.me >= 0 || NET.isHost());
     $('bq-abort').classList.toggle('hidden', !wait);
+    $('bq-watch').classList.toggle('hidden', !(S.net && S.me < 0) || !!wait); // 小手機放不下三樣，先讓「不等了」
+    var tags = document.querySelector('#banqi .bq-plate .two-av') ? 2 : 0; if (S.tags !== tags) { S.tags = tags; $('banqi').classList.toggle('bq-two', !!tags); }
     layout();
   }
   function motion(L) {
@@ -264,14 +265,20 @@
       '<p><b>輸贏：</b>對方的棋吃光，或對方完全不能動就贏。連續 ' + E.QUIET_MAX + ' 步沒人翻也沒人吃，算和局。</p>' +
       '<p><b>電腦</b>不會偷看還沒翻的棋。</p></div><button class="btn btn-pink" data-bq="' + back + '">知道了</button>');
   }
+  /* 對方已經斷線時離開，這局不算，所以不寫算輸 */
+  function leaveText(lose) {
+    if (!NET.isHost()) return '離開房間' + (lose ? '（算輸）' : '');
+    return BR.hasOthers(NET.state) ? '離開（' + (lose ? '算輸，' : '') + '換別人當房主）' : '關閉房間';
+  }
   function menu() {
     if (S.phase === 'over') { if (S.net) showNetOver(); else showSoloOver(); return; }
     var play = S.me >= 0;
-    showPanel('<h2>選單</h2>' + (S.net ? '' : '<p>' + AI.name + '：<b>' + LV[S.level] + '</b></p>') +
+    S.page = 'menu'; S.boss = NET.state.hostId;
+    showPanel('<h2>選單</h2>' + (S.net ? BR.hostLine(NET.state) : '<p>' + AI.name + '：<b>' + LV[S.level] + '</b></p>') +
       '<button class="btn btn-pink" data-bq="close">繼續下棋</button>' + (S.net ? '<div class="st-voice"></div>' : '') +
       '<div class="st-sub"><button data-bq="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-bq="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
       '<div class="st-sub"><button data-bq="help">玩法說明</button>' + (play ? '<button data-bq="resign">認輸</button>' : '') + '</div>' +
-      '<div class="st-sub"><button data-bq="' + (S.net ? 'hall' : 'ready') + '">' + (S.net ? play ? '離開房間（算輸）' : '離開房間' : '離開（下次可以繼續）') + '</button></div>');
+      '<div class="st-sub"><button data-bq="' + (S.net ? 'hall' : 'ready') + '">' + (S.net ? leaveText(play && NET.online(1 - S.me)) : '離開（下次可以繼續）') + '</button></div>');
     BR.updateVoiceUI();
   }
   function overHTML() {
@@ -306,8 +313,8 @@
     var st = NET.state, html = '';
     for (var i = 0; i < Math.max(2, st.seats.length); i++) {
       var s = st.seats[i], n = s && st.wins[s.id];
-      html += s ? '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 44) + '<span>' + BR.esc(s.name) + '</span><small>' +
-        (!s.on ? '斷線' : (i < 2 ? '下棋' : '觀戰') + (s.id === st.hostId ? '・房主' : '')) + (n ? '・贏 ' + n + ' 局' : '') + '</small></div>' : '<div class="empty"><span>空位</span></div>';
+      html += s ? '<div class="' + (s.on ? '' : 'off') + '">' + BR.hostAvatar(BR.avatarSVG(s.avatar, 44), s.id === st.hostId) + '<span>' + BR.esc(s.name) + '</span><small>' +
+        (!s.on ? '斷線' : (i < 2 ? '下棋' : '觀戰')) + (n ? '・贏 ' + n + ' 局' : '') + '</small></div>' : '<div class="empty"><span>空位</span></div>';
     }
     return '<div class="st-seats">' + html + '</div>';
   }
@@ -323,6 +330,7 @@
   function onNet(why) {
     if (!S.active || !S.net) return;
     if (why === 'closed') { S.net = false; NET.leave(); showReady(); return; }
+    if (why === 'leave') { leave(); return; } // 在等人的框裡按了離開
     var st = NET.state;
     if (st.phase === 'room') { S.phase = 'ready'; S.page = 'room'; showRoom(); return; }
     var was = S.phase, newRound = S.round !== st.round;
@@ -331,6 +339,7 @@
     if (st.phase === 'playing') {
       S.phase = 'playing';
       if (newRound || was !== 'playing') { S.page = ''; hidePanel(); }
+      else if (S.page === 'menu' && S.panel && S.boss !== st.hostId) menu(); // 換房主了，選單的字要跟著換
       show(st.v);
       if (newRound && !st.v.ply) { BR.sfx('st-go'); say(S.me < 0 ? '你在觀戰' : st.v.turn === S.me ? '你先翻' : names(st.v.turn).name + ' 先翻'); }
       return;
@@ -401,5 +410,5 @@
     NET.state.onChange = onNet; NET.state.onRooms = onRooms;
   }
   bind();
-  window.Banqi = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bq: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { bq: same ? 'resume-net' : 'create' } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; }, tap: tap };
+  window.Banqi = { open: open, joinRoom: function (id) { open(); onPanel({ dataset: { bq: 'join', room: id } }); }, back: function (same) { open(); onPanel({ dataset: { bq: same ? 'resume-net' : 'create' } }); }, onAvatarChange: onAvatarChange, debug: function () { return S; }, tap: tap, redraw: draw };
 })();

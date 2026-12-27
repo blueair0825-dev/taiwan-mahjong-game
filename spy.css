@@ -8,7 +8,7 @@
 .sp-head button{min-height:44px;padding:4px 12px;border-radius:12px;border:2px solid #b9822e;background:#fff3cf;color:#5a3418;font-size:18px;font-weight:900}
 .sp-seats{flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .sp-seat{min-width:0;min-height:58px;border:3px solid #6478b4;border-radius:12px;background:#0b1230;color:#fff;padding:3px 7px;display:flex;align-items:center;gap:7px;text-align:left;opacity:1;touch-action:manipulation}
-.sp-seat>span:not(.avatar){flex:1;min-width:0;display:flex;flex-direction:column}
+.sp-seat>span:not(.avatar):not(.host-av){flex:1;min-width:0;display:flex;flex-direction:column}
 .sp-seat b{font-size:19px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sp-seat small{font-size:15px;line-height:1.25;font-weight:700;color:#cfdcff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sp-seat em{flex:none;font-style:normal;font-size:17px;font-weight:900;color:#1a2650;background:#ffd75e;border-radius:9px;padding:2px 6px}
@@ -87,6 +87,24 @@
   .sp-seats{grid-auto-rows:minmax(52px,110px)}
   .sp-seat .avatar,.sp-seat>svg{width:44px!important;height:44px!important}.sp-seat b{font-size:24px;line-height:1.15}.sp-seat small{font-size:16px}
 }
+/* 有「房主」牌子的人：頭像小一點，牌子在正下方，格子才不會變高 */
+#spy .sp-seat .host-av .avatar{width:40px!important;height:40px!important}
+#spy .sp-seat>.host-av{min-width:46px} /* 跟沒牌子的頭像一樣寬，票數才不會碰到名字 */
+@media (min-width:640px) and (min-height:600px){#spy .sp-seat>.host-av{min-width:68px}}
+@media (orientation:portrait) and (max-width:639px){#spy[data-n="many"] .sp-seat .host-av .avatar{width:32px!important;height:32px!important}}
+@media (orientation:portrait) and (max-height:600px){#spy .sp-seat .host-av .avatar{width:30px!important;height:30px!important}#spy[data-n="many"] .sp-seat .host-av .avatar{width:22px!important;height:22px!important}}
+@media (min-width:640px) and (min-height:600px){#spy .sp-seat .host-av .avatar{width:56px!important;height:56px!important}}
+@media (orientation:landscape) and (max-height:599px){#spy .sp-seat .host-av .avatar{width:32px!important;height:32px!important}#spy[data-n="many"] .sp-seat .host-av .avatar{width:24px!important;height:24px!important}}
+/* 同一個人是房主又是代打：牌子兩排，票數放右邊才不會蓋到牌子 */
+#spy .sp-seat>.two-av~em{position:static}
+#spy .sp-seat>.two-av{min-width:0}
+@media (orientation:portrait) and (max-width:330px),(orientation:landscape) and (max-width:700px){#spy .sp-seat>.two-av~em{font-size:15px;padding:1px 4px}#spy .sp-seat>.two-av~span b{font-size:20px}}
+@media (orientation:portrait) and (max-height:719px) and (max-width:639px){#spy[data-n="many"] .sp-seat .two-av .avatar{width:24px!important;height:24px!important}}
+@media (orientation:portrait) and (max-height:600px){#spy .sp-seat .two-av .avatar,#spy[data-n="many"] .sp-seat .two-av .avatar{width:20px!important;height:20px!important}}
+/* 矮一點的手機：長名字排兩行會超出格子，只縮長名字的字 */
+@media (orientation:portrait) and (min-height:601px) and (max-height:719px) and (max-width:639px){#spy[data-n="few"] .sp-seat.long b{font-size:22px}#spy[data-n="few"] .sp-seat.long small{font-size:16px}}
+/* 最小的手機、人多時沒有頭像：票數放右邊，不要蓋到名字 */
+@media (orientation:portrait) and (max-height:500px){#spy[data-n="many"] .sp-seat em{position:static}#spy[data-n="many"] .sp-seat>.host-av{min-width:0}}
 #sp-panel .st-card{width:min(400px,100%)}
 #sp-panel .st-sub button{font-size:18px}
 .sp-themes button{font-size:18px;font-weight:900}

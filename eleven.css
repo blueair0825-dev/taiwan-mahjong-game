@@ -21,9 +21,21 @@
 .ev-av .avatar,.ev-av svg{display:block;width:100%!important;height:100%!important}
 .ev-av em{position:absolute;right:calc(-9*var(--k));top:calc(-5*var(--k));width:1.8em;height:1.8em;border-radius:50%;background:#d3202f;box-shadow:0 0 0 2px #ffd95a;font-style:normal;font-weight:700;font-size:max(11px,calc(14*var(--k)));line-height:1.8em;text-align:center}
 .ev-seat.turn .ev-av{box-shadow:0 0 0 4px #ffd95a,0 0 16px 6px #ffd95a}
+/* 「房主」「代打」牌子在頭像正下方（最多上下兩排，一排 17px）：旁邊的位置往下長一點，上面和自己的縮頭像 */
+.ev-av.tags{height:auto;border-radius:0;--av:calc(48*var(--k))}
+.ev-av.t2{--av:max(20px,calc(48*var(--k) - 17px))}
+.short .ev-av.t1,.ev-area[data-n="6"] .ev-av.t1{--av:calc(48*var(--k) - 12px)}.short .ev-av.t2,.ev-area[data-n="6"] .ev-av.t2{--av:max(16px,calc(48*var(--k) - 28px))}
+.ev-area[data-n] .T .ev-av.t1,.ev-area[data-n] .me .ev-av.t1{--av:calc(48*var(--k) - 17px)}.ev-area[data-n] .T .ev-av.t2,.ev-area[data-n] .me .ev-av.t2{--av:calc(48*var(--k) - 33px)}
+/* 太小就收起頭像只留牌子；「莊」移到牌子左邊 */
+.tiny .ev-seat.T .t2 .avatar,.tiny .ev-seat.me .t2 .avatar{display:none}
+.ev-av.noface .avatar{display:none}
+.ev-seat.T .t2 em,.ev-seat.me .t2 em,.ev-av.noface em{right:100%;top:0}
+.ev-av.noface em{right:calc(100% - 9px)}
+.ev-av .host-av{display:flex}
+.ev-av .host-av .avatar{width:var(--av)!important;height:var(--av)!important;border-radius:50%}
+.ev-seat.turn .ev-av.tags{box-shadow:none}.ev-seat.turn .ev-av.tags .avatar{box-shadow:0 0 0 4px #ffd95a,0 0 16px 6px #ffd95a}
 .ev-id{display:block}
 .ev-id b{display:block;font-size:max(11px,calc(15*var(--k)));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 3px #000}
-.ev-id b small{font-size:max(11px,calc(12*var(--k)));margin-left:3px;color:#ffd0a0}
 .ev-id .ev-chip{display:block;font-size:max(11px,calc(13*var(--k)));font-weight:700;color:#ffe9b8;text-shadow:0 1px 2px #000}
 .ev-id i{display:inline-block;font-style:normal;font-size:max(11px,calc(13*var(--k)));font-weight:700;background:#24140d;border-radius:9px;padding:1px 7px;white-space:nowrap}
 .ev-id i.win{background:#ffd95a;color:#3b2a00;font-size:max(11px,calc(16*var(--k)))}

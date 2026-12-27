@@ -9813,22 +9813,22 @@
   }
   /* 房主不見時蓋在遊戲上面的框（全部遊戲共用同一種樣子）：寫在等誰、倒數、「離開」。離開要先問一次。
      傳 null 就收起來，確認視窗也一起收（房主剛好回來時，才不會按下去變成真的離開） */
-  var waitEl = null, waitLeave = null;
+  var waitEl = null, waitLeave = null, waitMore = null; // o.more { text, go }：多一顆按鈕（暗棋的「不等了」）
   function waitBox(o) {
-    if (!o) { waitLeave = null; if (waitEl) { waitEl.classList.add('hidden'); waitEl.lastChild.classList.add('hidden'); } return; }
+    if (!o) { waitLeave = waitMore = null; if (waitEl) { waitEl.classList.add('hidden'); waitEl.lastChild.classList.add('hidden'); } return; }
     if (!waitEl) {
       waitEl = document.createElement('div'); waitEl.id = 'wait-box';
-      waitEl.innerHTML = '<div class="wait-card" role="status"><p></p><b></b><p></p><button type="button" class="wait-leave" data-wait="ask">離開</button></div>' +
+      waitEl.innerHTML = '<div class="wait-card" role="status"><p></p><b></b><p></p><button type="button" class="wait-more" data-wait="more"></button><button type="button" class="wait-leave" data-wait="ask">離開</button></div>' +
         '<div class="wait-ask"><div class="wait-card" role="alertdialog" aria-modal="true" aria-label="你確定要離開嗎？"><strong>你確定要離開嗎？</strong><p>現在離開不扣分。</p>' +
         '<button type="button" class="wait-stay" data-wait="stay">繼續等</button><button type="button" class="wait-go" data-wait="go">確定離開</button></div></div>';
       waitEl.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-wait]'), a = b && b.getAttribute('data-wait'), go = waitLeave; if (!a) return; sfx('click');
-        waitEl.lastChild.classList.toggle('hidden', a !== 'ask'); if (a === 'go' && go) { waitBox(null); go(); }
+        var b = e.target.closest('[data-wait]'), a = b && b.getAttribute('data-wait'), go = a === 'more' ? waitMore : waitLeave; if (!a) return; sfx('click');
+        waitEl.lastChild.classList.toggle('hidden', a !== 'ask'); if ((a === 'go' || a === 'more') && go) { waitBox(null); go(); }
       });
       waitEl.lastChild.classList.add('hidden'); document.body.appendChild(waitEl);
     }
-    var k = waitEl.firstChild.children; waitLeave = o.leave; waitEl.classList.remove('hidden');
-    [o.title, o.num > 0 ? String(o.num) : '', o.sub || ''].forEach(function (t, i) { if (k[i].textContent !== t) k[i].textContent = t; k[i].classList.toggle('hidden', !t); });
+    var k = waitEl.firstChild.children; waitLeave = o.leave; waitMore = o.more ? o.more.go : null; waitEl.classList.remove('hidden');
+    [o.title, o.num > 0 ? String(o.num) : '', o.sub || '', o.more ? o.more.text : ''].forEach(function (t, i) { if (k[i].textContent !== t) k[i].textContent = t; k[i].classList.toggle('hidden', !t); });
   }
   /* 換房主，各遊戲共用。房主不見滿 HEIR_AT 換下一個人，最後 HEIR_SHOW 開始倒數；房主自己離開馬上換。
      平常房主每次送畫面都附一份整局備份（裡面有大家的牌，畫面上絕對不能顯示），接手的人從備份接著玩。
@@ -9836,7 +9836,8 @@
      o.game 遊戲代號；o.care 那個遊戲的 roomCare；o.leave() 玩家在框裡按了離開
      o.snap() 整局備份，要有 seats（房裡的人）和 who（這局在玩的人，照座位）
      o.take(備份) 換我當房主：放回進度、接著玩；o.down() 我不是房主了：停掉自動的事，重新加入
-     o.sync() 換了新房主，跟他要最新畫面 */
+     o.sync() 換了新房主，跟他要最新畫面
+     o.hold()（可以不給）連線都正常，但遊戲停著在等某個玩家：傳回 { title, more }，用同一個框說；沒在等就傳回 null */
   var HEIR_AT = 60000, HEIR_SHOW = 30000;
   function roomHeir(N, o) {
     var timer = null, bak = null, here = {}, saidAt = 0, FRESH = 7000;
@@ -9865,9 +9866,9 @@
       var now = Date.now(), quiet = now - N.lastHost, id, left;
       if (N.mode === 'host') {
         if (N.epoch && now - saidAt >= 2000) { saidAt = now; say(topicToHost(), { type: 'newhost', id: me() }); } // 舊房主回來時聽得到
-        waitBox(N.lost ? { title: BR().lostText(N.lost), leave: o.leave } : null); return;
+        if (N.lost) waitBox({ title: BR().lostText(N.lost), leave: o.leave }); else calm(); return;
       }
-      if (N.mode !== 'guest' || !N.joined || !N.lost) { waitBox(null); return; }
+      if (N.mode !== 'guest' || !N.joined || !N.lost) { calm(); return; }
       if (N.lost !== 'host') { waitBox({ title: BR().lostText(N.lost), leave: o.leave }); return; }
       if (!document.hidden && now - saidAt >= 2000) { saidAt = now; say(topicGuest('all'), { type: 'here', id: me() }); }
       id = bak && (next(now) || order(bak, N.hostId)[0]); left = Math.ceil((HEIR_AT - quiet) / 1000);
@@ -9875,6 +9876,7 @@
       waitBox({ title: nameOf(N.hostId) + ' 斷線了' + (id && quiet >= HEIR_AT - HEIR_SHOW ? '' : '，等他回來…'), num: id && quiet >= HEIR_AT - HEIR_SHOW ? left : 0,
         sub: !id || quiet < HEIR_AT - HEIR_SHOW ? '' : left > 0 ? '秒後換' + (id === me() ? '你' : ' ' + nameOf(id) + ' ') + '當房主' : '正在換人當房主…', leave: o.leave });
     }
+    function calm() { var w = o.hold && N.joined ? o.hold() : null; if (w) w.leave = o.leave; waitBox(w); }
     function BR() { return window.__stairsBridge; }
     return {
       enter: function () { clearInterval(timer); timer = setInterval(tick, 500); },
@@ -9983,7 +9985,7 @@
   }
   Object.assign(window.__stairsBridge, {
     /* 頭像正下方的小牌子，不蓋到頭像（全部連線遊戲共用）：房主寫「房主」；off＝電腦代打中，頭像變暗、寫「代打」；都不是就是原本的頭像 */
-    hostAvatar: function (svg, yes, off) { return yes || off ? '<span class="host-av' + (off ? ' off-av' : '') + '">' + svg + '<mark class="host-tag">' + (off ? '代打' : '房主') + '</mark></span>' : svg; },
+    hostAvatar: function (svg, yes, off) { return yes || off ? '<span class="host-av' + (off ? ' off-av' : '') + (yes && off ? ' two-av' : '') + '">' + svg + (yes ? '<mark class="host-tag">房主</mark>' : '') + (off ? '<mark class="host-tag off-tag">代打</mark>' : '') + '</span>' : svg; },
     /* 選單用：房主是誰（可能只是在觀戰，座位上看不到牌子）、還有沒有別的真人在 */
     hostLine: function (N) { var s = N.seats.filter(function (x) { return x.id === N.hostId; })[0]; return N.mode === 'solo' ? '' : '<p>房主：' + (N.mode === 'host' ? '我' : s ? esc(s.name) : '') + '</p>'; },
     hasOthers: function (N) { return N.seats.filter(function (s) { return s.on; }).length > 1; },

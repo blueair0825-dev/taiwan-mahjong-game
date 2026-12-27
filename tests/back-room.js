@@ -4,7 +4,7 @@
          node tests/back-room.js views      各種螢幕的版面
    假連線、假手機，碰不到家人的大廳。時間加速 6 倍。 */
 'use strict';
-var T = require('./banqi-online.js'), MODE = process.argv[2] || 'banqi', G = MODE === 'lost' ? 'banqi' : MODE, bad = 0, until = T.until, sleep = T.sleep;
+var T = require('./banqi-online.js'), MODE = process.argv[2] || 'banqi', G = MODE === 'lost' ? 'draw' : MODE, bad = 0, until = T.until, sleep = T.sleep;
 var NET = { banqi: 'BanqiNet', draw: 'DrawNet', sketch: 'SketchNet', tale: 'TaleNet', spy: 'SpyNet', avalon: 'AvalonNet', bluff: 'BluffNet', eleven: 'ElevenNet', boom: 'BoomNet', stairs: 'StairsNet', bang: 'BangNet' }[G];
 var LIVE = G === 'stairs' || G === 'bang', TABLE = !NET, N = { draw: 3, sketch: 3, tale: 3, spy: 4 }[G] || 2;
 function ok(c, name, more) { console.log((c ? '  ✓ ' : '  ✗ ') + G + '：' + name + (c || more == null ? '' : ' — ' + JSON.stringify(more).slice(0, 600))); if (!c) bad++; return !!c; }
@@ -70,7 +70,7 @@ async function run(mk) {
   // 不玩了
   await B.go(); if (await hall(B) && !LIVE) { ok(await until(function () { return B.tap('no'); }, 9000), '有「不玩了」'); await sleep(80); ok(/再按一次/.test(await B.card()), '先問一次', await B.card()); await B.tap('no'); await sleep(500); ok(!await B.card(), '按了就不見', await B.card()); await B.go(); await hall(B); await sleep(1200); ok(!await B.card(), '再重新整理也不會出現'); }
   // 房主滑掉後不玩了：房間要關掉，其他人不用一直等
-  if (G === 'bluff' || G === 'boom') { await A.go(); await hall(A); ok(await until(function () { return A.tap('no'); }, 9000), '房主也有「不玩了」'); await A.tap('no'); ok(!await A.card(), '房主的卡片不見'); } // 會換房主的遊戲：房間不關，交給別人（tests/heir.js 有測）
+  if (G === 'bluff' || G === 'boom' || G === 'spy' || G === 'avalon' || G === 'banqi' || G === 'eleven') { await A.go(); await hall(A); ok(await until(function () { return A.tap('no'); }, 9000), '房主也有「不玩了」'); await A.tap('no'); ok(!await A.card(), '房主的卡片不見'); } // 會換房主的遊戲：房間不關，交給別人（tests/heir.js 有測）
   else if (!TABLE && !LIVE) { await A.go(); await hall(A); ok(await until(function () { return A.tap('no'); }, 9000), '房主也有「不玩了」'); await A.tap('no'); if (N > 2) ok(await until(async function () { return !(await ps[2].w()).on; }, 4000), '房間關掉，其他人馬上知道', await ps[2].w()); ok(!await A.card(), '房主的卡片不見'); }
   // 自己按離開
   for (var p of ps) { await p.go(); await hall(p); await p.ev('localStorage.removeItem("catmj-back")'); await p.go(); await hall(p); }
@@ -83,7 +83,7 @@ async function run(mk) {
 /* 房主不見太久，大家被送回大廳；房主回來後，大家也看得到卡片 */
 async function lost(mk) {
   var ps = await all(['媽媽', '阿公'], function (n) { return phone(mk, n); }), A = ps[0], B = ps[1], id = await room(ps);
-  await A.kill(); ok(await until(async function () { return !(await B.w()).on; }, 12000), '房主一直沒回來，客人不會卡著'); await B.ev('__mjPerf.state.screen==="hall"||Banqi.debug()&&document.querySelector("#bq-panel [data-bq=hall]").click()'); await sleep(2500); ok(!await B.card(), '房間還沒回來，沒有卡片', await B.card());
+  await A.kill(); ok(await until(async function () { return !(await B.w()).on; }, 12000), '房主一直沒回來，客人不會卡著'); await B.ev('__mjPerf.state.screen==="hall"||document.querySelector("#dw-panel [data-dw=hall]").click()'); await sleep(2500); ok(!await B.card(), '房間還沒回來，沒有卡片', await B.card());
   await A.go(); await back(A, '房主回來'); ok(await inRoom(A, id), '房主接回'); await back(B, '房主回來後，客人'); ok(await inRoom(B, id), '客人也回去了');
 }
 T.main(MODE === 'views' ? views : MODE === 'lost' ? lost : run).then(function () { console.log(bad ? '有 ' + bad + ' 項失敗 ✗' : '全部通過 ✔'); process.exit(bad ? 1 : 0); }).catch(function (e) { console.error(e); process.exit(1); });

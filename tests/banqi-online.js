@@ -60,6 +60,9 @@ function inject(K, old) {
       els.forEach(function (i) { var e = $(i), q; if (!vis(e)) return; q = r(e); if (q.left < -1 || q.top < -1 || q.right > W + 1 || q.bottom > H + 1) out.push(i + ' 超出畫面 ' + [q.left, q.top, q.right, q.bottom].map(Math.round));
         if (i !== 'bq-board' && q.width && q.left < b.right - 1 && q.right > b.left + 1 && q.top < b.bottom - 1 && q.bottom > b.top + 1) out.push(i + ' 蓋到棋盤'); });
       [['bq-again', 'bq-opp'], ['bq-again', 'bq-menu'], ['bq-again', 'bq-hint'], ['bq-again', 'bq-status'], ['bq-opp', 'bq-menu'], ['bq-opp', 'bq-status'], ['bq-mine', 'bq-menu'], ['bq-mine', 'bq-status'], ['bq-mine', 'bq-stop'], ['bq-stop', 'bq-status'], ['bq-hint', 'bq-status'], ['bq-stop', 'bq-hint']].forEach(function (p) { if (!vis($(p[0])) || !vis($(p[1]))) return; var x = r($(p[0])), y = r($(p[1])); if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) out.push(p.join(' 疊到 ')); });
+      [].forEach.call(document.querySelectorAll('.bq-plate'), function (p) { var a = r(p), v = p.querySelector('.avatar'), last = v && vis(v) ? r(v).bottom : 0; [].forEach.call(p.querySelectorAll('mark,.bq-name,.bq-color,.avatar'), function (e) { var q = r(e); if (q.width && (q.left < a.left - 1 || q.right > a.right + 1 || q.top < a.top - 1 || q.bottom > a.bottom + 1)) out.push(p.id + ' 放不下 ' + e.textContent.slice(0, 6) + [a.top - q.top, q.bottom - a.bottom].map(Math.round)); });
+        [].forEach.call(p.querySelectorAll('mark'), function (m) { var q = r(m), n = r(p.querySelector('.bq-name')); if (q.height < 15 || q.top < last - 0.5) out.push('牌子蓋到上面 ' + m.textContent); last = q.bottom; if (Math.min(q.right, n.right) - Math.max(q.left, n.left) > 1 && Math.min(q.bottom, n.bottom) - Math.max(q.top, n.top) > 1) out.push('牌子蓋到名字'); if (n.width < 30) out.push('名字太窄 ' + Math.round(n.width)); }); });
+      [].forEach.call(document.querySelectorAll('.bq-say>*'), function (e) { if (vis(e) && (r(e).right > W + 1 || r(e).bottom > H + 1 || e.scrollWidth > e.clientWidth + 1)) out.push('說明區放不下 ' + e.textContent); });
       var de = document.scrollingElement; if (innerWidth >= 390 && innerHeight >= 600 && !document.querySelector('.bq-chip').offsetHeight) out.push('吃掉的棋沒顯示');
       ['bq-opp', 'bq-mine'].forEach(function (i) { if (r($(i)).width < 78) out.push(i + ' 太窄 ' + Math.round(r($(i)).width)); });
       if (de.scrollHeight > H + 1 || de.scrollWidth > W + 1) out.push('整頁可以捲動');
@@ -123,7 +126,7 @@ async function main(custom) {
       P.pre = function (x) { return send('Page.addScriptToEvaluateOnNewDocument', { source: x }, s); }; P.close = function () { return send('Target.disposeBrowserContext', { browserContextId: c }); };
       P.info = function () { return P.ev('__T.info()'); }; P.press = function (a, v) { return P.ev('__T.press(' + JSON.stringify(a) + ',' + JSON.stringify(v == null ? null : v) + ')'); };
       P.shot = async function (n) { if (!SHOTS) return; var r = await send('Page.captureScreenshot', { format: 'png' }, s); fs.writeFileSync(path.join(SHOTS, n + '.png'), Buffer.from(r.result.data, 'base64')); };
-      P.go = async function (q) { await send('Page.navigate', { url: srv.base + (q || '') }, s); await until(function () { return P.ev('!!(window.__T&&window.Banqi&&window.__mjPerf)'); }); await sleep(100); };
+      P.go = async function (q) { await send('Page.navigate', { url: srv.base + (q || '') }, s); await until(function () { return P.ev('!!(window.__T&&window.Banqi&&window.__mjPerf&&performance.timing.domContentLoadedEventEnd)'); }); await sleep(100); };
       P.open = async function () { await until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 3000); await P.ev('document.getElementById("btn-enter-banqi").click()'); };
       if (bare) return P;
       await P.go(); await P.ev('__T.enter(' + JSON.stringify(name) + ')'); await P.open(); return P;
@@ -201,10 +204,10 @@ async function net(phone) {
   for (var q of all) { var f = await q.ev('__T.fit()'); ok(f && !f.err && !f.bad.length, '連線：結束時 ' + q.name + ' 的版面正常', f.bad || f); }
   ok(await B.press('back'), '連線：可以換下一位上場'); await until(async function () { return (await A.info()).seats.join() === '阿公,小孫,阿嬤'; }); await A.press('net-start');
   ok(await until(async function () { var c = await C.info(), b = await B.info(); return c.phase === 'playing' && c.me === 1 && b.me === -1 && !c.v.chain; }), '連線：第二局換小孫上場、是一般玩法');
-  await until(async function () { return (await A.info()).myTurn || (await C.info()).myTurn; }); await A.ev('document.getElementById("bq-menu").click()'); await A.shot('net-menu'); await A.press('close');
+  await until(async function () { return (await A.info()).myTurn || (await C.info()).myTurn; }); await A.ev('document.getElementById("bq-menu").click()'); await A.shot('net-menu'); ok(/房主：我/.test((await A.info()).panel) && /離開（算輸，換別人當房主）/.test((await A.info()).panel), '連線：選單寫誰是房主、離開會換人', (await A.info()).panel); await A.press('close');
   await C.ev('document.getElementById("bq-menu").click()'); await C.press('hall'); ok(await until(async function () { return /離開了/.test((await A.info()).panel); }), '連線：下到一半離開算輸');
-  await A.press('hall'); ok(await until(async function () { return (await B.info()).phase === 'ready' && !(await B.info()).net; }), '連線：房主關房間，客人回到暗棋首頁');
-  var leak = wire.filter(function (m) { try { var g = JSON.parse(m[1]); return g.game === 'banqi' && g.v && g.v.g && (g.v.g.board || g.v.g.up); } catch (e) { return false; } }).length, views = wire.filter(function (m) { return /"type":"view"/.test(m[1]) && /"cells"/.test(m[1]); }).length;
+  await A.press('hall'); ok(await until(async function () { return await B.ev('BanqiNet.isHost()') === true && (await B.info()).net; }), '連線：房主離開，換阿嬤當房主，房間還在', await B.info());
+  var leak = wire.filter(function (m) { try { var g = JSON.parse(m[1]); return g.game === 'banqi' && g.v && g.v.g && (g.v.g.board || g.v.g.up || g.v.b); } catch (e) { return false; } }).length, views = wire.filter(function (m) { return /"type":"view"/.test(m[1]) && /"cells"/.test(m[1]); }).length;
   ok(views > 30 && !leak, '連線：傳出去的資料沒有洩漏暗棋（檢查 ' + views + ' 則）');
   for (var p of all) { i = await p.info(); ok(!i.errs.length, '連線：' + p.name + ' 沒有程式錯誤', i.errs); }
 }
@@ -212,7 +215,7 @@ async function net(phone) {
 /* ---------- 版面 ---------- */
 async function views(phone, part) {
   var P = await phone('很長的名字測試看看', 390, 760, 1), list = [['iPhone 直', 393, 659], ['iPhone 直 115%', 342, 573], ['iPhone 主畫面 App', 393, 759], ['iPhone 主畫面 App 115%', 342, 660], ['小手機', 360, 560], ['小手機 115%', 320, 500], ['大手機', 440, 780],
-    ['手機橫', 852, 345], ['手機橫 115%', 741, 300], ['小手機橫', 667, 320], ['iPad 直', 768, 954], ['iPad 橫', 1024, 698], ['iPad 直 115%', 668, 830], ['電腦', 1366, 768], ['iPad Air 2 全螢幕直', 768, 1004], ['iPad Air 2 全螢幕橫', 1024, 748]];
+    ['手機橫', 852, 345], ['手機橫 115%', 741, 300], ['小手機橫', 667, 320], ['iPad 直', 768, 954], ['iPad 橫', 1024, 698], ['iPad 直 115%', 668, 830], ['電腦', 1366, 768], ['iPad Air 2 全螢幕直', 768, 1004], ['iPad Air 2 全螢幕橫', 1024, 748], ['你的手機', 430, 880], ['你的手機 115%', 374, 765], ['你的手機 Safari', 430, 739], ['你的手機 Safari 115%', 374, 643]];
   list = list.filter(function (x, i) { return i % 4 === part; });
   await P.shot('ready'); await P.press('solo');
   // 擺一個資訊最多的盤面：雙方都吃了很多種棋、連吃中、快和局
@@ -224,6 +227,13 @@ async function views(phone, part) {
     var f = await P.ev('__T.fit()'); ok(f && !f.err && !f.bad.length, '版面 ' + x[0] + ' ' + x[1] + '×' + x[2] + (run > 0 ? ' 連吃中' : '') + '：棋子 ' + f.cell + '，棋盤佔畫面 ' + f.use + '%，' + f.how, f.bad || f);
     await P.shot('v-' + x[1] + 'x' + x[2] + (run > 0 ? '-run' : ''));
   }
+  /* 連線的畫面：房主牌子、房主＋代打上下兩排（現在沒有代打，版面先備好）、觀戰的房主看到有人斷線 */
+  await P.ev('window.__ha=__banqiBridge.hostAvatar;__banqiBridge.hostAvatar=function(s,y){return __ha(s,window.__tag>0,window.__tag>1)};(function(){var N=BanqiNet.state;N.mode="host";N.phase="playing";N.hostId="p0";N.who=N.seats=[{id:"p0",name:"很長的名字測試看看啊",avatar:"uncle",on:true},{id:"p1",name:"家裡最會下棋的阿公",avatar:"uncle",on:true}]})()');
+  for (var y of list) for (var m of [['房主', 1, 0], ['房主代打', 2, 0], ['房主代打、觀戰斷線', 2, 1]]) {
+    await P.size(y[1], y[2]); await P.ev(setup.replace('RUN', -1).replace('QUIET', 44)); await P.ev('window.__tag=' + m[1] + ';(function(){var s=Banqi.debug(),N=BanqiNet.state;s.net=true;s.who=N.who;s.me=' + (m[2] ? -1 : 0) + ';N.seats[1].on=' + !m[2] + '})();Banqi.debug().note="";window.dispatchEvent(new Event("resize"))'); await P.ev('Banqi.redraw()'); await sleep(150);
+    f = await P.ev('__T.fit()'); ok(f && !f.err && !f.bad.length && await P.ev('document.querySelectorAll("#banqi .host-tag").length') === m[1] * 2, '牌子（' + m[0] + '）' + y[0] + ' ' + y[1] + '×' + y[2] + '：' + (f && f.how), f.bad || f); await P.shot('t-' + y[1] + 'x' + y[2] + '-' + m[1] + m[2]);
+  }
+  await P.ev('__banqiBridge.hostAvatar=__ha');
   var i = await P.info(); ok(!i.errs.length, '版面：沒有程式錯誤', i.errs);
 }
 /* ---------- 大廳的卡片 ---------- */

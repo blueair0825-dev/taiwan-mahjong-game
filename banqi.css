@@ -4,7 +4,7 @@
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #banqi.hidden{display:none!important}
 #banqi.bq-side{grid-template:"b r" auto "b o" auto "b s" 1fr "b t" auto "b m" auto / auto minmax(84px,170px);height:100%}
-#banqi.bq-bars{grid-template:"o t r" 60px "b b b" auto "m s s" 60px / minmax(0,1fr) auto auto;gap:2px 6px}
+#banqi.bq-bars{grid-template:"o t r" var(--bar,60px) "b b b" auto "m s s" var(--bar,60px) / minmax(0,1fr) auto auto;gap:2px 6px}
 #bq-board{grid-area:b;display:grid;grid-template-columns:repeat(4,var(--cell));grid-auto-rows:var(--cell);width:max-content;height:max-content;
   border:5px solid #d9a441;border-radius:10px;background:#e9b96b;overflow:hidden;place-self:center}
 #bq-board.bq-wide{grid-template-columns:none;grid-template-rows:repeat(4,var(--cell));grid-auto-columns:var(--cell);grid-auto-flow:column}
@@ -61,9 +61,13 @@
 .bq-bars .bq-say{max-width:min(46vw,420px);min-width:92px}
 .bq-bars .bq-status{font-size:17px;min-width:0}
 .bq-bars .bq-say button,.bq-bars .bq-tools button{padding:4px 9px;min-height:50px;flex:none}
+/* 「房主」「代打」牌子在頭像正下方。放上下時：一排牌子縮頭像；兩排把這一列加高（banqi.js 的 bars 要一起改） */
+#banqi.bq-two{--bar:76px}
+.bq-bars .bq-who .host-av .avatar{width:32px!important;height:32px!important}
+@media (max-width:360px){.bq-bars .bq-who{max-width:56%}}
 /* 旁邊放不下時逐級縮小 */
-#banqi[data-tight="1"] .bq-plate .avatar,#banqi[data-tight="1"] .bq-who>svg{width:26px!important;height:26px!important}
-#banqi[data-tight="2"] .bq-who>.avatar,#banqi[data-tight="2"] .bq-who>svg,#banqi[data-tight="3"] .bq-who>.avatar,#banqi[data-tight="3"] .bq-who>svg{display:none!important}
+#banqi[data-tight="1"] .bq-plate .avatar,#banqi[data-tight="1"] .bq-who>svg,#banqi[data-tight="1"] .bq-who .host-av .avatar{width:26px!important;height:26px!important}
+#banqi[data-tight="2"] .bq-who>.avatar,#banqi[data-tight="2"] .bq-who>svg,#banqi[data-tight="3"] .bq-who>.avatar,#banqi[data-tight="3"] .bq-who>svg,#banqi[data-tight="2"] .bq-who .host-av .avatar,#banqi[data-tight="3"] .bq-who .host-av .avatar{display:none!important}
 #banqi[data-tight="2"] .bq-plate,#banqi[data-tight="3"] .bq-plate{padding:1px 2px;gap:1px;border-width:2px}
 #banqi[data-tight="2"] .bq-say,#banqi[data-tight="3"] .bq-say,#banqi[data-tight="2"] .bq-tools,#banqi[data-tight="3"] .bq-tools{gap:3px;padding:1px 0}
 #banqi[data-tight="2"] button:not(.bq-cell):not(#bq-stop),#banqi[data-tight="3"] .bq-tools button,#banqi[data-tight="3"] #bq-again{min-height:36px}

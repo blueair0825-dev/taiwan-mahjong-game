@@ -1685,7 +1685,9 @@ html,body{overflow-x:clip}
 .host-tag{position:relative;z-index:1;display:block;margin-top:1px;padding:0 3px;border-radius:6px;border:1px solid #5a3200;background:#ffd23f;color:#3a1d00;font-size:12px;line-height:15px;font-weight:900;white-space:nowrap}
 /* 斷線、電腦代打：頭像變暗、橘色牌子 */
 .off-av .avatar{opacity:.45}
-.off-av .host-tag{background:#ff9d2e}
+.host-tag.off-tag{background:#ff9d2e}
+/* 同一個人是房主又是代打：上下兩排（.two-av 給各遊戲調頭像大小用） */
+.two-av .off-tag{margin-top:0}
 /* 等房主回來、換房主的框：全部連線遊戲共用，浮在畫面正中間，蓋住遊戲（反正都要等） */
 #wait-box,#wait-box .wait-ask{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;background:rgba(4,32,24,.6)}
 #wait-box{z-index:380}
@@ -1697,6 +1699,7 @@ html,body{overflow-x:clip}
 .wait-ask .wait-card p{font-size:19px;color:#5a4632}
 .wait-card button{display:block;width:100%;min-height:48px;margin-top:12px;border-radius:999px;border:3px solid #e8b84b;font:inherit;font-size:20px;font-weight:900;cursor:pointer}
 .wait-card .wait-leave{width:auto;min-width:140px;margin:16px auto 0;background:#fff;color:#5a4632;font-size:18px}
+.wait-card .wait-more{background:#c73a2c;color:#fff}
 .wait-card .wait-stay{min-height:60px;font-size:23px;background:#2e9e6b;color:#fff}
 .wait-card .wait-go{background:#fff;color:#c73a2c;font-size:18px}
 @media (max-height:420px){.wait-card{max-width:440px;padding:10px 16px}.wait-card p{font-size:19px}.wait-card>b{font-size:50px}.wait-card button,.wait-card .wait-stay{min-height:44px;margin-top:8px}.wait-card .wait-leave{margin-top:8px}}

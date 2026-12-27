@@ -44,9 +44,9 @@
     var t = team(), me = N.me < 0 ? 0 : N.me, pick = picking(), kill = killing();
     $('av-seats').innerHTML = N.who.map(function (w, i) {
       var on = t.indexOf(i) >= 0, ok = pick || (kill && v.evils.indexOf(i) < 0), m = mark(i), s = '', y = v.phase === 'voted' ? last.votes[i] : -1;
-      if (v.phase === 'over') s = E.ROLES[v.roles[i]].name; else if (NET.off(i)) s = '不在'; else if (v.phase === 'voted') s = y ? '同意' : '反對'; else if (v.phase === 'look') s = v.done[i] ? '看好了' : '看身分'; else if (v.phase === 'vote') s = v.done[i] ? '投好了' : '想一下'; else if (v.phase === 'quest' && on) s = v.done[i] ? '出好了' : '任務中'; else if (on) s = '出任務'; else if (i === v.leader && v.phase === 'pick') s = '挑人中';
+      if (v.phase === 'over') s = E.ROLES[v.roles[i]].name; else if (v.phase === 'voted') s = y ? '同意' : '反對'; else if (v.phase === 'look') s = v.done[i] ? '看好了' : '看身分'; else if (v.phase === 'vote') s = v.done[i] ? '投好了' : '想一下'; else if (v.phase === 'quest' && on) s = v.done[i] ? '出好了' : '任務中'; else if (on) s = '出任務'; else if (i === v.leader && v.phase === 'pick') s = '挑人中';
       return '<button type="button" class="av-seat' + (lead(i) ? ' lead' : '') + (i === N.me ? ' me' : '') + (on ? ' on' : t.length && !pick && (v.phase === 'pick' || v.phase === 'vote' || v.phase === 'quest') ? ' dim' : '') + (ok ? ' can' : '') + (kill && S.to === i ? ' aim' : '') + (y === 1 ? ' yes' : y === 0 ? ' nay' : '') + (v.phase === 'over' ? (E.ROLES[v.roles[i]].evil ? ' evil' : ' good') : '') + (v.target === i ? ' aim' : '') + '" data-seat="' + i + '" data-at="' + ((i - me + N.who.length) % N.who.length) + '"' + (ok ? ' aria-pressed="' + (on || S.to === i) + '"' : ' disabled') + '>' +
-        (lead(i) ? '<i class="crown"><u>👑</u>隊長</i>' : '') + (m ? '<i class="mark' + (m.charAt(0) === '<' ? ' pic' : '') + '">' + m + '</i>' : '') + (on ? '<i class="sword">⚔️</i>' : '') + BR.avatarSVG(w.avatar, 44, w.name) + '<b>' + name(i) + '</b><small>' + (s || '&nbsp;') + '</small></button>';
+        (lead(i) ? '<i class="crown"><u>👑</u>隊長</i>' : '') + (m ? '<i class="mark' + (m.charAt(0) === '<' ? ' pic' : '') + '">' + m + '</i>' : '') + (on ? '<i class="sword">⚔️</i>' : '') + BR.hostAvatar(BR.avatarSVG(w.avatar, 44, w.name), w.id === N.hostId, N.phase === 'playing' && NET.off(i)) + '<b>' + name(i) + '</b><small>' + (s || '&nbsp;') + '</small></button>';
     }).join('');
   }
   /* 出任務的名單：挑人時還沒選到的先空著 */
@@ -62,16 +62,29 @@
   /* 圍成一圈，自己坐最下面。先試大的，擠到了就縮小 */
   function lead(i) { var v = N.v; return i === v.leader && v.phase !== 'over' && v.phase !== 'kill'; }
   function place() {
-    scene(); var ring = $('av-ring'), W = ring.clientWidth, H = ring.clientHeight, list = [].slice.call(document.querySelectorAll('.av-seat')), n = list.length, size, spots, up; if (!W || !n) return;
-    function spot(k, w, h) { var a = Math.PI / 2 + k * 2 * Math.PI / n, c = Math.cos(a), s = Math.sin(a), f = function (x) { return (x < 0 ? -1 : 1) * Math.pow(Math.abs(x), 0.8); }; return [W / 2 + f(c) * (Math.min(W, H * 1.7) - w) / 2, up + (H - up) / 2 + f(s) * (H - up - h) / 2]; }
+    scene(); var ring = $('av-ring'), W = ring.clientWidth, H = ring.clientHeight, list = [].slice.call(document.querySelectorAll('.av-seat')), n = list.length, size, spots, up, bend = 0.8, tags = [], heads = []; if (!W || !n) return;
+    list.forEach(function (e) { var k = +e.dataset.at; tags[k] = e.querySelectorAll('.host-tag').length; heads[k] = e.classList.contains('lead'); });
+    /* 頭像下面有牌子的人：頭像縮小讓出位置，還是不夠才把那一格加高。傳回 [頭像大小, 那一格的高度] */
+    function box(k, s, small) {
+      var a = avatar(s), t = tags[k] ? tags[k] * 17 + 1 : 0, room = heads[k] ? (small ? a - 20 : a - font(s) * 0.45) : a, face; if (!t) return [a, tall(s)];
+      face = small && heads[k] ? 0 : Math.floor(room - t); if (face < (small ? 16 : 24)) face = small ? 0 : 24;
+      return [face, tall(s) + Math.max(0, Math.ceil(t + face - room))];
+    }
+    function spot(k, w, h) { var a = Math.PI / 2 + k * 2 * Math.PI / n, c = Math.cos(a), s = Math.sin(a), f = function (x) { return Math.abs(x) < 1e-6 ? 0 : (x < 0 ? -1 : 1) * Math.pow(Math.abs(x), bend); }; return [W / 2 + f(c) * (Math.min(W, H * 1.7) - w) / 2, up + (H - up) / 2 + f(s) * (H - up - h) / 2]; }
     function grow(min, gap) { for (size = W > 600 && H > 420 ? 150 : 104; size > min; size -= 4) {
-      var w = wide(size), h = tall(size), bad = false; up = gap ? gap : flag(size); spots = []; for (var k = 0; k < n; k++) spots.push(spot(k, w, h));
-      for (var a = 0; a < n && !bad; a++) for (var b = 0; b < a; b++) if (Math.abs(spots[a][0] - spots[b][0]) < w + 2 && Math.abs(spots[a][1] - spots[b][1]) < h + up) { bad = true; break; }
+      var w = wide(size), h = [], bad = false; for (var j = 0; j < n; j++) h.push(box(j, size, !!gap)[1]); up = gap ? gap : flag(size); spots = []; for (var k = 0; k < n; k++) spots.push(spot(k, w, h[k]));
+      for (var a = 0; a < n && !bad; a++) for (var b = 0; b < a; b++) if (Math.abs(spots[a][0] - spots[b][0]) < w + 2 && Math.abs(spots[a][1] - spots[b][1]) < (h[a] + h[b]) / 2 + up) { bad = true; break; }
       if (!bad) return true;
     } return false; }
-    var tight = !grow(68, 0); if (tight) grow(40, 2); ring.classList.toggle('tight', tight); // 太小就不留布條的位置，隊長那格用布條代替頭像
+    function stack() {
+      size = 44; [-1, 1].forEach(function (side) {
+        var col = spots.map(function (p, k) { return k; }).filter(function (k) { return (spots[k][0] - W / 2) * side > 1; }).sort(function (a, b) { return spots[a][1] - spots[b][1]; }), hs = col.map(function (k) { return box(k, size, true)[1]; });
+        var gap = (H - up - hs.reduce(function (a, b) { return a + b; }, 0)) / Math.max(1, col.length - 1), y = up; col.forEach(function (k, j) { spots[k][1] = y + hs[j] / 2; y += hs[j] + gap; });
+      });
+    }
+    var tight = !grow(68, 0); if (tight && ![0.8, 0.5, 0.25, 0].some(function (p) { bend = p; return grow(40, 2); })) stack(); /* 還是擠：圓圈排得方一點，再不行就左右各排一直排 */ ring.classList.toggle('tight', tight); // 太小就不留布條的位置，隊長那格用布條代替頭像
     ring.style.setProperty('--w', wide(size) + 'px'); ring.style.setProperty('--h', tall(size) + 'px'); ring.style.setProperty('--a', avatar(size) + 'px'); ring.style.setProperty('--f', font(size) + 'px');
-    list.forEach(function (e) { var p = spots[+e.dataset.at]; e.style.left = Math.round(p[0] - wide(size) / 2) + 'px'; e.style.top = Math.round(p[1] - tall(size) / 2) + 'px'; });
+    list.forEach(function (e) { var p = spots[+e.dataset.at], q = box(+e.dataset.at, size, tight); e.style.height = q[1] + 'px'; e.style.setProperty('--ta', q[0] + 'px'); e.classList.toggle('noface', !q[0]); e.classList.toggle('tagged', !!tags[+e.dataset.at]); e.style.left = Math.round(p[0] - wide(size) / 2) + 'px'; e.style.top = Math.round(p[1] - q[1] / 2) + 'px'; });
   }
   function flag(s) { return Math.round(font(s) * 0.7) + 3; } // 「隊長」布條露在座位上面的高度，每個座位都先留好
   function wide(s) { return Math.max(s, 64); } // 很小的螢幕：縮頭像，名字的寬度留著
@@ -155,8 +168,8 @@
   }
   function menu() {
     if (N.phase !== 'playing') return; S.page = 'menu'; var lazy = NET.lazy();
-    showPanel('<h2>選單</h2><button class="btn btn-pink" data-av="close">繼續玩</button>' + (lazy.length ? '<p>在等：' + names(lazy) + '</p><div class="st-sub"><button data-av="hurry">一直沒動？請電腦幫他按</button></div>' : '') + '<div class="st-voice"></div><div class="st-sub"><button data-av="music">音樂：' + (window.AvalonMusic && window.AvalonMusic.on() ? '開' : '關') + '</button><button data-av="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
-      '<div class="st-sub"><button data-av="help">玩法說明</button>' + (NET.isHost() ? '<button data-av="stop">結束這一局</button>' : '') + '</div><div class="st-sub"><button data-av="hall">' + (NET.isHost() ? '關閉房間' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
+    showPanel('<h2>選單</h2>' + BR.hostLine(N) + '<button class="btn btn-pink" data-av="close">繼續玩</button>' + (lazy.length ? '<p>在等：' + names(lazy) + '</p><div class="st-sub"><button data-av="hurry">一直沒動？請電腦幫他按</button></div>' : '') + '<div class="st-voice"></div><div class="st-sub"><button data-av="music">音樂：' + (window.AvalonMusic && window.AvalonMusic.on() ? '開' : '關') + '</button><button data-av="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
+      '<div class="st-sub"><button data-av="help">玩法說明</button>' + (NET.isHost() ? '<button data-av="stop">結束這一局</button>' : '') + '</div><div class="st-sub"><button data-av="hall">' + (!NET.isHost() ? '離開房間' : BR.hasOthers(N) ? '離開（換別人當房主）' : '關閉房間') + '</button></div>'); BR.updateVoiceUI();
   }
   function showRooms() {
     S.page = 'rooms'; var list = NET.rooms();
@@ -170,7 +183,7 @@
     if (!S.active || S.page !== 'rooms' || N.mode) return; var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.playing]; }).concat(BR.linked())); if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
   }
   function seatsHTML() {
-    return '<div class="st-seats av-list">' + N.seats.map(function (s) { return '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 34, s.name) + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : s.id === N.hostId ? '房主' : '準備好了') + '</small></div>'; }).join('') + (NET.bots() ? '<div><i>🤖</i><span>電腦</span><small>補 ' + NET.bots() + ' 個</small></div>' : '') + '</div>';
+    return '<div class="st-seats av-list">' + N.seats.map(function (s) { return '<div class="' + (s.on ? '' : 'off') + '">' + BR.hostAvatar(BR.avatarSVG(s.avatar, 34, s.name), s.id === N.hostId) + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : '準備好了') + '</small></div>'; }).join('') + (NET.bots() ? '<div><i>🤖</i><span>電腦</span><small>補 ' + NET.bots() + ' 個</small></div>' : '') + '</div>';
   }
   function startHTML(text) {
     var n = N.seats.length + NET.bots(); if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : N.lost ? lostText() : n + ' 個人玩・等房主按開始') + '</p>';
@@ -185,6 +198,7 @@
   }
   function onNet(why) {
     if (!S.active || !N.mode) return; if (why === 'closed') { NET.leave(); showReady(); return; }
+    if (why === 'leave') { leave(); return; } // 等房主時，在框裡按了離開
     if (N.phase === 'room') { if (S.page !== 'help') showRoom(); return; }
     if (N.phase === 'playing') {
       if (S.game !== N.game) { S.game = N.game; S.open = false; S.dealt = false; hidePanel(); } else if (S.page === 'menu') menu(); else if (S.page === 'room' || S.page === 'over') hidePanel();
@@ -209,7 +223,7 @@
     else if (a === 'seen') { hidePanel(); S.open = false; if (mine('look') && !N.v.done[N.me]) NET.act('ready'); draw(); }
     else if (a === 'hurry') { NET.hurry(); hidePanel(); draw(); }
     else if (a === 'stop' || a === 'hall') {
-      if (N.mode && N.phase === 'playing' && (N.me >= 0 || NET.isHost()) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = a === 'stop' ? '不算輸贏，再按一次' : NET.isHost() ? '大家都會離開，再按一次' : '確定離開？再按一次'; return; }
+      if (N.mode && N.phase === 'playing' && (N.me >= 0 || NET.isHost()) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = a === 'stop' ? '不算輸贏，再按一次' : NET.isHost() ? (BR.hasOthers(N) ? '會換別人當房主，再按一次' : '房間會關掉，再按一次') : '確定離開？再按一次'; return; }
       if (a === 'stop') { S.page = ''; NET.stop(); } else leave();
     }
   }

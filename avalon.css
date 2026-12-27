@@ -62,6 +62,9 @@
 .av-seat.yes,.av-seat.good{background:#1b6e36}.av-seat.nay,.av-seat.evil{background:#a11d1d}
 .av-seat.aim{border-color:#ffe100;background:#d50000;box-shadow:0 0 0 3px #ffe100}
 .av-seat.on small,.av-seat.can small,.av-seat.yes small,.av-seat.nay small,.av-seat.good small,.av-seat.evil small,.av-seat.aim small{color:#fff}
+/* 有「房主」「代打」牌子的人：頭像大小由 avalon.js 的 box() 算好；太小就收起頭像，只留牌子 */
+.av-seat .host-av .avatar,.av-seat.lead .host-av .avatar{width:var(--ta)!important;height:var(--ta)!important}
+.av-seat.noface .host-av .avatar{display:none!important}
 #av-mid{flex:none;min-height:86px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative}
 #av-mid p{margin:0;font-size:18px;font-weight:700;line-height:1.35}
 #av-mid .big{font-size:27px;font-weight:900;color:#ffe100}
@@ -157,6 +160,7 @@
 /* 很小的螢幕：布條放進座位、代替頭像；劍縮到角落，不擋名字 */
 .tight .av-seat.lead{padding-top:2px}.tight .av-seat.lead .avatar,.tight .av-seat.lead>svg{display:none!important}
 .tight .av-seat .crown{position:static;transform:none;flex:none;height:var(--a);max-width:100%;padding:0 3px;border-width:1px;box-shadow:none;font-size:14px}.tight .av-seat .crown u{font-size:13px;margin-right:1px}
+.tight .av-seat.tagged .crown{height:20px}
 .tight .av-seat .sword{left:-9px;top:-5px;width:22px;height:22px;font-size:13px;line-height:22px}.tight .av-seat.lead .mark{top:0}
 @media (orientation:landscape) and (max-height:480px){.av-acts button{gap:4px;padding-left:4px;padding-right:4px}.av-acts .av-seal{width:26px;height:26px}.av-acts .av-back{width:15px;height:22px}}
 @media (orientation:landscape) and (min-height:481px){.av-acts button{gap:5px;padding-left:5px;padding-right:5px}.av-acts .av-seal{width:38px;height:38px}.av-acts .av-back{width:24px;height:36px}.av-acts button#av-id{padding:0 9px}}
