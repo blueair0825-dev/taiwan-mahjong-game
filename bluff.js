@@ -29,8 +29,8 @@
     $('bl-seats').innerHTML = N.who.map(function (w, i) {
       var dead = !v.left[i] && !(show && v.show && v.show.loser === i), last = v.hist.filter(function (h) { return h[0] === i; }).pop(), at = order.indexOf(i), open = show && at >= 0 && at < S.opened;
       var peek = !show && N.me >= 0 && !v.left[N.me] && N.dice && N.dice[i], ds = open ? v.dice[i] : peek ? N.dice[i] : null, f = v.show ? v.show.f : v.bid ? v.bid.f : 0;
-      return '<div class="bl-seat' + (i === N.me ? ' me' : '') + (!show && v.turn === i ? ' turn' : '') + (peek ? ' open' : '') + (dead ? ' dead' : '') + (done && v.show && v.show.loser === i ? ' lose' : '') + '">' +
-        '<span class="bl-who">' + BR.avatarSVG(w.avatar, 34, w.name) + '<b>' + (i === N.me ? '我' : BR.esc(w.name)) + '</b><small>' + (dead ? '出局' : (NET.off(i) ? '代打・' : '') + '剩 ' + v.left[i] + ' 顆') + '</small></span>' +
+      return '<div class="bl-seat' + (i === N.me ? ' me' : '') + (N.mode !== 'solo' && w.id === N.hostId ? ' boss' : '') + (!show && v.turn === i ? ' turn' : '') + (peek ? ' open' : '') + (dead ? ' dead' : '') + (done && v.show && v.show.loser === i ? ' lose' : '') + '">' +
+        '<span class="bl-who">' + BR.hostAvatar(BR.avatarSVG(w.avatar, 34, w.name), N.mode !== 'solo' && w.id === N.hostId) + '<b>' + (i === N.me ? '我' : BR.esc(w.name)) + '</b><small>' + (dead ? '出局' : (NET.off(i) ? '代打・' : '') + '剩 ' + v.left[i] + ' 顆') + '</small></span>' +
         (show || peek ? '<span class="bl-row">' + (dead ? '' : ds ? ds.map(function (d) { return die(d, f && (d === 1 || d === f) ? 'hit' : ''); }).join('') : (v.dice || [])[i].map(function () { return die(0); }).join('')) + '</span>' :
           last ? '<em>' + last[1] + ' 個 ' + last[2] + '</em>' : '') + '</div>';
     }).join('');
@@ -119,12 +119,14 @@
       '<p><b>抓：</b>輪到你，不信上一個人就按「抓」，大家開骰子。不夠，喊的人少一顆；夠或剛好，抓的人少一顆。</p>' +
       '<p>輸的人下一輪先喊。骰子沒了就出局，<b>最後留下的人贏</b>。</p><p><b>30 秒</b>沒按會自動喊最小的。出局的人看得到大家的骰子，不要爆料喔！</p></div><button class="btn btn-pink" data-bl="' + back + '">知道了</button>');
   }
+  function hostName() { var s = N.seats.filter(function (x) { return x.id === N.hostId; })[0]; return s ? BR.esc(s.name) : ''; } // 房主可能只是在觀戰，座位上看不到牌子
+  function others() { return N.seats.filter(function (s) { return s.on; }).length > 1; } // 還有別的真人在
   function menu() {
     if (N.phase !== 'playing') return; S.page = 'menu';
     var net = N.mode !== 'solo', play = N.me >= 0;
-    showPanel('<h2>選單</h2><button class="btn btn-pink" data-bl="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') +
+    showPanel('<h2>選單</h2>' + (net ? '<p class="bl-boss">房主：' + (NET.isHost() ? '我' : hostName()) + '</p>' : '') + '<button class="btn btn-pink" data-bl="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') +
       '<div class="st-sub"><button data-bl="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-bl="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div><div class="st-sub"><button data-bl="help">玩法說明</button>' + (NET.isHost() ? '<button data-bl="stop">結束這一局</button>' : '') + '</div>' +
-      '<div class="st-sub"><button data-bl="hall">' + (!net ? '離開（下次可以繼續）' : NET.isHost() ? '關閉房間' : play ? '離開（電腦代打）' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
+      '<div class="st-sub"><button data-bl="hall">' + (!net ? '離開（下次可以繼續）' : NET.isHost() ? (others() ? '離開（換別人當房主）' : '關閉房間') : play ? '離開（電腦代打）' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
   }
   function showRooms() {
     S.page = 'rooms'; var list = NET.rooms();
@@ -140,7 +142,7 @@
   }
   function seatsHTML() {
     return '<div class="st-seats bl-list">' + N.seats.map(function (s) { var n = N.wins[s.id];
-      return '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 38, s.name) + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : s.id === N.hostId ? '房主' : '準備好了') + (n ? '・贏 ' + n + ' 局' : '') + '</small></div>'; }).join('') +
+      return '<div class="' + (s.on ? '' : 'off') + '">' + BR.hostAvatar(BR.avatarSVG(s.avatar, 38, s.name), s.id === N.hostId) + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : '準備好了') + (n ? '・贏 ' + n + ' 局' : '') + '</small></div>'; }).join('') +
       (N.ai ? '<div><i>🤖</i><span>電腦</span><small>' + N.ai + ' 個</small></div>' : '') + (N.seats.length + N.ai < 2 ? '<div class="empty"><span>空位</span></div>' : '') + '</div>';
   }
   function startHTML(text) {
@@ -161,6 +163,7 @@
   function onNet(why) {
     if (!S.active || !N.mode) return;
     if (why === 'closed') { NET.leave(); showReady(); return; }
+    if (why === 'leave') { leave(); return; } // 等房主時，在框裡按了離開
     if (N.phase === 'room') { if (S.page !== 'help' && S.page !== 'avatar') showRoom(); S.over = ''; return; }
     if (N.phase === 'playing') { S.over = ''; if (S.round !== N.round || (S.page && S.page !== 'menu' && S.page !== 'help')) { S.round = N.round; S.key = ''; hidePanel(); } draw(); return; }
     draw(); var id = N.round + ''; // 結束：最後的骰子已經開完了，直接看結果
@@ -192,7 +195,7 @@
     else if (a === 'ready') showReady(); else if (a === 'menu') menu(); else if (a === 'room') showRoom();
     else if (a === 'help') { var from = S.page; S.page = 'help'; help(from === 'menu' ? 'menu' : N.mode ? 'room' : 'ready'); }
     else if (a === 'stop' || a === 'hall') {
-      if (N.mode && N.mode !== 'solo' && N.phase === 'playing' && (N.me >= 0 || room) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = a === 'stop' ? '不算輸贏，再按一次' : room ? '大家都會離開，再按一次' : '確定離開？再按一次'; return; }
+      if (N.mode && N.mode !== 'solo' && N.phase === 'playing' && (N.me >= 0 || room) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = a === 'stop' ? '不算輸贏，再按一次' : room ? (others() ? '會換別人當房主，再按一次' : '房間會關掉，再按一次') : '確定離開？再按一次'; return; }
       if (a === 'stop') { S.page = ''; NET.stop(); } else leave();
     }
   }

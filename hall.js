@@ -408,7 +408,9 @@
   }
   function backRoom(r) { // 回得去嗎：resume 接回自己開的那局、reopen 用同一間房重開、join 走進去、seek 還在找
     var g = hotOf(r.g), s, list, room;
-    if (r.host && g[4]) { if (!window[g[4]]) return null; s = window[g[4]].saved && window[g[4]].saved(); return { how: s && s.token === r.id ? 'resume' : 'reopen' }; }
+    if (r.host && g[4]) { if (!window[g[4]]) return null;
+      room = window[g[4]].rooms().filter(function (x) { return x.roomId === r.id && x.hostId && x.hostId !== state.clientId; })[0]; if (room) return { how: 'join', room: room }; // 我不在時已經換別人當房主
+      s = window[g[4]].saved && window[g[4]].saved(); return { how: s && s.token === r.id ? 'resume' : 'reopen' }; }
     if (r.host && r.alone) return { how: 'reopen' };
     list = g[4] ? (window[g[4]] ? window[g[4]].rooms() : []) : MJ.sortHallRooms(Object.keys(state.hallRooms).map(function (k) { return state.hallRooms[k]; }), Date.now());
     room = list.filter(function (x) { return x.roomId === r.id; })[0]; if (room) return { how: 'join', room: room };

@@ -9,7 +9,7 @@ var G = { // net：房間；note：斷線提示；stage：玩到哪一步；due�
   draw: { net: 'DrawNet', note: 'dw-task', panel: 'dw-panel', n: 3, stage: 'N.phase+"/"+N.v.done.join()', due: 'N.deadline' },
   sketch: { net: 'SketchNet', note: 'sk-task', panel: 'sk-panel', n: 3, stage: 'N.phase+"/"+N.v.done.join()', due: 'N.deadline' },
   eleven: { net: 'ElevenNet', note: 'ev-msg', panel: 'ev-panel', n: 3, stage: 'N.v.ply', due: 'N.due' },
-  bluff: { net: 'BluffNet', note: 'bl-foot', panel: 'bl-panel', n: 3, stage: 'N.v.ply', due: 'N.due' },
+  bluff: { heir: 1, net: 'BluffNet', note: 'bl-foot', panel: 'bl-panel', n: 3, stage: 'N.v.ply', due: 'N.due' },
   banqi: { net: 'BanqiNet', note: 'bq-status', panel: 'bq-panel', n: 3, stage: 'N.v.ply', due: '__free.x' }, // 沒有倒數
   avalon: { net: 'AvalonNet', note: 'av-foot', panel: 'av-panel', n: 3, stage: 'N.v.ply', due: '__free.x' }
 }[WHAT];
@@ -57,7 +57,7 @@ T.main(async function (mk) {
   await C.ev('__T.net(false)'); ok(await says(C, /你的連線斷了/), '網路斷的人看到自己斷線'); ok(await until(async function () { return (await A.off()).join() === '爸爸'; }, 9000), '房主看得到誰斷線', await A.off()); await C.ev('__T.net(true)'); ok(await until(async function () { return !(await A.off()).length; }) && await calm(ps), '回來就恢復');
   // 房主斷網：倒數先停
   await A.x('(' + G.due + '=Date.now()+30000,1)'); s = await A.stage(); await A.ev('__T.net(false)'); ok(await says(A, /你的連線斷了/), '房主斷網，房主看到自己斷線'); await A.shot(WHAT + '-boss'); await fits(A, '房主斷線'); ok(await says(B, /房主斷線了/, 9000), '真的是房主斷線，才寫房主斷線', await B.note()); await fits(B, '別人看到房主斷線');
-  await sleep(17000); ok(await A.stage() === s && !(await A.off()).length, '房主斷網超過倒數時間，沒有跳過任何人', [s, await A.stage(), await A.off()]); t = await A.x('N.lost'); ok(t === 'me', '還沒連回來前一直寫斷線', t);
+  await sleep(G.heir ? 7500 : 17000); /* 會換房主的遊戲：不要超過 60 秒 */ ok(await A.stage() === s && !(await A.off()).length, '房主斷網超過倒數時間，沒有跳過任何人', [s, await A.stage(), await A.off()]); t = await A.x('N.lost'); ok(t === 'me', '還沒連回來前一直寫斷線', t);
   await A.ev('__T.net(true)'); ok(await calm(ps) && !(await A.off()).length && await until(async function () { return await A.x(G.due + '>Date.now()') === true && await A.stage() === await B.stage(); }), '房主回來，大家恢復、接著倒數', [await A.x(G.due + '-Date.now()'), await A.stage(), await B.stage()]);
   // 房主收不到大家的消息：大家其實都在，不能把人當成離開、不能自己跳過；要一直修到好
   await sleep(600); await A.x('(' + G.due + '=Date.now()+20000,1)'); s = await A.stage(); await A.ev('__cuts=0;__deaf=2'); ok(await says(A, /聯絡不到大家|你的連線斷了/), '房主收不到大家的消息，會寫聯絡不到大家', await A.note()); await fits(A, '聯絡不到大家');
@@ -66,7 +66,7 @@ T.main(async function (mk) {
   await A.x('(' + G.due + '=Date.now()+20000,1)'); await A.ev('__T.net(false)'); await says(A, /你的連線斷了/); await A.ev('__deaf=2;__T.net(true)'); ok(await until(async function () { return !await A.ev('__deaf'); }, 12000) && await calm(ps), '斷線原因變了也修得好', await A.note());
   ok(await until(async function () { return await A.x(G.due + '>Date.now()') === true; }, 3000), '倒數還在', [await A.x(G.due + '-Date.now()'), await A.stage()]);
   // 房主手機睡著
-  await sleep(600); s = await A.stage(); await A.send('Page.setWebLifecycleState', { state: 'frozen' }); ok(await says(B, /房主斷線了/, 9000), '房主手機睡著，寫房主斷線'); await sleep(17000); await A.send('Page.setWebLifecycleState', { state: 'active' }); await sleep(400);
+  await sleep(600); s = await A.stage(); await A.send('Page.setWebLifecycleState', { state: 'frozen' }); ok(await says(B, /房主斷線了/, 9000), '房主手機睡著，寫房主斷線'); await sleep(G.heir ? 7500 : 17000); /* 會換房主的遊戲：不要超過 60 秒 */ await A.send('Page.setWebLifecycleState', { state: 'active' }); await sleep(400);
   t = await A.stage(); ok(t === s && !(await A.off()).length, '剛醒來不會跳過、不會說大家斷線', [s, t, await A.off()]); ok(await calm(ps) && await until(async function () { return await A.stage() === await B.stage(); }), '醒來就恢復');
   await B.x('NET.leave()'); ok(await until(async function () { return /放$/.test(await B.ev('__wake.join("")')); }), '離開後螢幕恢復會自動關');
   for (var p of ps) { var e = await p.ev('window.__errs||[]'); ok(!e.length, p.name + ' 沒有程式錯誤', e); }
