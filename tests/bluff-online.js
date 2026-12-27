@@ -146,7 +146,7 @@ async function board(mk) {
   await P.ev('document.querySelector("[data-lb-game=mahjong]").click()'); ok(await P.ev('!!document.querySelector("[data-lb-type=human]")'), tag + '切回麻將正常'); await clean([P], tag);
 }
 /* 100%、115%、iPhone 直橫、iPad：人少人多、輪到我、開骰子、結果 */
-var SIZES = [[393, 659], [342, 573], [375, 553], [326, 481], [360, 560], [852, 345], [741, 300], [667, 331], [768, 954], [1024, 698], [1366, 768], [320, 454]];
+var SIZES = [[393, 659], [342, 573], [375, 553], [326, 481], [360, 560], [852, 345], [741, 300], [667, 331], [768, 954], [1024, 698], [1366, 768], [320, 454], [430, 880], [374, 765], [430, 739], [374, 643]]; // 後四個是使用者手機 100%、115%
 async function view(mk, part) {
   for (var s of SIZES.filter(function (_, k) { return k % 4 === part; })) {
     var tag = '畫面 ' + s.join('×') + '：', P = await phone(mk, '帥氣的阿公', s[0], s[1], 1), out = [], put = function (g) { return P.ev('(function(){var N=BluffNet.state;clearTimeout(N.stepTimer);' + g + '})()'); }, look = async function (l) { await sleep(120); var f = await P.do('fit()'); if (!Array.isArray(f) || f.length) out.push([l, f && f.slice ? f.slice(0, 3) : f]); await P.shot('v' + s[0] + 'x' + s[1] + '-' + l); };

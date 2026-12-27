@@ -9984,6 +9984,9 @@
   Object.assign(window.__stairsBridge, {
     /* 頭像正下方的小牌子，不蓋到頭像（全部連線遊戲共用）：房主寫「房主」；off＝電腦代打中，頭像變暗、寫「代打」；都不是就是原本的頭像 */
     hostAvatar: function (svg, yes, off) { return yes || off ? '<span class="host-av' + (off ? ' off-av' : '') + '">' + svg + '<mark class="host-tag">' + (off ? '代打' : '房主') + '</mark></span>' : svg; },
+    /* 選單用：房主是誰（可能只是在觀戰，座位上看不到牌子）、還有沒有別的真人在 */
+    hostLine: function (N) { var s = N.seats.filter(function (x) { return x.id === N.hostId; })[0]; return N.mode === 'solo' ? '' : '<p>房主：' + (N.mode === 'host' ? '我' : s ? esc(s.name) : '') + '</p>'; },
+    hasOthers: function (N) { return N.seats.filter(function (s) { return s.on; }).length > 1; },
     roomCare: roomCare, roomHeir: roomHeir, liveCare: liveCare, LIVE_END: LIVE_END,
     lostText: function (who) { return who === 'me' ? '你的連線斷了，正在重連…' : who === 'all' ? '聯絡不到大家，正在重連…' : '房主斷線了，請他打開遊戲'; },
     awakeHint: function () { return awake.failed ? '<p class="room-awake">這支手機會自己關螢幕，你是房主，請先把「自動鎖定」改成「永不」</p>' : ''; },

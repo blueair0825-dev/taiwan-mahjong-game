@@ -70,7 +70,7 @@ async function run(mk) {
   // 不玩了
   await B.go(); if (await hall(B) && !LIVE) { ok(await until(function () { return B.tap('no'); }, 9000), '有「不玩了」'); await sleep(80); ok(/再按一次/.test(await B.card()), '先問一次', await B.card()); await B.tap('no'); await sleep(500); ok(!await B.card(), '按了就不見', await B.card()); await B.go(); await hall(B); await sleep(1200); ok(!await B.card(), '再重新整理也不會出現'); }
   // 房主滑掉後不玩了：房間要關掉，其他人不用一直等
-  if (G === 'bluff') { await A.go(); await hall(A); ok(await until(function () { return A.tap('no'); }, 9000), '房主也有「不玩了」'); await A.tap('no'); ok(!await A.card(), '房主的卡片不見'); } // 會換房主的遊戲：房間不關，交給別人（tests/heir.js 有測）
+  if (G === 'bluff' || G === 'boom') { await A.go(); await hall(A); ok(await until(function () { return A.tap('no'); }, 9000), '房主也有「不玩了」'); await A.tap('no'); ok(!await A.card(), '房主的卡片不見'); } // 會換房主的遊戲：房間不關，交給別人（tests/heir.js 有測）
   else if (!TABLE && !LIVE) { await A.go(); await hall(A); ok(await until(function () { return A.tap('no'); }, 9000), '房主也有「不玩了」'); await A.tap('no'); if (N > 2) ok(await until(async function () { return !(await ps[2].w()).on; }, 4000), '房間關掉，其他人馬上知道', await ps[2].w()); ok(!await A.card(), '房主的卡片不見'); }
   // 自己按離開
   for (var p of ps) { await p.go(); await hall(p); await p.ev('localStorage.removeItem("catmj-back")'); await p.go(); await hall(p); }

@@ -1,5 +1,6 @@
-/* 爆炸貓 boom-net.js — 房間、輪流、電腦代打、倒數（畫面在 boom.js，規則在 boom-engine.js；房間做法和 boom-net.js 一樣）
-   房主是裁判：牌堆和大家的手牌只存在房主手機，只把「你自己的牌」送給你。
+/* 爆炸貓 boom-net.js — 房間、輪流、電腦代打、倒數（畫面在 boom.js，規則在 boom-engine.js；房間做法和 bluff-net.js 一樣）
+   房主是裁判：只把「你自己的牌」送給你。
+   房主不見時別人要能接手（app.js 的 roomHeir），所以畫面會附整局備份 b，裡面有牌堆和大家的手牌，畫面上絕對不能顯示。
    跟電腦單人玩也走這裡（mode = solo），只是不連線。
    公開連線一條每秒最多約 10 則：房主送出去的都排隊，隔 SEND 毫秒一則。 */
 (function () {
@@ -14,13 +15,25 @@
   var care = BR.roomCare(N, { sync: function () { toHost('sync', {}, 0); }, 
     lost: function (who) { if (N.mode === 'host' && N.phase === 'playing') { if (who) rest(); else again(); } N.onChange(); },
     away: function (s) { if (N.phase === 'playing') BR.toast(s.name + ' 斷線了'); }, woke: function () { if (N.mode === 'host' && N.phase === 'playing') again(); } });
+  /* 換房主（app.js 的 roomHeir，各遊戲共用）：這裡只管備份什麼、接手後從哪裡繼續 */
+  var heir = BR.roomHeir(N, { game: 'boom', care: care, snap: snap, take: take, down: down, sync: function () { toHost('sync', {}, 0); }, leave: function () { N.onChange('leave'); } });
+  function snap() {
+    return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, ai: N.ai, level: N.level,
+      round: N.round, rev: N.rev, epoch: N.epoch, wins: N.wins, g: N.g, phase: N.phase };
+  }
+  var KEPT = ['seats', 'who', 'ai', 'level', 'round', 'wins', 'g', 'phase'];
+  function take(s) {
+    out = []; KEPT.forEach(function (k) { N[k] = s[k]; }); N.rev = s.rev + 5; N.me = playerOf(myId()); N.got = null; N.told = {}; N.sent = 0; N.adAt = 0;
+    if (N.phase === 'playing') stepped(); else { N.due = 0; dropOff(); changed(); }
+  }
+  function down() { rest(); out = []; N.g = null; N.got = null; N.told = {}; N.sent = 0; N.rev = 0; forget(ROOM); N.onChange(); knock(N.token, 0); }
   function rest() { clearTimeout(N.stepTimer); clearTimeout(N.nopeTimer); N.due = 0; }
   function again() { rest(); plan(true); changed(); }
   reset();
   function reset() {
     clearTimeout(N.stepTimer); clearTimeout(N.nopeTimer); clearInterval(N.timer); out = [];
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.ai = 0; N.level = 'normal';
-    N.round = 0; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.sec = null; N.got = null; N.told = {}; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0; N.fast = false; care.reset();
+    N.round = 0; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.sec = null; N.got = null; N.told = {}; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0; N.fast = false; care.reset(); heir.reset();
   }
   function boss() { return N.mode === 'host' || N.mode === 'solo'; }
   function myId() { return BR.state.clientId; }
@@ -29,7 +42,7 @@
   function seatOf(id) { return N.seats.filter(function (s) { return s.id === id; })[0]; }
   function playerOf(id) { for (var i = 0; i < N.who.length; i++) if (N.who[i].id === id) return i; return -1; }
   function away(i) { var w = N.who[i], s; if (!w) return false; if (w.ai) return false; s = seatOf(w.id); return !s || !s.on; } // 真人不在：電腦先代打
-  function toHost(type, extra, qos) { return BR.mqttPublish(BR.topicToHost(), Object.assign({ game: 'boom', type: type, id: myId() }, extra), qos); }
+  function toHost(type, extra, qos) { return BR.mqttPublish(BR.topicToHost(), heir.stamp(Object.assign({ game: 'boom', type: type, id: myId() }, extra)), qos); }
   /* 房主送出的排隊送；「大家的畫面」只留最新一份 */
   function send(id, type, extra, qos) {
     if (N.mode !== 'host') return;
@@ -40,7 +53,8 @@
     var m = out.shift(); if (!m) { outTimer = null; return; }
     post(m); outTimer = setTimeout(pump, SEND);
   }
-  function post(m) { if (m.token === N.token) BR.mqttPublish(BR.topicGuest(m.id), Object.assign({ game: 'boom', type: m.type }, typeof m.extra === 'function' ? m.extra() : m.extra), m.qos); }
+  function post(m) { if (m.token === N.token) BR.mqttPublish(BR.topicGuest(m.id), heir.stamp(Object.assign({ game: 'boom', type: m.type }, typeof m.extra === 'function' ? m.extra() : m.extra)), m.qos); }
+  function full() { return { v: pack(), b: snap() }; } // 畫面＋整局備份
 
   /* ---------- 大廳的房間清單 ---------- */
   function onRoom(m) {
@@ -64,7 +78,7 @@
   /* ---------- 進出 ---------- */
   function enter(mode, token, name) {
     reset(); N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room';
-    N.timer = setInterval(beat, 2000); if (mode !== 'solo') { BR.enterRoom(token, name); care.enter(); }
+    N.timer = setInterval(beat, 2000); if (mode !== 'solo') { BR.enterRoom(token, name); care.enter(); heir.enter(); }
   }
   function create() {
     var me = myInfo(); var b = BR.newRoom(me.name); enter('host', b.token, b.name);
@@ -84,14 +98,13 @@
   function sayClosed() { out = []; post({ id: 'all', type: 'closed', token: N.token }); BR.mqttPublish(BR.topicHallRooms(), { type: 'boom-closed', roomId: N.token, hostClientId: myId() }, 1); }
   function leave(keep) {
     var m = N.mode; if (!m) return;
-    if (m === 'host') { sayClosed(); forget(ROOM); } else if (m === 'guest') toHost('bye'); else if (!keep) forget(SOLO);
+    if (m === 'host') { if (!heir.give()) sayClosed(); out = []; forget(ROOM); } else if (m === 'guest') toHost('bye'); else if (!keep) forget(SOLO);
     reset(); if (m !== 'solo') BR.leaveRoom();
   }
   /* 網頁關掉重開：盤面記在自己手機（連線 15 分鐘內、單人不限時） */
   function forget(k) { try { localStorage.removeItem(k); } catch (e) {} }
   function save() {
-    try { localStorage.setItem(N.mode === 'solo' ? SOLO : ROOM, JSON.stringify({ ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, ai: N.ai, level: N.level,
-      round: N.round, rev: N.rev, wins: N.wins, g: N.g, phase: N.phase })); } catch (e) {}
+    try { localStorage.setItem(N.mode === 'solo' ? SOLO : ROOM, JSON.stringify(snap())); } catch (e) {}
   }
   function saved(isSolo) {
     try {
@@ -101,8 +114,8 @@
   }
   function resume(isSolo) {
     var s = saved(isSolo); if (!s) return false;
-    enter(isSolo ? 'solo' : 'host', s.token, s.roomName); N.hostId = myId(); N.joined = true;
-    ['seats', 'who', 'ai', 'level', 'round', 'wins', 'g', 'phase'].forEach(function (k) { N[k] = s[k]; });
+    enter(isSolo ? 'solo' : 'host', s.token, s.roomName); N.hostId = myId(); N.joined = true; N.epoch = s.epoch || 0;
+    KEPT.forEach(function (k) { N[k] = s[k]; });
     N.rev = s.rev + 5; N.me = playerOf(myId()); N.seats.forEach(function (x) { x.seen = Date.now(); x.on = true; });
     if (N.g.phase === 'over') stepped(); else { plan(true); changed(); } if (!isSolo) BR.syncVoiceScope(); return true;
   }
@@ -114,7 +127,7 @@
     var now = Date.now(); care.beat(now);
     if (N.mode === 'guest') {
       toHost(N.joined ? 'ping' : 'join', N.joined ? {} : myInfo(), 0);
-      if (care.guest(now) && N.phase !== 'playing') { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
+      if (care.guest(now) && N.phase !== 'playing' && !heir.can()) { BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
     } else if (N.mode === 'host') {
       publishAd(); var n = care.host(now); if (n < 0) return;
       if (N.phase !== 'playing' && N.seats.some(function (s) { return !s.on; })) { dropOff(); n++; }
@@ -134,7 +147,7 @@
     if (!boss()) return;
     N.rev++; N.v = N.g && E.view(N.g); N.sec = N.g && N.me >= 0 ? E.secret(N.g, N.me) : null;
     if (N.mode === 'host') N.seats.forEach(function (s) { var i = playerOf(s.id); if (N.g && i >= 0 && N.told[s.id] !== N.round + '/' + N.g.sv[i]) dealTo(s); }); // 手牌有變的人才送，先送牌再送畫面
-    if (N.seats.length > 1) send('all', 'view', function () { return { v: pack() }; });
+    if (N.seats.length > 1) send('all', 'view', full);
     save(); publishAd(); N.onChange();
   }
   function dealTo(s) {
@@ -197,6 +210,7 @@
     stepped(); return true;
   }
   function hostMessage(m) {
+    if (heir.hostHear(m)) return;
     var id = String(m.id || ''), s = seatOf(id); if (!id || id === myId()) return;
     if (m.type === 'join') {
       var info = clean(m);
@@ -215,13 +229,14 @@
       BR.toast(s.name + ' 離開了' + (N.phase === 'playing' && playerOf(id) >= 0 ? '，電腦代打' : '')); changed(); plan(); return;
     }
     if (!was) { changed(); dealTo(s); back(id); }
-    if (m.type === 'sync') { send(id, 'view', function () { return { v: pack() }; }); dealTo(s); }
-    else if (m.type !== 'ping' && !hostDo(id, m.type, m)) send(id, 'view', function () { return { v: pack() }; });
+    if (m.type === 'sync') { send(id, 'view', full); dealTo(s); }
+    else if (m.type !== 'ping' && !hostDo(id, m.type, m)) send(id, 'view', full);
   }
   function back(id) { if (N.phase === 'playing' && E.actor(N.g) === playerOf(id)) { N.due = 0; plan(true); changed(); } } // 輪到的人回來了：重新給他時間
 
   /* ---------- 客人 ---------- */
   function guestMessage(m) {
+    if (heir.hear(m)) return;
     if (m.type === 'closed') { BR.toast('房主關閉房間了'); N.onChange('closed'); return; }
     if (m.type === 'full') { BR.toast('房間滿了（最多 ' + MAX + ' 個人）'); N.onChange('closed'); return; }
     var was = care.heard();

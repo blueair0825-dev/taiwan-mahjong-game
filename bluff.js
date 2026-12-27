@@ -119,14 +119,12 @@
       '<p><b>抓：</b>輪到你，不信上一個人就按「抓」，大家開骰子。不夠，喊的人少一顆；夠或剛好，抓的人少一顆。</p>' +
       '<p>輸的人下一輪先喊。骰子沒了就出局，<b>最後留下的人贏</b>。</p><p><b>30 秒</b>沒按會自動喊最小的。出局的人看得到大家的骰子，不要爆料喔！</p></div><button class="btn btn-pink" data-bl="' + back + '">知道了</button>');
   }
-  function hostName() { var s = N.seats.filter(function (x) { return x.id === N.hostId; })[0]; return s ? BR.esc(s.name) : ''; } // 房主可能只是在觀戰，座位上看不到牌子
-  function others() { return N.seats.filter(function (s) { return s.on; }).length > 1; } // 還有別的真人在
   function menu() {
     if (N.phase !== 'playing') return; S.page = 'menu';
     var net = N.mode !== 'solo', play = N.me >= 0;
-    showPanel('<h2>選單</h2>' + (net ? '<p class="bl-boss">房主：' + (NET.isHost() ? '我' : hostName()) + '</p>' : '') + '<button class="btn btn-pink" data-bl="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') +
+    showPanel('<h2>選單</h2>' + BR.hostLine(N) + '<button class="btn btn-pink" data-bl="close">繼續玩</button>' + (net ? '<div class="st-voice"></div>' : '') +
       '<div class="st-sub"><button data-bl="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-bl="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div><div class="st-sub"><button data-bl="help">玩法說明</button>' + (NET.isHost() ? '<button data-bl="stop">結束這一局</button>' : '') + '</div>' +
-      '<div class="st-sub"><button data-bl="hall">' + (!net ? '離開（下次可以繼續）' : NET.isHost() ? (others() ? '離開（換別人當房主）' : '關閉房間') : play ? '離開（電腦代打）' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
+      '<div class="st-sub"><button data-bl="hall">' + (!net ? '離開（下次可以繼續）' : NET.isHost() ? (BR.hasOthers(N) ? '離開（換別人當房主）' : '關閉房間') : play ? '離開（電腦代打）' : '離開房間') + '</button></div>'); BR.updateVoiceUI();
   }
   function showRooms() {
     S.page = 'rooms'; var list = NET.rooms();
@@ -195,7 +193,7 @@
     else if (a === 'ready') showReady(); else if (a === 'menu') menu(); else if (a === 'room') showRoom();
     else if (a === 'help') { var from = S.page; S.page = 'help'; help(from === 'menu' ? 'menu' : N.mode ? 'room' : 'ready'); }
     else if (a === 'stop' || a === 'hall') {
-      if (N.mode && N.mode !== 'solo' && N.phase === 'playing' && (N.me >= 0 || room) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = a === 'stop' ? '不算輸贏，再按一次' : room ? (others() ? '會換別人當房主，再按一次' : '房間會關掉，再按一次') : '確定離開？再按一次'; return; }
+      if (N.mode && N.mode !== 'solo' && N.phase === 'playing' && (N.me >= 0 || room) && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = a === 'stop' ? '不算輸贏，再按一次' : room ? (BR.hasOthers(N) ? '會換別人當房主，再按一次' : '房間會關掉，再按一次') : '確定離開？再按一次'; return; }
       if (a === 'stop') { S.page = ''; NET.stop(); } else leave();
     }
   }
