@@ -1650,6 +1650,39 @@
       if (B2.active && B2.nudgeKey === key && !document.hidden) { B2.nudges = (B2.nudges || 0) + 1; BR.sfx('turn-mine'); }
     }, 8000);
   }
+
+  /* 邀請 Muse：提示詞講清楚哪一款（大老二／白癡大老二）、房主、房間名稱，Muse 靠房名從大廳加入。 */
+  function inviteText() {
+    var v = B2.view, host = v ? v.seats.concat(v.specs).filter(function (x) { return x.cid && x.cid === v.hostId; })[0] : null;
+    var hostName = B2.mode === 'host' ? BR.currentName('家人') : host ? host.name : String(B2.roomName || '').replace(/的房間$/, '');
+    var code = isIdiot() ? 'idiot2' : 'big2';
+    return '請你進歡樂遊戲館陪玩，當一個玩家。\n' +
+      '遊戲：' + gameName() + '\n' +
+      '房主：' + hostName + '\n' +
+      '房間名稱：' + B2.roomName + '\n\n' +
+      '做法：\n' +
+      '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
+      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game ' + code + ' --room-name "' + B2.roomName + '" --name "你自己的名字"。\n' +
+      '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等輪到你，看 state 的手牌、桌上牌與合法牌型，自己決定出牌（cmd play <牌，例如 ♠3 ♥3>）、不要（cmd pass）' + (isIdiot() ? '、接牌（cmd connect <牌>）' : '') + '。細節看 tools/muse-player/BIG2.md。\n' +
+      '4. 每一步自己想，不要把你的手牌告訴別人。' + (isIdiot() ? '白癡大老二可以接桌上的牌（不到 5 張就能接）。' : '順子沒有 JQKA2，A2345 最小、23456 最大。') + '\n' +
+      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。\n' +
+      '6. 同名房間有兩間時進最新開的那間；找不到房間就告訴我，不要亂進別人的房。';
+  }
+  function showInvite() {
+    $('b2-invite-text').value = inviteText();
+    $('b2-invite-note').textContent = '';
+    $('b2-invite-copy').textContent = '複製提示詞';
+    $('b2-invite').classList.remove('hidden');
+  }
+  function copyInvite() {
+    var ta = $('b2-invite-text'), note = $('b2-invite-note'), b = $('b2-invite-copy'), text = ta.value;
+    var done = function () { note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; b.textContent = '已複製，再複製一次'; toast('提示詞複製好了'); };
+    var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
+      try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
+    });
+    else { try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); } }
+  }
   function renderLobby() {
     var title = $('b2-lobby-title'), list = $('b2-lobby-seats'), note = $('b2-lobby-note');
     title.textContent = B2.roomName || (gameName() + '房間');
@@ -1772,7 +1805,7 @@
   }
   function hideOverlays() {
     stopHold(); clearTimeout(B2.nudge); B2.nudgeKey = '';
-    ['b2-history', 'b2-settle', 'b2-chat', 'b2-menu', 'b2-rules'].forEach(function (id) {
+    ['b2-history', 'b2-settle', 'b2-chat', 'b2-menu', 'b2-rules', 'b2-invite'].forEach(function (id) {
       var el = $(id); if (el) el.classList.add('hidden');
     });
   }
@@ -2058,6 +2091,10 @@
       if (B2.mode === 'host' && B2.phase === 'lobby') { BR.ensureAudio(true); startRound(); }
     });
     $('b2-btn-lobby-leave').addEventListener('click', function () { leaveToHall(); });
+    $('b2-btn-invite').addEventListener('click', function () { BR.ensureAudio(true); BR.sfx('click'); showInvite(); });
+    $('b2-btn-settle-invite').addEventListener('click', function () { BR.ensureAudio(true); BR.sfx('click'); showInvite(); });
+    $('b2-invite-close').addEventListener('click', function () { $('b2-invite').classList.add('hidden'); });
+    $('b2-invite-copy').addEventListener('click', copyInvite);
     $('b2-btn-play').addEventListener('click', onPlay);
     $('b2-btn-connect').addEventListener('click', onConnect);
     $('b2-btn-pass').addEventListener('click', onPass);

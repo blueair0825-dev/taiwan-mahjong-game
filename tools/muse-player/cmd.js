@@ -8,7 +8,11 @@
    node cmd.js reopen           拿回來重畫  node cmd.js guess <詞>   猜詞
    node cmd.js judge 1,3|none   超級猜一猜評分  node cmd.js vote <編號>  最好笑／傳情畫意 vote yes|no 翻本評分
    node cmd.js move flip b3     暗棋翻棋    node cmd.js move a1 a2  暗棋走棋/吃棋（move stop 連吃停手）
-   node cmd.js emo 0-5          表情        node cmd.js chat <文字>  大廳聊天
+   node cmd.js bet 10|50|100 / hit / open / stand / ready / refill   十一點半
+   node cmd.js play <牌> [對象] [想要的牌] / drawcard / nope / give <牌> / place <位置>  爆炸貓
+   node cmd.js play ♠3 ♥3 / pass / connect ♠3   大老二／白癡大老二（connect 接牌）
+   node cmd.js discard 三條 / chi 二條 四條 / pong / kong / hu / pass / ankong <牌> / addkong <組號> / autoplay off  麻將
+   node cmd.js emo 0-5          表情        node cmd.js chat <文字>  聊天
    node cmd.js leave / quit     離開房間 / 結束 bot */
 const fs = require('fs'), path = require('path');
 const WORK = path.resolve(process.env.RIN_WORK || path.join(__dirname, 'work'));
@@ -30,6 +34,11 @@ function showState(s) {
   if (t.guesses) console.log('大家猜的：' + t.guesses.map(g => g.index + '.' + g.name + '「' + g.text + '」' + (g.preMarked ? '（先勾猜對）' : '') + (g.correct ? '✓' : '')).join('　'));
   if (t.options) console.log('投票選項：' + t.options.map(o => o.index + '.' + o.name + ' ' + o.imagePng).join('\n　'));
   if (t.boardText) console.log(t.boardText);
+  if (t.myHandText) console.log('你的手牌：' + t.myHandText);
+  if (t.myCards) console.log('你的牌：' + t.myCards.join(' ') + '（' + t.myPoints + '）');
+  if (t.options && t.options.length && typeof t.options[0] === 'string') console.log('可以出：' + t.options.join('；'));
+  if (t.legalPlays) console.log('合法牌型：' + t.legalPlays.map(o => o.cmd + '（' + o.label + '）').join('；') || '（無，只能不要）');
+  if (t.legalConnects && t.legalConnects.length) console.log('合法接牌：' + t.legalConnects.map(o => o.cmd + '（' + o.label + '）').join('；'));
   if (t.myColor) console.log('你是' + t.myColor + '棋，對方' + t.oppColor + '棋；你吃掉：' + (t.capturedByMe.join(' ') || '無') + '；對方吃掉：' + (t.capturedByOpp.join(' ') || '無') + '；還蓋著 ' + t.hiddenLeft + ' 顆');
   if (t.legalMoves) console.log('合法步：' + t.legalMoves.map(m => m.cmd.replace('move ', '')).join('、'));
   if (t.word) console.log('公布答案：' + t.word);
@@ -61,7 +70,7 @@ async function send(cmd) {
     case 'state': showState(readState()); break;
     case 'wait': {
       const limit = (Number(rest[0]) || 120) * 1000, t0 = Date.now(), before = readState();
-      const sig = s => s && [s.phase, s.round, s.task.kind, s.task.step, s.task.page, s.task.book, s.task.ply, s.task.imagePng || '', s.task.promptText || ''].join('|');
+      const sig = s => s && [s.phase, s.round, s.task.kind, s.task.step, s.task.page, s.task.book, s.task.ply, s.task.imagePng || '', s.task.promptText || '', s.task.myHandText || '', s.task.hint || ''].join('|');
       while (Date.now() - t0 < limit) {
         const s = readState();
         if (s && (s.needAction || s.phase === 'over' || s.closed || sig(s) !== sig(before))) { showState(s); return; }
@@ -83,9 +92,13 @@ async function send(cmd) {
       else await send({ cmd: 'move', from: rest[0], to: rest[1] });
       break;
     case 'resign': case 'back': await send({ cmd: op }); break;
+    case 'bet': case 'hit': case 'open': case 'stand': case 'ready': case 'refill':
+    case 'drawcard': case 'nope': case 'give': case 'place': case 'play': case 'pass': case 'connect':
+    case 'discard': case 'chi': case 'pong': case 'kong': case 'hu': case 'ankong': case 'addkong': case 'autoplay':
+      await send({ cmd: 'do', action: op, args: rest }); break;
     case 'emo': await send({ cmd: 'emo', e: Number(rest[0]) }); break;
     case 'chat': await send({ cmd: 'chat', text: rest.join(' ') }); break;
     case 'sync': case 'leave': case 'quit': await send({ cmd: op }); break;
-    default: console.log('用法：node cmd.js state|wait|pick|own|preview|draw|reopen|guess|judge|vote|move|resign|back|emo|chat|leave|quit，詳見 README.md');
+    default: console.log('用法：node cmd.js state|wait|pick|own|preview|draw|reopen|guess|judge|vote|move|bet|hit|open|stand|play|drawcard|nope|give|place|pass|connect|discard|chi|pong|kong|hu|ankong|addkong|ready|emo|chat|leave|quit，詳見 README.md');
   }
 })();

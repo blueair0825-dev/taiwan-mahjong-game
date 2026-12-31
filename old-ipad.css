@@ -4064,6 +4064,17 @@ html,body{height:var(--app-h)}
 .hall-cats button i{display:none}
 .hall-group-title{font-size:18px;padding:4px 12px}
 }
+.mj-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;-webkit-user-select:text;user-select:text}
+.mj-invite-note{min-height:26px;margin:4px 0;--mt:0;--mr:0;--mb:0;--ml:0;font-size:18px;font-weight:900;color:#1d7a3a}
+#mj-invite>div{color:#4a2c14}
+@media (orientation:landscape) and (max-height:600px){
+.mj-invite-text{height:72px}
+#mj-invite{padding:8px}
+#mj-invite>div{padding:12px 16px!important;max-height:96vh!important}
+#mj-invite h2{margin:0 0 2px!important;--mt:0!important;--mr:0!important;--mb:0!important;--ml:0!important;font-size:22px}
+#mj-invite p{margin:2px 0 6px;--mt:0;--mr:0;--mb:0;--ml:0}
+#mj-invite .mj-invite-note{min-height:20px;margin:2px 0;--mt:0;--mr:0;--mb:0;--ml:0}
+}
 /* big2.css */
 #big2{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;background:linear-gradient(180deg,#5a3418,#3d2110 60%,#2e180b);color:#fff;border-radius:18px;padding:8px;overflow:hidden}
 #big2.hidden{display:none!important}
@@ -4552,6 +4563,18 @@ to{box-shadow:0 0 0 5px #fff27a,0 0 18px 7px rgba(255,216,61,.9)}
 .b2-center.b2-ending{padding:1px 10px;gap:2px}
 .b2-center.b2-ending .who{font-size:16px;line-height:1.1}
 .b2-center.b2-ending .b2-sellabel{display:none}
+}
+.b2-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;-webkit-user-select:text;user-select:text}
+.b2-invite-note{min-height:26px;margin:4px 0;--mt:0;--mr:0;--mb:0;--ml:0;font-size:18px;font-weight:900;color:#1d7a3a}
+.b2-lobby-card{gap:8px;padding:14px 18px}
+.b2-seat-row{padding:5px 14px}
+.b2-seat-row .avatar{width:40px;height:40px}
+@media (orientation:landscape) and (max-height:600px){
+.b2-invite-text{height:76px}
+#b2-invite .b2-menu-card{gap:6px}
+#b2-invite p{margin:0;--mt:0;--mr:0;--mb:0;--ml:0;font-size:15px}
+#b2-invite .b2-invite-note{min-height:20px;margin:0;--mt:0;--mr:0;--mb:0;--ml:0}
+#b2-invite-copy{padding:10px}
 }
 /* stairs.css */
 #stairs{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;background:linear-gradient(180deg,#5a3418,#3d2110 60%,#2e180b);color:#fff;border-radius:18px;padding:8px;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -5668,6 +5691,11 @@ to{transform:scale(.88)}
 @media (prefers-reduced-motion:reduce){
 .ev-pop.go{animation-duration:1.7s}
 }
+.ev-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;-webkit-user-select:text;user-select:text}
+.ev-invite-note{min-height:26px;margin:4px 0;--mt:0;--mr:0;--mb:0;--ml:0;font-size:18px;font-weight:900;color:#1d7a3a}
+@media (orientation:landscape) and (max-height:600px){
+.ev-invite-text{height:120px}
+}
 /* spy.css */
 #spy{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:7px;padding:7px;overflow:hidden;color:#fff;border-radius:14px;background:linear-gradient(180deg,#2c3e73,#1a2650 60%,#0f1734);-webkit-user-select:none;user-select:none;-webkit-user-select:none}
 #spy.hidden,#spy .hidden{display:none!important}
@@ -6185,6 +6213,11 @@ to{transform:scale(1);opacity:1}
 }
 .hall-game-tile-boom .hall-game-tile-top{color:#d50000}
 .hall-game-tile-boom .hall-game-tile-bottom{color:#1b1b1b}
+.bm-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;-webkit-user-select:text;user-select:text}
+.bm-invite-note{min-height:26px;margin:4px 0;--mt:0;--mr:0;--mb:0;--ml:0;font-size:18px;font-weight:900;color:#1d7a3a}
+@media (orientation:landscape) and (max-height:600px){
+.bm-invite-text{height:120px}
+}
 /* avalon.css */
 #avalon{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;padding:7px;overflow:hidden;color:#fff;border-radius:14px;background:linear-gradient(180deg,#0b1030,#1d1c4a 45%,#1b2130 75%,#120f18);-webkit-user-select:none;user-select:none;-webkit-user-select:none}
 #avalon.hidden,#avalon .hidden{display:none!important}

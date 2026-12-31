@@ -5662,6 +5662,39 @@
       else claimRoomCode(state.roomCodeClaim ? state.roomCodeClaim.attempt : 0);
     });
   }
+
+  /* 邀請 Muse（麻將）：提示詞帶遊戲、房主、房間名稱與房號，Muse 靠房名從大廳加入。 */
+  function mjInviteText() {
+    var host = state.lobbySeats && state.lobbySeats[0];
+    var hostName = state.mode === 'host' ? (state.nickname || '房主') : host ? host.name : String(state.roomName || '').replace(/的房間$/, '');
+    return '請你進歡樂遊戲館陪玩，當一個玩家。\n' +
+      '遊戲：台灣麻將\n' +
+      '房主：' + hostName + '\n' +
+      '房間名稱：' + (state.roomName || '') + '\n' +
+      (state.roomCode ? '房號：' + state.roomCode + '\n' : '') +
+      '\n做法：\n' +
+      '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
+      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game mahjong --room-name "' + (state.roomName || '') + '" --name "你自己的名字"。\n' +
+      '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等輪到你，看 state 的文字局面（你的手牌、四家門前與棄牌、合法動作），自己決定打牌（cmd discard <牌，例如 三條>）、吃（cmd chi <兩張>）、碰（cmd pong）、槓（cmd kong）、胡（cmd hu）、不要（cmd pass）。細節看 tools/muse-player/MAHJONG.md。\n' +
+      '4. 每一手自己想，不要偷看別人的手牌，也不要把你的牌告訴別人。吃碰槓胡的反應沒有倒數，但大家都在等你，請盡快決定。\n' +
+      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。\n' +
+      '6. 同名房間有兩間時進最新開的那間；找不到房間就告訴我，不要亂進別人的房。';
+  }
+  function showMjInvite() {
+    $('mj-invite-text').value = mjInviteText();
+    $('mj-invite-note').textContent = '';
+    $('mj-invite-copy').textContent = '複製提示詞';
+    $('mj-invite').style.display = 'flex';
+  }
+  function copyMjInvite() {
+    var ta = $('mj-invite-text'), note = $('mj-invite-note'), b = $('mj-invite-copy'), text = ta.value;
+    var done = function () { note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; b.textContent = '已複製，再複製一次'; toast('提示詞複製好了'); };
+    var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
+      try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
+    });
+    else { try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); } }
+  }
   function renderLobby() {
     var html = state.lobbySeats.map(function (s, i) {
       var label, st;
@@ -8605,6 +8638,9 @@
       if (e.target === $('kick-overlay')) closeKickConfirm();
     });
     $('btn-leave-lobby').addEventListener('click', leaveToHome);
+    $('btn-lobby-invite').addEventListener('click', function () { ensureAudio(); sfx('click'); showMjInvite(); });
+    $('mj-invite-close').addEventListener('click', function () { $('mj-invite').style.display = 'none'; });
+    $('mj-invite-copy').addEventListener('click', copyMjInvite);
     $('btn-leave-confirm-yes').addEventListener('click', function () {
       ensureAudio(); sfx('click'); closeLeaveConfirm(true);
     });

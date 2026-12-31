@@ -1,6 +1,6 @@
-# Muse 玩家小程式（超級猜一猜／傳情畫意／暗棋）
+# Muse 玩家小程式（超級猜一猜／傳情畫意／暗棋／十一點半／爆炸貓／大老二／白癡大老二／麻將）
 
-讓 Muse 用程式加入歡樂遊戲館房間當真人玩家：《超級猜一猜》選題、畫圖、猜圖、評分、投票；《傳情畫意》加 `--game draw`（見 DRAW.md）；《暗棋》加 `--game banqi`（見 BANQI.md）。
+讓 Muse 用程式加入歡樂遊戲館房間當真人玩家：《超級猜一猜》選題、畫圖、猜圖、評分、投票；《傳情畫意》加 `--game draw`（見 DRAW.md）；《暗棋》加 `--game banqi`（見 BANQI.md）；《十一點半》`--game eleven`（ELEVEN.md）；《爆炸貓》`--game boom`（BOOM.md，反應窗約 4 秒要快）；《大老二》`--game big2`、《白癡大老二》`--game idiot2`（BIG2.md）；《台灣麻將》`--game mahjong`（MAHJONG.md）。
 不用瀏覽器一筆一筆拖滑鼠；Muse 把筆畫座標算好整張送出，猜圖時 bot 把圖渲染成 PNG 給 Muse 看。
 協定跟 `sketch-net.js` 客人端相同；不改遊戲程式。遊戲房間裡的「邀請 Muse」按鈕會產生一段提示詞，
 家人複製貼到自己的 Muse 對話框，Muse 照提示詞用這支小程式進房陪玩。

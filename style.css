@@ -5323,3 +5323,15 @@ html,body{height:var(--app-h)}
   .hall-cats button i{display:none}
   .hall-group-title{font-size:18px;padding:4px 12px}
 }
+
+.mj-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;user-select:text}
+.mj-invite-note{min-height:26px;margin:4px 0;font-size:18px;font-weight:900;color:#1d7a3a}
+#mj-invite>div{color:#4a2c14}
+@media (orientation:landscape) and (max-height:600px){
+  .mj-invite-text{height:72px}
+  #mj-invite{padding:8px}
+  #mj-invite>div{padding:12px 16px!important;max-height:96vh!important}
+  #mj-invite h2{margin:0 0 2px!important;font-size:22px}
+  #mj-invite p{margin:2px 0 6px}
+  #mj-invite .mj-invite-note{min-height:20px;margin:2px 0}
+}

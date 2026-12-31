@@ -209,7 +209,42 @@
     if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…' : N.lost ? BR.lostText(N.lost) : '等房主按開始') + '</p>';
     return '<div class="bm-set">' + aiHTML(N.ai, 0, E.MAX - N.seats.length) + (N.ai && N.phase !== 'over' ? slowHTML() : '') + '</div><button class="btn btn-pink" data-bm="net-start"' + (n < 2 ? ' disabled' : '') + '>' + (n < 2 ? '等家人進來' : text) + '</button>' + BR.awakeHint();
   }
-  function roomSub(over) { return '<div class="st-voice"></div><div class="st-sub">' + (over ? '' : '<button data-bm="help">玩法說明</button><button data-bm="avatar">換人物</button>') + '<button data-bm="hall">離開房間</button></div>'; }
+
+  function inviteText() {
+    var hostName = (N.seats.filter(function (x) { return x.id === N.hostId; })[0] || {}).name || String(N.roomName || '').replace(/的房間$/, '');
+    return '請你進歡樂遊戲館陪玩，當一個玩家。\n' +
+      '遊戲：' + '爆炸貓' + '\n' +
+      '房主：' + hostName + '\n' +
+      '房間名稱：' + N.roomName + '\n' + 
+      '\n做法：\n' +
+      '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
+      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game boom --room-name "' + N.roomName + '" --name "你自己的名字"。\n' +
+      '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等輪到你，看 state 的手牌與場面，自己決定出牌（cmd play <牌> [對象編號] [想要的牌]）、摸牌（cmd drawcard）、喊休想（cmd nope）、給牌（cmd give <牌>）、放炸彈（cmd place <位置>）。細節看 tools/muse-player/BOOM.md。\n' +
+      '4. 每一步自己想，不要把你的手牌告訴別人。別人出牌後只有約 4 秒可以喊休想，state 會標急迫動作與剩餘秒數，要快；出牌限時 30 秒逾時自動摸牌。\n' +
+      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。\n' +
+      '6. 同名房間有兩間時進最新開的那間；找不到房間就告訴我，不要亂進別人的房。';
+  }
+  function showInvite() {
+    S.page = 'invite';
+    showPanel('<h2>邀請 Muse</h2><p>複製下面這段，貼到你自己的 Muse 對話框，<br>它就會自己進來這間房陪玩。</p>' +
+      '<textarea id="bm-invite-text" class="bm-invite-text" readonly aria-label="邀請 Muse 的提示詞"></textarea>' +
+      '<p id="bm-invite-note" class="bm-invite-note"></p>' +
+      '<button class="btn btn-pink" data-bm="copy-invite">複製提示詞</button>' +
+      '<div class="st-sub"><button data-bm="invite-back">回到房間</button></div>');
+    $('bm-invite-text').value = inviteText();
+  }
+  function copyInvite(b) {
+    var ta = $('bm-invite-text'), note = $('bm-invite-note'), text = ta.value;
+    var done = function () { note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了'); };
+    var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
+      try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
+    });
+    else { try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); } }
+  }
+  function roomSub(over) { return '<div class="st-voice"></div>' + (over
+      ? '<div class="st-sub"><button data-bm="invite">🤖 邀請 Muse</button><button data-bm="hall">離開房間</button></div>'
+      : '<div class="st-sub"><button data-bm="invite">🤖 邀請 Muse</button><button data-bm="help">玩法說明</button></div><div class="st-sub"><button data-bm="avatar">換人物</button><button data-bm="hall">離開房間</button></div>'); }
   function showRoom() { S.page = 'room'; blank(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + roomSub()); BR.updateVoiceUI(); }
   function showOver() {
     var v = N.v, w = N.who[v.winner], net = N.mode !== 'solo', rows; if (!w) return; S.page = 'over';
@@ -225,10 +260,10 @@
     if (!S.active || !N.mode) return;
     if (why === 'closed') { NET.leave(); showReady(); return; }
     if (why === 'leave') { leave(); return; } // 等房主時，在框裡按了離開
-    if (N.phase === 'room') { if (S.page !== 'help' && S.page !== 'avatar') showRoom(); S.over = ''; return; }
+    if (N.phase === 'room') { if (S.page !== 'help' && S.page !== 'avatar' && S.page !== 'invite') showRoom(); S.over = ''; return; }
     if (N.phase === 'playing') { S.over = ''; if (S.round !== N.round || (S.page && S.page !== 'menu' && S.page !== 'help')) { if (S.round !== N.round) { fresh(); BR.sfx('b2-deal'); } S.round = N.round; hidePanel(); } draw(); return; }
     draw(); var id = N.round + '';
-    if (S.over !== id) { S.over = id; BR.sfx(N.v.winner === N.me ? 'b2-win' : 'st-ten'); showOver(); } else if (S.page === 'over') showOver();
+    if (S.over !== id) { S.over = id; BR.sfx(N.v.winner === N.me ? 'b2-win' : 'st-ten'); showOver(); } else if (S.page === 'over') showOver(); // S.page 是 invite 時不打斷複製
   }
 
   /* ---------- 進出與按鈕 ---------- */
@@ -251,6 +286,9 @@
     else if (a === 'create') { NET.forget(); S.round = 0; NET.create(); }
     else if (a === 'join') { var r = NET.rooms().filter(function (x) { return x.roomId === b.dataset.room; })[0]; if (!r) { BR.toast('這個房間剛剛關掉了'); showRooms(); } else { S.round = 0; NET.join(r); } }
     else if (a === 'net-start') NET.start();
+    else if (a === 'invite') showInvite();
+    else if (a === 'copy-invite') copyInvite(b);
+    else if (a === 'invite-back') { if (N.phase === 'over') showOver(); else { S.page = 'room'; showRoom(); } }
     else if (a === 'close') hidePanel();
     else if (a === 'auto') { hidePanel(); S.ask = null; S.sel = ''; NET.setAuto(!NET.auto()); }
     else if (a === 'ready') showReady(); else if (a === 'menu') { if (N.phase === 'playing') menu(); else onNet(); } else if (a === 'room') { S.page = ''; onNet(); }
