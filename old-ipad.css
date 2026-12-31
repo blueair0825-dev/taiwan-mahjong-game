@@ -4834,6 +4834,11 @@ to{transform:scale(.88)}
 .hall-game-tile-banqi .hall-game-tile-top{color:#d00000}
 .hall-game-tile-banqi .hall-game-tile-bottom{color:#1b1b1b}
 .hall-card[data-view="games"]{max-height:none;flex:none}
+.bq-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;-webkit-user-select:text;user-select:text}
+.bq-invite-note{min-height:26px;margin:4px 0;--mt:0;--mr:0;--mb:0;--ml:0;font-size:18px;font-weight:900;color:#1d7a3a}
+@media (orientation:landscape) and (max-height:600px){
+.bq-invite-text{height:120px}
+}
 /* draw.css */
 #draw{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;padding:6px;overflow:hidden;color:#fff;border-radius:14px;background:linear-gradient(180deg,#2b5876,#1d3a5f 60%,#14263f);-webkit-user-select:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #draw.hidden,#draw .hidden{display:none!important}
@@ -5101,6 +5106,11 @@ to{transform:scale(.88)}
 .dw-turn{display:flex;gap:8px;width:min(420px,100%);margin:0 auto;--mt:0;--mr:1;--mb:0;--ml:1}
 .dw-turn .sk-more{flex:1}
 .dw-turn .sk-more:disabled{opacity:.4}
+.dw-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;-webkit-user-select:text;user-select:text}
+.dw-invite-note{min-height:26px;margin:4px 0;--mt:0;--mr:0;--mb:0;--ml:0;font-size:18px;font-weight:900;color:#1d7a3a}
+@media (orientation:landscape) and (max-height:600px){
+.dw-invite-text{height:120px}
+}
 /* sketch.css */
 #sketch{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;padding:6px;overflow:hidden;color:#fff;border-radius:14px;background:linear-gradient(180deg,#2b5876,#1d3a5f 60%,#14263f);-webkit-user-select:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #sketch.hidden,#sketch .hidden{display:none!important}

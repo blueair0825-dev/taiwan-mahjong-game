@@ -198,3 +198,8 @@
 .dw-arrow{margin:2px 0;text-align:center;font-size:18px;line-height:1.2;color:#ffd76e}
 .dw-turn{display:flex;gap:8px;width:min(420px,100%);margin:0 auto}
 .dw-turn .sk-more{flex:1}.dw-turn .sk-more:disabled{opacity:.4}
+
+/* 邀請 Muse 提示詞面板（跟超級猜一猜同一套樣式） */
+.dw-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;user-select:text}
+.dw-invite-note{min-height:26px;margin:4px 0;font-size:18px;font-weight:900;color:#1d7a3a}
+@media (orientation:landscape) and (max-height:600px){.dw-invite-text{height:120px}}
