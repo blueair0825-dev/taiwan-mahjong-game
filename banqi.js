@@ -73,7 +73,7 @@
     if (S.net && NET.state.lost) return BR.lostText(NET.state.lost);
     if (S.net && !(NET.online(0) && NET.online(1))) return myTurn() ? '對方斷線\n你先下' : '有人斷線';
     if (myTurn() && v.run >= 0) return '可以再吃！不吃按停手';
-    var t = myTurn() ? (v.colors ? '換你了' : '換你，翻一顆') : v.run >= 0 ? names(v.turn).name + ' 連吃' : '換 ' + names(v.turn).name;
+    var t = myTurn() ? (v.colors ? '換你了' : '換你，翻一顆') : v.run >= 0 ? names(v.turn).name + ' 連吃' : names(v.turn).name + ' ' + (BR.paceThink ? BR.paceThink() : '思考中') + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('banqi/' + v.ply + '/' + v.turn) : 0) + ' 秒';
     return left <= 10 && !v.over ? t + '\n剩 ' + left + ' 步和局' : t;
   }
   function say(t) {
@@ -81,6 +81,7 @@
     S.noteTimer = setTimeout(function () { S.note = ''; if (S.active) draw(); }, 2600);
   }
   function draw(animate) {
+    if (BR.seatWatch && NET.state.seats) BR.seatWatch(NET.state.seats);
     var v = S.v; if (!v) return;
     var ts = [], from = S.sel;
     if (!myTurn()) S.sel = from = -1;
@@ -331,27 +332,27 @@
     return '請你進歡樂遊戲館陪玩，當一個玩家。\n' +
       '遊戲：暗棋\n' +
       '房主：' + hostName + '\n' +
-      '房間名稱：' + st.roomName + '\n\n' +
+      '房間名稱：' + st.roomName + '\n陪玩速度：' + (BR.invitePace && BR.invitePace() === 'serious' ? '🧠 認真' : '⚡ 快速') + '\n\n' +
       '做法：\n' +
       '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
-      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game banqi --room-name "' + st.roomName + '" --name "你自己的名字"。\n' +
+      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game banqi --room-name "' + st.roomName + '" --host-name "' + hostName + '" --pace ' + (BR.invitePace ? BR.invitePace() : 'fast') + ' --name "你自己的名字"。\n' +
       '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等輪到你，看 state 的文字棋盤，自己決定翻棋（cmd move flip <格子>）、走棋或吃棋（cmd move <從> <到>），格子用 a1～d8 座標。細節看 tools/muse-player/BANQI.md。\n' +
       '4. 每一步自己想，不要偷看還沒翻開的棋，也不要把你的想法告訴對手。暗棋兩個人下，前兩位是下棋的人，滿了就先觀戰、下一局再上場。\n' +
-      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。\n' +
-      '6. 同名房間有兩間時進最新開的那間；找不到房間就告訴我，不要亂進別人的房。';
+      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。房主關房或房間結束時小程式會自己退出，你把 state 裡的原因告訴我即可。\n' +
+      '6. 同名房間有兩間時，小程式會驗房主、進最新開的那間；找不到房間它找滿 90 秒會停下來，你把原因告訴我，不要亂進別人的房。這段提示詞如果缺遊戲、房主或房間名稱，先問我重新複製，不要自己猜。';
   }
   function showInvite() {
     S.page = 'invite';
     showPanel('<h2>邀請 Muse</h2><p>複製下面這段，貼到你自己的 Muse 對話框，<br>它就會自己進來這間房陪玩。</p>' +
-      '<textarea id="bq-invite-text" class="bq-invite-text" readonly aria-label="邀請 Muse 的提示詞"></textarea>' +
+      (BR.paceHTML ? BR.paceHTML() : '') + '<textarea id="bq-invite-text" class="bq-invite-text" readonly aria-label="邀請 Muse 的提示詞"></textarea>' +
       '<p id="bq-invite-note" class="bq-invite-note"></p>' +
       '<button class="btn btn-pink" data-bq="copy-invite">複製提示詞</button>' +
       '<div class="st-sub"><button data-bq="invite-back">回到房間</button></div>');
-    $('bq-invite-text').value = inviteText();
+    $('bq-invite-text').value = inviteText(); if (BR.bindPace) BR.bindPace(function () { $('bq-invite-text').value = inviteText(); });
   }
   function copyInvite(b) {
     var ta = $('bq-invite-text'), note = $('bq-invite-note'), text = ta.value;
-    var done = function () { note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了'); };
+    var done = function () { b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了'); if (BR.inviteWait) BR.inviteWait(note, function () { return NET.state.seats.map(function (x) { return x.id; }); }); else note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; };
     var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
       try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
@@ -359,7 +360,7 @@
     else { try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); } }
   }
   function roomSub(over) { return '<div class="st-voice"></div><div class="st-sub"><button data-bq="invite">🤖 邀請 Muse</button>' + (over ? '<button data-bq="close">看棋盤</button>' : '<button data-bq="avatar">換人物</button>') + '<button data-bq="hall">離開房間</button></div>'; }
-  function showRoom() { showPanel('<h2>' + BR.esc(NET.state.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + roomSub()); BR.updateVoiceUI(); }
+  function showRoom() { if (BR.seatWatch && NET.state.seats) BR.seatWatch(NET.state.seats); showPanel('<h2>' + BR.esc(NET.state.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + roomSub()); BR.updateVoiceUI(); }
   function showNetOver() { S.page = 'over'; showPanel(overHTML() + seatsHTML() + startHTML('再玩一局') + roomSub(true)); BR.updateVoiceUI(); }
   function onNet(why) {
     if (!S.active || !S.net) return;
@@ -443,7 +444,7 @@
     $('bq-panel').addEventListener('click', function (e) { var b = e.target.closest('[data-bq]'); if (b) onPanel(b); });
     window.addEventListener('resize', function () { requestAnimationFrame(layout); });
     if (window.ResizeObserver) new ResizeObserver(function () { layout(); }).observe($('banqi'));
-    setInterval(function () { if (!S.net) onRooms(); }, 2000); // 房間關掉很久的要從清單拿掉
+    setInterval(function () { if (!S.net) onRooms(); else if (S.active && S.phase === 'playing' && !S.note) { var st = $('bq-status'); if (st) st.textContent = statusText(); } }, 1000); // 房間關掉很久的要從清單拿掉
     NET.state.onChange = onNet; NET.state.onRooms = onRooms;
   }
   bind();

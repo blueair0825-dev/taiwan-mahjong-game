@@ -5501,6 +5501,10 @@ to{transform:scale(.88)}
 @media (orientation:portrait) and (max-height:660px){
 #bluff[data-n="many"] .bl-who .two-av .avatar{display:none}
 }
+.bl-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;-webkit-user-select:text;user-select:text}
+@media (orientation:landscape) and (max-height:500px){
+.bl-invite-text{height:120px}
+}
 /* eleven.css */
 #eleven{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;padding:4px 6px 8px;overflow:hidden;color:#fff;border-radius:14px;background:#3a2219;font-size:17px;-webkit-user-select:none;user-select:none;-webkit-user-select:none;--k:1px}
 #eleven.hidden,#eleven .hidden{display:none!important}

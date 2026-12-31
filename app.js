@@ -3245,7 +3245,11 @@
       ? '輪到 ' + esc(v.players[state.mySeat].name) + ' 出牌（觀戰中）'
       : pickStatusHTML(v);
     else if (v.phase === 'claim' || v.phase === 'robkong') status = '等大家決定要不要…';
-    else status = '輪到 ' + esc(v.players[v.current].name) + ' 出牌';
+    else { status = '輪到 ' + esc(v.players[v.current].name) + ' 出牌';
+      if (!v.players[v.current].isAI && !v.players[v.current].autoplay) {
+        state.thinkKeyMj = 'mj/' + v.current + '/' + (v.lastDiscard ? v.lastDiscard.tile + '/' + v.lastDiscard.from : '-');
+        status += '（' + paceThink() + '…<span id="mj-think">已等 ' + thinkSecs(state.thinkKeyMj) + ' 秒</span>）';
+      } }
     if (v.lastEvent && v.lastEvent.text && v.phase !== 'over' && !statusIncludesEvent &&
         v.lastEvent.type !== 'draw' && v.lastEvent.type !== 'start' &&
         !(v.myTurn && !state.spectator)) {
@@ -5626,7 +5630,7 @@
     state.pendingNextHand = false; state.pendingRematch = false;
     state.processedActions = {};
     state.identityOfGameSeat = [0, 1, 2, 3]; state.gameSeatOfIdentity = [0, 1, 2, 3];
-    state.token = HALL.newRoom(name).token;
+    state.token = HALL.newRoom(name).token; state.roomCreatedAt = Date.now();
     state.roomCode = MJ.randomRoomCode();
     state.roomCodeReady = false;
     state.lobbySeats = [{ clientId: state.clientId, name: name, avatar: state.avatarId, connected: true, hv: true }, null, null, null];
@@ -5670,17 +5674,105 @@
     return '請你進歡樂遊戲館陪玩，當一個玩家。\n' +
       '遊戲：台灣麻將\n' +
       '房主：' + hostName + '\n' +
-      '房間名稱：' + (state.roomName || '') + '\n' +
+      '房間名稱：' + (state.roomName || '') + '\n陪玩速度：' + paceLabel(invitePace()) + '（--pace ' + invitePace() + '）\n' +
       (state.roomCode ? '房號：' + state.roomCode + '\n' : '') +
       '\n做法：\n' +
       '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
-      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game mahjong --room-name "' + (state.roomName || '') + '" --name "你自己的名字"。\n' +
+      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game mahjong --room-name "' + (state.roomName || '') + '" --host-name "' + hostName + '" --pace ' + invitePace() + ' --name "你自己的名字"。\n' +
       '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等輪到你，看 state 的文字局面（你的手牌、四家門前與棄牌、合法動作），自己決定打牌（cmd discard <牌，例如 三條>）、吃（cmd chi <兩張>）、碰（cmd pong）、槓（cmd kong）、胡（cmd hu）、不要（cmd pass）。細節看 tools/muse-player/MAHJONG.md。\n' +
       '4. 每一手自己想，不要偷看別人的手牌，也不要把你的牌告訴別人。吃碰槓胡的反應沒有倒數，但大家都在等你，請盡快決定。\n' +
-      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。\n' +
-      '6. 同名房間有兩間時進最新開的那間；找不到房間就告訴我，不要亂進別人的房。';
+      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。房主關房或房間結束時小程式會自己退出，你把 state 裡的原因告訴我即可。\n' +
+      '6. 同名房間有兩間時，小程式會驗房主、進最新開的那間；找不到房間它找滿 90 秒會停下來，你把原因告訴我，不要亂進別人的房。這段提示詞如果缺遊戲、房主或房間名稱，先問我重新複製，不要自己猜。';
+  }
+
+  /* 邀請 Muse 快速／認真模式（8 款共用）：選擇記在這台裝置，預設快速 */
+  function invitePace() { try { return localStorage.getItem('catmj-invite-pace') === 'serious' ? 'serious' : 'fast'; } catch (e) { return 'fast'; } }
+  function paceLabel(p) { return p === 'serious' ? '🧠 認真' : '⚡ 快速'; }
+  function paceDesc(p) { return p === 'serious'
+    ? '🧠 認真：每手完整分析，比較強，但等待久、token 用得多。'
+    : '⚡ 快速：每手幾秒內決定，家人等待短、token 用得少（預設）。'; }
+  function paceHTML() {
+    var p = invitePace();
+    var btn = function (v, label) {
+      var on = p === v;
+      return '<button type="button" class="pace-btn" data-pace="' + v + '" aria-pressed="' + on + '" style="flex:1;padding:12px 8px;border-radius:12px;font-size:1.05rem;font-weight:700;cursor:pointer;border:2px solid ' +
+        (on ? '#e2547a;background:#e2547a;color:#fff' : '#ccc;background:#fff;color:#333') + '">' + label + '</button>';
+    };
+    return '<div style="margin:10px 0"><div style="font-weight:700;margin-bottom:6px">Muse 陪玩速度</div>' +
+      '<div style="display:flex;gap:8px">' + btn('fast', '⚡ 快速') + btn('serious', '🧠 認真') + '</div>' +
+      '<p class="pace-desc" style="margin:8px 0 0;font-size:.92rem">' + paceDesc(p) + '</p></div>';
+  }
+  function bindPace(refresh) {
+    var paint = function () {
+      var p = invitePace();
+      Array.prototype.forEach.call(document.querySelectorAll('.pace-btn'), function (b) {
+        var on = b.getAttribute('data-pace') === p;
+        b.setAttribute('aria-pressed', on);
+        b.style.borderColor = on ? '#e2547a' : '#ccc';
+        b.style.background = on ? '#e2547a' : '#fff';
+        b.style.color = on ? '#fff' : '#333';
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('.pace-desc'), function (d) { d.textContent = paceDesc(p); });
+    };
+    Array.prototype.forEach.call(document.querySelectorAll('.pace-btn'), function (b) {
+      b.addEventListener('click', function () {
+        try { localStorage.setItem('catmj-invite-pace', b.getAttribute('data-pace')); } catch (e) {}
+        paint(); if (refresh) refresh();
+      });
+    });
+    paint();
+  }
+  function paceThink() { return '思考中（' + paceLabel(invitePace()) + '）'; }
+  /* 邀請 Muse 防呆（8 款共用）：複製後顯示等 Muse 進房＋已等秒數；有人進房就報喜；
+     等滿 60 秒給白話檢查步驟。getIds 回傳目前房間裡的玩家 id 陣列，拿來比對新人。 */
+  function inviteWait(note, getIds) {
+    if (!note) return;
+    if (note._inviteTimer) clearInterval(note._inviteTimer);
+    var before = {};
+    try { (getIds() || []).forEach(function (id) { before[id] = 1; }); } catch (e) {}
+    var t0 = Date.now();
+    var tick = function () {
+      if (!document.contains(note) || !note.getClientRects().length) { clearInterval(note._inviteTimer); note._inviteTimer = 0; return; }
+      var joined = false;
+      try { joined = (getIds() || []).some(function (id) { return !before[id]; }); } catch (e) {}
+      if (joined) {
+        note.textContent = '🎉 Muse 進房了！關掉這個面板就可以開始玩。';
+        clearInterval(note._inviteTimer); note._inviteTimer = 0; return;
+      }
+      var sec = Math.round((Date.now() - t0) / 1000);
+      note.textContent = sec < 60
+        ? '✅ 複製好了，去貼給你的 Muse。等 Muse 進房中…已等 ' + sec + ' 秒（第一次安裝會久一點）'
+        : '⏰ 等了 ' + sec + ' 秒 Muse 還沒進來。檢查一下：1. 有沒有把提示詞貼到 Muse 對話框並送出？2. 這個房間還開著嗎？3. Muse 那邊有沒有回覆找不到房間？都沒問題就再複製一次貼給它。';
+    };
+    tick();
+    note._inviteTimer = setInterval(tick, 1000);
+  }
+
+  /* 思考中秒數（8 款共用）：key 變了重新計時；同一 key 回傳已等秒數 */
+  var thinkKey = '', thinkAt = 0;
+  function thinkSecs(key) {
+    if (key !== thinkKey) { thinkKey = key; thinkAt = Date.now(); }
+    return Math.round((Date.now() - thinkAt) / 1000);
+  }
+  /* 座位防呆提醒（8 款共用）：同名不同 id 重複進房提醒；斷線的人回來顯示重新連線。
+     list = [{id, name, on}]；只在狀態變化時 toast，不擋不同名字的多個 Muse。 */
+  var seatPrevOn = {}, seatDupSig = '';
+  function seatWatch(list) {
+    var counts = {}, dups = [];
+    (list || []).forEach(function (p) {
+      if (!p || !p.id) return;
+      if (seatPrevOn[p.id] === false && p.on) toast(p.name + ' 重新連線了');
+      seatPrevOn[p.id] = !!p.on;
+      if (p.on) { counts[p.name] = (counts[p.name] || 0) + 1; if (counts[p.name] === 2) dups.push(p.name); }
+    });
+    var sig = dups.sort().join('、');
+    if (sig && sig !== seatDupSig)
+      toast('⚠ 房間裡有兩個同名玩家「' + sig + '」，分不出誰是誰；如果是重複邀請同一個 Muse，請其中一個離開');
+    seatDupSig = sig;
   }
   function showMjInvite() {
+    var slot = $('mj-pace-slot'); if (slot && !slot.innerHTML) slot.innerHTML = paceHTML();
+    bindPace(function () { $('mj-invite-text').value = mjInviteText(); });
     $('mj-invite-text').value = mjInviteText();
     $('mj-invite-note').textContent = '';
     $('mj-invite-copy').textContent = '複製提示詞';
@@ -5688,7 +5780,9 @@
   }
   function copyMjInvite() {
     var ta = $('mj-invite-text'), note = $('mj-invite-note'), b = $('mj-invite-copy'), text = ta.value;
-    var done = function () { note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; b.textContent = '已複製，再複製一次'; toast('提示詞複製好了'); };
+    var done = function () { b.textContent = '已複製，再複製一次'; toast('提示詞複製好了');
+      inviteWait(note, function () { return state.lobbySeats.filter(Boolean).map(function (x) { return x.clientId; })
+        .concat((state.spectators || []).map(function (x) { return x.clientId; })); }); };
     var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
       try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
@@ -5696,6 +5790,7 @@
     else { try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); } }
   }
   function renderLobby() {
+    seatWatch(state.lobbySeats.filter(Boolean).map(function (x) { return { id: x.clientId, name: x.name, on: !!x.connected }; }));
     var html = state.lobbySeats.map(function (s, i) {
       var label, st;
       if (s) { label = s.name; st = s.connected ? '已加入' : '離線中'; }
@@ -6166,6 +6261,7 @@
   }
   function stopAwayWatch() { clearInterval(state.awayTimer); resetAway(); }
   function awayTick() {
+    var th = $('mj-think'); if (th && state.thinkKeyMj) th.textContent = '已等 ' + thinkSecs(state.thinkKeyMj) + ' 秒';
     if (state.mode === 'host') hostAwayTick();
     else if (state.mode === 'guest') guestAwayTick();
     renderAwayBanner();
@@ -9800,7 +9896,8 @@
     lbSubmitLeave: lbSubmitLeave, confirmLeavePenalty: confirmLeavePenalty,
     lbMyName: lbMyName, confirmGoHome: confirmGoHome,
     // 白癡大老二喊接牌（跟麻將喊牌同一個「喊話打牌播報」開關）
-    speak: function (text) { speak(String(text || ''), 'shout'); }
+    speak: function (text) { speak(String(text || ''), 'shout'); },
+    inviteWait: inviteWait, thinkSecs: thinkSecs, seatWatch: seatWatch, invitePace: invitePace, paceHTML: paceHTML, bindPace: bindPace, paceThink: paceThink
   };
 
   /* 小朋友下樓梯橋接：stairs.js 只透過這裡用大廳的頭像、名字、音效與切換畫面 */
@@ -10178,6 +10275,7 @@
     lostText: function (who) { return who === 'me' ? '你的連線斷了，正在重連…' : who === 'all' ? '聯絡不到大家，正在重連…' : '房主斷線了，請他打開遊戲'; },
     awakeHint: function () { return awake.failed ? '<p class="room-awake">這支手機會自己關螢幕，你是房主，請先把「自動鎖定」改成「永不」</p>' : ''; },
     linked: function () { return !!(state.mqtt && state.mqtt.connected); },
+    inviteWait: inviteWait, thinkSecs: thinkSecs, seatWatch: seatWatch, invitePace: invitePace, paceHTML: paceHTML, bindPace: bindPace, paceThink: paceThink,
     updateVoiceUI: updateVoiceUI
   });
   /* 暗棋橋接：功能跟下樓梯一樣，只有房間各自一間 */

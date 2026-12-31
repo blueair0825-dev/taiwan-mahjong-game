@@ -76,7 +76,7 @@
     return Object.keys(N.rooms).map(function (k) { return N.rooms[k]; }).sort(function (a, b) { return a.playing - b.playing || (a.name < b.name ? -1 : 1); });
   }
   function publishAd() {
-    if (N.mode === 'host') BR.mqttPublish(BR.topicHallRooms(), { type: 'draw-room', roomId: N.token, hostClientId: myId(), name: N.roomName,
+    if (N.mode === 'host') BR.mqttPublish(BR.topicHallRooms(), { type: 'draw-room', roomId: N.token, hostClientId: myId(), hostName: (seatOf(myId()) || {}).name || BR.state.nickname || '', createdAt: N.roomCreatedAt || 0, name: N.roomName,
       humans: N.seats.filter(function (s) { return s.on; }).length, status: playing() ? 'playing' : 'waiting' }, 0);
   }
 
@@ -88,7 +88,7 @@
   }
   function create() {
     var me = myInfo();
-    forget(); drop(LAST); var b = BR.newRoom(me.name); enter('host', b.token, b.name);
+    forget(); drop(LAST); var b = BR.newRoom(me.name); enter('host', b.token, b.name); N.roomCreatedAt = Date.now();
     N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true;
     b.fill(N); changed(); publishAd();
   }

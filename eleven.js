@@ -62,6 +62,7 @@
     f = v.querySelector('.avatar').getBoundingClientRect().width - over; if (f < 15) v.classList.add('noface'); else v.style.setProperty('--av', f + 'px');
   }
   function draw() {
+    if (BR.seatWatch && N.seats) BR.seatWatch(N.seats);
     var v = N.v; if (!v || !S.active) return;
     track(); var base = N.me < 0 ? 0 : N.me, at = AT[v.n], box = $('ev-seats');
     if (S.seats !== v.n + '/' + base + '/' + N.round) { S.seats = v.n + '/' + base + '/' + N.round; box.innerHTML = ''; S.html = {}; N.who.forEach(function (w, i) { var d = document.createElement('div'); d.id = 'ev-seat-' + i; box.appendChild(d); }); $('ev-area').dataset.n = v.n; }
@@ -112,7 +113,7 @@
     if (v.phase === 'bet') {
       if (me < 0) return '👀 觀戰中，下一局換你玩'; if (v.money[me] < E.BETS[0]) return '籌碼輸光了，領一份再來！';
       if (me === d) return solo() ? '這局你當莊，按「發牌」開始' : '這局你當莊，等大家押注'; if (!v.bets[me]) return name(d).slice(0, 6) + '當莊，你要押多少？';
-      return '押好了，等' + N.who.filter(function (w, i) { return i !== d && !v.bets[i]; }).map(function (w) { return w.name; }).join('、').slice(0, 14) + '…';
+      return '押好了，等' + N.who.filter(function (w, i) { return i !== d && !v.bets[i]; }).map(function (w) { return w.name; }).join('、').slice(0, 14) + (BR.paceThink ? BR.paceThink() : '思考中') + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('eleven-bet/' + N.round + '/' + v.bets.join(',')) : 0) + ' 秒';
     }
     if (v.phase === 'over') {
       if (S.count < v.n) return '算輸贏…'; if (me < 0) return '👀 觀戰中，下一局換你玩'; r = v.results[me];
@@ -120,7 +121,7 @@
       k = E.kind(v.hands[me]); n = E.kind(v.hands[d]);
       return r.times < 0 ? (k === 'bust' ? '你爆掉了' : n === 'five' ? '莊家過五關' : E.points(v.hands[me]) === E.points(v.hands[d]) ? '同點，莊家贏' : '莊家比較大') + '，輸 ' + -r.chips : (k ? KIND[k] : n === 'bust' ? '莊家爆掉，' : '你比較大，') + '贏 ' + r.chips + (r.times > 1 ? '（' + r.times + ' 倍）' : '');
     }
-    if (v.turn !== me) return (me < 0 ? '👀 觀戰・' : '') + '等' + (v.turn === d ? '莊家' : '') + (v.turn === d && me === d ? '你' : N.who[v.turn].name.slice(0, 7)) + (v.pend >= 0 ? '咪牌…' : '決定…');
+    if (v.turn !== me) return (me < 0 ? '👀 觀戰・' : '') + '等' + (v.turn === d ? '莊家' : '') + (v.turn === d && me === d ? '你' : N.who[v.turn].name.slice(0, 7)) + (v.pend >= 0 ? '咪牌…' : (BR.paceThink ? BR.paceThink() : '思考中') + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('eleven/' + N.round + '/' + v.ply + '/' + v.turn) : 0) + ' 秒');
     if (v.pend >= 0 || PK.busy()) return '慢慢咪，看看是什麼牌';
     n = E.safe(cards(me)); return (me === d ? '你當莊，' : '') + (n ? '再拿 ' + n + ' 點以上會爆' : '再拿什麼都不會爆');
   }
@@ -139,6 +140,7 @@
     if (sig !== S.btn) { S.btn = sig; S.lock = Date.now() + 400; } put('ev-acts', h); // 按鈕剛換掉時先不收，免得連點按錯
   }
   function clock() {
+    if (S.active && N.v && N.phase === 'playing') { var m = message(), el2 = $('ev-msg'); if (el2 && el2.textContent !== m) el2.textContent = m; }
     var t = Math.ceil(NET.left() / 1000), v = N.v, on = N.phase === 'playing' && v && !solo() && t > 0 && (v.phase !== 'over' || S.count >= v.n);
     $('ev-time').textContent = on ? t : ''; $('ev-time').classList.toggle('low', on && t <= 5 && v.phase !== 'over');
     var wait = on && (v.turn === N.me || (v.phase === 'bet' && N.me >= 0 && N.me !== v.dealer && !v.bets[N.me]));
@@ -202,33 +204,33 @@
       '遊戲：' + '十一點半' + '\n' +
       '房主：' + hostName + '\n' +
       '房間名稱：' + N.roomName + '\n' + 
-      '\n做法：\n' +
+      '陪玩速度：' + (BR.invitePace && BR.invitePace() === 'serious' ? '🧠 認真' : '⚡ 快速') + '\n\n做法：\n' +
       '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
-      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game eleven --room-name "' + N.roomName + '" --name "你自己的名字"。\n' +
+      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game eleven --room-name "' + N.roomName + '" --host-name "' + hostName + '" --pace ' + (BR.invitePace ? BR.invitePace() : 'fast') + ' --name "你自己的名字"。\n' +
       '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等輪到你，看 state 的牌面，自己決定押注（cmd bet 10|50|100）、補牌（cmd hit）、翻開咪的牌（cmd open）、停牌（cmd stand）。細節看 tools/muse-player/ELEVEN.md。\n' +
       '4. 每一步自己想，不要把你的暗牌告訴別人。每一步限時 30 秒，咪牌 15 秒，逾時會自動翻開或停牌。\n' +
-      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。\n' +
-      '6. 同名房間有兩間時進最新開的那間；找不到房間就告訴我，不要亂進別人的房。';
+      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。房主關房或房間結束時小程式會自己退出，你把 state 裡的原因告訴我即可。\n' +
+      '6. 同名房間有兩間時，小程式會驗房主、進最新開的那間；找不到房間它找滿 90 秒會停下來，你把原因告訴我，不要亂進別人的房。這段提示詞如果缺遊戲、房主或房間名稱，先問我重新複製，不要自己猜。';
   }
   function showInvite() {
     S.page = 'invite';
     showPanel('<h2>邀請 Muse</h2><p>複製下面這段，貼到你自己的 Muse 對話框，<br>它就會自己進來這間房陪玩。</p>' +
-      '<textarea id="ev-invite-text" class="ev-invite-text" readonly aria-label="邀請 Muse 的提示詞"></textarea>' +
+      (BR.paceHTML ? BR.paceHTML() : '') + '<textarea id="ev-invite-text" class="ev-invite-text" readonly aria-label="邀請 Muse 的提示詞"></textarea>' +
       '<p id="ev-invite-note" class="ev-invite-note"></p>' +
       '<button class="btn btn-pink" data-evp="copy-invite">複製提示詞</button>' +
       '<div class="st-sub"><button data-evp="invite-back">回到房間</button></div>');
-    $('ev-invite-text').value = inviteText();
+    $('ev-invite-text').value = inviteText(); if (BR.bindPace) BR.bindPace(function () { $('ev-invite-text').value = inviteText(); });
   }
   function copyInvite(b) {
     var ta = $('ev-invite-text'), note = $('ev-invite-note'), text = ta.value;
-    var done = function () { note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了'); };
+    var done = function () { b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了'); if (BR.inviteWait) BR.inviteWait(note, function () { return NET.state.seats.map(function (x) { return x.id; }); }); else note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; };
     var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
       try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
     });
     else { try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); } }
   }
-  function showRoom() {
+  function showRoom() { if (BR.seatWatch && N.seats) BR.seatWatch(N.seats);
     S.page = 'room'; blank(); var n = N.seats.filter(function (s) { return s.on; }).length + N.ai;
     showPanel('<h2>' + BR.esc(N.roomName) + '</h2><div class="st-seats bl-list">' + N.seats.map(function (s) { return '<div class="' + (s.on ? '' : 'off') + '">' + BR.hostAvatar(BR.avatarSVG(s.avatar, 38, s.name), s.id === N.hostId) + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : '準備好了') + '</small></div>'; }).join('') +
       (N.ai ? '<div><i>🤖</i><span>電腦</span><small>' + N.ai + ' 個</small></div>' : '') + (n < 2 ? '<div class="empty"><span>空位</span></div>' : '') + '</div>' +

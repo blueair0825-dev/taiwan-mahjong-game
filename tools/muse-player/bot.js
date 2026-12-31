@@ -11,14 +11,31 @@ const { MqttTransport, FakeBusTransport } = require('./transport');
 const BROKER = 'wss://broker.emqx.io:8084/mqtt';
 const HALL = 'catmj-family-hall-v1';
 const EMOS = ['😂', '👏', '❤️', '😱', '🤪', '👍'];
-const GAMES = { sketch: '超級猜一猜', draw: '傳情畫意', banqi: '暗棋', eleven: '十一點半', boom: '爆炸貓', big2: '大老二', idiot2: '白癡大老二', mahjong: '台灣麻將' };
-const GAME = GAMES[arg('game', 'sketch')] ? arg('game', 'sketch') : 'sketch';
+const GAMES = { sketch: '超級猜一猜', draw: '傳情畫意', banqi: '暗棋', eleven: '十一點半', boom: '爆炸貓', big2: '大老二', idiot2: '白癡大老二', mahjong: '台灣麻將', dice: '吹牛骰子' };
+/* 防呆：遊戲代號打錯直接報錯退出，不靜默當超級猜一猜（會去找錯遊戲的房） */
+const GAME_ARG = arg('game', 'sketch');
+if (!GAMES[GAME_ARG]) {
+  console.error('✗ 不認得的遊戲代號「' + GAME_ARG + '」。正確代號：' +
+    Object.keys(GAMES).map(k => k + '（' + GAMES[k] + '）').join('、') +
+    '。請確認邀請提示詞裡的遊戲名稱，改好 --game 再啟動。');
+  process.exit(2);
+}
+const GAME = GAME_ARG;
+/* 快速／認真模式：預設快速（舊提示詞相容）；無效值報錯，不自己猜 */
+const PACE = arg('pace', 'fast');
+if (!['fast', 'serious'].includes(PACE)) {
+  console.error('✗ 不認得的陪玩速度「' + PACE + '」。正確值：fast（⚡快速）或 serious（🧠認真）。請照邀請提示詞的 --pace 再啟動。');
+  process.exit(2);
+}
+const PACE_LABEL = PACE === 'serious' ? '🧠 認真' : '⚡ 快速';
 const GAME_NAME = GAMES[GAME];
 const IS_DRAW = GAME === 'draw';
 const IS_BANQI = GAME === 'banqi';
 const IS_BIG2 = GAME === 'big2' || GAME === 'idiot2';
 const IS_IDIOT = GAME === 'idiot2';
-const IS_NEW = ['eleven', 'boom', 'big2', 'idiot2', 'mahjong'].includes(GAME);
+const IS_DICE = GAME === 'dice';
+const GAME_CODE = IS_DICE ? 'bluff' : GAME; // 吹牛骰子連線代號是 bluff
+const IS_NEW = ['eleven', 'boom', 'big2', 'idiot2', 'mahjong', 'dice'].includes(GAME);
 const GAME_DIR = process.env.MUSE_PLAYER_GAME_DIR || process.env.RIN_GAME_DIR || path.join(__dirname, '..', '..');
 const BQ = IS_BANQI ? require(path.join(GAME_DIR, 'banqi-engine.js')) : null;
 
@@ -45,12 +62,53 @@ const invite = arg('invite', '');
 if (!token && invite) { const m = invite.match(/[?&]k=([0-9a-f]{20,80})/) || invite.match(/^([0-9a-f]{20,80})$/); if (m) token = m[1]; }
 const wantRoomName = arg('room-name', '');
 const wantLatest = hasFlag('latest');
+const wantHostName = String(arg('host-name', '') || '').slice(0, 16); // 邀請提示詞帶的房主名字，用來驗同名房是不是家人開的
+const COLLECT_MS = Math.max(0, Number(arg('collect-ms', 3000)) || 0); // 先收集大廳廣告再挑最新房，不要先到先贏
+const SEARCH_TIMEOUT_MS = Math.max(5000, Number(arg('search-timeout-ms', 90000)) || 90000);
+const JOIN_TIMEOUT_MS = Math.max(5000, Number(arg('join-timeout-ms', 30000)) || 30000);
+/* 防呆：缺必要參數直接報錯，不自己亂挑房 */
+if ((!wantRoomName || wantRoomName.startsWith('--')) && !wantLatest && !token) {
+  console.error('✗ 缺少要進的房間。請照邀請提示詞啟動：node bot.js --game ' + GAME +
+    ' --room-name "房間名稱" --host-name "房主名字" --name "你的名字"（或 --latest 進最新一間' + GAMES[GAME] + '房）。' +
+    '提示詞不完整就先問家人重新複製，不要自己猜房間。');
+  process.exit(2);
+}
+if (!wantHostName && wantRoomName)
+  console.error('⚠ 沒有 --host-name，無法驗證房主（舊提示詞）：同名房間可能進錯。建議請家人重新複製新版邀請提示詞。');
+
+/* 防呆：同一個 work 資料夾只准一個 bot 程序，兩個會搶指令檔 */
+const LOCK_FILE = path.join(WORK, 'bot.lock');
+(function acquireLock() {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = fs.openSync(LOCK_FILE, 'wx');
+      fs.writeFileSync(fd, String(process.pid)); fs.closeSync(fd);
+      const release = () => { try { if (fs.readFileSync(LOCK_FILE, 'utf8') === String(process.pid)) fs.unlinkSync(LOCK_FILE); } catch (e) {} };
+      process.on('exit', release);
+      process.on('SIGTERM', () => process.exit(0));
+      process.on('SIGINT', () => process.exit(0));
+      return;
+    } catch (e) {
+      let pid = 0;
+      try { pid = Number(fs.readFileSync(LOCK_FILE, 'utf8')) || 0; } catch (e2) {}
+      let alive = false;
+      if (pid && pid !== process.pid) { try { process.kill(pid, 0); alive = true; } catch (e3) { alive = e3.code === 'EPERM'; } }
+      if (alive) {
+        console.error('✗ 已經有一個 bot 在用這個資料夾（' + WORK + '，pid ' + pid + '），不要重複啟動。' +
+          '如果那個 bot 已經沒在玩，先 node cmd.js quit 結束它，再重新啟動。');
+        process.exit(2);
+      }
+      try { fs.unlinkSync(LOCK_FILE); } catch (e4) {} // 舊鎖（程序已結束）清掉重試
+    }
+  }
+})();
 
 const S = {
   connected: false, joined: false, closed: '', token: token || null, roomName: wantRoomName || '',
   hostId: '', epoch: 0, rev: 0, round: 0, phase: 'searching', seats: [], who: [], me: -1,
   v: null, total: {}, pages: {}, lack: {}, deadline: 0, mine: null, bak: null,
   chatLog: [], emoLog: [], lastResult: null, startedAt: Date.now(), searchingSince: Date.now(),
+  hostVerified: null, warning: '', searchNote: '', joiningSince: 0, exitScheduled: false,
   secret: null, readyList: [], readyFlag: false, readyRound: -1, leftRoom: false, mjAutoplay: false, roomCode: '', identity: -1, lobbySeats: [], lastSeq: null, pendingMj: null, actionSeq: 0, lastResyncAt: 0
 };
 const roomsSeen = {}; // 大廳廣告
@@ -87,7 +145,7 @@ function toHost(type, extra, qos) {
   extra = extra || {};
   if (IS_BIG2) return publish(topicToHost(), Object.assign({ game: 'big2', type: 'b2-' + type, clientId: myId }, extra), qos);
   if (GAME === 'mahjong') return publish(topicToHost(), Object.assign({ type, clientId: myId }, extra), qos);
-  return publish(topicToHost(), stamp(Object.assign({ game: GAME, type, id: myId }, extra)), qos);
+  return publish(topicToHost(), stamp(Object.assign({ game: GAME_CODE, type, id: myId }, extra)), qos);
 }
 function syncType() { return GAME === 'mahjong' ? 'resync' : 'sync'; }
 function myInfo() { return { id: myId, name: NAME, avatar: AVATAR }; }
@@ -118,12 +176,11 @@ function hearHeir(m) {
       const next = (m.b.seats || []).filter(s => s.on && s.id !== myId && s.id !== hid)[0];
       if (next) {
         S.epoch = he + 1; S.hostId = next.id; S.rev = 0; S.joined = false;
-        publish(topicGuest('all'), { game: GAME, type: 'handoff', he: S.epoch, hid, to: next.id, b: m.b }, 1); // hid 保持原房主，接手的人才知道誰離開了（暗棋算離開的人輸）
+        publish(topicGuest('all'), { game: GAME_CODE, type: 'handoff', he: S.epoch, hid, to: next.id, b: m.b }, 1); // hid 保持原房主，接手的人才知道誰離開了（暗棋算離開的人輸）
         log('房主交棒給我，已轉交給 ' + next.name);
         setTimeout(knock, 800);
       } else {
-        S.closed = '房主離開且沒有其他真人可接手，bot 不當房主，這局停在這裡';
-        log(S.closed);
+        closeRoom('房主離開且沒有其他真人可接手，bot 不當房主，這局停在這裡', '告訴家人房主離開了，等下一次邀請再進來');
       }
       writeState(); return true;
     }
@@ -178,10 +235,15 @@ function onMessage(topic, msg) {
   if (topic === HALL + '/rooms') {
     const isAd = IS_BIG2 ? (msg.type === 'room' && msg.game === 'big2' && (IS_IDIOT ? msg.variant === 'idiot' : msg.variant !== 'idiot'))
       : GAME === 'mahjong' ? (msg.type === 'room' && msg.game === 'mahjong')
-      : msg.type === GAME + '-room';
-    if (isAd && /^[0-9a-f]{20,80}$/.test(msg.roomId || ''))
-      roomsSeen[msg.roomId] = { roomId: msg.roomId, hostId: msg.hostClientId || '', name: String(msg.name || ''), humans: msg.humans, playing: msg.status === 'playing', roomCode: msg.roomCode || '', ts: Date.now() };
-    if (msg.type === GAME + '-closed' || msg.type === 'room-closed') delete roomsSeen[msg.roomId];
+      : msg.type === GAME_CODE + '-room';
+    if (isAd && /^[0-9a-f]{20,80}$/.test(msg.roomId || '')) {
+      const prev = roomsSeen[msg.roomId];
+      roomsSeen[msg.roomId] = { roomId: msg.roomId, hostId: msg.hostClientId || '', hostName: String(msg.hostName || ''),
+        name: String(msg.name || ''), humans: msg.humans, playing: msg.status === 'playing', roomCode: msg.roomCode || '',
+        createdAt: Number(msg.createdAt) || (prev && prev.createdAt) || 0,
+        firstSeen: prev ? prev.firstSeen : Date.now(), ts: Date.now() };
+    }
+    if (msg.type === GAME_CODE + '-closed' || msg.type === 'room-closed') delete roomsSeen[msg.roomId];
     maybePickRoom(); return;
   }
   if (topic === HALL + '/chat' && msg.type === 'hall-chat' && msg.clientId !== myId) {
@@ -199,8 +261,8 @@ function onMessage(topic, msg) {
     return;
   }
   if (hearHeir(msg)) { writeState(); return; }
-  if (msg.type === 'closed') { S.closed = '房主關閉房間了'; S.joined = false; }
-  else if (msg.type === 'full') { S.closed = '房間滿了'; S.joined = false; }
+  if (msg.type === 'closed') closeRoom('房主關閉房間了', '告訴家人房間已關閉，等下一次邀請再進來');
+  else if (msg.type === 'full') closeRoom('房間滿了', '告訴家人房間滿了，等有人離開或下一局再重新邀請');
   else if (msg.type === 'again') { S.joined = false; knock(); }
   else if (msg.type === 'hb') { if (S.joined) { if (msg.rev > S.rev) toHost('sync'); else clock(msg.left); } }
   else if (msg.type === 'page') { gotPage(msg); return; }
@@ -219,17 +281,61 @@ function onMessage(topic, msg) {
   else if (msg.type === 'view') { gotView(msg.v); return; }
   writeState();
 }
-function maybePickRoom() {
-  if (S.token) return;
+/* 挑房防呆：先收集廣告 COLLECT_MS 再挑，避免同名房先到先贏進錯房。
+   排序：房主驗證通過 > 廣告沒房主名（舊版房主，未驗證）> 房主不符（不進）；
+   同級挑 createdAt 最新（廣告沒帶就用第一次看到的時間）。 */
+let collectTimer = 0;
+function hostMatch(r) { // 2=驗證通過 1=廣告沒房主名無法驗 0=房主不符
+  if (!wantHostName) return 1;
+  if (!r.hostName) return 1;
+  return r.hostName === wantHostName ? 2 : 0;
+}
+function roomCandidates() {
   const list = Object.values(roomsSeen).filter(r => Date.now() - r.ts < 12000);
-  let pick = null;
-  if (wantRoomName) pick = list.filter(r => r.name === wantRoomName).sort((a, b) => b.ts - a.ts)[0];
-  else if (wantLatest) pick = list.sort((a, b) => (a.playing - b.playing) || (b.ts - a.ts))[0];
-  if (!pick) return;
+  return wantRoomName ? list.filter(r => r.name === wantRoomName) : list;
+}
+function maybePickRoom() {
+  if (S.token || S.closed || collectTimer) return;
+  const cands = roomCandidates().filter(r => hostMatch(r) > 0);
+  if (!cands.length) {
+    const wrong = roomCandidates().filter(r => hostMatch(r) === 0);
+    if (wrong.length && !S.searchNote) {
+      S.searchNote = '有同名房間「' + wantRoomName + '」，但房主是「' + wrong[0].hostName + '」，不是邀請寫的「' + wantHostName + '」，不進錯房，繼續等正確的房間';
+      log(S.searchNote); writeState();
+    }
+    return;
+  }
+  collectTimer = setTimeout(() => { collectTimer = 0; pickRoom(); }, COLLECT_MS);
+  writeState();
+}
+function pickRoom() {
+  if (S.token || S.closed) return;
+  const cands = roomCandidates().filter(r => hostMatch(r) > 0)
+    .sort((a, b) => (hostMatch(b) - hostMatch(a)) ||
+      (wantLatest ? (a.playing - b.playing) : 0) ||
+      ((b.createdAt || b.firstSeen) - (a.createdAt || a.firstSeen)));
+  const pick = cands[0];
+  if (!pick) { maybePickRoom(); return; }
   S.token = pick.roomId; S.roomName = pick.name; S.hostId = pick.hostId; S.phase = 'room'; S.roomCode = pick.roomCode || '';
-  log('找到房間「' + pick.name + '」，加入中');
+  S.joiningSince = Date.now();
+  S.hostVerified = wantHostName ? hostMatch(pick) === 2 : null;
+  if (wantHostName && !pick.hostName)
+    S.warning = '這間房的廣告沒有房主名字（房主可能是舊版），無法驗證房主；進房後請確認房主是「' + wantHostName + '」，不對就離開告訴家人';
+  else if (!wantHostName)
+    S.warning = '沒有 --host-name，未驗證房主；進房後請確認是家人開的房，不對就離開告訴家人';
+  log('找到房間「' + pick.name + '」（房主「' + (pick.hostName || '未知') + '」' +
+    (S.hostVerified ? '，房主驗證通過' : '，未驗證房主') + '），加入中');
   subscribeRoom(); knock(); setTimeout(knock, 600); setTimeout(knock, 1300);
   writeState();
+}
+/* 終局狀態：寫明原因＋下一步，寫完 state 後乾淨退出，不靠 Muse 記得 leave+quit */
+function closeRoom(reason, next) {
+  if (S.exitScheduled) return;
+  S.closed = reason + (next ? '。下一步：' + next : '');
+  S.joined = false; S.exitScheduled = true;
+  log(S.closed);
+  writeState();
+  setTimeout(() => { flushState(); process.exit(0); }, 400);
 }
 function publishPresence() {
   publish(HALL + '/presence', { type: 'presence', clientId: myId, name: NAME, avatar: AVATAR,
@@ -364,6 +470,7 @@ const EV = GAME === 'eleven' ? require(path.join(GAME_DIR, 'eleven-engine.js')) 
 const BM = GAME === 'boom' ? require(path.join(GAME_DIR, 'boom-engine.js')) : null;
 const B2E = IS_BIG2 ? require(path.join(GAME_DIR, 'big2-engine.js')) : null;
 const MJ = GAME === 'mahjong' ? require(path.join(GAME_DIR, 'engine.js')) : null;
+const BL = IS_DICE ? require(path.join(GAME_DIR, 'bluff-engine.js')) : null;
 function nm(i) { return S.who[i] ? S.who[i].name : '玩家' + i; }
 function secLeft() { return S.deadline ? Math.max(0, Math.round((S.deadline - Date.now()) / 1000)) : null; }
 
@@ -372,13 +479,15 @@ function gotPack(v) {
   if (!v || !Array.isArray(v.seats) || !Array.isArray(v.who)) return;
   if (S.joined && v.rev < S.rev) return;
   if (!v.seats.some(s => s && s.id === myId)) return;
-  if (v.round !== S.round) { S.mine = null; S.secret = null; }
+  if (v.round !== S.round) { S.mine = null; if (!(S.secret && S.secret.r === v.round)) S.secret = null; }
   S.joined = true; S.rev = v.rev; S.round = v.round; S.roomName = String(v.name || S.roomName).slice(0, 16);
   if (v.host) S.hostId = v.host;
   S.phase = v.phase; S.seats = v.seats; S.who = v.who; S.me = playerOf(myId);
   S.v = v.phase === 'room' ? null : v.g; S.readyList = v.ready || []; S.wins = v.wins || {};
+  if (IS_DICE && S.secret && Array.isArray(S.secret.d)) S.secret.d = S.secret.d.map((d, i) => i === S.me ? d : null);
   clock(v.ms);
   if (S.mine && S.v && S.mine.m.ply !== S.v.ply) S.mine = null;
+  if (IS_DICE && S.v && S.v.phase === 'bid' && S.me >= 0 && !(S.secret && S.secret.r === S.round && S.secret.h === S.v.hand)) toHost('sync');
   if (GAME === 'boom' && S.v && S.me >= 0 && S.secret && S.secret.sv !== S.v.sv[S.me]) { /* 手牌版本落後，跟房主要 */ toHost('sync'); }
   writeState();
 }
@@ -469,7 +578,7 @@ function gotBig2View(view) {
   if (!view || !Array.isArray(view.seats)) return;
   delete view.snap; // 含四家手牌，絕不留
   if (S.leftRoom) return; // 已 leave：房主補送的 view 不能把 joined 復活
-  if (view.spectator) { S.closed = '被安排成觀戰了（房間已開打或坐滿），bot 不觀戰偷看，等下一局或離開'; }
+  if (view.spectator) closeRoom('被安排成觀戰了（房間已開打或坐滿），bot 不觀戰偷看', '告訴家人等下一局開始前再重新邀請');
   // ready 只算「這一局結算時自己按的」：換局、離開結算、或剛進結算都先清掉，
   // 只有 cmd ready 能再設 true（ping 帶的 ready 房主會照單全收，見 big2.js b2-ping）
   if (view.round !== S.round || view.phase !== S.phase) { S.readyFlag = false; S.readyRound = -1; }
@@ -617,13 +726,48 @@ function parseTile(s) {
   return winds[t] != null ? winds[t] : -1;
 }
 
+
+function searchingHint() {
+  const sec = Math.round((Date.now() - S.startedAt) / 1000);
+  return '在大廳找' + GAME_NAME + '房間' + (wantRoomName ? '「' + wantRoomName + '」' : '') +
+    (wantHostName ? '（房主「' + wantHostName + '」）' : '') + '，已找 ' + sec + ' 秒。' +
+    (S.searchNote ? S.searchNote + '。' : '') +
+    '下一步：確認家人房間還開著、遊戲和房名和邀請寫的一樣；找滿 ' + Math.round(SEARCH_TIMEOUT_MS / 1000) +
+    ' 秒還找不到會停下來回報，請家人重新開房再邀請一次，不要亂進別人的房';
+}
+
+/* 吹牛骰子：只看自己的骰子（secret 裡別人一律 null，開盅公布後才有 v.dice） */
+function diceTask() {
+  const v = S.v, me = S.me;
+  const mine = (S.secret && S.secret.r === S.round && S.secret.h === v.hand && S.secret.d && S.secret.d[me]) || null;
+  const base = { hand: v.hand, turn: v.turn, left: v.left, totalDice: BL.total(v),
+    bid: v.bid ? { q: v.bid.q, f: v.bid.f, by: nm(v.bid.p) } : null,
+    hist: (v.hist || []).map(h => ({ by: nm(h[0]), q: h[1], f: h[2] })),
+    myDice: mine, players: S.who.map((w, i) => ({ index: i, name: w.name, left: v.left[i], ai: !!w.ai })) };
+  if (S.phase === 'over' || v.phase === 'over') return Object.assign(base, { kind: 'over', need: false,
+    winner: nm(v.winner), allDice: v.dice, hint: '這局結束，' + nm(v.winner) + ' 贏了。等房主再開一局，不再玩就 leave、quit' });
+  if (v.phase === 'show') return Object.assign(base, { kind: 'show', allDice: v.dice,
+    hint: '開盅：' + nm(v.show.by) + ' 抓 ' + nm(v.show.p) + ' 喊的 ' + v.show.q + ' 個 ' + v.show.f +
+      '，實際 ' + v.show.count + ' 個，' + nm(v.show.loser) + ' 少一顆。等下一輪重搖' });
+  if (me < 0 || !v.left[me]) return Object.assign(base, { kind: 'watching', hint: '你出局了（或中途加入），看大家玩，不要爆料別人的骰子' });
+  if (!mine) return Object.assign(base, { kind: 'wait', hint: '等房主發你的骰子…' });
+  if (v.turn !== me) return Object.assign(base, { kind: 'wait',
+    hint: '等 ' + nm(v.turn) + ' 喊。你的骰子：' + mine.join('、') + (v.bid ? '；目前喊 ' + v.bid.q + ' 個 ' + v.bid.f : '；還沒人喊') });
+  const min = BL.minBid(v);
+  return Object.assign(base, { kind: 'bid', need: true, urgent: true, minBid: min,
+    hint: '換你了，你的骰子：' + mine.join('、') + '（1 點百搭）。' +
+      (v.bid ? '目前 ' + nm(v.bid.p) + ' 喊 ' + v.bid.q + ' 個 ' + v.bid.f + '，不信就 cmd call 抓；要喊更大：cmd bid <幾個> <幾點>' +
+        (min ? '（最小能喊 ' + min.q + ' 個 ' + min.f + '）' : '（不能再喊大了，只能抓）')
+        : '你先喊：cmd bid <幾個> <幾點>，例如 cmd bid ' + Math.max(1, Math.round(BL.total(v) / 3)) + ' 5') +
+      '（剩 ' + secLeft() + ' 秒，逾時自動喊最小的）' });
+}
 function newTaskInfo() {
   if (S.closed) return { kind: 'closed', hint: S.closed };
-  if (!S.token) return { kind: 'searching', hint: '在大廳找' + GAME_NAME + '房間' + (wantRoomName ? '「' + wantRoomName + '」' : '') + '，等房主開房' };
+  if (!S.token) return { kind: 'searching', hint: searchingHint() };
   if (!S.joined) return { kind: 'joining', hint: '加入房間中，等房主回應' };
-  if (GAME === 'eleven' || GAME === 'boom') {
+  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE) {
     if (S.phase === 'room' || !S.v) return { kind: 'room', hint: '在房間等房主開始（目前 ' + S.seats.filter(s => s.on).length + ' 人）' };
-    return GAME === 'eleven' ? elevenTask() : boomTask();
+    return IS_DICE ? diceTask() : GAME === 'eleven' ? elevenTask() : boomTask();
   }
   if (IS_BIG2) {
     if (!S.v) return { kind: 'room', hint: '在房間等房主開始' };
@@ -637,7 +781,7 @@ function newTaskInfo() {
 
 /* 新遊戲的動作送出（未確認自動重送：eleven/boom/big2 靠 ply/局面簽名，麻將靠 ack id 去重） */
 function actNew(type, extra) {
-  if (GAME === 'eleven' || GAME === 'boom') {
+  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE) {
     const m = Object.assign({ r: S.round, ply: S.v ? S.v.ply : 0 }, extra || {});
     S.mine = { type, m, at: Date.now() };
     toHost(type, m); return;
@@ -655,6 +799,16 @@ function newCommand(cmd, done) {
   const v = S.v, me = S.me;
   const a = cmd.cmd === 'do' ? cmd.action : cmd.cmd;
   const args = cmd.args || [];
+  if (IS_DICE) {
+    if (a === 'bid') { const q = Number(args[0] != null ? args[0] : cmd.q), f = Number(args[1] != null ? args[1] : cmd.f);
+      if (!v || v.phase !== 'bid' || v.turn !== me) return done(false, '現在不是你喊');
+      if (!BL.legal(v, q, f)) return done(false, '喊法不合法：要比目前大，個數 1～' + BL.total(v) + '、點數 2～6，看 state minBid');
+      actNew('bid', { q, f }); return done(true, '已喊 ' + q + ' 個 ' + f); }
+    if (a === 'call') {
+      if (!v || v.phase !== 'bid' || v.turn !== me || !v.bid) return done(false, '現在不能抓（還沒人喊或不是你）');
+      actNew('call'); return done(true, '抓！開盅'); }
+    return done(false, '吹牛骰子指令：bid <幾個> <幾點>／call（抓）');
+  }
   if (GAME === 'eleven') {
     if (a === 'bet') { const b = Number(args[0] != null ? args[0] : cmd.b);
       if (!v || v.phase !== 'bet' || me < 0 || me === v.dealer) return done(false, '現在不是你押注');
@@ -769,15 +923,16 @@ function newCommand(cmd, done) {
 
 /* 新遊戲的房間訊息 */
 function newOnMessage(msg) {
-  if (GAME === 'eleven' || GAME === 'boom') {
-    if (msg.game !== GAME) return false;
+  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE) {
+    if (msg.game !== GAME_CODE) return false;
     if (hearHeir(msg)) { writeState(); return true; }
-    if (msg.type === 'closed') { S.closed = '房主關閉房間了'; S.joined = false; }
-    else if (msg.type === 'full') { S.closed = '房間滿了'; S.joined = false; }
+    if (msg.type === 'closed') closeRoom('房主關閉房間了', '告訴家人房間已關閉，等下一次邀請再進來');
+    else if (msg.type === 'full') closeRoom('房間滿了', '告訴家人房間滿了，等有人離開或下一局再重新邀請');
     else if (msg.type === 'again') { S.joined = false; knock(); }
     else if (msg.type === 'beat') { if (S.joined && msg.rev > S.rev) toHost('sync'); }
     else if (msg.type === 'mine') { if (msg.s) { S.secret = { a: msg.s.a, c: msg.s.c, r: msg.r, k: msg.k }; writeState(); return true; } }
     else if (msg.type === 'hand') { if (msg.s) { S.secret = msg.s; writeState(); return true; } }
+    else if (msg.type === 'dice') { if (Array.isArray(msg.d)) { S.secret = { r: msg.r, h: msg.h, d: msg.d }; if (S.me >= 0) S.secret.d = S.secret.d.map((d, i) => i === S.me ? d : null); writeState(); return true; } }
     else if (msg.type === 'view') { gotPack(msg.v); return true; }
     writeState(); return true;
   }
@@ -785,13 +940,13 @@ function newOnMessage(msg) {
     if (msg.game !== 'big2') return false;
     if (S.leftRoom) return true; // 已 leave：後續 view/closed 都不理，state 維持離開
     if (msg.epoch != null && msg.epoch < S.epoch) return true;
-    if (msg.type === 'b2-handoff') { S.closed = '房主離開交棒，bot 不當房主，這局停在這裡'; S.joined = false; writeState(); return true; }
+    if (msg.type === 'b2-handoff') { closeRoom('房主離開交棒，bot 不當房主，這局停在這裡', '告訴家人房主離開了，等下一次邀請再進來'); return true; }
     if (msg.epoch != null) S.epoch = msg.epoch;
     if (msg.type === 'b2-view') gotBig2View(msg.view);
     else if (msg.type === 'b2-pong') { if (msg.no && S.v && S.v.no !== msg.no) toHost('sync'); }
-    else if (msg.type === 'b2-closed') { S.closed = '房主離開了，房間結束了'; S.joined = false; }
-    else if (msg.type === 'b2-reject') { S.closed = msg.reason || '進不了這個房間'; S.joined = false; }
-    else if (msg.type === 'b2-kicked') { S.closed = '房主請你離開了'; S.joined = false; }
+    else if (msg.type === 'b2-closed') closeRoom('房主離開了，房間結束了', '告訴家人等下一次邀請再進來');
+    else if (msg.type === 'b2-reject') closeRoom(msg.reason || '進不了這個房間', '告訴家人原因，等下一局或換一間房再重新邀請');
+    else if (msg.type === 'b2-kicked') closeRoom('房主請你離開了', '告訴家人你已離開，等下一次邀請再進來');
     else if (msg.type === 'b2-chat' && msg.chat) {
       S.chatLog.push({ from: String(msg.chat.name || '家人').slice(0, 10), text: String(msg.chat.text || '').slice(0, 80), ts: Date.now() });
       S.chatLog = S.chatLog.slice(-20);
@@ -814,7 +969,7 @@ function newOnMessage(msg) {
   if (msg.type === 'welcome') {
     S.joined = true; S.identity = msg.seat; if (msg.roomCode) S.roomCode = msg.roomCode;
     if (msg.roomName) S.roomName = String(msg.roomName).slice(0, 16);
-    if (msg.spectator) S.closed = '被安排成觀戰了，bot 不觀戰偷看';
+    if (msg.spectator) closeRoom('被安排成觀戰了，bot 不觀戰偷看', '告訴家人等下一局開始前再重新邀請');
     if (Array.isArray(msg.chatHistory)) msg.chatHistory.slice(-10).forEach(m =>
       S.chatLog.push({ from: String(m.name || '家人').slice(0, 10), text: String(m.text || '').slice(0, 80), ts: m.ts || Date.now() }));
   }
@@ -831,9 +986,9 @@ function newOnMessage(msg) {
     if (S.pendingMj && msg.id === S.pendingMj.id) { S.pendingMj = null; if (msg.ok === false) toHost('resync'); }
     return true;
   }
-  else if (msg.type === 'reject') { S.closed = msg.reason === 'full' ? '房間滿了' : msg.reason === 'started' ? '遊戲已經開始且沒有電腦位置' : '進不了這個房間'; S.joined = false; }
-  else if (msg.type === 'kicked') { S.closed = '房主請你離開了'; S.joined = false; }
-  else if (msg.type === 'handoff') { S.closed = '房主離開交棒，bot 不當房主，這局停在這裡'; S.joined = false; }
+  else if (msg.type === 'reject') closeRoom(msg.reason === 'full' ? '房間滿了' : msg.reason === 'started' ? '遊戲已經開始且沒有電腦位置' : '進不了這個房間', '告訴家人原因，等下一局或換一間房再重新邀請');
+  else if (msg.type === 'kicked') closeRoom('房主請你離開了', '告訴家人你已離開，等下一次邀請再進來');
+  else if (msg.type === 'handoff') closeRoom('房主離開交棒，bot 不當房主，這局停在這裡', '告訴家人房主離開了，等下一次邀請再進來');
   else if (msg.type === 'idle-auto') { S.mjAutoplay = true; log('太久沒動作，電腦代打中；接手：node cmd.js autoplay off'); }
   else if (msg.type === 'chat' && msg.msg) {
     S.chatLog.push({ from: String(msg.msg.name || '家人').slice(0, 10), text: String(msg.msg.text || '').slice(0, 80), ts: Date.now() });
@@ -846,7 +1001,7 @@ function taskInfo() {
   if (IS_NEW) return newTaskInfo();
   const v = S.v, me = S.me;
   if (S.closed) return { kind: 'closed', hint: S.closed };
-  if (!S.token) return { kind: 'searching', hint: '在大廳找' + GAME_NAME + '房間' + (wantRoomName ? '「' + wantRoomName + '」' : '') + '，等房主開房' };
+  if (!S.token) return { kind: 'searching', hint: searchingHint() };
   if (!S.joined) return { kind: 'joining', hint: '加入房間中，等房主回應' };
   if (S.phase === 'room' || !v) return { kind: 'room', hint: '在房間等房主開始（目前 ' + S.seats.filter(s => s.on).length + ' 人）' + (IS_BANQI && S.seats.findIndex(s => s.id === myId) >= 2 ? '，你排觀戰，下一局上場' : '') };
   if (me < 0) return IS_BANQI && v ? { kind: 'watching', boardText: boardText(v.cells), lastMove: lastText(v), hint: '你在觀戰（前兩位下棋），下一局上場' }
@@ -885,13 +1040,116 @@ function taskInfo() {
   return { kind: S.phase, hint: '' };
 }
 let stateTimer = 0;
+function flushState() {
+  if (stateTimer) { clearTimeout(stateTimer); stateTimer = 0; }
+  try { buildAndWriteState(); } catch (e) {}
+}
 function writeState() {
   if (stateTimer) return;
   stateTimer = setTimeout(() => {
     stateTimer = 0;
-    const task = taskInfo();
+    buildAndWriteState();
+  }, 30);
+}
+
+/* ---------- 快速／認真預算資料：小程式先算好數據給 Muse 挑，決定還是 Muse 自己做，不代打。
+   只用自己看得到的資訊：自己的牌、公開場面；別人的手牌/蓋棋/題目絕不進摘要。 ---------- */
+function paceSummary(task) {
+  const v = S.v, me = S.me, fast = PACE === 'fast';
+  const head = '【' + PACE_LABEL + '模式】' + (fast
+    ? '幾秒內決定，只看下面摘要挑一個就好；聽牌/胡牌/危險牌/尾盤才認真想。'
+    : '完整分析後再決定，下面是完整預算資料。');
+  try {
+    if (GAME === 'mahjong' && v && Array.isArray(v.myHand) && v.myHand.length) {
+      const meldCount = (v.players[me].melds || []).length;
+      const visible = new Array(34).fill(0);
+      v.players.forEach((pl, i) => {
+        (pl.discards || []).forEach(t => { if (t < 34) visible[t]++; });
+        (pl.melds || []).forEach(m => (m.tiles || []).forEach(t => { if (t != null && t < 34) visible[t]++; }));
+      });
+      const oppDiscards = v.players.map((pl, i) => i === me ? null : new Set(pl.discards || []));
+      const threat = v.players.map((pl, i) => i !== me && ((pl.melds || []).length >= 3 || (pl.discards || []).length >= 12));
+      const uniq = [...new Set(v.myHand)];
+      const cands = uniq.map(t => {
+        const rest = v.myHand.slice(); rest.splice(rest.indexOf(t), 1);
+        const sh = MJ.shanten(rest, meldCount);
+        const uk = MJ.ukeire(rest, meldCount, visible);
+        const danger = threat.some((th, i) => th && oppDiscards[i] && !oppDiscards[i].has(t) && t < 27 && t % 9 >= 2 && t % 9 <= 6);
+        return { tile: MJ.tileName(t), shanten: sh, ukeireKinds: uk.kinds, ukeireCount: uk.count, dangerGuess: danger };
+      }).sort((a, b) => a.shanten - b.shanten || b.ukeireCount - a.ukeireCount);
+      const list = fast ? cands.slice(0, 5) : cands;
+      const tenpai = cands.some(c => c.shanten === 0);
+      return { pace: PACE, text: head + '\n棄牌候選（向聽越小越好、進張越多越好）：' +
+        list.map(c => c.tile + ' 向聽' + c.shanten + ' 進張' + c.ukeireCount + '張/' + c.ukeireKinds + '種' + (c.dangerGuess ? ' ⚠可能危險(推估)' : '')).join('；') +
+        (tenpai ? '\n已可聽牌，打上面向聽0的牌就聽牌。' : '') +
+        (threat.some(Boolean) ? '\n有人門前多/棄牌多，可能已聽牌（推估），中張生牌小心。' : ''),
+        discardCandidates: list, tenpai };
+    }
+    if (IS_BIG2 && task.legalPlays) {
+      const opts = task.legalPlays;
+      const list = fast ? opts.slice(0, 6) : opts;
+      if (fast) task.legalPlays = list;
+      const opp = (task.players || []).filter((pl, i) => i !== me).map(pl => pl.name + '剩' + pl.cards + '張').join('、');
+      return { pace: PACE, text: head + '\n合法牌型由小到大（最小能壓排前面）：' +
+        (list.map(o => o.cmd.replace('cmd play ', '') + '（' + o.label + '）').join('；') || '（無，只能不要）') +
+        '\n其他家：' + opp + ((task.players || []).some((pl, i) => i !== me && pl.cards <= 2) ? ' ⚠有人快出完了' : ''),
+        legalPlays: list };
+    }
+    if (IS_BANQI && task.legalMoves) {
+      const val = m => { const mm = /吃(.+)$/.exec(m.text); if (!mm) return 0;
+        const idx = BQ.NAMES.indexOf(mm[1].replace(/^[紅黑]/, '')); return idx > 7 ? idx - 7 : idx; };
+      const sorted = task.legalMoves.slice().sort((a, b) => val(b) - val(a));
+      const list = fast ? sorted.slice(0, 8) : sorted;
+      if (fast) task.legalMoves = list;
+      return { pace: PACE, text: head + '\n合法步（吃大棋排前面，翻棋在後）：' +
+        list.map(m => m.cmd.replace('move ', '') + ' ' + m.text).join('；') +
+        '\n還蓋著 ' + task.hiddenLeft + ' 顆（底下是什麼不知道，不要猜）。',
+        legalMoves: list };
+    }
+    if (GAME === 'eleven' && v && me >= 0 && v.hands && v.hands[me]) {
+      const mine = v.hands[me].slice(); if (S.secret && S.secret.a >= 0) mine[0] = S.secret.a;
+      const known = new Set();
+      v.hands.forEach((h, i) => h.forEach((c, j) => { if (c >= 0 && !(i !== me && j === 0)) known.add(c); }));
+      if (S.secret && S.secret.a >= 0) known.add(S.secret.a);
+      const room = EV.LIMIT - EV.points(mine);
+      let all = 0, bad = 0;
+      for (let c = 0; c < 52; c++) if (!known.has(c)) { all++; if (EV.worth(c) > room) bad++; }
+      const pct = all ? Math.round(bad / all * 100) : 0;
+      return { pace: PACE, text: head + '\n你的點數 ' + EV.text(EV.points(mine)) +
+        '，再要一張爆牌機率約 ' + pct + '%（依還沒看過的牌算：' + bad + '/' + all + ' 張會爆）。',
+        bustChancePct: pct };
+    }
+    if (GAME === 'boom' && task.myHandText != null) {
+      return { pace: PACE, text: head + '\n手牌：' + task.myHandText + '；牌堆剩 ' + task.deckLeft +
+        ' 張、炸彈 ' + task.bombsLeft + ' 顆。反應窗只有約 4 秒，永遠快速反應，不要想太久。',
+        hand: task.myHandText, deckLeft: task.deckLeft, bombsLeft: task.bombsLeft };
+    }
+    if (IS_DICE && v && task.myDice) {
+      const mine = task.myDice, total = BL.total(v);
+      const stats = [2,3,4,5,6].map(f => ({ f, mine: BL.count([mine], f),
+        expected: Math.round((BL.count([mine], f) + (total - mine.length) / 3) * 10) / 10 }));
+      const cur = v.bid ? { q: v.bid.q, f: v.bid.f, chanceTruePct: Math.round(BL.chance(v, mine, me, v.bid.q, v.bid.f, 0) * 100) } : null;
+      const min = BL.minBid(v);
+      const sugg = min ? { q: min.q, f: min.f, chanceTruePct: Math.round(BL.chance(v, mine, me, min.q, min.f, 0) * 100) } : null;
+      return { pace: PACE, text: head + '\n你的骰子：' + mine.join('、') + '（1 點百搭）；全部 ' + total + ' 顆。' +
+        '\n各點數你有幾個／期望總數：' + stats.map(x => x.f + '點 你' + x.mine + '個 期望' + x.expected).join('；') +
+        (cur ? '\n目前喊 ' + cur.q + ' 個 ' + cur.f + '，真的有的機率約 ' + cur.chanceTruePct + '%（只用你的骰子＋機率算，別人喊過的點數可能藏牌）' : '\n還沒人喊') +
+        (sugg ? '\n最小能喊 ' + sugg.q + ' 個 ' + sugg.f + '，真的有的機率約 ' + sugg.chanceTruePct + '%' : '\n不能再喊大了，只能抓') +
+        (fast ? '' : '\n喊價歷史：' + ((v.hist || []).map(h => nm(h[0]) + '喊' + h[1] + '個' + h[2]).join('→') || '（無）')),
+        stats, currentBid: cur, minBid: sugg };
+    }
+    if (GAME === 'sketch' || GAME === 'draw') {
+      return { pace: PACE, text: head + (fast
+        ? '\n畫圖：簡單線條快速交圖，不追求精緻；猜圖：看圖直接猜，不展開推理。'
+        : '\n畫圖：畫清楚一點；猜圖：仔細看細節再猜。') };
+    }
+  } catch (e) { return { pace: PACE, text: head }; }
+  return { pace: PACE, text: head };
+}
+function buildAndWriteState() {
+    const task = taskInfo(); task.pace = PACE; task.paceSummary = paceSummary(task);
     const state = {
-      ts: Date.now(), name: NAME, game: GAME, gameName: GAME_NAME, connected: S.connected, joined: S.joined, closed: S.closed || null,
+      ts: Date.now(), name: NAME, game: GAME, gameName: GAME_NAME, pace: PACE, paceLabel: PACE_LABEL, connected: S.connected, joined: S.joined, closed: S.closed || null,
       room: S.token ? { name: S.roomName, token: S.token, code: S.roomCode || null } : null,
       phase: S.phase, round: S.round, me: S.me,
       seats: S.seats.map(s => ({ name: s.name, on: !!s.on, host: s.id === S.hostId })),
@@ -905,12 +1163,12 @@ function writeState() {
         done: S.v && S.v.done ? !!S.v.done[i] : false })),
       secondsLeft: S.deadline ? Math.max(0, Math.round((S.deadline - Date.now()) / 1000)) : null,
       needAction: !!task.need || ['pick', 'draw', 'guess', 'judge', 'vote', 'move'].includes(task.kind),
+      hostName: wantHostName || null, hostVerified: S.hostVerified, warning: S.warning || null,
       task, chatLog: S.chatLog, emoLog: S.emoLog, lastResult: S.lastResult
     };
     const tmp = path.join(WORK, 'state.json.tmp');
     fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
     fs.renameSync(tmp, path.join(WORK, 'state.json'));
-  }, 30);
 }
 function log(s) { console.log(new Date().toISOString() + ' ' + s); }
 
@@ -1075,6 +1333,8 @@ function pollCmds() {
     try { fs.unlinkSync(p); } catch (e) {}
     cmd.id = cmd.id || f.replace(/\.json$/, '');
     const result = doCommand(cmd);
+    if (result.ok && !S.connected && cmd.cmd !== 'quit')
+      result.msg += '（目前斷線中，重連後會自動送出）';
     S.lastResult = result;
     fs.writeFileSync(path.join(WORK, 'result-' + cmd.id + '.json'), JSON.stringify(result, null, 2));
     log('指令 ' + cmd.cmd + ' → ' + (result.ok ? 'OK' : '失敗') + ' ' + result.msg + '（' + result.ms + 'ms）');
@@ -1121,12 +1381,32 @@ setInterval(() => { // beat：跟客人端一樣每 2 秒報平安/補漏/重送
 }, PING_MS);
 setInterval(publishPresence, 4000);
 setInterval(writeState, 1000); // 倒數秒數更新
-setInterval(() => { // 找房間太久先講清楚卡在哪
-  if (!S.token && Date.now() - S.searchingSince > 30000 && !S.closed) {
-    log('找了 30 秒還沒找到' + GAME_NAME + '房間' + (wantRoomName ? '「' + wantRoomName + '」' : '') + '，確認房主有開房、房名正確');
-    S.searchingSince = Date.now();
+let searchLogAt = 0;
+setInterval(() => { // 找房/進房逾時防呆：講清楚卡在哪，逾時停下來回報，不無限等
+  if (S.closed) return;
+  const now = Date.now();
+  if (!S.token) {
+    if (now - S.startedAt > SEARCH_TIMEOUT_MS) {
+      const wrong = roomCandidates().filter(r => hostMatch(r) === 0);
+      closeRoom('找了 ' + Math.round(SEARCH_TIMEOUT_MS / 1000) + ' 秒還沒找到' + GAME_NAME + '房間' +
+        (wantRoomName ? '「' + wantRoomName + '」' : '') + (wantHostName ? '（房主「' + wantHostName + '」）' : '') +
+        (wrong.length ? '；有同名房間但房主是「' + wrong[0].hostName + '」，不是邀請寫的房主，所以沒進去' : ''),
+        '告訴家人沒找到房間，請確認房間還開著、遊戲/房名/房主和邀請寫的一樣，重新開房後再邀請一次');
+    } else if (now - S.startedAt > 30000 && now - searchLogAt > 30000) {
+      searchLogAt = now;
+      log('找了 ' + Math.round((now - S.startedAt) / 1000) + ' 秒還沒找到' + GAME_NAME + '房間，確認房主有開房、房名正確');
+      writeState();
+    }
+  } else if (S.joined) {
+    S.joiningSince = 0; // 已進房就清掉計時；房主交棒時 joined 會短暫變 false，要重新計時不能用舊的
+  } else if (!S.joiningSince) {
+    S.joiningSince = now;
+  } else if (now - S.joiningSince > JOIN_TIMEOUT_MS) {
+    closeRoom('找到房間「' + S.roomName + '」但等了 ' + Math.round(JOIN_TIMEOUT_MS / 1000) + ' 秒房主都沒回應，房間可能已關閉',
+      '告訴家人進不了房，請確認房間還開著，重新邀請一次');
   }
-}, 5000);
+}, 1000);
 
+if (S.token) S.joiningSince = Date.now();
 log(NAME + ' 玩家小程式啟動，work=' + WORK + (S.token ? '，直接進房間 token' : '，在大廳找房間'));
 writeState();

@@ -122,6 +122,7 @@
     if (NET.act('pick', { t: t })) el.blur();
   }
   function tickClock() {
+    var th = document.getElementById('sk-think'); if (th && BR.thinkSecs) th.textContent = '已等 ' + BR.thinkSecs(S.thinkKey || '') + ' 秒';
     if (!S.active || !S.net) return;
     var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && !NET.rolling() && ['pick', 'draw', 'guess', 'judge', 'vote'].indexOf(st.phase) >= 0;
     if (on && (S.mode === 'draw' || S.mode === 'guess' || S.mode === 'judge') && Date.now() >= st.deadline && S.auto !== S.key && !S.wait) { S.auto = S.key; BR.toast(S.mode === 'judge' ? '時間到，照你勾的公布' : '時間到，幫你交出去了'); hidePanel(); submit(true); }
@@ -142,6 +143,7 @@
   function task(big, small) { html($('sk-task'), (small ? '<small>' + small + '</small>' : '') + '<b>' + big + '</b>'); }
   function nth(i) { return '第 ' + (i + 1) + '／' + NET.state.v.n + ' 張'; }
   function update() {
+    if (BR.seatWatch && NET.state.seats) BR.seatWatch(NET.state.seats);
     if (!S.active || !S.net) return;
     var st = NET.state, g = st.v; if (!g) return;
     var key = [st.token, st.round, NET.rolling() ? 'roll' : E.stage(g)].join('/'), fresh = key !== S.key;
@@ -195,13 +197,14 @@
     html(el, '<b>' + (l.length === 1 && st.me >= 0 && !g.done[st.me] ? '只剩你還沒' + word + '，大家在等你' : '還沒' + word + ' ' + l.length + ' 人：' + l.join('、')) + '</b>'); el.classList.toggle('last', l.length === 1); show('sk-left', l.length > 0);
   }
   function waiting() {
+    S.thinkKey = NET.state.round + '/' + NET.state.phase + '/' + (NET.state.v ? NET.state.v.at : ''); if (BR.thinkSecs) BR.thinkSecs(S.thinkKey);
     var st = NET.state, g = st.v, me = st.me, ph = st.phase, todo = st.who.filter(function (_, i) { return !g.done[i]; }), late = st.deadline && Date.now() >= st.deadline;
     var artist = me >= 0 && me === g.at && ph === 'guess', said = me >= 0 && (ph === 'guess' || ph === 'judge') && g.guesses[g.at][me];
     task(me < 0 ? '這一局先看' : NET.pending() ? '送出中…' : artist ? '大家在猜你的圖' : ph === 'judge' ? '等 ' + esc(name(g.at)) + ' 評分' : ph === 'pick' ? '選好了！' : ph === 'vote' ? '投好了！' : '交出去了！',
       ph === 'pick' ? '大家選題目' : ph === 'draw' ? '大家畫圖' : ph === 'vote' ? '大家選最好笑的' : nth(g.at) + (artist ? '・題目：' + esc(E.word(g, g.at)) : ''));
-    html($('sk-body'), '<div class="dw-wait"><p>' + (me < 0 ? '下一局就會跟大家一起玩。' : said ? '你猜：' + esc(said) + '<br>' : '') + (ph === 'judge' ? '看看 ' + esc(name(g.at)) + ' 覺得誰猜對' : todo.length ? '還在等 ' + todo.length + ' 個人' : '馬上繼續…') + '</p><div class="dw-people">' + st.who.map(function (w, i) {
+    html($('sk-body'), '<div class="dw-wait"><p>' + (me < 0 ? '下一局就會跟大家一起玩。' : said ? '你猜：' + esc(said) + '<br>' : '') + (ph === 'judge' ? '看看 ' + esc(name(g.at)) + ' 覺得誰猜對' : todo.length ? '還在等 ' + todo.length + ' 個人（' + (BR.paceThink ? BR.paceThink() : '思考中') + '，<span id="sk-think"></span>）' : '馬上繼續…') + '</p><div class="dw-people">' + st.who.map(function (w, i) {
       var on = NET.online(i), at = i === g.at, ok = g.done[i];
-      return '<div class="' + (ok ? 'ok' : on ? '' : 'off') + '">' + king(BR.avatarSVG(w.avatar, 44), w.id) + '<span>' + esc(w.name) + '</span><small>' + (ph === 'judge' ? (at ? (on ? '評分中' : '斷線') : g.guesses[g.at][i] ? '猜了' : '沒猜') : ph === 'guess' && at ? '畫的人' : ok ? '✓ 好了' : !on ? '斷線' : ph === 'pick' ? '選題目' : ph === 'draw' ? '畫圖中' : ph === 'vote' ? '投票中' : '想答案') + '</small></div>';
+      return '<div class="' + (ok ? 'ok' : on ? '' : 'off') + '">' + king(BR.avatarSVG(w.avatar, 44), w.id) + '<span>' + esc(w.name) + '</span><small>' + (ph === 'judge' ? (at ? (on ? '評分中' : '斷線') : g.guesses[g.at][i] ? '猜了' : '沒猜') : ph === 'guess' && at ? '畫的人' : ok ? '✓ 好了' : !on ? '斷線' : ph === 'pick' ? '選題目' : ph === 'draw' ? '畫圖中' : ph === 'vote' ? '投票中' : '思考中') + '</small></div>';
     }).join('') + '</div>' + (me >= 0 && ph === 'draw' && g.done[me] && todo.length && !late ? '<button type="button" class="dw-soft" data-dw="reopen">✏️ 我要再改一下</button>' : '') +
       (NET.isHost() && todo.length ? '<button type="button" class="dw-soft" data-dw="hurry">' + (S.sure ? '再按一次：大家馬上交' : '不等了，繼續') + '</button>' : '') + '</div>');
   }
@@ -349,27 +352,27 @@
     return '請你進歡樂遊戲館陪玩，當一個玩家。\n' +
       '遊戲：超級猜一猜\n' +
       '房主：' + hostName + '\n' +
-      '房間名稱：' + st.roomName + '\n\n' +
+      '房間名稱：' + st.roomName + '\n陪玩速度：' + (BR.invitePace && BR.invitePace() === 'serious' ? '🧠 認真' : '⚡ 快速') + '\n\n' +
       '做法：\n' +
       '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
-      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --room-name "' + st.roomName + '" --name "你自己的名字"。\n' +
+      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game sketch --room-name "' + st.roomName + '" --host-name "' + hostName + '" --pace ' + (BR.invitePace ? BR.invitePace() : 'fast') + ' --name "你自己的名字"。\n' +
       '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等需要你動作，再照提示選題（pick）、畫圖（preview 先看預覽再 draw）、猜圖（看 state 的 imagePng 再 guess）、評分（judge）、投票（vote）。細節看 tools/muse-player/README.md。\n' +
       '4. 選題、畫圖、猜圖、評分都自己決定，不要把你的題目告訴任何人。\n' +
-      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。\n' +
-      '6. 同名房間有兩間時進最新開的那間；找不到房間就告訴我，不要亂進別人的房。';
+      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。房主關房或房間結束時小程式會自己退出，你把 state 裡的原因告訴我即可。\n' +
+      '6. 同名房間有兩間時，小程式會驗房主、進最新開的那間；找不到房間它找滿 90 秒會停下來，你把原因告訴我，不要亂進別人的房。這段提示詞如果缺遊戲、房主或房間名稱，先問我重新複製，不要自己猜。';
   }
   function showInvite() {
     S.page = 'invite';
     showPanel('<h2>邀請 Muse</h2><p>複製下面這段，貼到你自己的 Muse 對話框，<br>它就會自己進來這間房陪玩。</p>' +
-      '<textarea id="sk-invite-text" class="sk-invite-text" readonly aria-label="邀請 Muse 的提示詞"></textarea>' +
+      (BR.paceHTML ? BR.paceHTML() : '') + '<textarea id="sk-invite-text" class="sk-invite-text" readonly aria-label="邀請 Muse 的提示詞"></textarea>' +
       '<p id="sk-invite-note" class="sk-invite-note"></p>' +
       '<button class="btn btn-pink" data-dw="copy-invite">複製提示詞</button>' +
       '<div class="st-sub"><button data-dw="back">回到房間</button></div>');
-    $('sk-invite-text').value = inviteText();
+    $('sk-invite-text').value = inviteText(); if (BR.bindPace) BR.bindPace(function () { $('sk-invite-text').value = inviteText(); });
   }
   function copyInvite(b) {
     var ta = $('sk-invite-text'), note = $('sk-invite-note'), text = ta.value;
-    var done = function () { note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了'); };
+    var done = function () { b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了'); if (BR.inviteWait) BR.inviteWait(note, function () { return NET.state.seats.map(function (x) { return x.id; }); }); else note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; };
     var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
       try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
@@ -377,7 +380,7 @@
     else { try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); } }
   }
   function inviteBtn() { return '<button data-dw="invite">🤖 邀請 Muse</button>'; }
-  function showRoom() {
+  function showRoom() { if (BR.seatWatch && NET.state.seats) BR.seatWatch(NET.state.seats);
     S.page = 'room'; showPanel('<h2>' + esc(NET.state.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + '<div class="st-voice"></div><div class="st-sub">' + inviteBtn() + '<button data-dw="avatar">換人物</button><button data-dw="hall">離開房間</button></div>');
   }
   function showOver() {

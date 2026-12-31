@@ -75,7 +75,7 @@
   }
   function publishAd() {
     var now = Date.now(); if (N.mode !== 'host' || now - (N.adAt || 0) < 1500) return; N.adAt = now; // 不用每動一步就喊一次
-    BR.mqttPublish(BR.topicHallRooms(), { type: 'boom-room', roomId: N.token, hostClientId: myId(), name: N.roomName,
+    BR.mqttPublish(BR.topicHallRooms(), { type: 'boom-room', roomId: N.token, hostClientId: myId(), hostName: (seatOf(myId()) || {}).name || BR.state.nickname || '', createdAt: N.roomCreatedAt || 0, name: N.roomName,
       humans: N.seats.filter(function (s) { return s.on; }).length, status: N.phase === 'playing' ? 'playing' : 'waiting' }, 0);
   }
 
@@ -85,7 +85,7 @@
     N.timer = setInterval(beat, 2000); if (mode !== 'solo') { BR.enterRoom(token, name); care.enter(); heir.enter(); }
   }
   function create() {
-    var me = myInfo(); var b = BR.newRoom(me.name); enter('host', b.token, b.name);
+    var me = myInfo(); var b = BR.newRoom(me.name); enter('host', b.token, b.name); N.roomCreatedAt = Date.now();
     N.hostId = me.id; N.seats = [Object.assign(me, { on: true, seen: 0 })]; N.joined = true; b.fill(N); changed();
   }
   function solo(ai, level) {

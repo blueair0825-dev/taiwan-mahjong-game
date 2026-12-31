@@ -75,7 +75,8 @@
   function publishAd() {
     var now = Date.now(); if (N.mode !== 'host' || now - (N.adAt || 0) < 1500) return; N.adAt = now; // 不用每動一步就喊一次
     BR.mqttPublish(BR.topicHallRooms(), { type: 'bluff-room', roomId: N.token, hostClientId: myId(), name: N.roomName,
-      humans: N.seats.filter(function (s) { return s.on; }).length, status: N.phase === 'playing' ? 'playing' : 'waiting' }, 0);
+      humans: N.seats.filter(function (s) { return s.on; }).length, status: N.phase === 'playing' ? 'playing' : 'waiting',
+      hostName: (N.seats[0] && N.seats[0].name) || '', createdAt: N.createdAt || (N.createdAt = Date.now()) }, 0);
   }
 
   /* ---------- 進出 ---------- */

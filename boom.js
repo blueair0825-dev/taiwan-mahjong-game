@@ -21,6 +21,7 @@
 
   /* ---------- 牌桌 ---------- */
   function draw() {
+    if (BR.seatWatch && N.seats) BR.seatWatch(N.seats);
     var v = N.v, box = $('boom'); if (!v || !S.active) return;
     if (v.ply !== S.ply) { S.ply = v.ply; if (!my('play')) S.ask = null; }
     if (S.sel && hand().indexOf(S.sel) < 0) S.sel = '';
@@ -50,7 +51,7 @@
     if (v.phase === 'give') return v.give.p === N.me ? '選一張牌給 ' + name(v.give.to) : '等 ' + name(v.give.p) + ' 選一張牌<br>給 ' + you(v.give.to);
     if (v.phase === 'bomb') return you(v.turn) + '摸到<b class="no">爆炸貓！</b><br>' + (v.turn === N.me ? '還好你有「拆除」' : '有「拆除」，正在偷放炸彈');
     if (v.phase === 'boom') return you(v.turn) + '摸到<b class="no">爆炸貓！</b>'; if (v.phase === 'over') return name(v.winner) + ' 贏了！';
-    return v.turn === N.me ? '輪到你了' + (v.left > 1 ? '，要玩 ' + v.left + ' 回合' : '') : '等 ' + name(v.turn) + (N.who[v.turn].ai || NET.off(v.turn) ? ' 想一下…' : ' 出牌或摸牌…') + (v.left > 1 ? '<br>他要玩 ' + v.left + ' 回合' : '');
+    return v.turn === N.me ? '輪到你了' + (v.left > 1 ? '，要玩 ' + v.left + ' 回合' : '') : '等 ' + name(v.turn) + ' ' + (BR.paceThink ? BR.paceThink() : '思考中') + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('boom/' + N.round + '/' + v.ply + '/' + v.turn) : 0) + ' 秒' + (v.left > 1 ? '<br>他要玩 ' + v.left + ' 回合' : '');
   }
   function line(l) {
     var t = l[1], p = you(l[2]), q = l[3] >= 0 ? you(l[3]) : '', k = l[4];
@@ -145,6 +146,7 @@
     else if (q && a === 'want') send('play', { c: q.cards, to: q.to, want: x });
   }
   function clock() {
+    if (S.active && N.v && N.phase === 'playing' && N.v.phase === 'play' && N.v.turn !== N.me) { var bg = document.querySelector('#bm-msg .bm-big'); if (bg) bg.innerHTML = message(N.v); }
     var v = N.v, t = Math.ceil(NET.left() / 1000), on = N.phase === 'playing' && !!v && v.phase !== 'boom' && t > 0, mine = v && E.actor(v) === N.me;
     if (v && v.phase === 'nope') t = Math.min(7, t);
     $('bm-time').textContent = on ? t : ''; $('bm-time').classList.toggle('low', on && t <= 10 && v.phase !== 'nope');
@@ -216,26 +218,26 @@
       '遊戲：' + '爆炸貓' + '\n' +
       '房主：' + hostName + '\n' +
       '房間名稱：' + N.roomName + '\n' + 
-      '\n做法：\n' +
+      '陪玩速度：' + (BR.invitePace && BR.invitePace() === 'serious' ? '🧠 認真' : '⚡ 快速') + '\n\n做法：\n' +
       '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
-      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game boom --room-name "' + N.roomName + '" --name "你自己的名字"。\n' +
+      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game boom --room-name "' + N.roomName + '" --host-name "' + hostName + '" --pace ' + (BR.invitePace ? BR.invitePace() : 'fast') + ' --name "你自己的名字"。\n' +
       '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等輪到你，看 state 的手牌與場面，自己決定出牌（cmd play <牌> [對象編號] [想要的牌]）、摸牌（cmd drawcard）、喊休想（cmd nope）、給牌（cmd give <牌>）、放炸彈（cmd place <位置>）。細節看 tools/muse-player/BOOM.md。\n' +
       '4. 每一步自己想，不要把你的手牌告訴別人。別人出牌後只有約 4 秒可以喊休想，state 會標急迫動作與剩餘秒數，要快；出牌限時 30 秒逾時自動摸牌。\n' +
-      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。\n' +
-      '6. 同名房間有兩間時進最新開的那間；找不到房間就告訴我，不要亂進別人的房。';
+      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。房主關房或房間結束時小程式會自己退出，你把 state 裡的原因告訴我即可。\n' +
+      '6. 同名房間有兩間時，小程式會驗房主、進最新開的那間；找不到房間它找滿 90 秒會停下來，你把原因告訴我，不要亂進別人的房。這段提示詞如果缺遊戲、房主或房間名稱，先問我重新複製，不要自己猜。';
   }
   function showInvite() {
     S.page = 'invite';
     showPanel('<h2>邀請 Muse</h2><p>複製下面這段，貼到你自己的 Muse 對話框，<br>它就會自己進來這間房陪玩。</p>' +
-      '<textarea id="bm-invite-text" class="bm-invite-text" readonly aria-label="邀請 Muse 的提示詞"></textarea>' +
+      (BR.paceHTML ? BR.paceHTML() : '') + '<textarea id="bm-invite-text" class="bm-invite-text" readonly aria-label="邀請 Muse 的提示詞"></textarea>' +
       '<p id="bm-invite-note" class="bm-invite-note"></p>' +
       '<button class="btn btn-pink" data-bm="copy-invite">複製提示詞</button>' +
       '<div class="st-sub"><button data-bm="invite-back">回到房間</button></div>');
-    $('bm-invite-text').value = inviteText();
+    $('bm-invite-text').value = inviteText(); if (BR.bindPace) BR.bindPace(function () { $('bm-invite-text').value = inviteText(); });
   }
   function copyInvite(b) {
     var ta = $('bm-invite-text'), note = $('bm-invite-note'), text = ta.value;
-    var done = function () { note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了'); };
+    var done = function () { b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了'); if (BR.inviteWait) BR.inviteWait(note, function () { return NET.state.seats.map(function (x) { return x.id; }); }); else note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; };
     var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
       try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
@@ -245,7 +247,7 @@
   function roomSub(over) { return '<div class="st-voice"></div>' + (over
       ? '<div class="st-sub"><button data-bm="invite">🤖 邀請 Muse</button><button data-bm="hall">離開房間</button></div>'
       : '<div class="st-sub"><button data-bm="invite">🤖 邀請 Muse</button><button data-bm="help">玩法說明</button></div><div class="st-sub"><button data-bm="avatar">換人物</button><button data-bm="hall">離開房間</button></div>'); }
-  function showRoom() { S.page = 'room'; blank(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + roomSub()); BR.updateVoiceUI(); }
+  function showRoom() { if (BR.seatWatch && N.seats) BR.seatWatch(N.seats); S.page = 'room'; blank(); showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + roomSub()); BR.updateVoiceUI(); }
   function showOver() {
     var v = N.v, w = N.who[v.winner], net = N.mode !== 'solo', rows; if (!w) return; S.page = 'over';
     rows = [v.winner].concat(v.out.slice().reverse()).map(function (i, k) { var s = v.stats[i]; return '<div' + (i === N.me ? ' class="me"' : '') + '><i>' + (k + 1) + '</i>' + BR.avatarSVG(N.who[i].avatar, 32, N.who[i].name) + '<span>' + name(i) + '</span><small>拆彈 ' + s.defused + '・休想 ' + s.nopes + '</small></div>'; }).join('');

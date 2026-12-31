@@ -485,7 +485,7 @@
     if (B2.mode !== 'host') return null;
     var humans = B2.seats.filter(function (s) { return s && !s.ai; }).length;
     return { roomId: B2.token, game: 'big2', variant: B2.variant, roomCode: '', name: B2.roomName,
-      hostName: BR.currentName('家人'), hostClientId: BR.state.clientId,
+      hostName: BR.currentName('家人'), hostClientId: BR.state.clientId, createdAt: B2.roomCreatedAt || 0,
       humans: humans, spectators: B2.specs.filter(function (x) { return x.connected; }).length,
       status: B2.phase === 'lobby' ? 'waiting' : 'playing',
       amounts: B2.pendingAmounts.slice(),
@@ -848,7 +848,7 @@
     BR.ensureAudio(true); BR.sfx('click');
     var m = me();
     B2.variant = normVariant(variant);
-    B2.mode = 'host'; B2.token = BR.newRoom(m.name).token;
+    B2.mode = 'host'; B2.token = BR.newRoom(m.name).token; B2.roomCreatedAt = Date.now();
     B2.roomName = roomName || (m.name + '的房間'); B2.mySeat = 0;
     B2.specs = []; B2.wantSeq = 0; setMyRole(false, true); resetHostInfo();
     B2.seats = [{ clientId: m.clientId, name: m.name, avatar: m.avatar, ai: false, connected: true, money: 0 },
@@ -1003,6 +1003,7 @@
   function askView() { B2.askAt = Date.now(); BR.mqttPublish(BR.topicToHost(), { game: 'big2', type: 'b2-sync', clientId: BR.state.clientId }); }
   function pong(id) { toGuest(id, { game: 'big2', type: 'b2-pong', no: B2.viewNo }, 0); }
   function awayTick() {
+    if (B2.active && B2.view && B2.view.phase === 'playing' && B2.view.turn !== B2.view.mySeat) renderStatus();
     var now = Date.now(), slept = now - B2.awayTickAt > 5000;
     B2.awayTickAt = now;
     var up = BR.state.mqtt && BR.state.mqtt.connected, leave = function () { leaveToHall(); };
@@ -1462,7 +1463,8 @@
     if (msg) return msg;
     var me = v.seats[v.mySeat];
     var turnBig = '<div class="big"><span>輪到 ' + esc(v.seats[v.turn].name) + '</span>' +
-      (isProxied(v.seats[v.turn]) ? '<small>（電腦代打）</small>' : '') + '</div>';
+      (isProxied(v.seats[v.turn]) ? '<small>（電腦代打）</small>'
+        : v.turn !== v.mySeat && BR.thinkSecs ? '<small>' + (BR.paceThink ? BR.paceThink() : '思考中') + '…已等 ' + BR.thinkSecs('big2/' + v.round + '/' + v.turn + '/' + (v.current ? v.current.cards.join(',') : '-')) + ' 秒</small>' : '') + '</div>';
     var info = '剩' + me.count + '張 <span class="money">' + moneyText(me.money) + '</span>';
     if (v.spectator)
       return turnBig + '<div class="sm">正在看 ' + esc(me.name) +
@@ -1476,6 +1478,7 @@
     return '<div class="big">👉 輪到你了！</div><div class="sm">' + todo + '・' + info + '</div>';
   }
   function renderStatus(warn) {
+    if (BR.seatWatch && B2.view) BR.seatWatch(B2.view.seats.map(function (x) { return { id: x.cid, name: x.name, on: !x.ai && !!x.connected && !x.empty }; }));
     var el = $('b2-status'), v = B2.view;
     if (!el || !v) return;
     var myTurn = v.phase === 'playing' && v.turn === v.mySeat;
@@ -1659,16 +1662,18 @@
     return '請你進歡樂遊戲館陪玩，當一個玩家。\n' +
       '遊戲：' + gameName() + '\n' +
       '房主：' + hostName + '\n' +
-      '房間名稱：' + B2.roomName + '\n\n' +
+      '房間名稱：' + B2.roomName + '\n陪玩速度：' + (BR.invitePace && BR.invitePace() === 'serious' ? '🧠 認真' : '⚡ 快速') + '\n\n' +
       '做法：\n' +
       '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
-      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game ' + code + ' --room-name "' + B2.roomName + '" --name "你自己的名字"。\n' +
+      '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game ' + code + ' --room-name "' + B2.roomName + '" --host-name "' + hostName + '" --pace ' + (BR.invitePace ? BR.invitePace() : 'fast') + ' --name "你自己的名字"。\n' +
       '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等輪到你，看 state 的手牌、桌上牌與合法牌型，自己決定出牌（cmd play <牌，例如 ♠3 ♥3>）、不要（cmd pass）' + (isIdiot() ? '、接牌（cmd connect <牌>）' : '') + '。細節看 tools/muse-player/BIG2.md。\n' +
       '4. 每一步自己想，不要把你的手牌告訴別人。' + (isIdiot() ? '白癡大老二可以接桌上的牌（不到 5 張就能接）。' : '順子沒有 JQKA2，A2345 最小、23456 最大。') + '\n' +
-      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。\n' +
-      '6. 同名房間有兩間時進最新開的那間；找不到房間就告訴我，不要亂進別人的房。';
+      '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。房主關房或房間結束時小程式會自己退出，你把 state 裡的原因告訴我即可。\n' +
+      '6. 同名房間有兩間時，小程式會驗房主、進最新開的那間；找不到房間它找滿 90 秒會停下來，你把原因告訴我，不要亂進別人的房。這段提示詞如果缺遊戲、房主或房間名稱，先問我重新複製，不要自己猜。';
   }
   function showInvite() {
+    var slot = $('b2-pace-slot'); if (slot && !slot.innerHTML && BR.paceHTML) slot.innerHTML = BR.paceHTML();
+    if (BR.bindPace) BR.bindPace(function () { $('b2-invite-text').value = inviteText(); });
     $('b2-invite-text').value = inviteText();
     $('b2-invite-note').textContent = '';
     $('b2-invite-copy').textContent = '複製提示詞';
@@ -1676,7 +1681,7 @@
   }
   function copyInvite() {
     var ta = $('b2-invite-text'), note = $('b2-invite-note'), b = $('b2-invite-copy'), text = ta.value;
-    var done = function () { note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; b.textContent = '已複製，再複製一次'; toast('提示詞複製好了'); };
+    var done = function () { b.textContent = '已複製，再複製一次'; toast('提示詞複製好了'); if (BR.inviteWait) BR.inviteWait(note, function () { var v = B2.view; return v ? v.seats.concat(v.specs || []).map(function (x) { return x.cid; }).filter(Boolean) : B2.seats.filter(Boolean).map(function (x) { return x.clientId; }); }); else note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; };
     var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
       try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
@@ -1684,6 +1689,7 @@
     else { try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); } }
   }
   function renderLobby() {
+    if (BR.seatWatch) BR.seatWatch(B2.seats.filter(Boolean).map(function (x) { return { id: x.clientId, name: x.name, on: !x.ai && !!x.connected }; }));
     var title = $('b2-lobby-title'), list = $('b2-lobby-seats'), note = $('b2-lobby-note');
     title.textContent = B2.roomName || (gameName() + '房間');
     $('b2-lobby-amounts').textContent = '輸家付：' + amountsText(B2.pendingAmounts);

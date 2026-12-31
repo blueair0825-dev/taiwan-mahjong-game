@@ -21,10 +21,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function readState() { try { return JSON.parse(fs.readFileSync(path.join(WORK, 'state.json'), 'utf8')); } catch (e) { return null; } }
 function showState(s) {
   if (!s) { console.log('還沒有 state.json，bot 有啟動嗎？'); return; }
-  console.log([s.name, s.gameName || '', s.connected ? '已連線' : '未連線', s.room ? '房間「' + s.room.name + '」' : '找房間中',
+  console.log([s.name, s.gameName || '', s.paceLabel || '', s.connected ? '已連線' : '未連線', s.room ? '房間「' + s.room.name + '」' : '找房間中',
     '階段 ' + s.phase, s.secondsLeft != null ? '剩 ' + s.secondsLeft + ' 秒' : ''].filter(Boolean).join('｜'));
   if (s.players.length) console.log('玩家：' + s.players.map(p => p.index + '.' + p.name + ' ' + p.score + (s.game === 'banqi' ? '勝' : '分') + (p.done ? '✓' : '')).join('　'));
+  if (s.warning) console.log('⚠ ' + s.warning);
+  if (s.closed) console.log('已結束：' + s.closed);
   console.log('現在：' + (s.task.hint || s.task.kind));
+  if (s.task.paceSummary && s.task.paceSummary.text) console.log(s.task.paceSummary.text);
   const t = s.task;
   if (t.choices) console.log('選項：' + t.choices.map((c, i) => i + '=' + c).join('　'));
   if (t.myWord) console.log('我的題目：' + t.myWord);
@@ -34,6 +37,7 @@ function showState(s) {
   if (t.guesses) console.log('大家猜的：' + t.guesses.map(g => g.index + '.' + g.name + '「' + g.text + '」' + (g.preMarked ? '（先勾猜對）' : '') + (g.correct ? '✓' : '')).join('　'));
   if (t.options) console.log('投票選項：' + t.options.map(o => o.index + '.' + o.name + ' ' + o.imagePng).join('\n　'));
   if (t.boardText) console.log(t.boardText);
+  if (t.myDice) console.log('你的骰子：' + t.myDice.join('、') + (t.bid ? '；目前喊 ' + t.bid.q + ' 個 ' + t.bid.f + '（' + t.bid.by + '）' : ''));
   if (t.myHandText) console.log('你的手牌：' + t.myHandText);
   if (t.myCards) console.log('你的牌：' + t.myCards.join(' ') + '（' + t.myPoints + '）');
   if (t.options && t.options.length && typeof t.options[0] === 'string') console.log('可以出：' + t.options.join('；'));
@@ -92,6 +96,7 @@ async function send(cmd) {
       else await send({ cmd: 'move', from: rest[0], to: rest[1] });
       break;
     case 'resign': case 'back': await send({ cmd: op }); break;
+    case 'bid': case 'call':
     case 'bet': case 'hit': case 'open': case 'stand': case 'ready': case 'refill':
     case 'drawcard': case 'nope': case 'give': case 'place': case 'play': case 'pass': case 'connect':
     case 'discard': case 'chi': case 'pong': case 'kong': case 'hu': case 'ankong': case 'addkong': case 'autoplay':
@@ -99,6 +104,6 @@ async function send(cmd) {
     case 'emo': await send({ cmd: 'emo', e: Number(rest[0]) }); break;
     case 'chat': await send({ cmd: 'chat', text: rest.join(' ') }); break;
     case 'sync': case 'leave': case 'quit': await send({ cmd: op }); break;
-    default: console.log('用法：node cmd.js state|wait|pick|own|preview|draw|reopen|guess|judge|vote|move|bet|hit|open|stand|play|drawcard|nope|give|place|pass|connect|discard|chi|pong|kong|hu|ankong|addkong|ready|emo|chat|leave|quit，詳見 README.md');
+    default: console.log('用法：node cmd.js state|wait|pick|own|preview|draw|reopen|guess|judge|vote|move|bet|hit|open|stand|play|drawcard|nope|give|place|pass|connect|discard|chi|pong|kong|hu|ankong|addkong|bid|call|ready|emo|chat|leave|quit，詳見 README.md');
   }
 })();

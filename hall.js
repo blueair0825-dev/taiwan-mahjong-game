@@ -228,7 +228,7 @@
     mqttPublish(topicHallRooms(), {
       type: 'room', game: 'mahjong', roomId: state.token, roomCode: state.roomCode || '',
       name: state.roomName || MJ.defaultRoomName(state.nickname),
-      hostName: state.nickname, hostClientId: state.clientId,
+      hostName: state.nickname, hostClientId: state.clientId, createdAt: state.roomCreatedAt || 0,
       humans: state.lobbySeats.filter(function (x) { return !!x; }).length,
       spectators: state.spectators.length,
       status: (state.game || state.dicePending || state.inMatch) ? 'playing' : 'waiting',
