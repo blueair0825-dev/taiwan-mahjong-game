@@ -1,0 +1,14 @@
+{
+  "name": "muse-player",
+  "version": "1.0.0",
+  "description": "Muse 玩家小程式：加入超級猜一猜房間當真人玩家",
+  "main": "bot.js",
+  "scripts": {
+    "start": "node bot.js --latest"
+  },
+  "private": true,
+  "dependencies": {
+    "https-proxy-agent": "^9.1.2",
+    "mqtt": "^5.18.1"
+  }
+}

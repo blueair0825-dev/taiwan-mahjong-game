@@ -5229,6 +5229,11 @@ to{transform:scale(.88)}
 #sketch .dw-cap b{font-size:16px}
 #sketch .dw-cap small{font-size:13px}
 }
+.sk-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;-webkit-user-select:text;user-select:text}
+.sk-invite-note{min-height:26px;margin:4px 0;--mt:0;--mr:0;--mb:0;--ml:0;font-size:18px;font-weight:900;color:#1d7a3a}
+@media (orientation:landscape) and (max-height:600px){
+.sk-invite-text{height:120px}
+}
 /* bluff.css */
 #bluff{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;padding:6px;overflow:hidden;color:#fff;border-radius:14px;--die:34px;background:linear-gradient(180deg,#7a1f2b,#561019 60%,#3a0a10);-webkit-user-select:none;user-select:none;-webkit-user-select:none}
 #bluff.hidden,#bluff .hidden{display:none!important}
@@ -5895,6 +5900,25 @@ to{transform:scale(.88)}
 }
 .hall-game-tile-spy .hall-game-tile-top{color:#1a2650}
 .hall-game-tile-spy .hall-game-tile-bottom{color:#d50000}
+#spy[data-mode="guess"] .sp-mid,#spy[data-mode="judge"] .sp-mid{justify-content:flex-start;padding-top:8px}
+#spy[data-mode="guess"] #sp-word,#spy[data-mode="judge"] #sp-word{display:none}
+#sp-guess{width:min(420px,92%);min-height:58px;border:3px solid #ffd23f;border-radius:14px;background:#fff;color:#1a2650;font-size:30px;font-weight:900;text-align:center;padding:6px 12px;-webkit-user-select:text;user-select:text;-webkit-user-select:text}
+.sp-mid .sp-guess-word{font-size:38px;word-break:break-word;overflow-wrap:anywhere;max-width:100%}
+.sp-judge{display:flex;gap:10px;width:min(440px,94%)}
+.sp-judge button{flex:1;min-height:64px;border-radius:14px;border:3px solid #fff;font-size:27px;font-weight:900;color:#fff;touch-action:manipulation}
+.sp-judge button[data-judge="1"]{background:linear-gradient(180deg,#2eb82e,#0b7a1c)}
+.sp-judge button[data-judge="0"]{background:linear-gradient(180deg,#e53935,#b71c1c)}
+.sp-judge-list{font-size:16px!important;font-weight:700;line-height:1.4}
+@media (orientation:portrait) and (max-height:600px){
+#sp-guess{min-height:48px;font-size:24px}
+.sp-mid .sp-guess-word{font-size:29px}
+.sp-judge button{min-height:52px;font-size:22px}
+}
+@media (orientation:landscape) and (max-height:480px){
+#sp-guess{min-height:44px;font-size:22px}
+.sp-mid .sp-guess-word{font-size:26px}
+.sp-judge button{min-height:46px;font-size:20px}
+}
 /* boom.css */
 #boom{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;gap:6px;padding:6px;overflow:hidden;color:#fff;border-radius:14px;--cw:74px;--tw:68px;background:linear-gradient(180deg,#1d2450,#161a3a 60%,#0d1026);-webkit-user-select:none;user-select:none;-webkit-user-select:none}
 #boom.hidden,#boom .hidden{display:none!important}

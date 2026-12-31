@@ -132,3 +132,15 @@
 @media (min-width:640px) and (min-height:600px){#sp-panel .st-card{width:min(540px,100%)}}
 .hall-game-tile-spy .hall-game-tile-top{color:#1a2650}
 .hall-game-tile-spy .hall-game-tile-bottom{color:#d50000}
+/* 臥底猜詞/平民認定：輸入框在上半部，鍵盤跳出來也看得到；這兩階段收起我的詞卡 */
+#spy[data-mode="guess"] .sp-mid,#spy[data-mode="judge"] .sp-mid{justify-content:flex-start;padding-top:8px}
+#spy[data-mode="guess"] #sp-word,#spy[data-mode="judge"] #sp-word{display:none}
+#sp-guess{width:min(420px,92%);min-height:58px;border:3px solid #ffd23f;border-radius:14px;background:#fff;color:#1a2650;font-size:30px;font-weight:900;text-align:center;padding:6px 12px;user-select:text;-webkit-user-select:text}
+.sp-mid .sp-guess-word{font-size:38px;overflow-wrap:anywhere;max-width:100%}
+.sp-judge{display:flex;gap:10px;width:min(440px,94%)}
+.sp-judge button{flex:1;min-height:64px;border-radius:14px;border:3px solid #fff;font-size:27px;font-weight:900;color:#fff;touch-action:manipulation}
+.sp-judge button[data-judge="1"]{background:linear-gradient(180deg,#2eb82e,#0b7a1c)}
+.sp-judge button[data-judge="0"]{background:linear-gradient(180deg,#e53935,#b71c1c)}
+.sp-judge-list{font-size:16px!important;font-weight:700;line-height:1.4}
+@media (orientation:portrait) and (max-height:600px){#sp-guess{min-height:48px;font-size:24px}.sp-mid .sp-guess-word{font-size:29px}.sp-judge button{min-height:52px;font-size:22px}}
+@media (orientation:landscape) and (max-height:480px){#sp-guess{min-height:44px;font-size:22px}.sp-mid .sp-guess-word{font-size:26px}.sp-judge button{min-height:46px;font-size:20px}}

@@ -1,13 +1,13 @@
 /* 誰是臥底 spy-engine.js — 規則：發詞、輪流講、投票、輸贏、計分。瀏覽器與 Node 共用。
-   talk 輪流講 → vote 投票 →（同票：同票的人再講一句、重投一次；還是同票就沒人出局）→ show 公布 → 下一輪或 over */
+   talk 輪流講 → vote 投票 →（同票：同票的人再講一句、重投一次；還是同票就沒人出局）→ show 公布 → 下一輪；臥底出局→guess 猜大家的詞→（接近）judge 平民認定→over */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.SpyEngine = make(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   var MIN = 4, MAX = 8, LEN = 8, WORDS = 200, WIN = 1, SPYWIN = 3;
   function living(g) { var a = []; g.alive.forEach(function (x, i) { if (x) a.push(i); }); return a; }
   function limit(n) { return n < 5 ? 2 : 3; } // 剩這麼多人臥底還在，臥底贏
   function newGame(n, pair, rnd) {
-    rnd = rnd || Math.random; var flip = rnd() < 0.5, g = { n: n, words: flip ? [pair[1], pair[0]] : [pair[0], pair[1]], spy: Math.floor(rnd() * n), alive: [], round: 1, ply: 0, winner: '', hits: [], first: Math.floor(rnd() * n), outs: [] };
-    for (var i = 0; i < n; i++) { g.alive.push(1); g.hits.push(0); } talk(g, orderFrom(g, g.first), false); return g;
+    rnd = rnd || Math.random; var flip = rnd() < 0.5, g = { n: n, words: flip ? [pair[1], pair[0]] : [pair[0], pair[1]], spy: Math.floor(rnd() * n), alive: [], round: 1, ply: 0, winner: '', hits: [], guess: null, judge: [], first: Math.floor(rnd() * n), outs: [] };
+    for (var i = 0; i < n; i++) { g.alive.push(1); g.hits.push(0); g.judge.push(-1); } talk(g, orderFrom(g, g.first), false); return g;
   }
   function orderFrom(g, p) { var a = []; for (var i = 0; i < g.n; i++) { var k = (p + i) % g.n; if (g.alive[k]) a.push(k); } return a; }
   function talk(g, order, again) { g.phase = 'talk'; g.order = order; g.at = 0; g.again = again; g.cands = again ? order.slice() : living(g); g.votes = g.alive.map(function () { return -1; }); g.show = null; g.ply++; }
@@ -27,17 +27,43 @@
   }
   function next(g) { // 看完結果
     if (g.phase !== 'show') return false; var s = g.show;
-    if (s.spy) g.winner = 'people'; else if (living(g).length <= limit(g.n)) g.winner = 'spy';
+    if (s.spy) { g.phase = 'guess'; g.guess = { text: null, result: '' }; g.judge = g.alive.map(function () { return -1; }); g.ply++; return true; } // 抓到臥底還沒完：猜中大家的詞就翻盤
+    if (living(g).length <= limit(g.n)) g.winner = 'spy';
     if (g.winner) { g.phase = 'over'; g.ply++; return true; }
     if (s.tie.length && !g.again) { talk(g, s.tie.slice(), true); return true; }
     g.round++; g.first = orderFrom(g, (g.first + 1) % g.n)[0]; talk(g, orderFrom(g, g.first), false); return true;
+  }
+  function cleanWord(s) { return String(s == null ? '' : s).replace(/[\s，。、；：？！·・,.!?;:'"「」『』（）()【】\[\]{}<>《》\-—_~`@#$%^&*+=|\\/]/g, ''); }
+  function finishGuess(g, result) { g.guess.result = result; g.winner = result === 'right' || result === 'pass' ? 'spy' : 'people'; g.phase = 'over'; g.ply++; return true; }
+  function guessWord(g, p, text) { // 臥底猜大家的詞，只收第一次
+    if (g.phase !== 'guess' || p !== g.spy || !g.guess || g.guess.text != null) return false;
+    var t = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 16), x = cleanWord(t), a = cleanWord(g.words[0]), b = cleanWord(g.words[1]);
+    g.guess.text = t;
+    if (!x || x === b) return finishGuess(g, 'wrong'); // 空白、猜到自己的詞
+    if (x === a) return finishGuess(g, 'right');
+    var short = x.length < a.length ? x : a;
+    if (short.length >= 2 && (x.indexOf(a) >= 0 || a.indexOf(x) >= 0) && x.indexOf(b) < 0) return finishGuess(g, 'right'); // 電冰箱/冰箱
+    g.guess.result = 'judge'; g.phase = 'judge'; g.ply++; return true; // 接近的給平民認定
+  }
+  function guessTimeout(g) { if (g.phase !== 'guess' || !g.guess || g.guess.text != null) return false; g.guess.text = ''; return finishGuess(g, 'timeout'); }
+  function judgeVote(g, p, ok) { // 平民認定，只投一次，出局的平民也能投
+    if (g.phase !== 'judge' || p === g.spy || p < 0 || p >= g.n || g.judge[p] >= 0 || (ok !== 0 && ok !== 1)) return false;
+    g.judge[p] = ok; return true;
+  }
+  function judgeClose(g) {
+    if (g.phase !== 'judge') return false;
+    var yes = g.judge.filter(function (x) { return x === 1; }).length, no = g.judge.filter(function (x) { return x === 0; }).length;
+    return finishGuess(g, yes > no ? 'pass' : 'fail'); // 有投票的多數決定，同票/沒人投不通過
   }
   function points(g) { return g.alive.map(function (_, i) { return !g.winner ? 0 : g.winner === 'spy' ? (i === g.spy ? SPYWIN : 0) : i === g.spy ? 0 : WIN; }); }
   function word(g, i) { return g.words[i === g.spy ? 1 : 0]; }
   /* 給大家看的：結束前沒有詞、也沒有誰是臥底；投票時只看得到誰投了 */
   function view(g) {
-    var v = { n: g.n, alive: g.alive, phase: g.phase, round: g.round, ply: g.ply, order: g.order, at: g.at, again: g.again, cands: g.cands, done: g.votes.map(function (x) { return x >= 0 ? 1 : 0; }), show: g.show, winner: g.winner };
-    if (g.phase === 'over') { v.words = g.words; v.spy = g.spy; } return JSON.parse(JSON.stringify(v));
+    var v = { n: g.n, alive: g.alive, phase: g.phase, round: g.round, ply: g.ply, order: g.order, at: g.at, again: g.again, cands: g.cands, done: g.votes.map(function (x) { return x >= 0 ? 1 : 0; }), show: g.show, winner: g.winner, guess: null };
+    if (g.guess && (g.phase === 'judge' || g.phase === 'over')) // 猜的詞認定/結算才給大家看；認定中只給誰投好了，不給投什麼
+      v.guess = { text: g.guess.text, result: g.guess.result, judgeDone: g.judge.map(function (x) { return x >= 0 ? 1 : 0; }) };
+    else if (g.phase === 'guess') v.guess = { text: null, result: '' };
+    if (g.phase === 'over') { v.words = g.words; v.spy = g.spy; if (v.guess) v.guess.judge = g.judge.slice(); } return JSON.parse(JSON.stringify(v));
   }
   /* 排行榜：整局玩完才記。p 分數、s 是不是臥底、h 投中臥底幾次 */
   function record(g, who, ts) {
@@ -67,5 +93,5 @@
     var fresh = list.filter(function (p) { return used.indexOf(key(p)) < 0; }); if (fresh.length) return fresh[Math.floor((rnd || Math.random)() * fresh.length)];
     return list.slice().sort(function (a, b) { return used.lastIndexOf(key(a)) - used.lastIndexOf(key(b)); })[0];
   }
-  return { MIN: MIN, MAX: MAX, LEN: LEN, WORDS: WORDS, WIN: WIN, SPYWIN: SPYWIN, limit: limit, living: living, newGame: newGame, speaker: speaker, said: said, canVote: canVote, vote: vote, close: close, next: next, points: points, word: word, view: view, record: record, normRecord: normRecord, standings: standings, normWord: normWord, normPairs: normPairs, key: key, pick: pick };
+  return { MIN: MIN, MAX: MAX, LEN: LEN, WORDS: WORDS, WIN: WIN, SPYWIN: SPYWIN, limit: limit, living: living, newGame: newGame, speaker: speaker, said: said, canVote: canVote, vote: vote, close: close, next: next, guessWord: guessWord, guessTimeout: guessTimeout, judgeVote: judgeVote, judgeClose: judgeClose, cleanWord: cleanWord, points: points, word: word, view: view, record: record, normRecord: normRecord, standings: standings, normWord: normWord, normPairs: normPairs, key: key, pick: pick };
 });

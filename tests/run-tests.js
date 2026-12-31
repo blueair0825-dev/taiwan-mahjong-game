@@ -2440,7 +2440,7 @@ var SPY = require(path.join(__dirname, '..', 'spy-engine.js')), SPW = require(pa
 function spyGame(n, spy) { var g = SPY.newGame(n, ['甲', '乙']); g.spy = spy; return g; }
 function spyRound(g, votes) { while (g.phase === 'talk') SPY.said(g, SPY.speaker(g)); votes.forEach(function (to, p) { if (to >= 0) assert(SPY.vote(g, p, to), p + '投' + to); }); SPY.close(g); }
 test('臥底：抓到臥底每人 1 分，撐到最後臥底 3 分', function () {
-  var g = spyGame(4, 2); spyRound(g, [2, 2, 0, 2]); assert(g.show.out === 2 && g.show.spy); SPY.next(g); eq(g.winner, 'people'); eq(SPY.points(g), [1, 1, 0, 1]);
+  var g = spyGame(4, 2); spyRound(g, [2, 2, 0, 2]); assert(g.show.out === 2 && g.show.spy); SPY.next(g); eq(g.phase, 'guess', '抓到先進猜詞'); assert(SPY.guessTimeout(g)); eq(g.winner, 'people'); eq(SPY.points(g), [1, 1, 0, 1]);
   g = spyGame(4, 2); spyRound(g, [1, 0, 0, 0]); SPY.next(g); eq(g.phase, 'talk', '剩 3 個還沒完'); spyRound(g, [-1, 3, 3, 1]); SPY.next(g); eq(g.winner, 'spy'); eq(SPY.points(g), [0, 0, 3, 0]);
   g = spyGame(5, 4); spyRound(g, [1, 0, 0, 0, 0]); SPY.next(g); eq(g.winner, ''); spyRound(g, [-1, 2, 1, 1, 1]); SPY.next(g); eq(g.winner, 'spy', '5 人剩 3 個');
 });
@@ -2460,10 +2460,32 @@ test('臥底：題庫沒有重複、字數剛好，抽題先抽沒玩過的', fu
   eq(SPY.normPairs({ x: { a: ' 甲 ', b: '乙', by: '阿公', ts: 1 }, y: { a: '甲', b: '甲' }, z: null, w: { a: 5 } }).map(function (p) { return [p.a, p.b, p.by]; }), [['甲', '乙', '阿公']]);
 });
 test('臥底：排行榜的分數和次數', function () {
-  var who = ['a', 'b', 'c', 'd'].map(function (n) { return { name: n, avatar: 'cat' }; }), g = spyGame(4, 2); eq(SPY.record(g, who, 1), null, '沒玩完不記'); spyRound(g, [2, 2, 0, 2]); SPY.next(g); var a = SPY.record(g, who, 1);
+  var who = ['a', 'b', 'c', 'd'].map(function (n) { return { name: n, avatar: 'cat' }; }), g = spyGame(4, 2); eq(SPY.record(g, who, 1), null, '沒玩完不記'); spyRound(g, [2, 2, 0, 2]); SPY.next(g); SPY.guessTimeout(g); var a = SPY.record(g, who, 1);
   g = spyGame(4, 0); spyRound(g, [1, 0, 1, 1]); SPY.next(g); spyRound(g, [2, -1, 0, 2]); SPY.next(g); var b = SPY.record(g, who, 2);
   eq(SPY.standings([a, b].map(SPY.normRecord)).map(function (r) { return [r.rank, r.name, r.points, r.games, r.hits, r.spies, r.spyWins]; }), [[1, 'a', 4, 2, 1, 1, 1], [2, 'b', 1, 2, 2, 0, 0], [2, 'd', 1, 2, 1, 0, 0], [4, 'c', 0, 2, 1, 1, 0]]);
   eq(SPY.normRecord({ ts: 1, ps: [{ n: 'x' }] }), null); eq(SPY.normRecord({ ts: 'x', ps: 5 }), null);
+});
+function spyCaught(people, spyWord, spy) { var g = SPY.newGame(5, [people, spyWord]); g.words = [people, spyWord]; g.spy = spy == null ? 2 : spy; spyRound(g, g.alive.map(function (_, i) { return i === g.spy ? 0 : g.spy; })); SPY.next(g); eq(g.phase, 'guess'); return g; }
+test('臥底猜詞：完全一致、包含判定、猜自己詞、空白、超時', function () {
+  var g = spyCaught('冰箱', '冰櫃'); assert(!SPY.guessWord(g, 0, '冰箱'), '只有臥底能猜'); assert(SPY.guessWord(g, 2, ' 冰箱！')); eq([g.phase, g.winner, SPY.points(g)], ['over', 'spy', [0, 0, 3, 0, 0]]);
+  g = spyCaught('冰箱', '冰櫃'); SPY.guessWord(g, 2, '電冰箱'); eq([g.guess.result, g.winner], ['right', 'spy'], '包含判定');
+  g = spyCaught('電冰箱', '冰櫃'); SPY.guessWord(g, 2, '冰箱'); eq(g.guess.result, 'right', '反過來包含也算');
+  g = spyCaught('冰箱', '冰櫃'); SPY.guessWord(g, 2, '冰櫃'); eq([g.guess.result, g.winner, SPY.points(g)], ['wrong', 'people', [1, 1, 0, 1, 1]], '猜自己詞');
+  g = spyCaught('冰箱', '冰櫃'); SPY.guessWord(g, 2, '  '); eq(g.guess.result, 'wrong', '空白');
+  g = spyCaught('冰箱', '冰櫃'); assert(SPY.guessTimeout(g)); eq([g.guess.result, g.winner], ['timeout', 'people']);
+  g = spyCaught('機車', '腳踏車'); SPY.guessWord(g, 2, '車'); eq(g.phase, 'judge', '一個字不算包含判定，進認定');
+});
+test('臥底猜詞：接近答案進認定，通過/不通過/同票/沒人投、只投一次、view 不洩漏', function () {
+  var g = spyCaught('機車', '腳踏車'); SPY.guessWord(g, 2, '摩托車'); eq(g.phase, 'judge');
+  var v = SPY.view(g); eq(v.guess.text, '摩托車'); assert(!('words' in v) && !('spy' in v) && !('judge' in v.guess), '認定中不給兩詞、不給投什麼'); eq(v.guess.judgeDone, [0, 0, 0, 0, 0]);
+  assert(!SPY.judgeVote(g, 2, 1), '臥底不能認定'); assert(SPY.judgeVote(g, 0, 1)); assert(!SPY.judgeVote(g, 0, 0), '只能投一次');
+  eq(SPY.view(g).guess.judgeDone, [1, 0, 0, 0, 0], '只顯示誰投好');
+  SPY.judgeVote(g, 1, 1); SPY.judgeVote(g, 3, 0); SPY.judgeClose(g); eq([g.guess.result, g.winner, SPY.points(g)], ['pass', 'spy', [0, 0, 3, 0, 0]]);
+  eq(SPY.view(g).guess.judge, [1, 1, -1, 0, -1], '結算才公布認定票');
+  g = spyCaught('機車', '腳踏車'); SPY.guessWord(g, 2, '摩托車'); SPY.judgeVote(g, 0, 0); SPY.judgeVote(g, 1, 0); SPY.judgeVote(g, 3, 1); SPY.judgeClose(g); eq([g.guess.result, g.winner], ['fail', 'people']);
+  g = spyCaught('機車', '腳踏車'); SPY.guessWord(g, 2, '摩托車'); SPY.judgeVote(g, 0, 1); SPY.judgeVote(g, 1, 0); SPY.judgeClose(g); eq(g.guess.result, 'fail', '同票不通過');
+  g = spyCaught('機車', '腳踏車'); SPY.guessWord(g, 2, '摩托車'); SPY.judgeClose(g); eq(g.guess.result, 'fail', '沒人投不通過');
+  g = spyCaught('冰箱', '冰櫃'); eq(SPY.view(g).guess, { text: null, result: '' }, '猜詞中不給猜的內容');
 });
 test('臥底：新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');

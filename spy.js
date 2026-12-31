@@ -3,27 +3,34 @@
   'use strict';
   var E = window.SpyEngine, W = window.SpyWords, NET = window.SpyNet, BR = window.__spyBridge;
   if (!E || !NET || !BR) return;
-  var N = NET.state, S = { active: false, page: '', panel: false, pick: -1, key: '', over: 0, game: 0, hide: false };
+  var N = NET.state, S = { active: false, page: '', panel: false, pick: -1, key: '', over: 0, game: 0, hide: false, guessKey: '', guessSent: '' };
   function $(id) { return document.getElementById(id); }
   function name(i) { return i === N.me ? '我' : BR.esc((N.who[i] || {}).name || ''); }
   function names(a) { return a.map(name).join('、'); }
   function alive() { return N.me >= 0 && N.v && !!N.v.alive[N.me]; }
   function speaker() { return N.v && N.v.phase === 'talk' ? N.v.order[N.v.at] : -1; }
   function canVote() { var v = N.v; return N.phase === 'playing' && v && v.phase === 'vote' && alive() && !v.done[N.me] && N.myVote == null && v.cands.some(function (c) { return c !== N.me; }); }
+  function spyOut() { return N.v && N.v.show ? N.v.show.out : -1; }
+  function isSpy() { return N.me >= 0 && N.me === spyOut() && N.v && (N.v.phase === 'guess' || N.v.phase === 'judge'); }
+  function canJudge() { var v = N.v; return N.phase === 'playing' && v && v.phase === 'judge' && N.me >= 0 && N.me !== spyOut() && v.guess && !v.guess.judgeDone[N.me]; }
+  function myJudge() { try { var x = JSON.parse(localStorage.getItem('catmj-spy-judge') || 'null'); return x && N.v && x.game === N.game && x.text === N.v.guess.text ? x.v : null; } catch (e) { return null; } }
+  function setMyJudge(v) { try { if (v == null) localStorage.removeItem('catmj-spy-judge'); else localStorage.setItem('catmj-spy-judge', JSON.stringify({ game: N.game, text: N.v.guess.text, v: v })); } catch (e) {} }
 
   /* ---------- 桌面 ---------- */
   function draw() {
     var v = N.v; if (!v || !S.active) return;
-    var key = N.game + '/' + v.ply, sp = speaker(), vote = canVote(), s = v.phase === 'show' || v.phase === 'over' ? v.show : null, h = '', foot = '';
+    var key = N.game + '/' + v.ply, sp = speaker(), vote = canVote(), s = v.phase === 'show' || v.phase === 'guess' || v.phase === 'judge' || v.phase === 'over' ? v.show : null, h = '', foot = '';
     if (key !== S.key) {
       S.key = key; S.pick = -1;
-      if (v.phase === 'talk' && sp === N.me) BR.sfx('turn-mine'); else if (v.phase === 'vote') BR.sfx('st-ten'); else if (v.phase === 'show') BR.sfx(s.spy ? 'b2-win' : 'b2-lose');
+      if (v.phase === 'talk' && sp === N.me) BR.sfx('turn-mine'); else if (v.phase === 'vote') BR.sfx('st-ten'); else if (v.phase === 'show') BR.sfx(s.spy ? 'b2-win' : 'b2-lose'); else if ((v.phase === 'guess' && isSpy()) || (v.phase === 'judge' && canJudge())) BR.sfx('turn-mine');
     }
     $('spy').dataset.mode = v.phase; $('spy').dataset.n = v.n > 6 ? 'many' : 'few';
     $('sp-seats').innerHTML = N.who.map(function (w, i) {
       var at = v.order.indexOf(i), small = !v.alive[i] ? (s && s.out === i ? (s.spy ? '是臥底！' : '不是臥底') : '出局') : NET.off(i) ? '不在' :
         v.phase === 'talk' ? (i === sp ? '🎤 正在講' : at < 0 ? '等一下' : at < v.at ? '講過了' : '第 ' + (at + 1) + ' 個講') : v.phase === 'vote' ? (v.done[i] ? '投好了' : '想一下…') : s && s.votes[i] >= 0 ? '投給 ' + name(s.votes[i]) : '沒投';
-      if (s && !v.alive[i] && s.votes[i] >= 0 && s.out !== i) small = '出局';
+      if (v.phase === 'guess') small = i === spyOut() ? (NET.off(i) ? '斷線了' : '猜詞中') : NET.off(i) ? '不在' : '等臥底猜詞';
+      else if (v.phase === 'judge') small = i === spyOut() ? '是臥底！' : NET.off(i) ? '不在' : v.guess.judgeDone[i] ? '認定投好了' : '認定中…';
+      else if (s && !v.alive[i] && s.votes[i] >= 0 && s.out !== i) small = '出局';
       var ok = vote && i !== N.me && v.cands.indexOf(i) >= 0, cls = 'sp-seat' + (i === N.me ? ' me' : '') + (i === sp ? ' turn' : '') + (!v.alive[i] && !(s && s.out === i) ? ' dead' : '') + (s && s.out === i ? ' out' : '') + (ok ? ' can' : '') + (ok && S.pick === i ? ' pick' : '') + (w.name.length > 4 ? ' long' : '');
       return '<button type="button" class="' + cls + '" data-seat="' + i + '"' + (ok ? ' aria-pressed="' + (S.pick === i) + '"' : ' disabled') + '>' + BR.hostAvatar(BR.avatarSVG(w.avatar, 38, w.name), w.id === N.hostId) + '<span><b>' + name(i) + '</b><small>' + small + '</small></span>' + (s && s.count[i] ? '<em>' + s.count[i] + ' 票</em>' : '') + '</button>';
     }).join('');
@@ -31,22 +38,36 @@
     card.innerHTML = S.hide ? '<small>我的詞蓋住了</small><b>點一下看</b>' : '<small>我的詞（點一下蓋住）</small><b>' + (N.word ? BR.esc(N.word) : '發詞中…') + '</b>'; card.classList.toggle('cover', S.hide);
     if (v.phase === 'talk') h = '<p>第 ' + v.round + ' 輪' + (v.again ? '・' + names(v.cands) + ' 同票，再講一句' : '') + '</p>' + (sp === N.me ? '<p class="big">輪到你！</p><p>講一句話形容你的詞，不能把詞講出來</p>' : '<p class="big">' + name(sp) + ' 正在講</p><p class="sp-tip">仔細聽，誰的詞跟你不一樣？</p>');
     else if (v.phase === 'vote') h = '<p class="big">' + (v.again ? '重投一次：誰是臥底？' : '誰是臥底？') + '</p><p>' + (vote ? '點一個人，再按投票' : !alive() ? '等大家投票' : N.myVote != null ? '你投給 ' + name(N.myVote) + '，等其他人' : v.done[N.me] ? '投好了，等其他人' : '這次由其他人投') + '</p>';
-    else if (s) h = s.out >= 0 ? '<p class="big">' + name(s.out) + ' 出局</p><p class="' + (s.spy ? 'good' : 'bad') + '">' + (s.spy ? '抓到了，就是臥底！' : '不是臥底…') + '</p>' : '<p class="big">' + (s.tie.length ? '同票！' : '沒有人投票') + '</p><p>' + (s.tie.length && !s.again ? names(s.tie) + ' 再講一句，重投一次' : '這次沒有人出局') + '</p>';
-    $('sp-mid').innerHTML = h;
-    if (N.lost) foot = BR.lostText(N.lost); else if (NET.sending()) foot = '送出中…'; else if (N.me < 0) foot = '👀 觀戰中，下一局就能玩'; else if (!alive() && N.phase === 'playing') foot = '你出局了，先不要講出你的詞喔！';
+    else if (v.phase === 'guess') {
+      if (isSpy()) h = '<p class="big">你是臥底！最後機會</p><p>猜大家的詞，60 秒、只能送出一次</p><input id="sp-guess" type="text" maxlength="16" placeholder="打大家的詞" aria-label="猜大家的詞" autocomplete="off"><p class="sp-tip">你的詞是「' + BR.esc(N.word || '') + '」，不要猜自己的詞</p>';
+      else h = '<p class="big">' + name(spyOut()) + ' 是臥底！</p><p>' + (N.wait ? '臥底斷線了，等他回來猜詞…' : '臥底猜詞中，大家先不要出聲、不要給提示') + '</p><p class="sp-tip">猜中大家的詞，臥底就翻盤贏了</p>';
+    }
+    else if (v.phase === 'judge') {
+      var mj = myJudge(), done = N.me >= 0 && v.guess.judgeDone[N.me];
+      h = '<p>臥底猜的是</p><p class="big sp-guess-word">「' + BR.esc(v.guess.text || '') + '」</p>' +
+        (canJudge() ? '<p>這樣算猜中大家的詞嗎？</p><div class="sp-judge"><button type="button" data-judge="1">算對</button><button type="button" data-judge="0">不算</button></div>'
+          : N.me === spyOut() ? '<p>等平民認定，大家先不要出聲</p>'
+          : done ? '<p>你投了「' + (mj === 1 ? '算對' : mj === 0 ? '不算' : '認定') + '」，等其他人</p>'
+          : '<p>等平民認定</p>');
+    }
+    else if (s) h = s.out >= 0 ? '<p class="big">' + name(s.out) + ' 出局</p><p class="' + (s.spy ? 'good' : 'bad') + '">' + (s.spy ? '抓到了，就是臥底！' + (v.phase === 'show' ? '但他還有猜詞翻盤的機會' : '') : '不是臥底…') + '</p>' : '<p class="big">' + (s.tie.length ? '同票！' : '沒有人投票') + '</p><p>' + (s.tie.length && !s.again ? names(s.tie) + ' 再講一句，重投一次' : '這次沒有人出局') + '</p>';
+    if (!(v.phase === 'guess' && isSpy() && S.guessKey === key && $('sp-guess'))) { $('sp-mid').innerHTML = h; S.guessKey = v.phase === 'guess' && isSpy() ? key : ''; } // 打字中不要重畫輸入框，免得字不見
+    if (N.lost) foot = BR.lostText(N.lost); else if (NET.sending()) foot = '送出中…'; else if (v.phase === 'guess') foot = isSpy() ? '想好再送，送出不能改' : '大家先不要出聲'; else if (v.phase === 'judge') foot = canJudge() ? '只能投一次，不能改' : '等認定結果'; else if (N.me < 0) foot = '👀 觀戰中，下一局就能玩'; else if (!alive() && N.phase === 'playing') foot = '你出局了，先不要講出你的詞喔！';
     $('sp-foot').textContent = foot; $('sp-foot').classList.toggle('hidden', !foot); $('sp-foot').classList.toggle('room-lost', !!N.lost);
     var b = $('sp-act'), t = '', play = N.phase === 'playing'; b.disabled = NET.sending();
     if (play && sp >= 0 && sp === N.me) t = '我講完了'; else if (vote) { t = S.pick >= 0 ? '投給 ' + (N.who[S.pick] || {}).name : '先點一個人'; if (S.pick < 0) b.disabled = true; }
-    else if (play && NET.isHost() && v.phase === 'show') t = '下一步 ▶'; else if (N.phase === 'over') t = '看結果';
+    else if (play && v.phase === 'guess' && isSpy()) { t = S.guessSent === key ? '送出中…' : '送出答案'; if (S.guessSent === key) b.disabled = true; }
+    else if (play && NET.isHost() && v.phase === 'show') t = s && s.spy ? '臥底猜詞 ▶' : '下一步 ▶'; else if (N.phase === 'over') t = '看結果';
     b.textContent = t; b.classList.toggle('hidden', !t); $('sp-skip').classList.toggle('hidden', !(play && NET.isHost() && sp >= 0 && sp !== N.me)); clock();
   }
   function clock() {
     var t = Math.ceil(NET.left() / 1000), on = N.phase === 'playing' && N.v && N.v.phase !== 'show' && t > 0; $('sp-time').textContent = on ? t : ''; $('sp-time').classList.toggle('low', on && t <= 10);
-    if (on && (t === 8 || t === 3) && (speaker() === N.me || canVote()) && S.beep !== S.key + '/' + t) { S.beep = S.key + '/' + t; BR.sfx('turn-mine'); }
+    if (on && (t === 8 || t === 3) && (speaker() === N.me || canVote() || (N.v.phase === 'guess' && isSpy()) || canJudge()) && S.beep !== S.key + '/' + t) { S.beep = S.key + '/' + t; BR.sfx('turn-mine'); }
   }
   function press() {
     BR.ensureAudio(); if (N.phase === 'over') { BR.sfx('click'); showOver(); return; } var v = N.v; if (N.phase !== 'playing' || !v) return;
     if (v.phase === 'talk' && speaker() === N.me) { BR.sfx('b2-select'); NET.act('said'); }
+    else if (v.phase === 'guess' && isSpy()) { var inp = $('sp-guess'), txt = inp ? inp.value.trim() : ''; if (!txt) { BR.toast('先打大家的詞'); return; } S.guessSent = N.game + '/' + v.ply; BR.sfx('b2-select'); NET.act('guess', { text: txt }); }
     else if (canVote() && S.pick >= 0) { BR.sfx('b2-select'); NET.act('vote', { to: S.pick }); }
     else if (v.phase === 'show') { BR.sfx('click'); NET.skip(); } draw();
   }
@@ -66,7 +87,7 @@
   function help(back) {
     S.page = 'help';
     showPanel('<h2>玩法說明</h2><div class="st-help sp-help"><p>大家的詞都一樣，只有<b>一個人（臥底）</b>拿到很像的另一個詞。<b>沒有人知道自己是不是臥底。</b></p><p><b>1. 輪流講一句</b>形容自己的詞，不能把詞講出來，講完按「我講完了」。</p>' +
-      '<p><b>2. 投票</b>，最高票出局。同票的人再講一句，重投一次；還是同票就沒人出局。</p><p><b>3. 輸贏：</b>臥底出局，其他人每人 1 分。剩 3 個人（4 人玩是剩 2 個）臥底還在，臥底得 3 分。</p><p>講話 60 秒、投票 45 秒，時間到就跳過。出局的人先不要講出自己的詞。</p></div><button class="btn btn-pink" data-sp="' + back + '">知道了</button>');
+      '<p><b>2. 投票</b>，最高票出局。同票的人再講一句，重投一次；還是同票就沒人出局。</p><p><b>3. 臥底猜詞：</b>臥底被抓到還沒結束！他有 60 秒打字猜大家的詞，只能猜一次，大家先不要出聲。猜中臥底翻盤得 3 分；答案接近就由平民投票認定（60 秒，算對的人多就算猜中）；猜錯其他人每人 1 分。</p><p><b>4. 輸贏：</b>剩 3 個人（4 人玩是剩 2 個）臥底還在，臥底得 3 分。</p><p>講話 60 秒、投票 45 秒，時間到就跳過。出局的人先不要講出自己的詞。</p></div><button class="btn btn-pink" data-sp="' + back + '">知道了</button>');
   }
   function menu() {
     if (N.phase !== 'playing') return; S.page = 'menu';
@@ -97,7 +118,15 @@
   function showOver() {
     var v = N.v; if (!v || v.phase !== 'over') return; S.page = 'over'; var spy = v.winner === 'spy';
     var rows = N.who.map(function (w, i) { return { i: i, p: N.score[w.id] || 0 }; }).sort(function (a, b) { return b.p - a.p; });
-    showPanel('<h2>' + (spy ? '🕵️ 臥底贏了！' : '🎉 抓到臥底了！') + '</h2><div class="sp-answer"><p>臥底是 <b>' + name(v.spy) + '</b></p><div><span><small>大家的詞</small><b>' + BR.esc(E.normWord(v.words[0])) + '</b></span><span class="spy"><small>臥底的詞</small><b>' + BR.esc(E.normWord(v.words[1])) + '</b></span></div></div>' +
+    var gu = v.guess, gtxt = '';
+    if (gu && gu.result) {
+      var yes = (gu.judge || []).filter(function (x) { return x === 1; }).length, no = (gu.judge || []).filter(function (x) { return x === 0; }).length;
+      gtxt = '<p>臥底猜「<b>' + BR.esc(gu.text || '（沒猜）') + '</b>」：' +
+        (gu.result === 'right' ? '猜中了，臥底翻盤！' : gu.result === 'pass' ? '平民認定算對（算對 ' + yes + ' 票、不算 ' + no + ' 票），臥底翻盤！' :
+         gu.result === 'fail' ? '平民認定不算（算對 ' + yes + ' 票、不算 ' + no + ' 票）' : gu.result === 'timeout' ? '時間到沒猜，平民贏' : '猜錯了，平民贏') + '</p>' +
+        (gu.judge && gu.judge.some(function (x) { return x >= 0; }) ? '<p class="sp-judge-list">' + N.who.map(function (w, i) { return i === v.spy ? '' : name(i) + '：' + (gu.judge[i] === 1 ? '算對' : gu.judge[i] === 0 ? '不算' : '沒投'); }).filter(Boolean).join('・') + '</p>' : '');
+    }
+    showPanel('<h2>' + (spy ? (gu && gu.result ? '🕵️ 臥底猜中，翻盤贏了！' : '🕵️ 臥底贏了！') : '🎉 抓到臥底了！') + '</h2><div class="sp-answer"><p>臥底是 <b>' + name(v.spy) + '</b></p>' + gtxt + '<div><span><small>大家的詞</small><b>' + BR.esc(E.normWord(v.words[0])) + '</b></span><span class="spy"><small>臥底的詞</small><b>' + BR.esc(E.normWord(v.words[1])) + '</b></span></div></div>' +
       '<div class="st-rank sp-rank">' + rows.map(function (r) { var plus = (r.i === v.spy) === spy ? (spy ? E.SPYWIN : E.WIN) : 0; return '<div' + (r.i === N.me ? ' class="me"' : '') + '>' + BR.avatarSVG(N.who[r.i].avatar, 28, N.who[r.i].name) + '<span>' + name(r.i) + '</span><small>' + (plus ? '+' + plus + '・' : '') + r.p + ' 分</small></div>'; }).join('') + '</div>' +
       startHTML('再玩一局') + '<div class="st-voice"></div><div class="st-sub"><button data-sp="peek">看投票</button><button data-sp="hall">離開房間</button></div>'); BR.updateVoiceUI();
   }
@@ -147,9 +176,11 @@
     $('sp-word').addEventListener('click', function () { S.hide = !S.hide; BR.sfx('click'); draw(); });
     $('sp-seats').addEventListener('click', function (e) { var b = e.target.closest('[data-seat]'); if (b && !b.disabled && canVote()) { S.pick = Number(b.dataset.seat); BR.sfx('click'); draw(); } });
     $('sp-act').addEventListener('click', press); $('sp-skip').addEventListener('click', function () { BR.sfx('click'); NET.skip(); });
+    $('sp-mid').addEventListener('click', function (e) { var b = e.target.closest('[data-judge]'); if (!b || !canJudge()) return; var ok = Number(b.dataset.judge); setMyJudge(ok); BR.ensureAudio(); BR.sfx('b2-select'); NET.act('judge', { ok: ok }); draw(); });
+    $('sp-mid').addEventListener('keydown', function (e) { if (e.target.id === 'sp-guess' && e.key === 'Enter') { e.preventDefault(); press(); } });
     $('sp-panel').addEventListener('click', function (e) { var b = e.target.closest('[data-sp]'); if (b) onPanel(b); });
     $('sp-panel').addEventListener('submit', function (e) { e.preventDefault(); addWord(); });
-    setInterval(function () { if (!S.active || N.phase !== 'playing') return; clock(); if (N.sent && !NET.sending()) { N.sent = ''; if (N.v && N.v.phase === 'vote' && !N.v.done[N.me]) N.myVote = null; draw(); } }, 250); // 送出去沒回音：讓他可以再按一次
+    setInterval(function () { if (!S.active || N.phase !== 'playing') return; clock(); if (N.sent && !NET.sending()) { N.sent = ''; if (N.v && N.v.phase === 'vote' && !N.v.done[N.me]) N.myVote = null; if (N.v && N.v.phase === 'judge' && N.me >= 0 && !N.v.guess.judgeDone[N.me]) setMyJudge(null); if (N.v && N.v.phase === 'guess') S.guessSent = ''; draw(); } }, 250); // 送出去沒回音：讓他可以再按一次
     setInterval(function () { if (!N.mode) onRooms(); }, 2000); N.onChange = onNet; N.onRooms = onRooms;
   }
   bind();

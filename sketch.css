@@ -111,3 +111,7 @@
 }
 @media (max-width:370px) and (max-height:570px){#sketch[data-mode="show"]:not(.dw-land) .dw-stage{min-height:23vh}}
 @media (max-height:330px){#sketch .dw-cap{line-height:1.15}#sketch .dw-cap b{font-size:16px}#sketch .dw-cap small{font-size:13px}}
+/* 邀請 Muse 提示詞面板 */
+.sk-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;user-select:text}
+.sk-invite-note{min-height:26px;margin:4px 0;font-size:18px;font-weight:900;color:#1d7a3a}
+@media (orientation:landscape) and (max-height:600px){.sk-invite-text{height:120px}}

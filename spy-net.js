@@ -7,24 +7,26 @@
   var E = window.SpyEngine, W = window.SpyWords, BR = window.__spyBridge, LB = window.MJLeaderboard;
   if (!E || !W || !BR) return;
   var ROOM = 'catmj-spy-room', USED = 'catmj-spy-used', OWN = 'catmj-spy-words', KEEP = 15 * 60000, MAX = E.MAX, SEND = 170;
-  var TALK = 60000, VOTE = 45000, SHOW = 12000, SKIP = 3000;
+  var TALK = 60000, VOTE = 45000, SHOW = 12000, SKIP = 3000, GUESS = 60000, JUDGE = 60000, WAITSPY = 60000, MINGIVE = 15000;
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onOver: function () {} }, out = [], outTimer = null, own = read(OWN, {});
   /* 斷線照顧（app.js 的 roomCare）：房主自己斷線或手機睡著時倒數先停，回來重新給這一步的時間 */
-  var care = BR.roomCare(N, { sync: function () { toHost('sync', {}, 0); }, 
-    lost: function (who) { if (boss() && N.phase === 'playing') { if (who) rest(); else again(); } N.onChange(); },
+  var care = BR.roomCare(N, { sync: function () { toHost('sync', {}, 0); },
+    lost: function (who) { if (boss() && N.phase === 'playing') { if (who) { saveLeft(); rest(); } else again(); } N.onChange(); },
     away: function (s) { if (N.phase === 'playing') BR.toast(s.name + ' 斷線了'); }, woke: function () { if (boss() && N.phase === 'playing') again(); } });
   /* 換房主（app.js 的 roomHeir，各遊戲共用）：這裡只管備份什麼、接手後從哪裡繼續 */
   var heir = BR.roomHeir(N, { game: 'spy', care: care, snap: snap, take: take, down: down, sync: function () { toHost('sync', {}, 0); }, leave: function () { N.onChange('leave'); } });
-  function snap() { return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, theme: N.theme, game: N.game, rev: N.rev, epoch: N.epoch, score: N.score, g: N.g, phase: N.phase }; }
+  function snap() { return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, theme: N.theme, game: N.game, rev: N.rev, epoch: N.epoch, score: N.score, g: N.g, phase: N.phase, dueAt: N.due, spyWait: !!N.spyWait, guessLeft: N.guessLeft || 0 }; } // 猜詞/認定進度都在 g 裡，換房主接著走
   var KEPT = ['seats', 'who', 'theme', 'game', 'score', 'g', 'phase'];
   function take(s) {
     out = []; KEPT.forEach(function (k) { N[k] = s[k]; }); N.rev = s.rev + 5; N.me = playerOf(myId()); N.got = null; N.sent = ''; N.adAt = 0; loadWords();
+    N.spyWait = !!s.spyWait; N.guessLeft = s.guessLeft || 0; N.resumeMs = s.dueAt ? Math.max(MINGIVE, Math.min(GUESS, s.dueAt - Date.now())) : 0; // 倒數接續剩餘，最少 15 秒
     if (N.phase === 'playing') { played(N.g.words); step(); deal(); } else { N.due = 0; dropOff(); changed(); }
   }
-  function down() { rest(); out = []; N.g = null; N.word = ''; N.got = null; N.sent = ''; N.rev = 0; forget(); N.onChange(); knock(N.token, 0); }
+  function down() { rest(); out = []; N.spyWait = false; N.guessLeft = 0; N.resumeMs = 0; N.g = null; N.word = ''; N.got = null; N.sent = ''; N.rev = 0; forget(); N.onChange(); knock(N.token, 0); }
   /* 玩過的題目每支手機都記：換誰當房主都不會馬上抽到一樣的 */
   function played(pair) { var used = read(USED, []), k = E.key(pair); if (!Array.isArray(used)) used = []; if (used[used.length - 1] !== k) write(USED, used.concat(k).slice(-150)); }
   function rest() { clearTimeout(N.stepTimer); N.due = 0; }
+  function saveLeft() { if (N.g && (N.g.phase === 'guess' || N.g.phase === 'judge') && !N.spyWait) N.resumeMs = Math.max(MINGIVE, Math.min(GUESS, left())); }
   function again() { rest(); plan(true); changed(); }
   reset();
   function read(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } }
@@ -32,7 +34,7 @@
   function reset() {
     clearTimeout(N.stepTimer); clearInterval(N.timer); out = [];
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.theme = 'all';
-    N.game = 0; N.rev = 0; N.score = {}; N.g = null; N.v = null; N.word = ''; N.got = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = ''; N.sentAt = 0; N.myVote = null; care.reset(); heir.reset();
+    N.game = 0; N.rev = 0; N.score = {}; N.g = null; N.v = null; N.word = ''; N.got = null; N.due = 0; N.spyWait = false; N.guessLeft = 0; N.resumeMs = 0; N.wait = 0; N.lastHost = 0; N.joined = false; N.sent = ''; N.sentAt = 0; N.myVote = null; care.reset(); heir.reset();
   }
   function boss() { return N.mode === 'host'; }
   function myId() { return BR.state.clientId; }
@@ -84,7 +86,8 @@
   function resume() {
     var s = saved(); if (!s) return false; enter('host', s.token, s.roomName); N.hostId = myId(); N.joined = true; N.epoch = s.epoch || 0;
     KEPT.forEach(function (k) { N[k] = s[k]; });
-    N.rev = s.rev + 5; N.me = playerOf(myId()); N.seats.forEach(function (x) { x.seen = Date.now(); x.on = true; }); loadWords(); step(); deal(); BR.syncVoiceScope(); return true;
+    N.rev = s.rev + 5; N.me = playerOf(myId()); N.seats.forEach(function (x) { x.seen = Date.now(); x.on = true; }); loadWords();
+    N.spyWait = !!s.spyWait; N.guessLeft = s.guessLeft || 0; N.resumeMs = s.dueAt ? Math.max(MINGIVE, Math.min(GUESS, s.dueAt - Date.now())) : 0; step(); deal(); BR.syncVoiceScope(); return true;
   }
   function updateMe() { if (N.mode === 'guest') toHost('join', myInfo()); else if (boss()) { rename(myInfo()); changed(); } }
   function rename(info) { Object.assign(seatOf(info.id), info); N.who.forEach(function (w) { if (w.id === info.id) Object.assign(w, info); }); }
@@ -96,6 +99,7 @@
     } else if (boss()) {
       publishAd(); var n = care.host(now); if (n < 0) return;
       if (N.phase !== 'playing' && N.seats.some(function (s) { return !s.on; })) { dropOff(); n++; }
+      if (N.phase === 'playing' && N.g && (N.g.phase === 'guess' || N.g.phase === 'judge') && checkDrop()) return;
       if (n) { changed(); plan(); } else if (N.seats.length > 1 && !out.length) send('all', 'beat', { rev: N.rev }, 0);
     }
   }
@@ -105,10 +109,10 @@
   function left() { return N.due ? Math.max(0, N.due - Date.now()) : 0; }
   function pack() {
     return { rev: N.rev, phase: N.phase, game: N.game, name: N.roomName, host: N.hostId, score: N.score, theme: N.theme, ms: left(),
-      who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, off: away(i) ? 1 : 0 }; }), seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on }; }), g: N.v };
+      wait: N.spyWait ? 1 : 0, who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, off: away(i) ? 1 : 0 }; }), seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on }; }), g: N.v };
   }
   function changed() {
-    if (!boss()) return; N.rev++; N.v = N.g && E.view(N.g); N.word = N.g && N.me >= 0 ? E.word(N.g, N.me) : ''; N.myVote = N.g && N.me >= 0 && N.g.votes[N.me] >= 0 ? N.g.votes[N.me] : null;
+    if (!boss()) return; N.wait = N.spyWait ? 1 : 0; N.rev++; N.v = N.g && E.view(N.g); N.word = N.g && N.me >= 0 ? E.word(N.g, N.me) : ''; N.myVote = N.g && N.me >= 0 && N.g.votes[N.me] >= 0 ? N.g.votes[N.me] : null;
     if (N.seats.length > 1) send('all', 'view', full); save(); publishAd(); N.onChange();
   }
   function dealTo(s) { var i = playerOf(s.id); if (i < 0 || !N.g || s.id === myId() || !s.on) return; send(s.id, 'word', { r: N.game, w: E.word(N.g, i) }); }
@@ -126,17 +130,44 @@
   function stop() { if (!boss() || N.phase !== 'playing') return; clearTimeout(N.stepTimer); N.g = null; N.v = null; N.word = ''; N.phase = 'room'; N.due = 0; forget(); changed(); }
   function step() { // 換到下一步
     clearTimeout(N.stepTimer); N.due = 0;
-    if (N.g.phase === 'over') { N.phase = 'over'; E.points(N.g).forEach(function (p, i) { var id = N.who[i].id; N.score[id] = (N.score[id] || 0) + p; }); changed(); N.onOver(E.record(N.g, N.who, Date.now())); return; }
+    if (N.g.phase === 'over') { N.spyWait = false; N.phase = 'over'; E.points(N.g).forEach(function (p, i) { var id = N.who[i].id; N.score[id] = (N.score[id] || 0) + p; }); changed(); N.onOver(E.record(N.g, N.who, Date.now())); return; }
     plan(true); changed();
   }
   function plan(fresh) {
     clearTimeout(N.stepTimer); if (!boss() || N.phase !== 'playing' || N.lost) return; var g = N.g, ply = g.ply, run, gone = false;
     if (g.phase === 'talk') { var p = E.speaker(g); gone = away(p); run = function () { E.said(g, p); step(); }; }
     else if (g.phase === 'vote') { if (E.living(g).some(function (i) { return !away(i); }) && !waiting().length) { E.close(g); step(); return; } run = function () { E.close(g); step(); }; }
+    else if (g.phase === 'guess') {
+      if (spyGone() && !N.spyWait) { enterSpyWait(); return; }
+      if (N.spyWait && !spyGone()) { N.spyWait = false; N.resumeMs = Math.max(MINGIVE, Math.min(GUESS, N.guessLeft || GUESS)); fresh = true; }
+      run = function () { E.guessTimeout(g); step(); };
+    }
+    else if (g.phase === 'judge') { if (judgeDoneAll()) { E.judgeClose(g); step(); return; } run = function () { E.judgeClose(g); step(); }; }
     else run = goOn;
-    if (fresh || !N.due) N.due = Date.now() + (g.phase === 'talk' ? TALK : g.phase === 'vote' ? VOTE : SHOW);
+    if (fresh || !N.due) {
+      var ms = g.phase === 'talk' ? TALK : g.phase === 'vote' ? VOTE : g.phase === 'guess' ? (N.spyWait ? WAITSPY : GUESS) : g.phase === 'judge' ? JUDGE : SHOW;
+      if ((g.phase === 'guess' || g.phase === 'judge') && N.resumeMs) { ms = N.resumeMs; N.resumeMs = 0; }
+      N.due = Date.now() + ms;
+    }
     if (gone) N.due = Math.min(N.due, Date.now() + SKIP); // 不在的人：跳過
-    N.stepTimer = setTimeout(function () { if (N.g === g && g.ply === ply && N.phase === 'playing' && !care.wait()) run(); }, left() + (g.phase === 'vote' ? 800 : 200));
+    N.stepTimer = setTimeout(function () { if (N.g === g && g.ply === ply && N.phase === 'playing' && !care.wait()) run(); }, left() + (g.phase === 'vote' || g.phase === 'guess' || g.phase === 'judge' ? 800 : 200));
+  }
+  function spySeat() { var w = N.who[N.g.spy]; return w && seatOf(w.id); }
+  function spyGone() { var s = spySeat(); return !!s && s.id !== myId() && (!s.on || Date.now() - (s.seen || 0) > 8000); } // 臥底沒聲音超過 8 秒當斷線（房主自己是臥底不算）
+  function enterSpyWait() { // 臥底還沒送答案就斷線：暫停猜詞倒數，等他回來最多 60 秒
+    var s = spySeat(), stale = s && s.seen ? Math.max(0, Date.now() - s.seen) : 0;
+    N.guessLeft = Math.max(MINGIVE, Math.min(GUESS, left() + stale)); N.spyWait = true; N.resumeMs = 0; N.due = 0; plan(true); changed();
+  }
+  function checkDrop() { // beat 每 2 秒看：臥底斷了/回來了、平民認定投完了沒；有處理就回 true
+    var g = N.g;
+    if (g.phase === 'guess' && spySeat() && spySeat().id !== myId() && spyGone() !== !!N.spyWait) { plan(); changed(); return true; }
+    if (g.phase === 'judge' && judgeDoneAll()) { E.judgeClose(g); step(); return true; }
+    return false;
+  }
+  function judgeWaiting() { return N.who.map(function (_, i) { return i; }).filter(function (i) { return i !== N.g.spy && N.g.judge[i] < 0 && !away(i); }); }
+  function judgeDoneAll() { // 在線平民都投完就提早結算；一個在線平民都沒有就等時間到
+    var online = N.who.filter(function (_, i) { return i !== N.g.spy && !away(i); }).length;
+    return online > 0 && !judgeWaiting().length;
   }
   function waiting() { var g = N.g; return E.living(g).filter(function (i) { return g.votes[i] < 0 && !away(i) && g.cands.some(function (c) { return c !== i; }); }); }
   function goOn() { E.next(N.g); step(); }
@@ -146,6 +177,8 @@
   function hostDo(id, type, m) {
     var i = playerOf(id), g = N.g; if (N.phase !== 'playing' || i < 0 || m.r !== N.game || m.ply !== g.ply) return false;
     if (type === 'said') { if (!E.said(g, i)) return false; step(); return true; }
+    if (type === 'guess') { if (!E.guessWord(g, i, m.text)) return false; N.spyWait = false; step(); return true; }
+    if (type === 'judge') { if (!E.judgeVote(g, i, m.ok)) return false; if (judgeDoneAll()) { E.judgeClose(g); step(); } else { changed(); plan(); } return true; }
     if (type !== 'vote' || !E.vote(g, i, m.to)) return false;
     if (!waiting().length) { E.close(g); step(); } else changed(); return true;
   }
@@ -165,7 +198,12 @@
     if (m.type === 'sync') { send(id, 'view', full); dealTo(s); }
     else if (m.type !== 'ping' && !hostDo(id, m.type, m)) send(id, 'view', full);
   }
-  function back(id) { if (N.phase === 'playing' && N.g.phase === 'talk' && E.speaker(N.g) === playerOf(id) && left() <= SKIP) plan(true); } // 輪到的人回來了：重新給時間
+  function back(id) {
+    if (N.phase !== 'playing' || !N.g) return;
+    if (N.g.phase === 'talk' && E.speaker(N.g) === playerOf(id) && left() <= SKIP) plan(true); // 輪到的人回來了：重新給時間
+    else if (N.g.phase === 'guess' && playerOf(id) === N.g.spy && N.spyWait) { plan(); changed(); } // 臥底回來：接續猜詞倒數
+    else if (N.g.phase === 'judge') plan(); // 平民回來可以補投；投完就結算
+  }
 
   /* ---------- 客人 ---------- */
   function guestMessage(m) {
@@ -182,7 +220,11 @@
   function fit() { N.word = N.got && N.phase !== 'room' && N.me >= 0 && N.got.r === N.game ? N.got.w : ''; }
   function goodGame(g, n) {
     var idx = function (x) { return x >= 0 && x < n && x % 1 === 0; }, list = function (a) { return Array.isArray(a) && a.length <= n && a.every(idx); }, nums = function (a) { return Array.isArray(a) && a.length === n && a.every(function (x) { return x >= -1 && x < 9 && x % 1 === 0; }); }, s = g && g.show;
-    return !!g && g.n === n && nums(g.alive) && nums(g.done) && list(g.order) && g.order.length > 0 && list(g.cands) && ['talk', 'vote', 'show', 'over'].indexOf(g.phase) >= 0 && (g.phase !== 'talk' || (g.at >= 0 && g.at < g.order.length && g.at % 1 === 0)) &&
+    var gu = g && g.guess, goodGuess = gu == null || (typeof gu === 'object' && (gu.text == null || (typeof gu.text === 'string' && gu.text.length <= 16)) &&
+      ['', 'right', 'wrong', 'timeout', 'judge', 'pass', 'fail'].indexOf(gu.result) >= 0 &&
+      (gu.judgeDone == null || (Array.isArray(gu.judgeDone) && gu.judgeDone.length === n && gu.judgeDone.every(function (x) { return x === 0 || x === 1; }))) &&
+      (gu.judge == null || (g.phase === 'over' && Array.isArray(gu.judge) && gu.judge.length === n && gu.judge.every(function (x) { return x === -1 || x === 0 || x === 1; }))));
+    return !!g && g.n === n && nums(g.alive) && nums(g.done) && list(g.order) && g.order.length > 0 && list(g.cands) && ['talk', 'vote', 'show', 'guess', 'judge', 'over'].indexOf(g.phase) >= 0 && goodGuess && (g.phase !== 'talk' || (g.at >= 0 && g.at < g.order.length && g.at % 1 === 0)) &&
       (g.phase === 'talk' || g.phase === 'vote' || (!!s && nums(s.count) && nums(s.votes) && list(s.tie) && (s.out === -1 || idx(s.out)))) && (g.phase !== 'over' || (idx(g.spy) && Array.isArray(g.words) && g.words.length === 2));
   }
   function gotView(v) {
@@ -190,7 +232,7 @@
     var old = N.game + '/' + (N.v && N.v.ply);
     N.joined = true; N.rev = v.rev; N.game = v.game; N.roomName = String(v.name || '').slice(0, 16); N.phase = v.phase === 'playing' || v.phase === 'over' ? v.phase : 'room'; N.theme = W[v.theme] ? v.theme : 'all';
     N.seats = v.seats.slice(0, MAX).map(function (s) { return Object.assign(clean(s), { on: !!s.on }); }); N.who = v.who.map(function (w) { return Object.assign(clean(w), { off: !!w.off }); });
-    N.me = playerOf(myId()); N.score = v.score || {}; N.due = v.ms > 0 ? Date.now() + Math.min(90000, v.ms) : 0; N.v = N.phase === 'room' ? null : v.g;
+    N.me = playerOf(myId()); N.score = v.score || {}; N.wait = v.wait ? 1 : 0; N.due = v.ms > 0 ? Date.now() + Math.min(90000, v.ms) : 0; N.v = N.phase === 'room' ? null : v.g;
     if (old !== N.game + '/' + (N.v && N.v.ply)) { N.myVote = null; N.sent = ''; if (N.phase === 'over') played(v.g.words.map(E.normWord)); } fit(); BR.syncVoiceScope(); N.onChange(); return true;
   }
   /* 我講完了／我投給誰：房主直接做，客人送給房主 */
