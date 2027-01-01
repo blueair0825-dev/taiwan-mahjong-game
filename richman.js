@@ -14,7 +14,7 @@
   var BUILD_IMG = ['', 'b_house', 'b_shop', 'b_office', 'b_hotel']; // 一級小屋、二級店面，大小遞增
   var BUILD_NAME = ['空地', '透天厝', '小店', '大樓', '旅館'];
   var CARD_DESC = {
-    dice: '自己選走 2～12 步，代替擲骰', roadblock: '在任一格放路障，別人走到就停下',
+    dice: '自己選走 2～12 步，代替擲骰', roadblock: '在任一格放路障，任何人走到就停下（包含自己）',
     turtle: '指定一人下次只能走 1 步', stay: '原地再觸發腳下這格一次',
     demolish: '拆別人一塊地的一級房子', deed: '付地價，強買別人一塊空地',
     seal: '查封別人一塊地 3 回合，不收租', free: '付過路費時自動用掉，免付一次',
@@ -61,7 +61,7 @@
     if (window.RichmanAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'richman-assets.js?v=acaf3528d';
+    sc.src = 'richman-assets.js?v=a57557462';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -363,7 +363,8 @@
       return '<section class="rm-pending"><b>停在「' + BR.esc(t.name) + '」</b>'
         + '<span>地價 ' + money(t.price) + '・你有現金 ' + money(me.cash) + '・' + BR.esc(t.districtName)
         + '（你已買 ' + bp.mine + '/' + bp.total + '，集滿過路費加倍）</span>'
-        + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="buy">買下來 ' + money(t.price) + '</button>'
+        + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="buy-build"' + (me.cash >= t.price + (v.pending.buildCost || 0) ? '' : ' disabled') + '>買地＋蓋一級 ' + money(t.price + (v.pending.buildCost || 0)) + '</button>'
+        + '<button type="button" class="rm-bigbtn rm-buy" data-rm="buy">只買地 ' + money(t.price) + '</button>'
         + '<button type="button" class="rm-bigbtn" data-rm="decline">不買</button></div></section>';
     }
     var rent = E.rentOf(v, v.pending.tile, N.me);
@@ -605,7 +606,7 @@
       case 'loseCards': return who + '遺失 ' + ev.count + ' 張卡';
       case 'bankrupt': return '💸 ' + who + '破產了！地產歸銀行';
       case 'roadblock': return who + '放了路障';
-      case 'roadblockHit': return who + '撞到路障，停下來了！';
+      case 'roadblockHit': return who + (ev.owner === ev.seat ? '被自己放的路障擋下，停下來了！' : '撞到路障，停下來了！');
       case 'turtle': return who + '對 ' + pname(ev.target) + ' 用了烏龜卡';
       case 'turtleMove': return '烏龜卡生效，' + who + '只能走 1 步';
       case 'demolish': return '「' + ev.name + '」被拆到' + BUILD_NAME[ev.level];
@@ -643,7 +644,7 @@
       case 'fateToChance': img = asset('god_fortune'); title = '福神保佑'; break;
       case 'rent': case 'rentFree': case 'rentSealed':
         img = asset(BUILD_IMG[tile ? tile.level : 1] || 'b_house'); title = '停在「' + (landName || (tile && tile.name) || '') + '」'; break;
-      case 'buy': img = asset('b_shop'); title = '買地'; break;
+      case 'buy': img = asset('b_shop'); title = ev.build ? '買地＋蓋房' : '買地'; break;
       case 'build': img = asset(BUILD_IMG[ev.level] || 'b_house'); title = ev.reason === 'landGod' ? '土地公蓋房' : '蓋房子'; break;
       case 'buildFail': img = asset('god_unlucky'); title = '蓋房失敗'; break;
       case 'decline': icon = '🙅'; title = '不買／不蓋'; ms = 1200; break;
@@ -836,10 +837,14 @@
     if (!S.map.scale) { S.map.scale = coverScale(w); S.map.tx = (w.clientWidth - w.clientWidth * S.map.scale) / 2; S.map.ty = 0; }
     S.map.scale = Math.max(fitScale(w), Math.min(3.2, S.map.scale));
     var size = w.clientWidth, scale = S.map.scale, scaled = size * scale;
-    S.map.tx = scaled <= w.clientWidth ? (w.clientWidth - scaled) / 2
-      : Math.max(w.clientWidth - scaled, Math.min(0, S.map.tx));
-    S.map.ty = scaled <= w.clientHeight ? (w.clientHeight - scaled) / 2
-      : Math.max(w.clientHeight - scaled, Math.min(0, S.map.ty));
+    /* 拖曳邊界放寬：任一倍率兩軸都能拖（舊版 scaled<=框寬時 tx 強制置中、橫向拖不動像卡住），
+       允許超出邊界 12% 框寬，放開停在原地不回彈；全圖鈕負責回正 */
+    var clampAxis = function (t, view) {
+      var lo = Math.min(0, view - scaled), hi = Math.max(0, view - scaled), pad = view * 0.12;
+      return Math.max(lo - pad, Math.min(hi + pad, t));
+    };
+    S.map.tx = clampAxis(S.map.tx, w.clientWidth);
+    S.map.ty = clampAxis(S.map.ty, w.clientHeight);
     m.style.width = size + 'px'; m.style.height = size + 'px';
     if (S.drag) w.classList.add('rm-dragging'); // 手勢中重繪也不播縮放動畫，跟手不黏
     m.style.transition = smooth && !S.drag ? '' : 'none';
@@ -895,7 +900,7 @@
   function voiceHome() { var bar = $('voice-bar-richman'), home = $('rm-voice-home'); if (bar && home) home.appendChild(bar); }
   function draw(force) {
     if (!S.active) return;
-    if (S.drag && S.drag.moved && !force) return;
+    if (S.drag) { S.drawPending = true; return; } // 手勢中不重建 DOM：重繪會殺掉 pointer capture、縮放拖曳就斷掉；放開後補畫
     var v = N.v, root = $('rm-root'); if (!root) return;
     voiceHome();
     if (!v || !N.mode || N.phase === 'room') { root.innerHTML = '<div class="rm-empty">🏙️ 地產大亨</div>'; return; }
@@ -976,10 +981,10 @@
   }
   function help(back) {
     showPanel('<h2>玩法說明</h2><div class="st-help rm-help">'
-      + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 26 格／3 人 36 格／4 人 52 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人初始資金預設 2 人 $30,000／3 人 $60,000／4 人 $90,000，開房時可以自己改（$5,000～$200,000）。</p>'
+      + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 16 格／3 人 24 格／4 人 32 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人初始資金預設 2 人 $30,000／3 人 $60,000／4 人 $90,000，開房時可以自己改（$5,000～$200,000）。</p>'
       + '<p>🎲 <b>擲雙骰</b>走路，經過起點領 $2,000 再抽一張卡。停在空地可以買，停在自己的地可以蓋房（透天厝→小店→大樓→旅館），停在別人的地付過路費。集滿同一區的地，過路費雙倍。</p>'
       + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、送神、陷害。自己回合、擲骰前後都能用。</p>'
-      + '<p>✨ <b>神明</b>在地圖上，走到就附身 5 回合：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
+      + '<p>✨ <b>神明</b>在地圖上，停在同一格才附身 5 回合（經過不附身）：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
       + '<p>🚔 警察局進監獄 2 回合（可保釋 $1,000 或用免罪卡），車禍住院 1 回合。錢不夠會自動領存款、賣房賣地，還是付不出就破產，地產歸銀行。</p>'
       + '<p>🏦 <b>銀行</b>：停下可貸款 $3,000（結算扣本金＋利息 $3,300，也可提前還）；經過銀行可存錢或領錢，存款每次過起點 +10% 利息，存款算入結算資產。</p>'
       + '<p>👀 已開始的房間可以隨時進來觀戰，還能接管電腦的位置上場。地圖可以滑動、雙指縮放。</p></div>'
@@ -1180,6 +1185,7 @@
     }
     else if (a === 'roll') { if (myTurn()) act({ type: 'roll' }); }
     else if (a === 'buy') { if (myTurn()) act({ type: 'buy' }); }
+    else if (a === 'buy-build') { if (myTurn()) act({ type: 'buy', build: true }); }
     else if (a === 'upgrade') { if (myTurn()) act({ type: 'upgrade' }); }
     else if (a === 'decline') { if (myTurn()) act({ type: 'decline' }); }
     else if (a === 'bank-pass') { if (myTurn()) act({ type: 'bankPass', op: b.dataset.op, amount: b.dataset.amt === 'all' ? 'all' : Number(b.dataset.amt) }); }
@@ -1215,7 +1221,7 @@
       var targetPos = N.v.players[seat].pos;
       draw(true); centerOn(targetPos, Math.max(S.map.scale, 1.7));
     }
-    else if (a === 'map-all') { var wEl = wrapEl(); S.map = { scale: wEl ? fitScale(wEl) : 1, tx: 0, ty: 0, follow: false }; applyMap(true); }
+    else if (a === 'map-all') { var wEl = wrapEl(), fs = wEl ? fitScale(wEl) : 1; S.map = { scale: fs, tx: wEl ? (wEl.clientWidth - wEl.clientWidth * fs) / 2 : 0, ty: wEl ? (wEl.clientHeight - wEl.clientWidth * fs) / 2 : 0, follow: false }; applyMap(true); }
     else if (a === 'reveal-next') { S.revealStep++; if (N.v && N.v.standings && S.revealStep >= N.v.standings.length) sfx('victory'); draw(true); }
     else if (a === 'reveal-all') { S.revealStep = 99; sfx('victory'); draw(true); }
     else if (a === 'chat') {
@@ -1270,26 +1276,29 @@
        放開一指剩單指拖曳不跳位；手勢中不播 transition，跟手即時。 */
     if (root) {
       var pointers = {};
-      var gestureBase = function () {
-        var w = wrapEl(), ids = Object.keys(pointers); if (!w || !ids.length) return;
-        if (!S.map.scale) applyMap();
-        var rect = w.getBoundingClientRect(), pts = ids.map(function (id) { return pointers[id]; });
-        var mid = { x: pts.reduce(function (s, p) { return s + p.x; }, 0) / pts.length - rect.left,
-                    y: pts.reduce(function (s, p) { return s + p.y; }, 0) / pts.length - rect.top };
-        var size = w.clientWidth;
-        S.drag = { moved: !!(S.drag && S.drag.moved), tx: S.map.tx, ty: S.map.ty, scale: S.map.scale,
-          pts: pts.map(function (p) { return { x: p.x, y: p.y }; }), mid: mid,
-          dist: pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0,
-          /* 中點底下的地圖座標（0..1），縮放時錨住它跟著中點走 */
-          ax: (mid.x - S.map.tx) / (size * S.map.scale), ay: (mid.y - S.map.ty) / (size * S.map.scale) };
+      /* 增量式手勢：每一步用上一位置算位移/倍率比。舊版用手勢起點當基準，
+         縮到上限再反向合指要先走完死區才反應（黏滯感主因）；增量式反向立刻跟手。 */
+      var gestureReset = function () {
+        var ids = Object.keys(pointers);
+        if (!ids.length) { S.drag = null; return; }
+        var pts = ids.map(function (id) { return pointers[id]; });
+        S.drag = { moved: !!(S.drag && S.drag.moved),
+          last: pts.map(function (p) { return { x: p.x, y: p.y }; }),
+          lastDist: pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0,
+          lastMid: { x: pts.reduce(function (a, p) { return a + p.x; }, 0) / pts.length,
+                     y: pts.reduce(function (a, p) { return a + p.y; }, 0) / pts.length } };
       };
       root.addEventListener('pointerdown', function (e) {
         var w = e.target.closest && e.target.closest('#rm-mapwrap');
-        if (!w || e.target.closest('[data-rm]')) return;
+        if (!w) return;
+        /* 第一指按在按鈕上＝按鈕；已有一指在地圖上、第二指落在按鈕/小地圖上＝加入縮放，不觸發按鈕 */
+        if (e.target.closest('[data-rm]') && !Object.keys(pointers).length) return;
         if (Object.keys(pointers).length >= 2) return; // 第三指不參與，避免基準亂跳
+        if (!S.map.scale) applyMap();
         pointers[e.pointerId] = { x: e.clientX, y: e.clientY, t: Date.now() };
         try { w.setPointerCapture(e.pointerId); } catch (err) {} // 手指滑出框外也收得到 move/up
-        gestureBase();
+        if (e.cancelable) e.preventDefault(); // 不讓瀏覽器捲動/圖片拖曳搶手勢
+        gestureReset();
         w.classList.add('rm-dragging');
       });
       root.addEventListener('pointermove', function (e) {
@@ -1297,22 +1306,32 @@
         pointers[e.pointerId].x = e.clientX; pointers[e.pointerId].y = e.clientY;
         var ids = Object.keys(pointers), w = wrapEl(); if (!w) return;
         var rect = w.getBoundingClientRect(), size = w.clientWidth, d = S.drag;
-        if (ids.length === 2 && d.dist > 0) {
-          var a = pointers[ids[0]], b = pointers[ids[1]];
-          var dist = Math.hypot(a.x - b.x, a.y - b.y);
-          var midX = (a.x + b.x) / 2 - rect.left, midY = (a.y + b.y) / 2 - rect.top;
-          var next = Math.max(fitScale(w), Math.min(3.2, d.scale * dist / d.dist));
+        var pts = ids.map(function (id) { return pointers[id]; });
+        var mid = { x: pts.reduce(function (a, p) { return a + p.x; }, 0) / pts.length,
+                    y: pts.reduce(function (a, p) { return a + p.y; }, 0) / pts.length };
+        if (ids.length === 2 && d.lastDist > 0) {
+          var dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          var old = S.map.scale;
+          var next = Math.max(fitScale(w), Math.min(3.2, old * dist / d.lastDist));
+          /* 上一中點底下的地圖點錨住、跟著新中點走：縮放同時平移，錨點不漂移 */
+          var ax = (d.lastMid.x - rect.left - S.map.tx) / (size * old);
+          var ay = (d.lastMid.y - rect.top - S.map.ty) / (size * old);
           S.map.scale = next;
-          S.map.tx = midX - d.ax * size * next;
-          S.map.ty = midY - d.ay * size * next;
+          S.map.tx = mid.x - rect.left - ax * size * next;
+          S.map.ty = mid.y - rect.top - ay * size * next;
           S.map.follow = false; d.moved = true;
+          d.lastDist = dist;
           applyMap(false);
         } else if (ids.length === 1) {
-          var dx = e.clientX - d.pts[0].x, dy = e.clientY - d.pts[0].y;
-          if (Math.hypot(dx, dy) > 6) d.moved = true;
-          if (d.moved) { S.map.tx = d.tx + dx; S.map.ty = d.ty + dy; S.map.follow = false; applyMap(false); }
+          var dx = mid.x - d.lastMid.x, dy = mid.y - d.lastMid.y;
+          if (Math.hypot(e.clientX - (d.startX === undefined ? e.clientX : d.startX),
+                         e.clientY - (d.startY === undefined ? e.clientY : d.startY)) > 6) d.moved = true;
+          if (d.startX === undefined) { d.startX = e.clientX; d.startY = e.clientY; }
+          if (d.moved) { S.map.tx += dx; S.map.ty += dy; S.map.follow = false; applyMap(false); }
         }
-        if (S.drag.moved && e.cancelable) e.preventDefault();
+        d.lastMid = mid;
+        d.last = pts.map(function (p) { return { x: p.x, y: p.y }; });
+        if (e.cancelable) e.preventDefault();
       });
       /* 輕點格子看詳情：pointer capture 會把 click 改送地圖框、格子收不到，
          所以在 pointerup 用座標找最近的格子（拖曳/縮放過就不算輕點）。 */
@@ -1337,8 +1356,9 @@
         delete pointers[e.pointerId];
         if (S.drag && S.drag.moved) S.suppressClick = Date.now();
         else if (e.type === 'pointerup' && single && Date.now() - (p.t || 0) < 700) tapTile(e);
-        if (Object.keys(pointers).length) gestureBase(); // 剩一指：以目前位置重設基準，繼續拖不跳
-        else { S.drag = null; var ww = wrapEl(); if (ww) ww.classList.remove('rm-dragging'); }
+        if (Object.keys(pointers).length) gestureReset(); // 剩一指：以目前位置重設基準，繼續拖不跳
+        else { S.drag = null; var ww = wrapEl(); if (ww) ww.classList.remove('rm-dragging');
+          if (S.drawPending) { S.drawPending = false; draw(true); } } // 手勢中延後的重繪放開後補上
       };
       root.addEventListener('pointerup', endDrag);
       root.addEventListener('pointercancel', endDrag);
@@ -1346,7 +1366,7 @@
         var w = e.target.closest && e.target.closest('#rm-mapwrap'); if (!w) return;
         e.preventDefault();
         var rect = w.getBoundingClientRect();
-        zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - rect.left, e.clientY - rect.top);
+        zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - rect.left, e.clientY - rect.top, false);
       }, { passive: false });
       window.addEventListener('resize', function () { if (S.active) applyMap(); });
     }

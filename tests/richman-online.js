@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 地產大亨實際操作測試：Chrome 模擬手機按畫面按鈕玩。
-   用法：node tests/richman-online.js [all|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
+   用法：node tests/richman-online.js [all|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
    CHROME=... SHOTS=資料夾 存截圖。連線本機假 MQTT（仿 camel-online，require banqi-online 共用），時間加速。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, total = 0, until = T.until, sleep = T.sleep;
@@ -144,10 +144,10 @@ async function solo(mk) {
   ok(await P.do('press("setup")'), tag + '進設定');
   await P.do('press("pref-players",2)'); await P.do('press("pref-rounds",15)');
   ok(await P.do('press("solo")'), tag + '開始');
-  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 26; }), tag + '開局 26 格', await P.i());
+  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 16; }), tag + '開局 16 格', await P.i());
   await until(async function () { var i = await P.i(); return i.turn === i.me && !i.anim; }, 30000);
   var fit = await P.do('fit()');
-  ok(fit && !fit.out.length && fit.tiles === 26 && fit.pawns === 2 && fit.imgOk, tag + '版面：26 格、2 棋子（你＋1 電腦）、地圖素材載入、按鈕不超出', fit);
+  ok(fit && !fit.out.length && fit.tiles === 16 && fit.pawns === 2 && fit.imgOk, tag + '版面：16 格、2 棋子（你＋1 電腦）、地圖素材載入、按鈕不超出', fit);
   ok(masked(await P.i()), tag + '別人手牌遮蔽');
   var done = await play([P], function (is) { return is[0].phase === 'over' && is[0].gp === 'over' && is[0].standings; }, 300000, wrong);
   ok(!!done, tag + '完整一局到結算', await P.i());
@@ -172,13 +172,13 @@ async function solo(mk) {
 async function resume(mk) {
   var tag = '續玩：', P = await phone(mk, '續玩甲', 20);
   await P.do('press("setup")'); await P.do('press("pref-players",3)'); await P.do('press("solo")');
-  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 36; }), tag + '開局 36 格');
+  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 24; }), tag + '開局 24 格');
   ok(await play([P], function (is) { return is[0].ply >= 4 && is[0].turn === is[0].me && !is[0].anim; }, 120000), tag + '打到我的回合（ply>=4）', await P.i());
   var before = await P.i();
   await P.reenter();
   ok(await until(function () { return P.do('has("resume")'); }, 9000), tag + '重新整理後有「繼續上一局」');
   ok(await P.do('press("resume")'), tag + '按繼續上一局');
-  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 36; }), tag + '回到局面');
+  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 24; }), tag + '回到局面');
   var after = await P.i();
   ok(after.round === before.round && after.ply === before.ply && after.me === before.me &&
      after.pos[after.me] === before.pos[before.me] && after.cash[after.me] === before.cash[before.me] &&
@@ -197,7 +197,7 @@ async function duo(mk) {
   ok(await joinRoom(B, '雙人房主'), tag + '客人找到房間加入');
   ok(await until(async function () { return (await infos(ps)).every(function (x) { return x.joined && x.seats.length === 2; }); }), tag + '兩人同房');
   ok(await A.do('press("net-start")'), tag + '房主開始');
-  ok(await until(async function () { return (await infos(ps)).every(function (x) { return x.phase === 'playing' && x.tiles === 26 && x.me >= 0; }); }), tag + '雙人開局 26 格', await infos(ps));
+  ok(await until(async function () { return (await infos(ps)).every(function (x) { return x.phase === 'playing' && x.tiles === 16 && x.me >= 0; }); }), tag + '雙人開局 16 格', await infos(ps));
   var is0 = await infos(ps);
   ok(is0[0].me !== is0[1].me && is0[0].host && !is0[1].host, tag + '座位不同、只有房主是 host', is0.map(function (x) { return x.me; }));
   ok(is0.every(masked) && is0.every(function (x) { return Array.isArray(x.myCards); }), tag + '兩邊都只看得到自己手牌');
@@ -302,7 +302,7 @@ async function heir(mk) {
   ok(await until(async function () { var i = await B.i(); return i.host && i.joined && i.phase === 'playing'; }, 40000),
      tag + '房主斷線後客人接手當房主', await B.i());
   var bi = await B.i(); await B.ev('window.__m=setInterval(function(){var b=document.querySelector("#wait-box .wait-more");if(b&&b.offsetHeight)b.click()},150)'); 
-  ok(bi.ply >= before.ply && bi.tiles === 26 && bi.me === before.me, tag + '接手後局面保留（ply ' + before.ply + '→' + bi.ply + '）');
+  ok(bi.ply >= before.ply && bi.tiles === 16 && bi.me === before.me, tag + '接手後局面保留（ply ' + before.ply + '→' + bi.ply + '）');
   ok(await play([B], function (is) { return is[0].ply > bi.ply + 1 || is[0].phase === 'over'; }, 90000),
      tag + '新房主按不等了，牌局繼續（舊房主位置代打）'); await B.ev('clearInterval(window.__m)'); 
   await A.ev('__T.net(true)');
@@ -404,7 +404,7 @@ async function hall(mk) {
 /* ---------- 2/3/4 人地圖 ---------- */
 async function maps(mk) {
   var tag = '地圖：', P = await phone(mk, '地圖甲', 20);
-  var cases = [[2, 26], [3, 36], [4, 52]];
+  var cases = [[2, 16], [3, 24], [4, 32]];
   for (var c of cases) {
     await P.do('press("setup")');
     await P.do('press("pref-players",' + c[0] + ')');
@@ -433,7 +433,7 @@ async function shots(mk) {
   await P.enter();
   await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
   await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
-  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 52; }, 15000);
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 32; }, 15000);
   /* 擺滿載局面：多家有地有房、神明附身、路障查封、卡片齊（真流程已在其他情境跑） */
   await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);Richman.debug().anim=null;Richman.debug().animTimers.forEach(clearTimeout);Richman.debug().toast=null;' +
     'g.turn=N.me;g.phase="roll";g.pending=null;g.round=8;g.ply=31;' +
@@ -449,7 +449,7 @@ async function shots(mk) {
     'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
   await sleep(700); await P.shot('main-loaded');
   var fit = await P.do('fit()');
-  ok(fit && !fit.out.length && fit.tiles === 52 && fit.pawns === 4 && fit.imgOk, tag + '主畫面滿載版面不超出', fit);
+  ok(fit && !fit.out.length && fit.tiles === 32 && fit.pawns === 4 && fit.imgOk, tag + '主畫面滿載版面不超出', fit);
   /* 買地確認卡 */
   await P.ev('(function(){var N=RichmanNet.state,g=N.g;var idx=g.tiles.findIndex(function(t){return t.type==="land"&&t.owner<0});' +
     'g.players[N.me].pos=idx;g.phase="act";g.pending={kind:"buy",tile:idx};N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
@@ -515,7 +515,7 @@ async function shots(mk) {
 async function fixmove(mk) {
   var tag = '修正：', P = await phone(mk, '修正甲', 1); // 真實時間看動畫
   await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
-  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 52; }, 15000);
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 32; }, 15000);
   await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
   await until(async function () { return !(await P.i()).anim; }, 30000);
   /* 地圖填滿框高、無藍色空格 */
@@ -586,7 +586,7 @@ async function fixmove(mk) {
   await P.ev('document.querySelector("[data-rm=\\"bank-pass\\"][data-op=\\"deposit\\"][data-amt=\\"1000\\"]").click()');
   await until(async function () { return !(await P.i()).anim; }, 12000);
   var afterBank = await P.ev('(function(){var N=RichmanNet.state;return {deposit:N.g.players[N.me].deposit,pos:N.g.players[N.me].pos,bank:window.__fix.bankTile};})()');
-  ok(afterBank.deposit === 1000 && afterBank.pos === (afterBank.bank + 3) % 52, tag + '存款後繼續走完剩餘步數', afterBank);
+  ok(afterBank.deposit === 1000 && afterBank.pos === (afterBank.bank + 3) % 16, tag + '存款後繼續走完剩餘步數', afterBank);
   await P.shot('fix-7-after-bank');
   /* 停銀行貸款卡 */
   await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
@@ -605,7 +605,7 @@ async function fixmove(mk) {
 async function pinch(mk) {
   var tag = '縮放：', P = await phone(mk, '縮放甲', 1);
   await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
-  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 52; }, 15000);
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 32; }, 15000);
   await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
   await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
     'var S=Richman.debug();S.anim=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;' +
@@ -656,6 +656,58 @@ async function pinch(mk) {
   var s3 = await P.ev('__pinch.state()');
   ok(Math.abs(s3.scale - s2.scale) < 1e-9 && Math.abs(s3.tx - s2.tx) < 1 && Math.abs(s3.ty - s2.ty) < 1,
     tag + '放開不回彈亂跳', { before: [s2.scale, s2.tx, s2.ty], after: [s3.scale, s3.tx, s3.ty] });
+  /* 縮到上限後反向合指：第一步就要立刻縮小（舊版基準式有死區黏滯） */
+  await P.ev('__pinch.fire("pointerdown",1,' + (cx - 30) + ',' + cy + ');__pinch.fire("pointerdown",2,' + (cx + 30) + ',' + cy + ')');
+  for (var m = 1; m <= 8; m++) {
+    var hh = 30 + m * 22;
+    await P.ev('__pinch.fire("pointermove",1,' + (cx - hh) + ',' + cy + ');__pinch.fire("pointermove",2,' + (cx + hh) + ',' + cy + ')');
+    await sleep(40);
+  }
+  var sMax = await P.ev('__pinch.state()');
+  ok(sMax.scale >= 3.19, tag + '雙指放大到上限 3.2（' + sMax.scale.toFixed(2) + '）', sMax.scale);
+  await P.ev('__pinch.fire("pointermove",1,' + (cx - 190) + ',' + cy + ');__pinch.fire("pointermove",2,' + (cx + 190) + ',' + cy + ')');
+  var sRev = await P.ev('__pinch.state()');
+  ok(sRev.scale < sMax.scale - 0.05, tag + '上限反向合指立刻縮小無死區（' + sMax.scale.toFixed(2) + '→' + sRev.scale.toFixed(2) + '）', sRev.scale);
+  await P.ev('__pinch.fire("pointerup",1,' + (cx - 190) + ',' + cy + ');__pinch.fire("pointerup",2,' + (cx + 190) + ',' + cy + ')');
+  await sleep(300);
+  /* 放大後單指拖到四角：左上/右下都看得到、放開不回彈 */
+  var dragTo = async function (dx, dy) {
+    var st = await P.ev('__pinch.state()'), px = st.left + st.width / 2, py = st.top + st.height / 2;
+    await P.ev('__pinch.fire("pointerdown",1,' + px + ',' + py + ')');
+    for (var q = 1; q <= 6; q++) {
+      await P.ev('__pinch.fire("pointermove",1,' + (px + dx * q / 6) + ',' + (py + dy * q / 6) + ')');
+      await sleep(40);
+    }
+    await P.ev('__pinch.fire("pointerup",1,' + (px + dx) + ',' + (py + dy) + ')');
+    await sleep(250);
+    return P.ev('__pinch.state()');
+  };
+  var cornerTL = await dragTo(900, 900);
+  ok(cornerTL.tx > 0 && cornerTL.ty > 0, tag + '放大拖到左上角看得到（tx ' + Math.round(cornerTL.tx) + ' ty ' + Math.round(cornerTL.ty) + '）', cornerTL);
+  await P.shot('pinch-5-corner-tl');
+  var cornerBR = await dragTo(-1800, -1800);
+  ok(cornerBR.tx < cornerBR.width - cornerBR.width * cornerBR.scale && cornerBR.ty < cornerBR.height - cornerBR.width * cornerBR.scale,
+    tag + '放大拖到右下角看得到（tx ' + Math.round(cornerBR.tx) + ' ty ' + Math.round(cornerBR.ty) + '）', cornerBR);
+  await P.shot('pinch-6-corner-br');
+  /* 中倍率（scale=1，地圖寬=框寬）橫向也要拖得動，不強制置中卡住 */
+  await P.ev('(function(){var m=Richman.debug().map;m.scale=1;m.tx=0;m.ty=0;})()');
+  var midPan = await dragTo(-90, 0);
+  ok(midPan.tx < -35, tag + '中倍率橫向拖曳不卡（tx ' + Math.round(midPan.tx) + '）', midPan);
+  /* 手勢中觸發重繪（事件卡/狀態更新）：地圖元素不被換掉、手勢不斷 */
+  await P.ev('(function(){var m=Richman.debug().map;m.tx=0;m.ty=0;})()');
+  var gst = await P.ev('__pinch.state()');
+  var gpx = gst.left + gst.width / 2, gpy = gst.top + gst.height / 2;
+  await P.ev('__pinch.fire("pointerdown",1,' + gpx + ',' + gpy + ')');
+  await P.ev('__pinch.fire("pointermove",1,' + (gpx - 30) + ',' + gpy + ')');
+  var sameEl = await P.ev('(function(){window.__mapEl=document.getElementById("rm-map");RichmanNet.state.onChange();' +
+    'return document.getElementById("rm-map")===window.__mapEl;})()');
+  ok(sameEl, tag + '手勢中重繪不換地圖元素（pointer capture 不斷）');
+  var gBefore = await P.ev('__pinch.state()');
+  await P.ev('__pinch.fire("pointermove",1,' + (gpx - 70) + ',' + gpy + ')');
+  var gAfter = await P.ev('__pinch.state()');
+  ok(gAfter.tx < gBefore.tx - 25, tag + '重繪後手勢繼續跟手拖曳', { before: gBefore.tx, after: gAfter.tx });
+  await P.ev('__pinch.fire("pointerup",1,' + (gpx - 70) + ',' + gpy + ')');
+  await sleep(700); // 等 suppressClick 過期再按選單
   /* 選單：每一顆按鈕中心點最上層都是按鈕自己（不被地圖控制鈕擋），離開可點 */
   await P.do('press("menu")'); await sleep(400);
   var menuCheck = await P.ev('(function(){var panel=document.getElementById("rm-panel");' +
@@ -677,7 +729,7 @@ async function pinch(mk) {
 async function tileinfo(mk) {
   var tag = '點格：', P = await phone(mk, '點格甲', 1);
   await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
-  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 52; }, 15000);
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 32; }, 15000);
   await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
   var setup = await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
     'var S=Richman.debug();S.anim=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;S.sheet="";' +
@@ -722,7 +774,7 @@ async function tileinfo(mk) {
 async function trap(mk) {
   var tag = '陷害：', P = await phone(mk, '陷害甲', 1); // 真實時間看警車動畫
   await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
-  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 52; }, 15000);
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 32; }, 15000);
   await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
   await until(async function () { return !(await P.i()).anim; }, 30000);
   var setup = await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
@@ -773,7 +825,7 @@ async function trap(mk) {
   ok(await joinRoom(B, '陷害房主'), tag + '客人加入房間');
   await until(async function () { return (await infos([A, B])).every(function (x) { return x.joined && x.seats.length === 2; }); });
   await A.do('press("net-start")');
-  await until(async function () { return (await infos([A, B])).every(function (x) { return x.phase === 'playing' && x.tiles === 26; }); }, 15000);
+  await until(async function () { return (await infos([A, B])).every(function (x) { return x.phase === 'playing' && x.tiles === 16; }); }, 15000);
   await until(async function () { return (await infos([A, B])).every(function (x) { return !x.anim; }); }, 30000);
   var duoSetup = await A.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
     'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;' +
@@ -799,6 +851,46 @@ async function trap(mk) {
   await leaveGame(B); await leaveGame(A);
 }
 
+
+/* ---------- 路障擋自己＋經過神明不附身 ---------- */
+async function rbgod(mk) {
+  var tag = '路障神明：', P = await phone(mk, '路障甲', 1);
+  ok(await P.do('press("setup")'), tag + '進設定', await P.i());
+  await P.do('press("pref-players",2)');
+  ok(await P.do('press("solo")'), tag + '開始單人', await P.i());
+  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 16; }, 15000), tag + '開局 16 格', await P.i());
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  await until(async function () { return !(await P.i()).anim; }, 30000);
+  var reset = function (extra) { return P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;S.sheet="";' +
+    'g.players.forEach(function(p){p.cash=30000;p.jail=0;p.hospital=0;p.bankrupt=false;p.god=null;p.cards=[];p.pos=0});' +
+    'g.godsOnMap=[];g.roadblocks=[];g.pending=null;g.phase="roll";g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);' +
+    'g.players[N.me].pos=2;g.players[N.me].cards=["dice"];' + extra +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange();return N.me;})()'); };
+  var me = await reset('g.roadblocks=[{pos:5,owner:N.me}];');
+  await sleep(500); await P.shot('rbgod-0-own-roadblock');
+  await P.ev('window.__rbRec=[];window.__rbTimer=setInterval(function(){var ec=document.querySelector(".rm-evcard");' +
+    'if(ec)window.__rbRec.push(ec.textContent);},50)');
+  await P.ev('RichmanNet.act({type:"card",card:"dice",steps:6})');
+  var card = await until(async function () { var e = (await P.i()).evcard; return /路障/.test(e) ? e : null; }, 12000);
+  ok(!!card && /自己放的路障/.test(card), tag + '自己路障擋下跳事件卡', card);
+  await P.shot('rbgod-1-blocked-card');
+  await until(async function () { return !(await P.i()).anim; }, 12000);
+  var fin = await P.i();
+  ok(fin.pos[me] === 5, tag + '被自己路障擋在第 5 格（剩餘步數取消）', fin.pos);
+  var rbLeft = await P.ev('RichmanNet.state.v.roadblocks.length');
+  ok(rbLeft === 0, tag + '路障被消耗移除', rbLeft);
+  /* 經過神明不附身 */
+  await reset('g.godsOnMap=[{type:"wealth",pos:5}];');
+  await sleep(500);
+  await P.ev('RichmanNet.act({type:"card",card:"dice",steps:6})');
+  await until(async function () { return !(await P.i()).anim; }, 15000);
+  var fin2 = await P.i();
+  var godLeft = await P.ev('RichmanNet.state.v.godsOnMap.length');
+  ok(fin2.pos[me] === 8 && !fin2.gods[me] && godLeft === 1, tag + '經過財神格不附身、神明留在地圖', { pos: fin2.pos, gods: fin2.gods, godLeft: godLeft });
+  await P.shot('rbgod-2-pass-god');
+  await clean([P], tag);
+}
 
 /* ---------- 初始資金：預設依人數/自訂保留/清空回預設/房主同步客人＋集區標示 ---------- */
 async function cash(mk) {
@@ -869,7 +961,41 @@ async function cash(mk) {
   await leaveGame(B); await leaveGame(A);
 }
 
-var SCEN = { cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+/* ---------- 買地＋蓋一級確認卡 ---------- */
+async function buybuild(mk) {
+  var tag = '買地蓋房：', P = await phone(mk, '買地甲', 1);
+  await P.do('press("setup")'); await P.do('press("pref-players",2)'); await P.do('press("solo")');
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 16; }, 15000);
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  await until(async function () { return !(await P.i()).anim; }, 30000);
+  var setup = await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;S.sheet="";' +
+    'g.players.forEach(function(p){p.cash=30000;p.jail=0;p.hospital=0;p.bankrupt=false;p.god=null;p.cards=[]});' +
+    'g.godsOnMap=[];g.roadblocks=[];g.pending=null;g.phase="roll";g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);' +
+    'var li=g.tiles.findIndex(function(t){return t.type==="land"&&t.price>=1500});' +
+    'g.players[N.me].pos=(li-2+g.tiles.length)%g.tiles.length;g.players[N.me].cards=["dice"];' +
+    'window.__bb={li:li,name:g.tiles[li].name,price:g.tiles[li].price};' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange();return window.__bb;})()');
+  await P.ev('RichmanNet.act({type:"card",card:"dice",steps:2})');
+  await until(async function () { return await P.ev('!!document.querySelector("[data-rm=\\"buy-build\\"]")'); }, 15000);
+  await sleep(600);
+  var card = await P.ev('(function(){var b=document.querySelector("[data-rm=\\"buy-build\\"]");var p=document.querySelector(".rm-pending");' +
+    'return {btn:b?b.textContent.trim():"",disabled:b?b.disabled:true,text:p?p.innerText.replace(/\\s+/g," "):""};})()');
+  ok(/買地＋蓋一級 \$/.test(card.btn) && !card.disabled, tag + '確認卡有買地＋蓋一級總價按鈕（' + card.btn + '）', card);
+  ok(/只買地/.test(card.text) && /不買/.test(card.text), tag + '只買地/不買也在', card);
+  await P.shot('buybuild-1-card');
+  var before = await P.ev('RichmanNet.state.g.players[RichmanNet.state.me].cash');
+  await P.do('press("buy-build")');
+  await sleep(800);
+  var after = await P.ev('(function(){var N=RichmanNet.state,g=N.g,t=g.tiles[window.__bb.li];' +
+    'return {owner:t.owner,me:N.me,level:t.level,cash:g.players[N.me].cash,price:t.price};})()');
+  ok(after.owner === after.me && after.level === 1 && after.cash < before - after.price,
+     tag + '按下後買地＋一級建築、扣總價', after);
+  await P.shot('buybuild-2-built');
+  await clean([P], tag);
+}
+
+var SCEN = { rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {

@@ -1,5 +1,5 @@
 /* 地產大亨 richman-engine.js — 規則、電腦對手、成績整理（沒有畫面，node 也能跑）
-   台北地圖買地蓋房：2 人 26 格／3 人 36 格／4 人 52 格（人數＝總座位數，電腦只補到所選人數）。
+   台北地圖買地蓋房：2 人 16 格／3 人 24 格／4 人 32 格（人數＝總座位數，電腦只補到所選人數）。
    狀態 g 全部可 JSON 序列化（換房主備份用）；隨機種子存在 g.seed，rand(g) 步進（view 不給 seed）。
 
    API：
@@ -18,7 +18,7 @@
 
    action 種類：
      {type:'roll'}                       擲雙骰移動結算（phase:'roll'；在監獄/醫院時 = 服刑/住院一回合）
-     {type:'buy'} / {type:'decline'}     買 / 不買停到的空地（g.pending.kind==='buy'）
+     {type:'buy', build:true} / {type:'buy'} / {type:'decline'} 買地＋蓋一級 / 只買地 / 不買（g.pending.kind==='buy'，pending.buildCost 為蓋一級費用）
      {type:'upgrade'} / {type:'decline'} 蓋一級房 / 不蓋（g.pending.kind==='upgrade'，停在自己的地）
      {type:'end'}                        結束回合（phase:'act'；有同點/機會再擲時回到 phase:'roll' 同一人）
      {type:'bail'}                       保釋 $1,000 出監獄（phase:'roll' 且 jail>0，之後可擲骰）
@@ -42,11 +42,11 @@
           'over' 結算完成（g.standings/g.winner）。
    設計取捨（定版未明說處）：開局每人抽 1 張卡；神明同時最多 2 位在地圖、附身 5 個自己回合、
    離身後隔 3 個玩家回合再隨機出現；搶神明後剩餘回合重置 5；查封以地主自己回合結束扣 1、共 3 回合；
-   路障只擋前進移動（後退不觸發）；稅務格付現金 5%（最低 100、上限 1000）；銀行：停下可貸款 $3,000（結算扣 $3,300）或還款，
+   路障擋所有人前進移動（包含放的人自己，後退不觸發）；神明停在同一格才附身、經過不附身；稅務格付現金 5%（最低 100、上限 1000）；銀行：停下可貸款 $3,000（結算扣 $3,300）或還款，
    經過可存/領款（真人暫停選、電腦自動），存款過起點 +10% 利息，存款計入結算、貸款扣結算。 */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.RichmanEngine = make(); })(this, function () {
   'use strict';
-  var TILE_COUNTS = { 2: 26, 3: 36, 4: 52 };
+  var TILE_COUNTS = { 2: 16, 3: 24, 4: 32 };
   var START_CASH_BY_COUNT = { 2: 30000, 3: 60000, 4: 90000 }; // 初始資金預設依人數（使用者定版）
   var START_CASH_MIN = 5000, START_CASH_MAX = 200000;
   function defaultStartCash(playerCount) { return START_CASH_BY_COUNT[playerCount] || 90000; }
@@ -74,11 +74,11 @@
     '芝山', '天母', '石牌', '北投溫泉', '關渡', '淡水河畔', '竹圍', '紅樹林', '內湖', '大直',
     '松山機場', '南京東路', '小巨蛋', '忠孝復興', '大安森林公園', '永康街', '中正紀念堂', '植物園', '公館', '景美',
     '木柵', '動物園', '貓空', '象山', '市政府', '松山文創', '饒河夜市', '南港', '信義101'];
-  // 特殊格（不含起點）：26格8特殊(31%)、36格9特殊(25%)、52格13特殊(25%)
+  // 特殊格（不含起點）：16格8特殊(50%，土地8)、24格9特殊(38%，土地15)、32格11特殊(34%，土地21)；每種特殊格都要有
   var SPECIALS = {
-    2: ['chance', 'card', 'fate', 'bank', 'tax', 'police', 'crash'], // +start=8特殊，land 18
-    3: ['chance', 'card', 'fate', 'bank', 'tax', 'police', 'crash', 'card'], // +start=9特殊，land 27
-    4: ['chance', 'card', 'fate', 'bank', 'chance', 'card', 'fate', 'tax', 'police', 'chance', 'card', 'crash'] // +start=13特殊，land 39
+    2: ['chance', 'card', 'fate', 'bank', 'tax', 'police', 'crash'],
+    3: ['chance', 'card', 'fate', 'bank', 'chance', 'tax', 'police', 'crash'],
+    4: ['chance', 'card', 'fate', 'bank', 'chance', 'card', 'fate', 'tax', 'police', 'crash']
   };
   var SPECIAL_NAMES = { start: '起點', chance: '機會', fate: '命運', card: '卡片', police: '警察局', crash: '車禍', tax: '稅務局', bank: '銀行' };
 
@@ -123,11 +123,11 @@
       tiles.push({ type: 'land', name: names[landIdx], district: -1, districtName: '', price: price, owner: -1, level: 0, sealed: 0, buildCosts: [] });
       landIdx++;
     }
-    // 分區：相鄰土地每 4 塊一區（最後一區 3 塊），區名用該區第一塊地名
+    // 分區：相鄰土地每區 2-3 塊好集滿，區名用該區第一塊地名（8=3+3+2、15=3*5、21=3*7）
     var lands = tiles.filter(function (t) { return t.type === 'land'; }), d = 0;
     for (var s = 0; s < lands.length;) {
       var rem = lands.length - s;
-      var size = (rem === 3 || rem === 6) ? 3 : Math.min(4, rem); // 18=4+4+4+3+3、27=4*6+3、39=4*9+3
+      var size = (rem === 2 || rem === 4) ? 2 : Math.min(3, rem);
       for (var j = 0; j < size; j++) { lands[s + j].district = d; lands[s + j].districtName = lands[s].name + '區'; }
       s += size; d++;
     }
@@ -410,17 +410,15 @@
     var p = g.players[seat], from = p.pos, path = [], blocked = false, paused = false;
     if (opts.teleport !== undefined && opts.teleport !== null) {
       p.pos = opts.teleport; path = [p.pos];
-    } else if (steps < 0) { // 後退：不給過起點獎金、路障不觸發，路過神明照請（經過銀行不存領）
+    } else if (steps < 0) { // 後退：不給過起點獎金、路障不觸發（經過銀行不存領）；神明停同格才附身
       for (var b = 0; b < -steps; b++) {
         p.pos = (p.pos - 1 + g.tiles.length) % g.tiles.length; path.push(p.pos);
-        tryPickGod(g, seat, p.pos, events);
       }
     } else {
       for (var s2 = 0; s2 < steps; s2++) {
         p.pos = (p.pos + 1) % g.tiles.length; path.push(p.pos);
         if (p.pos === 0) passStart(g, seat, events);
-        tryPickGod(g, seat, p.pos, events);
-        var rb = g.roadblocks.filter(function (r) { return r.pos === p.pos && r.owner !== seat; })[0];
+        var rb = g.roadblocks.filter(function (r) { return r.pos === p.pos; })[0]; // 路障擋所有人，包含放的人自己
         if (rb) {
           g.roadblocks = g.roadblocks.filter(function (r) { return r !== rb; });
           blocked = true;
@@ -440,6 +438,8 @@
     }
     emit(g, events, { type: 'move', seat: seat, from: from, to: p.pos, path: path, steps: steps, blocked: blocked, partial: paused });
     if (paused) { emit(g, events, { type: 'bankPass', seat: seat, tile: p.pos, remaining: g.pending.remaining }); return; }
+    // 神明：最終停格與神明同格才附身，經過不附身（被路障擋下停在該格也算停下）
+    if (!p.bankrupt) tryPickGod(g, seat, p.pos, events);
     // 移動結束停同格搶神明（路過不搶）
     if (!p.bankrupt) {
       var victim = g.players.map(function (q, i) { return i; }).filter(function (i) {
@@ -526,7 +526,7 @@
       if (opts && opts.fromStay) passStart(g, seat, events);
     } else if (t.type === 'land') {
       if (t.owner === -1) {
-        if (p.cash >= t.price) g.pending = { kind: 'buy', tile: idx, price: t.price };
+        if (p.cash >= t.price) { var bc = buildCostOf(t); if (godType(g, seat) === 'fortune') bc = round10(bc / 2); g.pending = { kind: 'buy', tile: idx, price: t.price, buildCost: bc }; }
         else emit(g, events, { type: 'cantAfford', seat: seat, tile: idx, price: t.price });
       } else {
         if (godType(g, seat) === 'land' && t.level < 4) { // 土地公：有地主的地自動免費蓋一級
@@ -705,11 +705,20 @@
       if (g.pending && g.pending.kind === 'bankRepay') g.pending = null;
     } else if (act.type === 'buy') {
       if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'buy') return err('noPending');
-      var t = g.tiles[g.pending.tile];
-      if (p.cash < t.price) return err('cantAfford');
+      var t = g.tiles[g.pending.tile], bcost = act.build ? (g.pending.buildCost || buildCostOf(t)) : 0;
+      if (p.cash < t.price + bcost) return err('cantAfford');
       pay(g, seat, null, t.price, events, 'buy');
       t.owner = seat;
-      emit(g, events, { type: 'buy', seat: seat, tile: g.pending.tile, name: t.name, price: t.price, district: t.district });
+      emit(g, events, { type: 'buy', seat: seat, tile: g.pending.tile, name: t.name, price: t.price, district: t.district, build: !!act.build });
+      if (act.build) { // 買地順便蓋一級：福神半價已含在 pending.buildCost，衰神一半失敗錢照扣
+        pay(g, seat, null, bcost, events, 'build');
+        if (godType(g, seat) === 'unlucky' && rand(g) < 0.5) {
+          emit(g, events, { type: 'buildFail', seat: seat, tile: g.pending.tile, name: t.name, cost: bcost, reason: 'unlucky' });
+        } else {
+          t.level++; t.buildCosts.push(bcost);
+          emit(g, events, { type: 'build', seat: seat, tile: g.pending.tile, name: t.name, level: t.level, cost: bcost, reason: 'buyBuild' });
+        }
+      }
       g.pending = null;
     } else if (act.type === 'upgrade') {
       if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'upgrade') return err('noPending');
@@ -856,7 +865,10 @@
         var t = g.tiles[g.pending.tile], dg = districtGain(t);
         var want = level === 1 ? rnd() < 0.6
           : p.cash - t.price >= reserve || dg.mine + 1 === dg.total || (level === 3 && dg.mine >= 2 && p.cash - t.price >= 500);
-        return want && p.cash >= t.price ? { type: 'buy' } : { type: 'decline' };
+        if (!want || p.cash < t.price) return { type: 'decline' };
+        var bc2 = g.pending.buildCost || buildCostOf(t);
+        var buildWant = godType(g, seat) !== 'unlucky' && (level === 1 ? rnd() < 0.4 : p.cash - t.price - bc2 >= reserve);
+        return { type: 'buy', build: !!(buildWant && p.cash >= t.price + bc2) };
       }
       if (g.pending && g.pending.kind === 'upgrade') {
         var cost = g.pending.cost;

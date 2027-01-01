@@ -43,7 +43,8 @@
   border:1px solid var(--rm-gold2);border-radius:999px;font-size:11px;font-weight:900;padding:1px 6px;color:#4a2d00}
 /* ---------- 地圖 ---------- */
 .rm-mapwrap{position:relative;min-height:0;overflow:hidden;border:4px solid #0e6b5c;outline:2px solid #d9a441;
-  border-radius:22px;background:linear-gradient(180deg,#a8ddb5,#dff3e4 60%,#f6e3a1);box-shadow:0 6px 18px rgba(0,0,0,.45);touch-action:none}
+  border-radius:22px;background:linear-gradient(180deg,#a8ddb5,#dff3e4 60%,#f6e3a1);box-shadow:0 6px 18px rgba(0,0,0,.45);touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.rm-mapwrap .rm-map,.rm-mapwrap .rm-tile,.rm-mapwrap .rm-dicewrap,.rm-mapwrap .rm-toast{touch-action:none}
 .rm-map{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform .38s ease}
 .rm-mapwrap.rm-dragging .rm-map{transition:none}
 .rm-route{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
@@ -124,7 +125,7 @@
 .rm-minimap img{width:100%;height:100%;object-fit:cover;display:block}
 .rm-miniview{position:absolute;border:2.5px solid #ff5722;border-radius:4px;box-sizing:border-box;pointer-events:none}
 /* 骰子與大字提示 */
-.rm-dicewrap{position:absolute;left:50%;top:16%;transform:translateX(-50%);z-index:12;display:flex;align-items:center;gap:10px;
+.rm-dicewrap{pointer-events:none;position:absolute;left:50%;top:16%;transform:translateX(-50%);z-index:12;display:flex;align-items:center;gap:10px;
   background:rgba(255,248,230,.96);border:3px solid #d9a441;border-radius:18px;padding:10px 14px;box-shadow:0 8px 22px rgba(0,0,0,.45)}
 .rm-dicewrap b{font-size:20px;color:#6d3b12;white-space:nowrap}
 .rm-die{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:52px;height:52px;
