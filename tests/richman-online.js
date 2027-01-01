@@ -670,7 +670,52 @@ async function pinch(mk) {
   await clean([P], tag);
 }
 
-var SCEN = { pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+/* ---------- 點格資訊：輕點跳地主/等級/過路費，拖曳不誤觸 ---------- */
+async function tileinfo(mk) {
+  var tag = '點格：', P = await phone(mk, '點格甲', 1);
+  await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 52; }, 15000);
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  var setup = await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;S.sheet="";' +
+    'g.turn=N.me;g.phase="roll";g.pending=null;' +
+    'var lands=g.tiles.map(function(t,i){return t.type==="land"?i:-1}).filter(function(i){return i>=0});' +
+    'lands.forEach(function(idx,k){var t=g.tiles[idx];t.owner=k%4;t.level=k%5===4?0:(k%4)+1;t.sealed=0});' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange();' +
+    'window.__tap={fire:function(type,id,x,y){var w=document.getElementById("rm-mapwrap");' +
+    'w.dispatchEvent(new PointerEvent(type,{pointerId:id,clientX:x,clientY:y,bubbles:true,cancelable:true,pointerType:"touch",isPrimary:true}));},' +
+    'tileXY:function(i){var el=document.querySelector("[data-info=\\""+i+"\\"]");var r=el.getBoundingClientRect();' +
+    'return {x:r.left+r.width/2,y:r.top+r.height/2};},' +
+    'sheet:function(){var s=document.querySelector(".rm-sheet");return s?s.innerText.replace(/\\s+/g," "):"";}};' +
+    'var pick=lands.filter(function(i){return g.tiles[i].level===3&&g.tiles[i].owner!==N.me})[0];' +
+    'return {pick:pick,name:g.tiles[pick].name,owner:g.players[g.tiles[pick].owner].name};})()');
+  await sleep(600);
+  await P.shot('tileinfo-0-loaded');
+  var xy = await P.ev('__tap.tileXY(' + setup.pick + ')');
+  await P.ev('__tap.fire("pointerdown",1,' + xy.x + ',' + xy.y + ')');
+  await sleep(80);
+  await P.ev('__tap.fire("pointerup",1,' + xy.x + ',' + xy.y + ')');
+  await sleep(400);
+  var sheet = await P.ev('__tap.sheet()');
+  ok(sheet.indexOf(setup.name) >= 0 && sheet.indexOf('地主：' + setup.owner) >= 0 &&
+     /第 3 級・大樓/.test(sheet) && /走過去過路費：\$/.test(sheet),
+     tag + '輕點格子跳資訊（地主/等級/過路費）', sheet);
+  await P.shot('tileinfo-1-card');
+  /* 拖曳經過格子不誤觸：收起後從格子上拖走，資訊不應再跳 */
+  await P.do('press("sheet-close")'); await sleep(300);
+  var xy2 = await P.ev('__tap.tileXY(' + setup.pick + ')');
+  await P.ev('__tap.fire("pointerdown",1,' + xy2.x + ',' + xy2.y + ')');
+  for (var k = 1; k <= 5; k++) {
+    await P.ev('__tap.fire("pointermove",1,' + (xy2.x - k * 16) + ',' + (xy2.y + k * 6) + ')');
+    await sleep(40);
+  }
+  await P.ev('__tap.fire("pointerup",1,' + (xy2.x - 80) + ',' + (xy2.y + 30) + ')');
+  await sleep(400);
+  ok((await P.ev('__tap.sheet()')) === '', tag + '拖曳地圖不誤觸點格資訊');
+  await clean([P], tag);
+}
+
+var SCEN = { tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {

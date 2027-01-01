@@ -55,7 +55,7 @@
     if (window.RichmanAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'richman-assets.js?v=20270101-160';
+    sc.src = 'richman-assets.js?v=20270101-161';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -415,11 +415,12 @@
         body = '<div class="rm-asset-row"><b>' + BR.esc(t.name) + '</b>'
           + '<span>' + BR.esc(t.districtName) + '・地價 ' + money(t.price) + '</span>'
           + '<small>' + (t.owner >= 0
-              ? '地主：' + BR.esc(v.players[t.owner].name) + '・' + BUILD_NAME[t.level]
-                + (t.sealed ? '・查封中（' + t.sealed + ' 回合不收租）' : '・過路費 ' + money(rent))
-                + (E.districtComplete(v, t) ? '・集滿一區，過路費雙倍' : '')
+              ? '地主：' + BR.esc(v.players[t.owner].name) + (t.owner === N.me ? '（你）' : '')
+                + '<br>房子：' + (t.level > 0 ? '第 ' + t.level + ' 級・' + BUILD_NAME[t.level] : '空地（還沒蓋房）')
+                + '<br>走過去過路費：' + (t.sealed ? '查封中（' + t.sealed + ' 回合不收租）' : money(rent))
+                + (E.districtComplete(v, t) ? '（集滿一區，雙倍）' : '')
                 + (t.level < 4 ? '<br>再蓋一級（' + BUILD_NAME[t.level + 1] + '）約 ' + money(E.buildCostOf ? E.buildCostOf(t) : 0) : '<br>已是旅館，最高級')
-              : '還沒有人買，停下來可以買') + '</small></div>';
+              : '地主：還沒有人買<br>房子：空地<br>停下來可以買，地價 ' + money(t.price)) + '</small></div>';
       }
     } else if (S.sheet === 'cards') {
       var counts = {};
@@ -1161,14 +1162,14 @@
         var w = e.target.closest && e.target.closest('#rm-mapwrap');
         if (!w || e.target.closest('[data-rm]')) return;
         if (Object.keys(pointers).length >= 2) return; // 第三指不參與，避免基準亂跳
-        pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+        pointers[e.pointerId] = { x: e.clientX, y: e.clientY, t: Date.now() };
         try { w.setPointerCapture(e.pointerId); } catch (err) {} // 手指滑出框外也收得到 move/up
         gestureBase();
         w.classList.add('rm-dragging');
       });
       root.addEventListener('pointermove', function (e) {
         if (!pointers[e.pointerId] || !S.drag) return;
-        pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+        pointers[e.pointerId].x = e.clientX; pointers[e.pointerId].y = e.clientY;
         var ids = Object.keys(pointers), w = wrapEl(); if (!w) return;
         var rect = w.getBoundingClientRect(), size = w.clientWidth, d = S.drag;
         if (ids.length === 2 && d.dist > 0) {
@@ -1188,10 +1189,29 @@
         }
         if (S.drag.moved && e.cancelable) e.preventDefault();
       });
+      /* 輕點格子看詳情：pointer capture 會把 click 改送地圖框、格子收不到，
+         所以在 pointerup 用座標找最近的格子（拖曳/縮放過就不算輕點）。 */
+      var tapTile = function (e) {
+        var w = wrapEl(); if (!w || !N.v || !S.map.scale) return;
+        var rect = w.getBoundingClientRect(), size = w.clientWidth * S.map.scale;
+        var mx = (e.clientX - rect.left - S.map.tx) / size, my = (e.clientY - rect.top - S.map.ty) / size;
+        var coords = tileCoords(N.v), best = -1, bestD = 1e9;
+        coords.forEach(function (c, i) {
+          var dx = (mx - c.x) * size, dy = (my - c.y) * size, d = Math.hypot(dx, dy);
+          if (d < bestD) { bestD = d; best = i; }
+        });
+        if (best < 0 || bestD > Math.max(34, coords[best].w * size * 0.75)) return;
+        S.suppressClick = Date.now(); // 後續 click 不要再處理一次
+        if (S.sheet === 'card-tile' && validTiles(S.cardSel).indexOf(best) >= 0)
+          onAction({ dataset: { rm: 'tile', pos: String(best) } });
+        else { S.tileInfo = best; S.sheet = 'tile-info'; draw(true); }
+      };
       var endDrag = function (e) {
         if (!pointers[e.pointerId]) return;
+        var p = pointers[e.pointerId], single = Object.keys(pointers).length === 1;
         delete pointers[e.pointerId];
         if (S.drag && S.drag.moved) S.suppressClick = Date.now();
+        else if (e.type === 'pointerup' && single && Date.now() - (p.t || 0) < 700) tapTile(e);
         if (Object.keys(pointers).length) gestureBase(); // 剩一指：以目前位置重設基準，繼續拖不跳
         else { S.drag = null; var ww = wrapEl(); if (ww) ww.classList.remove('rm-dragging'); }
       };
