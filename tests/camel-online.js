@@ -34,7 +34,8 @@ function helper() {
         var cell = document.querySelector('[data-cm="cell"][data-pos="' + t.pos + '"]');
         if (cell) { cell.click(); return 'tile'; } D.press('sheet-actions'); return D.press('roll') && 'roll'; }
       if (t.type === 'guess' && D.press('guess-open')) { D.press('guess-kind', t.kind);
-        if (D.press('guess-camel', t.camel)) return 'guess'; D.press('sheet-actions'); return D.press('roll') && 'roll'; }
+        if (D.press('guess-camel', t.camel) && D.press('guess-confirm-yes')) return 'guess'; /* 猜冠軍/墊底多一步確認 */
+        D.press('guess-confirm-no'); D.press('sheet-actions'); return D.press('roll') && 'roll'; }
       return D.press('roll') && 'roll';
     },
     fit: function () { var out = [], W = innerWidth, H = innerHeight;
@@ -97,12 +98,13 @@ async function duo(mk) {
   ok(!wrong.length, tag + '兩支手機畫面同步', wrong.slice(0, 2));
   await A.shot('duo-settle'); await B.shot('duo-settle-guest');
   await clean(ps, tag);
+  for (var Q of ps) await Q.close(); /* 關掉手機，舊房間廣告不再干擾下一段加入 */
 }
 async function trouble(mk) {
   var tag = '狀況：', ps = await all(['阿公', '阿嬤', '爸爸'], function (x) { return phone(mk, x); }), A = ps[0], B = ps[1], C = ps[2];
   await A.do('press("rooms")'); await A.do('press("create")');
   for (var P of [B, C]) { await P.do('press("rooms")'); await until(function () { return P.do('press("join")'); }); }
-  await until(async function () { return (await A.i()).seats.length === 3; });
+  ok(await until(async function () { return (await A.i()).seats.length === 3; }), tag + '三人同房', await infos(ps));
   await A.do('press("net-start")');
   await until(async function () { return (await infos(ps)).every(function (x) { return x.phase === 'playing'; }); });
   await play(ps, async function (is) { return is[0].ply >= 3; }, 60000);
