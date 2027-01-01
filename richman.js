@@ -8,7 +8,9 @@
   var N = NET.state, PREF = 'catmj-richman-pref';
   var LV = { 1: '簡單', 2: '普通', 3: '厲害' };
   var BODIES = { suit: '西裝', hoodie: '帽T', dress: '洋裝', sport: '運動服' };
-  var COLORS = ['#d63a2f', '#2471a3', '#1e9e57', '#8e44ad'];
+  var COLORS = ['#d63a2f', '#2471a3', '#1e9e57', '#8e44ad']; // 地主色（邊框/色點）
+  var DISTRICT_COLORS = ['#ff9800', '#00acc1', '#e91e63', '#7cb342', '#fb8c00', '#00897b', '#5e35b1', '#3949ab', '#c0ca33', '#6d4c41']; // 區色（格子底部小條，跟地主邊框分開看）
+  function districtColor(t) { return DISTRICT_COLORS[((t.district % DISTRICT_COLORS.length) + DISTRICT_COLORS.length) % DISTRICT_COLORS.length]; }
   var BUILD_IMG = ['', 'b_house', 'b_shop', 'b_office', 'b_hotel']; // 一級小屋、二級店面，大小遞增
   var BUILD_NAME = ['空地', '透天厝', '小店', '大樓', '旅館'];
   var CARD_DESC = {
@@ -33,15 +35,19 @@
     loseCard: '弄丟一張卡', drinks: '請全場喝飲料，每人 $200', quake: '地震！一棟房子倒一級'
   };
   var S = { active: false, page: '', panel: false, sheet: '', cardSel: '', lastSeq: null, round: null,
-    anim: null, animTimers: [], animQueue: [], diceShown: null, evCard: null, toast: null, toastTimer: null, roomSig: '', bgm: null, sfxCache: {},
+    anim: null, police: null, animTimers: [], animQueue: [], diceShown: null, evCard: null, toast: null, toastTimer: null, roomSig: '', bgm: null, sfxCache: {},
     map: { scale: 0, tx: 0, ty: 0, follow: false }, drag: null, suppressClick: 0, revealStep: 0, lbType: '', tileInfo: -1 };
   function $(id) { return document.getElementById(id); }
   function pref() {
     var p; try { p = JSON.parse(localStorage.getItem(PREF)); } catch (e) {} p = p || {};
-    return { playerCount: Math.max(2, Math.min(4, Math.floor(p.playerCount) || 4)),
+    var pc = Math.max(2, Math.min(4, Math.floor(p.playerCount) || 4));
+    var custom = !!p.startCashCustom; // 手動改過初始資金：切人數保留；沒改過預設跟人數變（2人3萬/3人6萬/4人9萬）
+    return { playerCount: pc,
       rounds: Number(p.rounds) >= 30 ? 30 : 15,
       turnSecs: [0, 30, 60].indexOf(Number(p.turnSecs)) >= 0 ? Number(p.turnSecs) : 60,
-      level: LV[p.level] ? Number(p.level) : 2, body: BODIES[p.body] ? p.body : 'suit' };
+      level: LV[p.level] ? Number(p.level) : 2, body: BODIES[p.body] ? p.body : 'suit',
+      startCashCustom: custom,
+      startCash: custom ? E.normStartCash(p.startCash, pc) : E.defaultStartCash(pc) };
   }
   function setPref(o) { try { localStorage.setItem(PREF, JSON.stringify(Object.assign(pref(), o))); } catch (e) {} }
   var BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
@@ -55,7 +61,7 @@
     if (window.RichmanAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'richman-assets.js?v=20270102-164';
+    sc.src = 'richman-assets.js?v=20270102-165';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -66,7 +72,7 @@
   function pname(i) { return i === N.me ? '我' : BR.esc((N.who[i] || {}).name || ''); }
   function pnameFull(i) { var w = N.who[i] || {}; return BR.esc(w.name || '') + (i === N.me ? '（你）' : ''); }
   function myTurn() {
-    return N.phase === 'playing' && N.v && N.v.phase !== 'over' && N.v.turn === N.me && N.me >= 0 && !NET.auto() && !S.anim && !S.diceShown && !S.evCard && !S.animQueue.length &&
+    return N.phase === 'playing' && N.v && N.v.phase !== 'over' && N.v.turn === N.me && N.me >= 0 && !NET.auto() && !S.anim && !S.police && !S.diceShown && !S.evCard && !S.animQueue.length &&
       !(N.v.players[N.me] && N.v.players[N.me].bankrupt);
   }
   function isSpec() { return N.me < 0 || (N.v && N.v.players[N.me] && N.v.players[N.me].bankrupt); }
@@ -173,8 +179,9 @@
   function pawnHTML(v, i, posIdx, sameCount) {
     var p = v.players[i];
     if (p.bankrupt) return '';
-    var off = sameCount > 1 ? [[-14, -6], [14, -6], [-14, 12], [14, 12]][posIdx] || [0, 0] : [0, 0];
-    return '<div class="rm-pawn' + (v.turn === i && v.phase !== 'over' ? ' rm-pawn-turn' : '') + '" data-seat="' + i + '"'
+    var off = sameCount > 1 ? [[-9, -4], [9, -4], [-9, 8], [9, 8]][posIdx] || [0, 0] : [0, 0];
+    var captured = S.police && S.police.seat === i && S.police.phase === 'grab';
+    return '<div class="rm-pawn' + (v.turn === i && v.phase !== 'over' ? ' rm-pawn-turn' : '') + (captured ? ' rm-pawn-captured' : '') + '" data-seat="' + i + '"'
       + ' style="transform:translate(calc(-50% + ' + off[0] + 'px),calc(-92% + ' + off[1] + 'px))">'
       + pawnInner(v, i) + '</div>';
   }
@@ -185,6 +192,33 @@
     return '<div class="rm-pawn rm-pawn-moving' + (S.anim.flip ? ' rm-flip' : '') + '" id="rm-moving-pawn" data-seat="' + i + '"'
       + ' style="left:' + (S.anim.x * 100) + '%;top:' + (S.anim.y * 100) + '%">'
       + pawnInner(v, i) + '</div>';
+  }
+  /* 警車：程式畫的側面車（車頭朝左），警燈閃爍、輪子轉；抓到人後後座看得到犯人頭像 */
+  function policeHTML(v) {
+    var pc = S.police; if (!pc || pc.phase === 'wait') return '';
+    var p = v.players[pc.seat];
+    var prisoner = pc.phase === 'leave'
+      ? '<span class="rm-police-prisoner">' + BR.avatarSVG(p.avatar, 26, p.name) + '</span>' : '';
+    var wheel = function (cx) {
+      return '<g class="rm-wheel"><circle cx="' + cx + '" cy="62" r="13" fill="#20242a"/>'
+        + '<circle cx="' + cx + '" cy="62" r="6" fill="#cfd8dc"/>'
+        + '<path d="M' + (cx - 11) + ' 62 H' + (cx + 11) + ' M' + cx + ' 51 V73" stroke="#78909c" stroke-width="3"/></g>';
+    };
+    return '<div class="rm-police rm-police-' + pc.phase + '" id="rm-police-car" data-seat="' + pc.seat + '"'
+      + ' style="left:' + pc.x + 'px;top:' + pc.y + 'px" aria-hidden="true">'
+      + '<svg viewBox="0 0 160 78" width="148" height="72">'
+      + '<ellipse cx="80" cy="74" rx="72" ry="4" fill="rgba(0,0,0,.28)"/>'
+      + '<path d="M34 40 L50 17 Q53 12 61 12 L104 12 Q113 12 119 20 L130 40 Z" fill="#f7fafc" stroke="#263238" stroke-width="3"/>'
+      + '<path d="M54 36 L64 18 L80 18 L80 36 Z" fill="#9fd4e8" stroke="#263238" stroke-width="2.5"/>'
+      + '<path d="M85 18 L103 18 Q109 18 113 24 L121 36 L85 36 Z" fill="#9fd4e8" stroke="#263238" stroke-width="2.5"/>'
+      + '<rect x="6" y="38" width="148" height="25" rx="11" fill="#f7fafc" stroke="#263238" stroke-width="3"/>'
+      + '<rect x="8" y="50" width="144" height="8" fill="#1565c0"/>'
+      + '<rect x="6" y="43" width="10" height="7" rx="3" fill="#ffe082" stroke="#263238" stroke-width="2"/>'
+      + '<text x="82" y="48" text-anchor="middle" font-size="16" font-weight="900" fill="#0d2c54">警察</text>'
+      + '<g class="rm-siren"><rect x="63" y="3" width="17" height="9" rx="4" fill="#e53935"/>'
+      + '<rect x="80" y="3" width="17" height="9" rx="4" fill="#1e88e5"/></g>'
+      + wheel(40) + wheel(120)
+      + '</svg>' + prisoner + '</div>';
   }
   function evCardHTML() {
     var c = S.evCard; if (!c) return '';
@@ -203,6 +237,7 @@
   function mapHTML(v) {
     var coords = tileCoords(v), posOf = v.players.map(function (p) { return p.pos; });
     if (S.anim) posOf[S.anim.seat] = -1; // 移動中棋子走浮層，不在格子裡瞬移
+    if (S.police) posOf[S.police.seat] = S.police.phase === 'leave' ? -1 : S.police.from; // 警車來抓：先站在原地，抓進車後消失，開走後才出現在監獄格
     var counts = {};
     var tiles = v.tiles.map(function (t, i) {
       var c = coords[i], owner = t.owner, sealed = t.sealed > 0;
@@ -229,6 +264,7 @@
         + ' style="left:' + (c.x * 100) + '%;top:' + (c.y * 100) + '%;width:' + Math.max(6.5, c.w * 100) + '%'
         + (owner >= 0 ? ';border-color:' + COLORS[owner] + ';box-shadow:0 0 0 2px ' + COLORS[owner] : '') + '">'
         + bimg + '<span class="rm-tile-label">' + label + '</span>' + dot
+        + (t.type === 'land' ? '<span class="rm-district-bar" style="background:' + districtColor(t) + '" title="' + BR.esc(t.districtName) + '"></span>' : '')
         + (sealed ? '<span class="rm-badge rm-sealed">查封 ' + t.sealed + '</span>' : '')
         + (rb ? '<span class="rm-badge rm-roadblock">🚧路障</span>' : '')
         + (god ? '<span class="rm-tile-god"><img src="' + asset('god_' + god.type) + '" alt=""><b>' + E.GOD_NAMES[god.type] + '</b></span>' : '')
@@ -252,11 +288,13 @@
     return '<section class="rm-mapwrap rm-z-' + labelLevel(v) + '" id="rm-mapwrap"><div class="rm-map" id="rm-map">'
       + (hasAsset(mapKey) ? '<img class="rm-mapimg" src="' + asset(mapKey) + '" alt="台北地圖" draggable="false">' : '<div class="rm-mapfallback">台北市</div>')
       + route + tiles + movingPawnHTML(v) + '</div>'
+      + '<div class="rm-district-legend"><i style="background:' + DISTRICT_COLORS[0] + '"></i><i style="background:' + DISTRICT_COLORS[1] + '"></i><i style="background:' + DISTRICT_COLORS[2] + '"></i>同色小條＝同一區，集滿過路費×2</div>'
       + '<div class="rm-mapctl"><button type="button" data-rm="map-me">回到我</button>'
       + '<button type="button" data-rm="map-all">全圖</button></div>'
       + '<div class="rm-minimap" data-rm="map-all" role="button" aria-label="小地圖，點按看全圖">'
       + (hasAsset(mapKey) ? '<img src="' + asset(mapKey) + '" alt="">' : '')
       + '<span class="rm-miniview" id="rm-miniview"></span></div>'
+      + policeHTML(v)
       + (S.diceShown ? diceHTML(S.diceShown.dice, S.diceShown.seat) : '')
       + evCardHTML()
       + (S.toast ? '<div class="rm-toast">' + S.toast + '</div>' : '')
@@ -320,11 +358,14 @@
         + '<span>你欠貸款 ' + money(me.loan || 0) + '・你有現金 ' + money(me.cash) + (me.cash < (me.loan || 0) ? '（現金不夠還）' : '') + '</span>'
         + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="bank-repay"' + (me.cash >= (me.loan || 0) ? '' : ' disabled') + '>還款 ' + money(me.loan || 0) + '</button>'
         + '<button type="button" class="rm-bigbtn" data-rm="decline">先不還</button></div></section>';
-    if (v.pending.kind === 'buy')
+    if (v.pending.kind === 'buy') {
+      var bp = E.districtProgress(v, t, N.me);
       return '<section class="rm-pending"><b>停在「' + BR.esc(t.name) + '」</b>'
-        + '<span>地價 ' + money(t.price) + '・你有現金 ' + money(me.cash) + '・' + BR.esc(t.districtName) + '</span>'
+        + '<span>地價 ' + money(t.price) + '・你有現金 ' + money(me.cash) + '・' + BR.esc(t.districtName)
+        + '（你已買 ' + bp.mine + '/' + bp.total + '，集滿過路費加倍）</span>'
         + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="buy">買下來 ' + money(t.price) + '</button>'
         + '<button type="button" class="rm-bigbtn" data-rm="decline">不買</button></div></section>';
+    }
     var rent = E.rentOf(v, v.pending.tile, N.me);
     return '<section class="rm-pending"><b>你的「' + BR.esc(t.name) + '」</b>'
       + '<span>蓋成' + BUILD_NAME[t.level + 1] + '要 ' + money(v.pending.cost) + '・你有現金 ' + money(me.cash) + '・現在過路費約 ' + money(rent) + '</span>'
@@ -398,9 +439,18 @@
     if (S.sheet === 'assets') {
       body = v.players.map(function (p, i) {
         var lands = v.tiles.filter(function (t) { return t.type === 'land' && t.owner === i; });
+        var byDistrict = {};
+        lands.forEach(function (t) { (byDistrict[t.district] = byDistrict[t.district] || []).push(t); });
+        var groups = Object.keys(byDistrict).map(function (d) {
+          var ts = byDistrict[d], prog = E.districtProgress(v, ts[0], i);
+          return '<span class="rm-district-group"><i style="background:' + districtColor(ts[0]) + '"></i><b>'
+            + BR.esc(ts[0].districtName) + ' ' + prog.mine + '/' + prog.total
+            + (prog.complete ? '・集滿，過路費×2' : '') + '</b>：'
+            + ts.map(function (t) { return BR.esc(t.name) + '（' + BUILD_NAME[t.level] + (t.sealed ? '・查封' : '') + '）'; }).join('、') + '</span>';
+        }).join('');
         return '<div class="rm-asset-row"><b style="color:' + COLORS[i] + '">' + pnameFull(i) + '</b>'
-          + '<span>現金 ' + money(p.cash) + '・總資產 ' + money(p.cash + p.assets) + '・卡 ' + p.cardCount + ' 張</span>'
-          + '<small>' + (lands.length ? lands.map(function (t) { return BR.esc(t.name) + '（' + BUILD_NAME[t.level] + (t.sealed ? '・查封' : '') + '）'; }).join('、') : '還沒有地') + '</small></div>';
+          + '<span>現金 ' + money(p.cash) + '・總資產 ' + money(totalOf(p)) + ((p.deposit || 0) ? '・存款 ' + money(p.deposit) : '') + ((p.loan || 0) ? '・貸款扣 ' + money(p.loan) : '') + '・卡 ' + p.cardCount + ' 張</span>'
+          + (lands.length ? groups : '<small>還沒有地</small>') + '</div>';
       }).join('');
     } else if (S.sheet === 'tile-info') {
       var ti = S.tileInfo, t = v.tiles[ti];
@@ -412,6 +462,13 @@
         body = '<div class="rm-asset-row"><b>' + BR.esc(t.name) + '</b><span>' + desc + '</span></div>';
       } else {
         var rent = t.owner >= 0 ? E.rentOf(v, ti, N.me >= 0 && N.me !== t.owner ? N.me : null) : 0;
+        var progSeat = t.owner >= 0 ? t.owner : N.me;
+        var prog = E.districtProgress(v, t, progSeat);
+        var progText = '<br><span class="rm-district-group"><i style="background:' + districtColor(t) + '"></i>'
+          + BR.esc(t.districtName) + '（地圖上同色小條）進度 '
+          + (progSeat >= 0 ? (progSeat === N.me ? '你' : BR.esc(v.players[progSeat].name)) + '已買 ' : '')
+          + prog.mine + '/' + prog.total
+          + (prog.complete ? '・已集滿，過路費加倍中' : '・集滿這一區過路費加倍') + '</span>';
         body = '<div class="rm-asset-row"><b>' + BR.esc(t.name) + '</b>'
           + '<span>' + BR.esc(t.districtName) + '・地價 ' + money(t.price) + '</span>'
           + '<small>' + (t.owner >= 0
@@ -420,7 +477,7 @@
                 + '<br>走過去過路費：' + (t.sealed ? '查封中（' + t.sealed + ' 回合不收租）' : money(rent))
                 + (E.districtComplete(v, t) ? '（集滿一區，雙倍）' : '')
                 + (t.level < 4 ? '<br>再蓋一級（' + BUILD_NAME[t.level + 1] + '）約 ' + money(E.buildCostOf ? E.buildCostOf(t) : 0) : '<br>已是旅館，最高級')
-              : '地主：還沒有人買<br>房子：空地<br>停下來可以買，地價 ' + money(t.price)) + '</small></div>';
+              : '地主：還沒有人買<br>房子：空地<br>停下來可以買，地價 ' + money(t.price)) + progText + '</small></div>';
       }
     } else if (S.sheet === 'cards') {
       var counts = {};
@@ -491,7 +548,7 @@
     }).join('');
     var done = shown >= rows.length;
     return '<div class="rm-final"><h2>' + (done ? '🏆 ' + BR.esc(rows[0].name) + ' 贏了！' : '結算揭曉') + '</h2>'
-      + '<p class="rm-note">現金＋地產，總資產最高的人贏</p>' + list
+      + '<p class="rm-note">現金＋地產，總資產最高的人贏（本局初始資金 ' + money(v.startCash || N.startCash) + '）</p>' + list
       + (!done ? '<button type="button" class="rm-bigbtn rm-buy" data-rm="reveal-next">公佈下一位</button>'
           + '<button type="button" class="rm-cancel" data-rm="reveal-all">全部公開</button>'
         : '<div class="rm-final-btns">'
@@ -531,7 +588,11 @@
       case 'chance': return who + '抽到機會：' + (CHANCE_TEXT[ev.id] || '');
       case 'fate': return who + '抽到命運：' + (FATE_TEXT[ev.id] || '');
       case 'fateToChance': return '福神保佑，命運變機會！';
-      case 'jail': return who + '進監獄了！';
+      case 'jail':
+        if (ev.reason === 'trap') return (ev.by !== null && ev.by !== undefined ? pname(ev.by) + '用陷害卡，' : '') + who + '被警車抓進監獄！關 2 回合';
+        if (ev.reason === 'threeDoubles') return who + '連擲三次同點，被警車抓進監獄！關 2 回合';
+        if (ev.reason === 'fate') return who + '被警察抓進監獄！關 2 回合';
+        return who + '進監獄了！關 2 回合';
       case 'hospital': return who + '住院了！';
       case 'serveJail': return who + '服刑一回合' + (ev.left ? '，還剩 ' + ev.left + ' 回合' : '，出獄了');
       case 'serveHospital': return who + '出院了，付醫藥費 ' + money(ev.fee);
@@ -564,7 +625,7 @@
   }
   function clearAnim() {
     S.animTimers.forEach(clearTimeout); S.animTimers = [];
-    S.anim = null; S.animQueue = []; S.diceShown = null; S.evCard = null;
+    S.anim = null; S.police = null; S.animQueue = []; S.diceShown = null; S.evCard = null;
   }
   function showToast(html, ms) {
     S.toast = html; clearTimeout(S.toastTimer);
@@ -587,7 +648,7 @@
       case 'buildFail': img = asset('god_unlucky'); title = '蓋房失敗'; break;
       case 'decline': icon = '🙅'; title = '不買／不蓋'; ms = 1200; break;
       case 'cantAfford': icon = '💸'; title = '錢不夠'; break;
-      case 'jail': case 'threeDoubles': img = asset('b_prison'); title = '進監獄'; break;
+      case 'jail': case 'threeDoubles': img = ev.reason === 'trap' ? asset('card_trap') : asset('b_prison'); title = ev.reason === 'trap' ? '陷害卡・進監獄' : '進監獄'; break;
       case 'hospital': img = asset('b_hospital'); title = '進醫院'; break;
       case 'serveJail': img = asset('b_prison'); title = '監獄'; ms = 1400; break;
       case 'serveHospital': img = asset('b_hospital'); title = '出院'; ms = 1400; break;
@@ -638,7 +699,14 @@
       if (ev.type !== 'fateToChance') landName = '';
     }
     evs.forEach(function (ev, idx) {
-      if (ev.type === 'dice') stages.push({ kind: 'dice', seat: ev.seat, dice: ev.dice });
+      if (ev.type === 'cardUse' && ev.card === 'trap') {
+        /* 陷害卡不出卡片卡：警車動畫＋監獄卡講清楚誰陷害誰 */
+      } else if (ev.type === 'threeDoubles' && evs[idx + 1] && evs[idx + 1].type === 'jail') {
+        /* 併入監獄卡，不重複跳 */
+      } else if (ev.type === 'jail' && ev.from !== undefined && (ev.reason === 'trap' || ev.from !== ev.to)) {
+        stages.push({ kind: 'police', seat: ev.seat, from: ev.from, to: ev.to, reason: ev.reason, by: ev.by });
+        pushCard(ev); // 動畫播完才跳監獄卡
+      } else if (ev.type === 'dice') stages.push({ kind: 'dice', seat: ev.seat, dice: ev.dice });
       else if (ev.type === 'move') {
         stages.push({ kind: 'move', seat: ev.seat, from: ev.from, path: ev.path || [], partial: !!ev.partial });
         deferred.forEach(pushCard); deferred = [];
@@ -654,7 +722,7 @@
     return stages;
   }
   function runQueue() {
-    if (S.anim || S.diceShown || S.evCard) return; // 正在播，佇列等著
+    if (S.anim || S.police || S.diceShown || S.evCard) return; // 正在播，佇列等著
     var st = S.animQueue.shift();
     if (!st) { draw(true); return; }
     if (!S.active) { S.animQueue = []; return; }
@@ -667,6 +735,8 @@
       later(function () { S.evCard = null; runQueue(); }, st.card.ms);
     } else if (st.kind === 'move') {
       playMove(st, runQueue);
+    } else if (st.kind === 'police') {
+      playPolice(st, runQueue);
     }
   }
   function playMove(st, done) {
@@ -704,6 +774,44 @@
       later(step, teleport ? 460 : 400);
     }
     later(step, 60);
+  }
+  /* 警車抓人：右邊開進來停在目標身上 → 抓進車 → 往左開走；之後棋子出現在監獄格、跳監獄卡 */
+  function playPolice(st, done) {
+    var v = N.v, w = wrapEl(); if (!v || !w) { done(); return; }
+    var coords = tileCoords(v), c = coords[st.from] || coords[0];
+    S.sheet = '';
+    S.police = { seat: st.seat, from: st.from, to: st.to, phase: 'wait', x: w.clientWidth + 110, y: 80 };
+    var panned = ensureVisible(c); // 目標不在畫面裡先平移（不縮放），警車才抓得到人
+    draw(true);
+    later(function () {
+      if (!S.active || !S.police) { S.police = null; done(); return; }
+      var ww = wrapEl(); if (!ww) { S.police = null; done(); return; }
+      var size = ww.clientWidth, scaled = size * S.map.scale;
+      var tx = S.map.tx + c.x * scaled, ty = S.map.ty + c.y * scaled;
+      S.police.targetX = Math.max(74, Math.min(ww.clientWidth - 74, tx + 6));
+      S.police.y = Math.max(64, Math.min(ww.clientHeight - 34, ty + 16));
+      S.police.x = ww.clientWidth + 110; S.police.phase = 'enter';
+      draw(true);
+      later(function () { // 右邊開進來，停在目標身上
+        var el = $('rm-police-car'); if (!el || !S.police) return;
+        S.police.x = S.police.targetX; el.style.left = S.police.x + 'px';
+      }, 40);
+      later(function () { // 抓進警車
+        if (!S.police) return;
+        S.police.phase = 'grab'; sfx('jail'); draw(true);
+      }, 900);
+      later(function () { // 往左開走，犯人在後座
+        if (!S.police) return;
+        S.police.phase = 'leave'; draw(true);
+        later(function () {
+          var el = $('rm-police-car'); if (!el || !S.police) return;
+          S.police.x = -110; el.style.left = '-110px';
+        }, 40);
+      }, 1550);
+      later(function () {
+        S.police = null; draw(true); done(); // 棋子出現在監獄格，接著跳監獄事件卡
+      }, 2450);
+    }, panned ? 400 : 30);
   }
   function checkEvents() {
     var v = N.v; if (!v || !v.log || !v.log.length) return;
@@ -767,6 +875,7 @@
     if (y < margin) { S.map.ty += margin - y; moved = true; }
     else if (y > w.clientHeight - margin) { S.map.ty -= y - (w.clientHeight - margin); moved = true; }
     if (moved) applyMap(true);
+    return moved;
   }
   function centerOn(tileIdx, zoom) {
     var v = N.v, w = wrapEl(); if (!v || !w) return;
@@ -790,7 +899,7 @@
     var v = N.v, root = $('rm-root'); if (!root) return;
     voiceHome();
     if (!v || !N.mode || N.phase === 'room') { root.innerHTML = '<div class="rm-empty">🏙️ 地產大亨</div>'; return; }
-    if (v.phase === 'over' && !S.anim && !S.diceShown && !S.evCard && !S.animQueue.length) root.innerHTML = finalHTML(v);
+    if (v.phase === 'over' && !S.anim && !S.police && !S.diceShown && !S.evCard && !S.animQueue.length) root.innerHTML = finalHTML(v);
     else root.innerHTML = appHTML(v);
     applyMap();
     if (v.pending && myTurn()) { // 買地/銀行選單出現時地圖變矮，置中該格不被擋
@@ -839,6 +948,10 @@
       + choices(kind + '-players', cfg.playerCount, [[2, '2 人小圖'], [3, '3 人中圖'], [4, '4 人大圖']])
       + '<b>回合數</b>' + choices(kind + '-rounds', cfg.rounds, [[15, '15 回合'], [30, '30 回合']])
       + '<b>每回合時間</b>' + choices(kind + '-secs', cfg.turnSecs, [[30, '30 秒'], [60, '60 秒'], [0, '不限時']])
+      + '<b>初始資金（每人）</b>'
+      + '<div class="rm-cashrow"><span>$</span><input type="number" inputmode="numeric" min="' + E.START_CASH_MIN + '" max="' + E.START_CASH_MAX
+      + '" step="1000" value="' + cfg.startCash + '" data-rm-cash="' + kind + '" aria-label="初始資金">'
+      + '<small>預設 2 人 $30,000／3 人 $60,000／4 人 $90,000，可改 $5,000～$200,000，清空回預設</small></div>'
       + '<b>電腦厲害</b>' + choices(kind + '-level', cfg.level, [[1, '簡單'], [2, '普通'], [3, '厲害']])
       + '<b>我的衣服</b><div class="rm-bodyrow">' + Object.keys(BODIES).map(function (b) {
           return '<button type="button" data-rm="' + kind + '-body" data-v="' + b + '" aria-pressed="' + (cfg.body === b) + '">'
@@ -852,7 +965,8 @@
     showPanel('<h2>地產大亨</h2>'
       + (NET.saved() ? '<button class="btn btn-mint" data-rm="resume-net">▶ 回到剛剛的連線房間</button>' : '')
       + (NET.saved(true) ? '<button class="btn btn-blue" data-rm="resume">▶ 繼續上一局</button>' : '')
-      + '<button class="btn btn-pink btn-solo" data-rm="setup">單人遊玩</button><button class="btn btn-mint btn-multi" data-rm="rooms">多人遊玩</button>' + SUB);
+      + '<button class="btn btn-mint" data-rm="rooms">連線跟家人玩</button>'
+      + '<button class="btn btn-pink" data-rm="setup">自己跟電腦玩</button>' + SUB);
   }
   function showSetup() {
     S.page = 'setup';
@@ -862,7 +976,7 @@
   }
   function help(back) {
     showPanel('<h2>玩法說明</h2><div class="st-help rm-help">'
-      + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 26 格／3 人 36 格／4 人 52 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人起始現金 $15,000。</p>'
+      + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 26 格／3 人 36 格／4 人 52 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人初始資金預設 2 人 $30,000／3 人 $60,000／4 人 $90,000，開房時可以自己改（$5,000～$200,000）。</p>'
       + '<p>🎲 <b>擲雙骰</b>走路，經過起點領 $2,000 再抽一張卡。停在空地可以買，停在自己的地可以蓋房（透天厝→小店→大樓→旅館），停在別人的地付過路費。集滿同一區的地，過路費雙倍。</p>'
       + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、送神、陷害。自己回合、擲骰前後都能用。</p>'
       + '<p>✨ <b>神明</b>在地圖上，走到就附身 5 回合：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
@@ -894,23 +1008,24 @@
   }
   function showRooms() {
     S.page = 'rooms'; var list = NET.rooms();
-    showPanel('<h2>多人遊玩</h2><p>2～4 個人（總座位），人不夠電腦補到所選人數。已開始的房間可以進去觀戰、接管電腦。</p><div class="st-rooms">'
+    showPanel('<h2>連線跟家人玩</h2><p>2～4 個人（總座位），人不夠電腦補到所選人數。已開始的房間可以進去觀戰、接管電腦。</p><div class="st-rooms">'
       + (list.length ? list.map(function (r) {
           return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人'
-            + (r.specs ? '・觀戰 ' + r.specs : '') + '・' + (r.playing ? '正在玩' : '等人加入') + '</span>'
+            + (r.specs ? '・觀戰 ' + r.specs : '') + '・' + (r.playing ? '正在玩' : '等人加入')
+            + '<br><small>' + (r.playerCount || 4) + ' 人地圖・初始資金 ' + money(r.startCash || E.defaultStartCash(r.playerCount || 4)) + '</small></span>'
             + '<button data-rm="join" data-room="' + BR.esc(r.roomId) + '">'
             + (r.playing ? '進去觀戰' : '加入') + '</button></div>';
         }).join('')
         : BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>'
           : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>')
-      + '</div><button class="btn btn-mint" data-rm="create">開新房間</button>'
+      + '</div><button class="btn btn-pink" data-rm="create">開新房間</button>'
       + '<div class="st-sub"><button data-rm="ready">返回</button></div>');
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-richman-meta');
     if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';
     if (!S.active || S.page !== 'rooms' || N.mode) return;
-    var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.specs, r.playing]; }).concat(BR.linked()));
+    var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.specs, r.playing, r.playerCount, r.startCash]; }).concat(BR.linked()));
     if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
   }
   function seatsHTML() {
@@ -933,13 +1048,13 @@
     if (BR.seatWatch) BR.seatWatch(N.seats);
     S.page = 'room'; draw(true);
     var host = NET.isHost();
-    var cfg = { playerCount: N.playerCount, rounds: N.rounds, turnSecs: N.turnSecs, level: N.level, body: pref().body };
+    var cfg = { playerCount: N.playerCount, rounds: N.rounds, turnSecs: N.turnSecs, level: N.level, body: pref().body, startCash: N.startCash };
     showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML()
       + (host ? cfgHTML(cfg, 'room')
           + '<button class="btn btn-pink" data-rm="net-start">開始遊戲</button>' + BR.awakeHint()
         : '<p class="st-wait">' + (!N.joined ? '正在進房間…'
             : N.lost ? (BR.lostText ? BR.lostText(N.lost) : '連線中斷，正在重連…')
-            : '等房主按開始（' + N.playerCount + ' 人地圖・' + N.rounds + ' 回合・每回合 '
+            : '等房主按開始（' + N.playerCount + ' 人地圖・初始資金 ' + money(N.startCash) + '・' + N.rounds + ' 回合・每回合 '
               + (N.turnSecs ? N.turnSecs + ' 秒' : '不限時') + '）') + '</p>'
           + '<div class="rm-set"><b>我的衣服</b><div class="rm-bodyrow">' + Object.keys(BODIES).map(function (b) {
               return '<button type="button" data-rm="room-body" data-v="' + b + '" aria-pressed="' + (pref().body === b) + '">'
@@ -1131,6 +1246,17 @@
     var panel = $('rm-panel'), root = $('rm-root');
     if (panel) panel.addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('[data-rm]'); if (b) onAction(b);
+    });
+    if (panel) panel.addEventListener('change', function (e) { // 初始資金輸入框：改完（離開欄位）才套用，空值回預設
+      var inp = e.target.closest && e.target.closest('[data-rm-cash]'); if (!inp) return;
+      var kind = inp.dataset.rmCash, raw = String(inp.value).trim();
+      if (kind === 'pref') {
+        if (raw === '') setPref({ startCashCustom: false });
+        else setPref({ startCash: E.normStartCash(raw, pref().playerCount), startCashCustom: true });
+        showSetup();
+      } else if (kind === 'room') {
+        NET.setRoom({ startCash: raw === '' ? '' : E.normStartCash(raw, N.playerCount) });
+      }
     });
     if (root) root.addEventListener('click', function (e) {
       bgmSync();

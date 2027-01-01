@@ -4,7 +4,7 @@
 
    API：
      RichmanEngine.newGame(opts)
-       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:15|30, turnSecs:0|30|60,
+       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:15|30, turnSecs:0|30|60, startCash:每人初始資金（預設 2人3萬/3人6萬/4人9萬，範圍 $5,000–$200,000）,
                 seed, aiLevel:補位電腦難度(預設2) }
        玩家數 2-4＝總座位數並決定地圖大小；呼叫端先補電腦到所選人數（張飛/關公/劉備/趙雲），引擎不再另外補人。
        開局抓位：g.order 是隨機行動順序（座位 index 陣列），g.turn 是目前行動座位。
@@ -47,7 +47,14 @@
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.RichmanEngine = make(); })(this, function () {
   'use strict';
   var TILE_COUNTS = { 2: 26, 3: 36, 4: 52 };
-  var START_CASH = 15000, SALARY = 2000, BAIL = 1000, HOSPITAL_FEE = 500, HAND_MAX = 5;
+  var START_CASH_BY_COUNT = { 2: 30000, 3: 60000, 4: 90000 }; // 初始資金預設依人數（使用者定版）
+  var START_CASH_MIN = 5000, START_CASH_MAX = 200000;
+  function defaultStartCash(playerCount) { return START_CASH_BY_COUNT[playerCount] || 90000; }
+  function normStartCash(v, playerCount) { // 空值/壞值回該人數預設；有值取整數並夾在合理範圍
+    if (v === undefined || v === null || v === '' || !isFinite(Number(v))) return defaultStartCash(playerCount);
+    return Math.max(START_CASH_MIN, Math.min(START_CASH_MAX, Math.floor(Number(v))));
+  }
+  var SALARY = 2000, BAIL = 1000, HOSPITAL_FEE = 500, HAND_MAX = 5;
   var LOAN_AMOUNT = 3000, LOAN_DUE = 3300; // 貸款本金與應還（本金+10%）
   var AI_IDENTITIES = [
     { name: '張飛', avatar: 'zhangfei' }, { name: '關公', avatar: 'guangong' },
@@ -132,6 +139,12 @@
   function districtComplete(g, tile) {
     if (tile.type !== 'land' || tile.owner < 0) return false;
     return g.tiles.every(function (t) { return t.type !== 'land' || t.district !== tile.district || t.owner === tile.owner; });
+  }
+  function districtProgress(g, tile, seat) { // 同區進度：total 區內土地數、mine seat 已買數（seat 省略用地主）
+    if (!tile || tile.type !== 'land') return { total: 0, mine: 0, complete: false };
+    var who = seat === undefined || seat === null ? tile.owner : seat, total = 0, mine = 0;
+    g.tiles.forEach(function (t) { if (t.type === 'land' && t.district === tile.district) { total++; if (who >= 0 && t.owner === who) mine++; } });
+    return { total: total, mine: mine, complete: total > 0 && mine === total };
   }
   function rentOf(g, tileIdx, payerSeat) { // 不含財神/免費卡/查封（那些在結算時判斷）；含集區加倍與窮神雙倍
     var t = g.tiles[tileIdx];
@@ -270,17 +283,18 @@
     var input = Array.isArray(opts.players) ? opts.players.slice(0, 4) : [];
     while (input.length < 2) input.push({ name: '玩家' + (input.length + 1), avatar: 'handsome', ai: 0 });
     var playerCount = input.length;
+    var startCash = normStartCash(opts.startCash, playerCount);
     var players = input.map(function (p) {
       return {
         name: String((p && p.name) || '玩家').slice(0, 20), avatar: String((p && p.avatar) || 'handsome'),
         ai: normLevel(p && p.ai) && p && p.ai ? normLevel(p.ai) : 0, bot: !!(p && p.bot),
-        cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0
+        cash: startCash, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0
       };
     });
     /* 總座位＝playerCount：2 人就是 2 個座位，不再補滿 4 人（電腦由呼叫端補到所選人數） */
 
     var g = {
-      game: 'richman', playerCount: playerCount, n: playerCount,
+      game: 'richman', playerCount: playerCount, n: playerCount, startCash: startCash,
       rounds: Number(opts.rounds) >= 30 ? 30 : 15,
       turnSecs: [0, 30, 60].indexOf(Number(opts.turnSecs)) >= 0 ? Number(opts.turnSecs) : 0,
       players: players, tiles: buildTiles(playerCount),
@@ -296,7 +310,7 @@
     var events = [];
     players.forEach(function (p, seat) { drawCard(g, seat, events, 'start'); });
     spawnGod(g, events); spawnGod(g, events);
-    emit(g, events, { type: 'start', order: g.order.slice(), tiles: g.tiles.length, rounds: g.rounds });
+    emit(g, events, { type: 'start', order: g.order.slice(), tiles: g.tiles.length, rounds: g.rounds, startCash: startCash });
     refreshAssets(g);
     return g;
   }
@@ -440,10 +454,12 @@
     }
     if (opts.trigger !== false && !p.bankrupt) resolveTile(g, seat, events, opts.depth || 0, opts);
   }
-  function sendJail(g, seat, events, reason) {
-    var p = g.players[seat];
+  function sendJail(g, seat, events, reason, by) {
+    var p = g.players[seat], from = p.pos;
+    var jailIdx = g.tiles.map(function (t, i) { return i; }).filter(function (i) { return g.tiles[i].type === 'police'; })[0];
     p.jail = 2; p.hospital = 0; g.extraRolls = 0;
-    emit(g, events, { type: 'jail', seat: seat, reason: reason || '' });
+    if (jailIdx !== undefined) p.pos = jailIdx; // 真的關進監獄：棋子移到警察局格，不留在原地
+    emit(g, events, { type: 'jail', seat: seat, reason: reason || '', from: from, to: p.pos, by: by === undefined ? null : by });
   }
   function sendHospital(g, seat, events, reason) {
     var p = g.players[seat];
@@ -650,7 +666,7 @@
         var pool = GOOD_GODS.filter(function (x) { return godAvailable(g, x) || (p.god && p.god.type === x); });
         possess(g, seat, pick(g, pool), events, 'sendgod');
       }
-    } else if (card === 'trap') sendJail(g, act.target, events, 'trap');
+    } else if (card === 'trap') sendJail(g, act.target, events, 'trap', seat);
     return null;
   }
 
@@ -911,7 +927,7 @@
     }).filter(function (x) { return !x.ai; });
     if (!ps.length) return null;
     ps.forEach(function (x) { delete x.ai; });
-    return { game: 'richman', type: humans >= 2 ? 'human' : 'solo', ts: ts || 0, rounds: g.rounds, ps: ps };
+    return { game: 'richman', type: humans >= 2 ? 'human' : 'solo', ts: ts || 0, rounds: g.rounds, startCash: normStartCash(g.startCash, g.playerCount), ps: ps };
   }
   function num(v, max) { return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0; }
   function normRecord(r) {
@@ -922,7 +938,7 @@
         : null;
     }).filter(Boolean);
     if (!ps.length) return null;
-    return { game: 'richman', type: r.type === 'human' ? 'human' : 'solo', ts: r.ts, rounds: Number(r.rounds) >= 30 ? 30 : 15, ps: ps };
+    return { game: 'richman', type: r.type === 'human' ? 'human' : 'solo', ts: r.ts, rounds: Number(r.rounds) >= 30 ? 30 : 15, startCash: num(r.startCash, START_CASH_MAX), ps: ps };
   }
   function standings(list, type) {
     var by = Object.create(null);
@@ -946,11 +962,12 @@
   }
 
   return {
-    TILE_COUNTS: TILE_COUNTS, START_CASH: START_CASH, SALARY: SALARY, BAIL: BAIL, HOSPITAL_FEE: HOSPITAL_FEE,
+    TILE_COUNTS: TILE_COUNTS, START_CASH_BY_COUNT: START_CASH_BY_COUNT, START_CASH_MIN: START_CASH_MIN, START_CASH_MAX: START_CASH_MAX,
+    defaultStartCash: defaultStartCash, normStartCash: normStartCash, SALARY: SALARY, BAIL: BAIL, HOSPITAL_FEE: HOSPITAL_FEE,
     HAND_MAX: HAND_MAX, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
     CARDS: CARDS, CARD_NAMES: CARD_NAMES, RENT_MULT: RENT_MULT, CHANCE: CHANCE, FATE: FATE,
     normLevel: normLevel, rand: rand, buildTiles: buildTiles, buildCostOf: buildCostOf,
-    districtComplete: districtComplete, rentOf: rentOf, assetsOf: assetsOf, totalOf: totalOf,
+    districtComplete: districtComplete, districtProgress: districtProgress, rentOf: rentOf, assetsOf: assetsOf, totalOf: totalOf,
     newGame: newGame, apply: apply, view: view, legalActions: legalActions,
     think: think, auto: auto, record: record, normRecord: normRecord, standings: standings
   };

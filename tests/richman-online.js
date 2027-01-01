@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 地產大亨實際操作測試：Chrome 模擬手機按畫面按鈕玩。
-   用法：node tests/richman-online.js [all|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots]
+   用法：node tests/richman-online.js [all|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
    CHROME=... SHOTS=資料夾 存截圖。連線本機假 MQTT（仿 camel-online，require banqi-online 共用），時間加速。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, total = 0, until = T.until, sleep = T.sleep;
@@ -19,7 +19,10 @@ function helper() {
         winner: v.winner, standings: v.standings ? v.standings.map(function (r) { return r.name + ':' + r.total; }) : null,
         who: n.who.map(function (w) { return { name: w.name, ai: w.ai || 0, off: !!w.off, takeover: !!w.takeover }; }),
         seats: n.seats.map(function (s) { return { name: s.name, on: !!s.on, spec: !!s.spec, auto: !!s.auto }; }),
-        joined: n.joined, host: RichmanNet.isHost(), roomName: n.roomName, anim: !!(Richman.debug().anim || Richman.debug().diceShown || Richman.debug().evCard || Richman.debug().animQueue.length),
+        joined: n.joined, host: RichmanNet.isHost(), roomName: n.roomName, anim: !!(Richman.debug().anim || Richman.debug().police || Richman.debug().diceShown || Richman.debug().evCard || Richman.debug().animQueue.length),
+        jail: v.players ? v.players.map(function (p) { return p.jail; }) : [],
+        police: Richman.debug().police ? { phase: Richman.debug().police.phase, seat: Richman.debug().police.seat, x: Math.round(Richman.debug().police.x) } : null,
+        car: (function () { var e = document.getElementById('rm-police-car'); if (!e) return null; var r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), cls: e.className }; })(),
         evcard: (document.querySelector('.rm-evcard') || {}).textContent || '', dice: (document.querySelector('.rm-dicewrap') || {}).textContent || '',
         myCards: v.players && n.me >= 0 ? v.players[n.me].cards : null,
         otherCards: v.players ? v.players.map(function (p, i) { return i === n.me ? 'me' : p.cards; }) : [],
@@ -715,7 +718,158 @@ async function tileinfo(mk) {
   await clean([P], tag);
 }
 
-var SCEN = { tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+/* ---------- 陷害卡：警車右邊開進抓人、往左開走、目標關進監獄格（單人電腦＋雙人連線同步） ---------- */
+async function trap(mk) {
+  var tag = '陷害：', P = await phone(mk, '陷害甲', 1); // 真實時間看警車動畫
+  await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 52; }, 15000);
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  await until(async function () { return !(await P.i()).anim; }, 30000);
+  var setup = await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;S.sheet="";' +
+    'g.players.forEach(function(p){p.cash=15000;p.jail=0;p.hospital=0;p.bankrupt=false;p.god=null;p.cards=[]});' +
+    'g.godsOnMap=[];g.roadblocks=[];g.pending=null;g.phase="roll";g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);' +
+    'var police=g.tiles.findIndex(function(t){return t.type==="police"});' +
+    'var target=(N.me+1)%4;g.players[N.me].pos=3;g.players[N.me].cards=["trap"];g.players[target].pos=30;' +
+    'window.__trap={target:target,police:police,from:30};' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange();return window.__trap;})()');
+  await sleep(500);
+  await P.shot('trap-0-before');
+  /* 頁面內記錄器：50ms 取樣警車階段/位置/抓人/事件卡（截圖慢，靠記錄器證明順序） */
+  await P.ev('window.__trapRec=[];window.__trapTimer=setInterval(function(){var S=Richman.debug();' +
+    'var car=document.getElementById("rm-police-car");var r=car?car.getBoundingClientRect():null;' +
+    'var ec=document.querySelector(".rm-evcard");' +
+    'window.__trapRec.push({phase:S.police?S.police.phase:"",carX:r?Math.round(r.left+r.width/2):null,' +
+    'captured:!!document.querySelector(".rm-pawn-captured"),evcard:ec?ec.textContent:""});},50)');
+  await P.ev('RichmanNet.act({type:"card",card:"trap",target:window.__trap.target})');
+  await sleep(800); await P.shot('trap-1-car-enter');
+  await sleep(450); await P.shot('trap-2-grab');
+  await sleep(600); await P.shot('trap-3-car-leave');
+  await sleep(900); await P.shot('trap-4-jail-card');
+  await until(async function () { return !(await P.i()).anim; }, 10000);
+  var rec = await P.ev('clearInterval(window.__trapTimer);window.__trapRec');
+  var phases = rec.map(function (r) { return r.phase; }).filter(Boolean);
+  var seq = phases.filter(function (x, i) { return i === 0 || x !== phases[i - 1]; }).join('>');
+  ok(seq.indexOf('enter') >= 0 && seq.indexOf('enter') < seq.indexOf('grab') && seq.indexOf('grab') < seq.indexOf('leave'),
+    tag + '警車順序：右邊開進→停下抓人→往左開走（' + seq + '）', seq);
+  ok(rec.some(function (r) { return r.captured; }), tag + '目標被抓進警車（棋子縮進車）');
+  var carXs = rec.filter(function (r) { return r.carX !== null; }).map(function (r) { return r.carX; });
+  ok(carXs.length > 5 && Math.max.apply(null, carXs) - Math.min.apply(null, carXs) > 120,
+    tag + '警車橫越畫面（x ' + Math.max.apply(null, carXs) + '→' + Math.min.apply(null, carXs) + '）', carXs);
+  var cardRec = rec.filter(function (r) { return /陷害卡/.test(r.evcard) && /監獄/.test(r.evcard); })[0];
+  ok(!!cardRec, tag + '動畫後跳陷害監獄卡', cardRec && cardRec.evcard);
+  var fin = await P.i();
+  ok(fin.pos[setup.target] === setup.police && fin.jail[setup.target] === 2,
+    tag + '目標離開原地、關在監獄格 2 回合', { pos: fin.pos, jail: fin.jail, police: setup.police });
+  var pawnAtJail = await P.ev('(function(){var t=document.querySelector("[data-info=\""+window.__trap.police+"\"]");' +
+    'return !!(t&&t.querySelector(".rm-pawn[data-seat=\""+window.__trap.target+"\"]"));})()');
+  ok(pawnAtJail, tag + '目標棋子出現在監獄格上');
+  await P.shot('trap-5-at-jail');
+  await clean([P], tag);
+
+  /* 雙人連線：房主陷害客人，兩邊都看得到警車與結果 */
+  var A = await phone(mk, '陷害房主', 1), B = await phone(mk, '陷害客人', 1);
+  await createRoom(A, 2, 0);
+  ok(await joinRoom(B, '陷害房主'), tag + '客人加入房間');
+  await until(async function () { return (await infos([A, B])).every(function (x) { return x.joined && x.seats.length === 2; }); });
+  await A.do('press("net-start")');
+  await until(async function () { return (await infos([A, B])).every(function (x) { return x.phase === 'playing' && x.tiles === 26; }); }, 15000);
+  await until(async function () { return (await infos([A, B])).every(function (x) { return !x.anim; }); }, 30000);
+  var duoSetup = await A.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;' +
+    'g.players.forEach(function(p){p.cash=15000;p.jail=0;p.hospital=0;p.bankrupt=false;p.god=null;p.cards=[]});' +
+    'g.godsOnMap=[];g.roadblocks=[];g.pending=null;g.phase="roll";g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);' +
+    'var police=g.tiles.findIndex(function(t){return t.type==="police"});var target=1-N.me;' +
+    'g.players[N.me].pos=2;g.players[N.me].cards=["trap"];g.players[target].pos=18;' +
+    'window.__trap={target:target,police:police};N.v=RichmanEngine.view(g,N.me);N.onChange();return window.__trap;})()');
+  await sleep(600);
+  await A.ev('RichmanNet.act({type:"card",card:"trap",target:window.__trap.target})');
+  var seenA = await until(async function () { var i = await A.i(); return i.car ? i : null; }, 8000);
+  var seenB = await until(async function () { var i = await B.i(); return i.car ? i : null; }, 8000);
+  ok(!!seenA && !!seenB, tag + '連線兩邊都看得到警車', { A: seenA && seenA.police, B: seenB && seenB.police });
+  await B.shot('trap-6-guest-sees-car');
+  var cardB = await until(async function () { var e = (await B.i()).evcard; return /陷害卡/.test(e) && /監獄/.test(e) ? e : null; }, 12000);
+  ok(!!cardB, tag + '客人端跳陷害監獄卡', cardB);
+  await until(async function () { return (await infos([A, B])).every(function (x) { return !x.anim; }); }, 15000);
+  var finAB = await infos([A, B]);
+  ok(finAB.every(function (x) { return x.pos[duoSetup.target] === duoSetup.police && x.jail[duoSetup.target] === 2; }),
+    tag + '連線同步：兩邊目標都在監獄格關 2 回合', finAB.map(function (x) { return { pos: x.pos, jail: x.jail }; }));
+  await A.shot('trap-7-duo-at-jail');
+  await clean([A, B], tag);
+  await leaveGame(B); await leaveGame(A);
+}
+
+
+/* ---------- 初始資金：預設依人數/自訂保留/清空回預設/房主同步客人＋集區標示 ---------- */
+async function cash(mk) {
+  var tag = '初始資金：', P = await phone(mk, '資金甲', 20);
+  var cashVal = function () { return P.ev('(function(){var i=document.querySelector("[data-rm-cash]");return i?i.value:null})()'); };
+  var setCash = function (v) { return P.ev('(function(){var i=document.querySelector("[data-rm-cash]");if(!i)return false;i.value=' + JSON.stringify(v) + ';i.dispatchEvent(new Event("change",{bubbles:true}));return true})()'); };
+  await P.do('press("setup")');
+  await P.do('press("pref-players",2)');
+  ok(await cashVal() === '30000', tag + '2 人預設 $30,000', await cashVal());
+  await P.shot('cash-setup-2p');
+  await P.do('press("pref-players",3)');
+  ok(await cashVal() === '60000', tag + '切 3 人預設跟著變 $60,000', await cashVal());
+  await P.do('press("pref-players",4)');
+  ok(await cashVal() === '90000', tag + '切 4 人預設 $90,000', await cashVal());
+  await setCash('45000'); await sleep(200);
+  ok(await cashVal() === '45000', tag + '手動改 $45,000', await cashVal());
+  await P.do('press("pref-players",2)');
+  ok(await cashVal() === '45000', tag + '手動改過切人數保留 $45,000', await cashVal());
+  await setCash(''); await sleep(200);
+  ok(await cashVal() === '30000', tag + '清空回 2 人預設 $30,000', await cashVal());
+  await setCash('999999'); await sleep(200);
+  ok(await cashVal() === '200000', tag + '超過上限夾到 $200,000', await cashVal());
+  await setCash('50000'); await sleep(200);
+  await P.do('press("solo")');
+  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.cash.length === 2 && i.cash.every(function (c) { return c === 50000; }); }, 15000),
+     tag + '單人自訂 $50,000 開局每人現金正確', await P.i());
+  await P.shot('cash-game-start');
+  /* 集區標示：區色小條數＝土地數、圖例、資產依區分組、點格進度文字 */
+  var dist = await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.evCard=null;S.animQueue=[];S.toast=null;' +
+    'g.tiles.forEach(function(t){if(t.type==="land"&&t.district===0){t.owner=N.me;t.level=1}});' +
+    'var other=g.tiles.filter(function(t){return t.type==="land"&&t.district===1});other[0].owner=N.me;' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange();' +
+    'return {bars:document.querySelectorAll(".rm-district-bar").length,' +
+    'lands:g.tiles.filter(function(t){return t.type==="land"}).length,' +
+    'legend:(document.querySelector(".rm-district-legend")||{}).textContent||""};})()');
+  await sleep(400);
+  ok(dist.bars === dist.lands && /同色小條＝同一區/.test(dist.legend), tag + '區色小條每塊地一條＋圖例', dist);
+  await P.shot('district-map');
+  await P.do('press("assets")'); await sleep(400);
+  var sheet = await P.ev('(function(){var s=document.querySelector(".rm-sheet");return s?s.innerText.replace(/\\s+/g," "):""})()');
+  ok(/區 \d+\/\d+/.test(sheet) && /集滿，過路費×2/.test(sheet), tag + '資產清單依區分組＋進度＋集滿標示', sheet.slice(0, 300));
+  await P.shot('district-assets');
+  await clean([P], tag);
+  await leaveGame(P);
+  /* 連線：房主改初始資金，客人等待房與開局都照房主設定，房間列表也顯示 */
+  var A = await phone(mk, '房主甲', 20), B = await phone(mk, '客人乙', 20);
+  await createRoom(A, 2, 0);
+  await A.ev('(function(){var i=document.querySelector("[data-rm-cash=\\"room\\"]");i.value="42000";i.dispatchEvent(new Event("change",{bubbles:true}))})()');
+  await sleep(300);
+  ok(await A.ev('RichmanNet.state.startCash') === 42000, tag + '房主等待房改初始資金 $42,000');
+  await A.shot('cash-room-host');
+  await B.do('press("rooms")'); await sleep(600);
+  var listText = await B.ev('(function(){var p=document.getElementById("rm-panel");return p?p.innerText.replace(/\\s+/g," "):""})()');
+  ok(/初始資金 \$42,000/.test(listText), tag + '房間列表顯示初始資金', listText.slice(0, 300));
+  await B.shot('cash-room-list');
+  ok(await joinRoom(B, '房主甲'), tag + '客人加入房間');
+  ok(await until(async function () { return await B.ev('RichmanNet.state.joined && RichmanNet.state.startCash===42000'); }, 15000),
+     tag + '客人等待房收到房主初始資金');
+  var waitText = await B.ev('(function(){var p=document.getElementById("rm-panel");return p?p.innerText.replace(/\\s+/g," "):""})()');
+  ok(/初始資金 \$42,000/.test(waitText), tag + '客人等待房畫面顯示初始資金', waitText.slice(0, 300));
+  await A.do('press("net-start")');
+  ok(await until(async function () {
+    var is = await infos([A, B]);
+    return is.every(function (x) { return x.phase === 'playing' && x.cash.length === 2 && x.cash.every(function (c) { return c === 42000; }); });
+  }, 15000), tag + '連線開局兩邊每人 $42,000');
+  await clean([A, B], tag);
+  await leaveGame(B); await leaveGame(A);
+}
+
+var SCEN = { cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {

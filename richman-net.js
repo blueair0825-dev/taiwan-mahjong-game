@@ -42,12 +42,13 @@
     return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who,
       playerCount: N.playerCount, rounds: N.rounds, turnSecs: N.turnSecs, level: N.level,
       round: N.round, gid: N.gid, rev: N.rev, epoch: N.epoch, wins: N.wins, g: N.g, phase: N.phase,
+      startCash: N.startCash, startCashCustom: N.startCashCustom,
       recorded: N.recorded, test: N.test, animMs: N.animMs, pause: N.pause };
   }
-  var KEPT = ['seats', 'who', 'playerCount', 'rounds', 'turnSecs', 'level', 'round', 'gid', 'wins', 'g', 'phase', 'recorded', 'test', 'animMs', 'pause'];
+  var KEPT = ['seats', 'who', 'playerCount', 'rounds', 'turnSecs', 'level', 'startCash', 'startCashCustom', 'round', 'gid', 'wins', 'g', 'phase', 'recorded', 'test', 'animMs', 'pause'];
   function take(s) {
     var l = N.due ? N.due - N.lastHost : 0;
-    out = []; KEPT.forEach(function (k) { N[k] = s[k]; }); N.rev = s.rev + 5; N.hostId = myId(); N.me = playerOf(myId()); auto.take(); N.sent = 0; N.adAt = 0;
+    out = []; KEPT.forEach(function (k) { N[k] = s[k]; }); fixCfg(); N.rev = s.rev + 5; N.hostId = myId(); N.me = playerOf(myId()); auto.take(); N.sent = 0; N.adAt = 0;
     pause.carry(l); if (busy()) stepped(); else { N.due = 0; dropOff(); changed(); }
   }
   function down() { rest(); out = []; N.g = null; N.v = null; N.sent = 0; N.rev = 0; N.recorded = false; forget(ROOM); N.onChange(); knock(N.token, 0); }
@@ -58,10 +59,16 @@
     clearTimeout(N.stepTimer); clearInterval(N.timer); out = [];
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1;
     N.playerCount = 4; N.rounds = 15; N.turnSecs = 60; N.level = 2; N.myBody = N.myBody || 'suit';
+    N.startCash = E.defaultStartCash(4); N.startCashCustom = false; // 初始資金預設依人數，手動改過才保留
     N.round = 0; N.gid = ''; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0; N.sentRev = -1;
     N.recorded = false; N.test = false; N.animMs = 0; N.stepSeq = 0; N.planKey = ''; N.createdAt = 0; N.aids = {}; care.reset(); heir.reset(); pause.reset(); auto.clear();
   }
   function boss() { return N.mode === 'host' || N.mode === 'solo'; }
+  function fixCfg() { // 舊存檔/舊備份沒有初始資金欄位：回該人數預設
+    N.playerCount = Math.max(2, Math.min(4, Math.floor(N.playerCount) || 4));
+    N.startCashCustom = !!N.startCashCustom;
+    N.startCash = N.startCashCustom ? E.normStartCash(N.startCash, N.playerCount) : E.defaultStartCash(N.playerCount);
+  }
   function myId() { return BR.state.clientId; }
   function cleanBody(b) { return BODIES.indexOf(b) >= 0 ? b : 'suit'; }
   function clean(m) {
@@ -92,7 +99,8 @@
     else if (m.type === 'richman-room' && /^[0-9a-f]{20,80}$/.test(m.roomId))
       N.rooms[m.roomId] = { roomId: m.roomId, hostId: String(m.hostClientId || ''), name: String(m.name || '').slice(0, 16) || '地產房間',
         humans: Math.max(1, Math.min(4, Math.floor(m.humans) || 1)), specs: Math.max(0, Math.floor(m.specs) || 0),
-        playing: m.status === 'playing', hostName: String(m.hostName || '').slice(0, 10), createdAt: m.createdAt || 0, ts: Date.now() };
+        playing: m.status === 'playing', hostName: String(m.hostName || '').slice(0, 10), createdAt: m.createdAt || 0, ts: Date.now(),
+        playerCount: Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4)), startCash: E.normStartCash(m.startCash, Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4))) };
     N.onRooms();
   }
   function rooms() {
@@ -106,7 +114,8 @@
       humans: N.seats.filter(function (s) { return s.on && !s.spec; }).length,
       specs: N.seats.filter(function (s) { return s.on && s.spec; }).length,
       status: N.phase === 'playing' ? 'playing' : 'waiting',
-      hostName: (N.seats[0] && N.seats[0].name) || '', createdAt: N.createdAt || (N.createdAt = Date.now()) }, 0);
+      hostName: (N.seats[0] && N.seats[0].name) || '', createdAt: N.createdAt || (N.createdAt = Date.now()),
+      playerCount: N.playerCount, startCash: N.startCash }, 0);
   }
 
   /* ---------- 進出 ---------- */
@@ -116,7 +125,14 @@
   }
   function applyCfg(o) {
     if (!o) return;
-    if (o.playerCount) N.playerCount = Math.max(2, Math.min(4, Math.floor(o.playerCount) || 4));
+    if (o.playerCount) {
+      N.playerCount = Math.max(2, Math.min(4, Math.floor(o.playerCount) || 4));
+      if (!N.startCashCustom && o.startCash === undefined) N.startCash = E.defaultStartCash(N.playerCount); // 沒手動改過：預設跟人數變
+    }
+    if (o.startCash !== undefined) { // 空值回預設並取消手動；有值夾範圍並記為手動（切人數保留）
+      if (o.startCash === '' || o.startCash === null) { N.startCashCustom = false; N.startCash = E.defaultStartCash(N.playerCount); }
+      else { N.startCash = E.normStartCash(o.startCash, N.playerCount); N.startCashCustom = o.startCashCustom !== undefined ? !!o.startCashCustom : true; }
+    } else if (o.startCashCustom !== undefined) N.startCashCustom = !!o.startCashCustom;
     if (o.rounds) N.rounds = Number(o.rounds) >= 30 ? 30 : 15;
     if (o.turnSecs !== undefined) N.turnSecs = [0, 30, 60].indexOf(Number(o.turnSecs)) >= 0 ? Number(o.turnSecs) : 60;
     if (o.level) N.level = E.normLevel(o.level);
@@ -161,7 +177,7 @@
     var s = saved(isSolo); if (!s) return false;
     var body = N.myBody; enter(isSolo ? 'solo' : 'host', s.token, s.roomName); N.myBody = body;
     N.hostId = myId(); N.joined = true; N.epoch = s.epoch || 0;
-    KEPT.forEach(function (k) { N[k] = s[k]; });
+    KEPT.forEach(function (k) { N[k] = s[k]; }); fixCfg();
     N.rev = s.rev + 5; N.me = playerOf(myId());
     N.seats.forEach(function (x) { var me = x.id === myId(); x.seen = me ? Date.now() : 0; x.on = me; if (me) x.auto = false; }); // 回來就是自己玩；別人等 care 確認
     stepped(); if (!isSolo) BR.syncVoiceScope(); return true;
@@ -198,7 +214,7 @@
     var v = null;
     if (N.g && N.phase !== 'room') { v = E.view(N.g, me); if (v.log.length > 40) v.log = v.log.slice(-40); }
     return { rev: N.rev, phase: N.phase, round: N.round, gid: N.gid, name: N.roomName, host: N.hostId, stop: pause.held(), wins: N.wins,
-      playerCount: N.playerCount, rounds: N.rounds, turnSecs: N.turnSecs, level: N.level, ms: left(), animMs: N.animMs,
+      playerCount: N.playerCount, rounds: N.rounds, turnSecs: N.turnSecs, level: N.level, startCash: N.startCash, ms: left(), animMs: N.animMs,
       who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, body: w.body, ai: w.ai ? 1 : 0, bot: w.bot ? 1 : 0, takeover: w.takeover ? 1 : 0, off: off(i) }; }),
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, on: s.on, auto: s.auto ? 1 : 0, spec: s.spec ? 1 : 0 }; }),
       specs: N.seats.filter(function (s) { return s.spec; }).map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, on: s.on }; }),
@@ -234,7 +250,7 @@
     });
     while (entries.length < N.playerCount)
       entries.push({ id: 'ai-' + entries.length, name: '電腦' + entries.length, avatar: 'handsome', body: 'suit', ai: N.level });
-    N.g = E.newGame({ players: entries, rounds: N.rounds, turnSecs: N.turnSecs, aiLevel: N.level });
+    N.g = E.newGame({ players: entries, rounds: N.rounds, turnSecs: N.turnSecs, aiLevel: N.level, startCash: N.startCash });
     N.who = N.g.players.map(function (p, i) {
       var e = entries[i];
       return { id: e ? e.id : 'ai-' + i, name: p.name, avatar: p.avatar, body: e ? e.body : BODIES[i % BODIES.length], ai: p.ai || 0, bot: !!p.bot };
@@ -407,6 +423,7 @@
     N.rounds = Number(v.rounds) >= 30 ? 30 : 15;
     N.turnSecs = [0, 30, 60].indexOf(Number(v.turnSecs)) >= 0 ? Number(v.turnSecs) : 60;
     N.level = E.normLevel(v.level); N.animMs = Math.max(0, Math.floor(v.animMs) || 0);
+    N.startCash = E.normStartCash(v.startCash, N.playerCount); N.startCashCustom = false; // 客人照房主設定
     N.seats = v.seats.slice(0, MAXSEATS).map(function (s) { return Object.assign(clean(s), { on: !!s.on, auto: !!s.auto, spec: !!s.spec }); });
     N.who = v.who.slice(0, 4).map(function (w) { return Object.assign(clean(w), { ai: w.ai ? 1 : 0, off: +w.off || 0, takeover: !!w.takeover }); });
     N.me = playerOf(myId()); N.wins = v.wins || {}; N.hostId = String(v.host || N.hostId);
