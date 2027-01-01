@@ -12,6 +12,7 @@ button,.tile,.b2-card{touch-action:manipulation}
 button,#game,#big2,#banqi,#draw,#sketch,#bluff,#eleven,#spy,#boom,#avalon,#tale,#bang{-webkit-user-select:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #game input,#big2 input,#banqi input,#draw input,#sketch input{-webkit-user-select:text;-webkit-user-select:text;user-select:text}
 html,body{margin:0;--mt:0;--mr:0;--mb:0;--ml:0;padding:0;height:100%}
+html{background:repeating-linear-gradient(90deg,#3a1f12 0 46px,#452612 46px 92px),#2c160b}
 body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:var(--ink);background:radial-gradient(circle at 12% 8%, #ffe3ec 0 90px, transparent 91px),
     radial-gradient(circle at 88% 14%, #d9f2e6 0 110px, transparent 111px),
     radial-gradient(circle at 80% 92%, #ffe9d6 0 120px, transparent 121px),
@@ -2406,7 +2407,7 @@ h1.title{font-size:1.5rem}
 #own-melds[data-meld-tiles="10"] .tile.sz-meld,#own-melds[data-meld-tiles="11"] .tile.sz-meld,#own-melds[data-meld-tiles="12"] .tile.sz-meld{width:22px;height:30px}
 #own-melds[data-meld-tiles="13"] .tile.sz-meld,#own-melds[data-meld-tiles="14"] .tile.sz-meld,#own-melds[data-meld-tiles="15"] .tile.sz-meld,#own-melds[data-meld-tiles="16"] .tile.sz-meld,#own-melds[data-meld-tiles="17"] .tile.sz-meld,#own-melds[data-meld-tiles="18"] .tile.sz-meld,#own-melds[data-meld-tiles="19"] .tile.sz-meld,#own-melds[data-meld-tiles="20"] .tile.sz-meld,#own-melds[data-meld-tiles="21"] .tile.sz-meld,#own-melds[data-meld-tiles="22"] .tile.sz-meld,#own-melds[data-meld-tiles="23"] .tile.sz-meld{width:20px;height:28px}
 }
-:root{--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);--app-pad-l:max(8px,var(--safe-l));--app-pad-r:max(8px,var(--safe-r));--app-pad-l-sm:max(4px,var(--safe-l));--app-pad-r-sm:max(4px,var(--safe-r))}
+:root{--safe-t:env(safe-area-inset-top,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);--app-pad-l:max(8px,var(--safe-l));--app-pad-r:max(8px,var(--safe-r));--app-pad-l-sm:max(4px,var(--safe-l));--app-pad-r-sm:max(4px,var(--safe-r))}
 #hand .tile.drawn.selected{transform-origin:right center}
 #hand .tile:first-child.selected{transform-origin:left center}
 @media (orientation:landscape) and (max-height:520px){

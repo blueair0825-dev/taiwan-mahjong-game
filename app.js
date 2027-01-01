@@ -50,7 +50,7 @@
      兩個高度來回切換、每格畫面都重排 → 瘋狂閃爍（真機錄影確認）。
      對策：合併到下一格才量、忽略 1px 抖動、偵測到 A→B→A→B 來回跳就
      鎖定較高的那個，直到下次轉向（或高度大變，例如鍵盤）才解鎖。 */
-  var appH = { cur: 0, lock: 0, orient: '', hist: [], raf: 0, baseScale: 0 };
+  var appH = { cur: 0, lock: 0, orient: '', hist: [], raf: 0, baseScale: 0, safeTop: 0 };
   /* iPhone 把網頁放大（例如 115%）時，visualViewport 換算出來會比網頁可用高度還高，
      整個畫面變成可以上下滑、手牌掉到螢幕外（-79 起，-83 修正）。
      上限用螢幕實際高度換算網頁縮放。不要用 body 或 100% 的高度：
@@ -63,6 +63,23 @@
     return window.innerWidth > window.innerHeight
       ? Math.ceil(small * window.innerWidth / big) : Math.ceil(big * window.innerWidth / small);
   }
+  /* iPhone 主畫面 App 開啟那一瞬間，visualViewport 有時少算上方狀態列
+     （15 Pro Max 少 59 點），--app-h 短一截、底部露白條，上下滑才恢復。
+     校正條件收得很窄：主畫面 standalone＋直向＋量到的高度剛好比螢幕
+     全高少約一個 safe-area-inset-top（±2px），才補成全高。鍵盤彈出
+     落差遠大於狀態列、橫向、瀏覽器分頁、安卓/電腦量到正確高度，
+     都不會進來，行為跟以前一樣。狀態列高度讀 --safe-t，不寫死機型。 */
+  function safeAreaTop() {
+    if (appH.safeTop > 0) return appH.safeTop;
+    if (typeof getComputedStyle !== 'function' || !document.documentElement) return 0;
+    var v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t'));
+    if (v > 0) appH.safeTop = v;
+    return appH.safeTop;
+  }
+  function isStandaloneApp() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      navigator.standalone === true;
+  }
   function applyAppViewportHeight() {
     appH.raf = 0;
     var vv = window.visualViewport;
@@ -70,9 +87,14 @@
     if (vv && !appH.baseScale) appH.baseScale = vv.scale || 1;
     var h = Math.round(vv ? vv.height * (vv.scale || 1) / appH.baseScale : window.innerHeight);
     if (!(h > 0)) return;
-    h = Math.min(h, viewportHeightLimit());
+    var limit = viewportHeightLimit();
+    h = Math.min(h, limit);
     var orient = window.innerWidth > window.innerHeight ? 'L' : 'P';
-    if (orient !== appH.orient) { appH.orient = orient; appH.lock = 0; appH.hist = []; }
+    if (orient !== appH.orient) { appH.orient = orient; appH.lock = 0; appH.hist = []; appH.safeTop = 0; }
+    if (orient === 'P' && isFinite(limit) && isStandaloneApp()) {
+      var top = safeAreaTop();
+      if (top > 0 && Math.abs((limit - h) - top) <= 2) h = Math.min(limit, h + Math.round(top));
+    }
     if (appH.lock) {
       if (Math.abs(h - appH.lock) < 150) return; // 鎖定中，小幅變動不理
       appH.lock = 0; appH.hist = [];
@@ -104,6 +126,19 @@
     window.visualViewport.addEventListener('resize', syncAppViewportHeight);
     window.visualViewport.addEventListener('scroll', syncAppViewportHeight);
   }
+  /* 開 App／回前景那一瞬間量到的高度可能還沒穩定（少算狀態列），
+     之後 iOS 不一定再發 resize，要自己延遲重測幾次。走既有 sync
+     （下一格合併、高度沒變就跳過），不會新增閃爍路徑。 */
+  function recheckAppViewportHeight() {
+    [100, 300, 800, 1500].forEach(function (ms) { setTimeout(syncAppViewportHeight, ms); });
+  }
+  recheckAppViewportHeight();
+  window.addEventListener('load', recheckAppViewportHeight);
+  window.addEventListener('pageshow', recheckAppViewportHeight);
+  window.addEventListener('focus', recheckAppViewportHeight);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) recheckAppViewportHeight();
+  });
   var AI_NAMES = MJ.AI_IDENTITIES.slice(0, 3).map(function (a) { return a.name; }); // 張飛、關公、劉備，在 engine.js 改
   var AI_AVATARS = MJ.AI_IDENTITIES.slice(0, 3).map(function (a) { return a.avatar; });
   var AVATAR_OPTIONS = MJ.AVATARS;

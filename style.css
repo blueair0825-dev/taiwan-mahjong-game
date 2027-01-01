@@ -12,6 +12,10 @@ button,.tile,.b2-card{touch-action:manipulation}
 button,#game,#big2,#banqi,#draw,#sketch,#bluff,#eleven,#spy,#boom,#avalon,#tale,#bang{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #game input,#big2 input,#banqi input,#draw input,#sketch input{-webkit-user-select:text;user-select:text}
 html,body{margin:0;padding:0;height:100%}
+/* 底層保險：iPhone 主畫面 App 開啟瞬間高度少算狀態列時，body 下方
+   露出的是 html。塗成跟大廳外框一樣的深木色，就算高度慢半拍
+   也不露白條；只塗背景，不動任何版面。 */
+html{background:repeating-linear-gradient(90deg,#3a1f12 0 46px,#452612 46px 92px),#2c160b}
 body{
   font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:var(--ink);
   background:
@@ -2972,6 +2976,7 @@ html,body{overflow-x:clip}
    （max(8px, 安全區)）；選中摸牌放大改以右緣為基準，不往右超出。
    直向同理：牌寬扣左右邊距與間隔，選中摸牌不超出螢幕右邊。 */
 :root{
+  --safe-t:env(safe-area-inset-top,0px);
   --safe-l:env(safe-area-inset-left,0px);
   --safe-r:env(safe-area-inset-right,0px);
   --app-pad-l:max(8px,var(--safe-l));

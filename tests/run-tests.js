@@ -1096,13 +1096,18 @@ test('聽牌測試局：打南風剛好聽四個洞，144 張不多不少，能�
 
 /* 畫面高度：取 app.js 裡那一段，在假手機上執行。
    h 是網頁真正可用的高度；zoom 是手機設定的網頁縮放（1.15＝115%） */
-function phoneHeight(w, h, zoom) {
+function phoneHeight(w, h, zoom, opts) {
+  opts = opts || {};
   var src = read('app.js').replace(/\r\n/g, '\n');
   var from = src.indexOf('  var appH = {'), to = src.indexOf('  function syncAppViewportHeight()');
   assert(from > 0 && to > from, '找不到畫面高度程式');
   var out = '', win = { innerWidth: w, innerHeight: h, visualViewport: { height: h, scale: zoom },
-    screen: { width: 430, height: 932 } };
-  var ctx = { window: win, navigator: { maxTouchPoints: 5 },
+    screen: opts.screen || { width: 430, height: 932 },
+    matchMedia: function () { return { matches: !!opts.standalone }; } };
+  var ctx = { window: win, navigator: { maxTouchPoints: 5, standalone: !!opts.standalone },
+    getComputedStyle: function () {
+      return { getPropertyValue: function () { return (opts.safeTop || 0) + 'px'; } };
+    },
     document: { body: { clientHeight: h },
       documentElement: { style: { setProperty: function (k, v) { out = v; } } } } };
   vm.runInNewContext(src.slice(from, to) + '\nthis.run = applyAppViewportHeight;', ctx);
@@ -1135,6 +1140,36 @@ test('畫面高度：iPhone 主畫面 App 少算狀態列時仍要填滿到底�
   // 網頁可用高度被少算成 873，實際看得到的是 932
   eq(phoneHeight(430, 873, 1)([932]), '932px');
   assert(!/body\s*\{[^}]*position\s*:\s*fixed/.test(read('style.css')), 'body 不能固定，底部會變白');
+});
+
+test('畫面高度：主畫面 App 開啟少算狀態列要校正，其他情況不亂動', function () {
+  var app = { standalone: true, safeTop: 59 };
+  // 15 Pro Max：932 少算 59 → 873，校正回全高；誤差 ±2 內也校正
+  eq(phoneHeight(430, 932, 1, app)([873]), '932px', '少算 59 校正');
+  eq(phoneHeight(430, 932, 1, app)([874]), '932px', '少算 58 校正');
+  eq(phoneHeight(430, 932, 1, app)([870]), '870px', '少算 62 不校正');
+  // 瀏海機：844 少算 47 → 797，校正回全高
+  eq(phoneHeight(390, 844, 1, { standalone: true, safeTop: 47, screen: { width: 390, height: 844 } })([797]),
+    '844px', '少算 47 校正');
+  // 正常全高不變；之後量到正確高度也維持全高，不來回跳
+  eq(phoneHeight(430, 932, 1, app)([932]), '932px', '正常全高不變');
+  eq(phoneHeight(430, 932, 1, app)([873, 932, 873, 932]), '932px', '校正後不閃爍');
+  // 鍵盤彈出落差遠大於狀態列，不可補成全高
+  eq(phoneHeight(430, 932, 1, app)([932, 600]), '600px', '鍵盤不校正');
+  eq(phoneHeight(430, 932, 1, app)([932, 600, 932]), '932px', '鍵盤收起恢復');
+  // 橫向不校正（就算數字剛好差一個狀態列）
+  eq(phoneHeight(932, 430, 1, app)([371]), '371px', '橫向不校正');
+  // 瀏覽器分頁（非主畫面 App）不校正
+  eq(phoneHeight(430, 932, 1, { safeTop: 59 })([873]), '873px', '非 standalone 不校正');
+  // 115% 網頁縮放：正常不變，少算狀態列（換算後 51）校正回 810
+  eq(phoneHeight(374, 810, 1.15, { standalone: true, safeTop: 51 })([810]), '810px', '115% 正常不變');
+  eq(phoneHeight(374, 810, 1.15, { standalone: true, safeTop: 51 })([759]), '810px', '115% 少算校正');
+  // 延遲重測與底層背景保險要在
+  var src = read('app.js');
+  ['pageshow', 'visibilitychange', 'recheckAppViewportHeight'].forEach(function (k) {
+    assert(src.indexOf(k) >= 0, '缺延遲重測 ' + k);
+  });
+  assert(/html\{background:/.test(read('style.css')), 'html 底層要塗深色，不露白');
 });
 
 test('牌面檔沒載到會自動重新下載，載到就不再重試', function () {
