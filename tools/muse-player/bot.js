@@ -783,15 +783,16 @@ function camelTask() {
     hint: '本段結束，領先 ' + (v.legResult ? CM.NAMES[v.legResult.leader] : '') + '，結算中，等下一段' });
   if (me < 0) return Object.assign(base, { kind: 'watching', hint: '你中途加入，先看大家玩，下一局一起' });
   if (v.turn !== me) return Object.assign(base, { kind: 'wait', hint: '等 ' + nm(v.turn) + ' 行動。目前名次：' + base.ranking.join(' > ') + '；你的金幣 ' + v.coins[me] });
-  const myChamp = (v.champ || []).some(x => x.p === me), myLoser = (v.loser || []).some(x => x.p === me);
+  const myChampN = (v.champ || []).filter(x => x.p === me).length, myLoserN = (v.loser || []).filter(x => x.p === me).length;
+  const myGuessed = S.camelGuesses || { champ: [], loser: [] };
   return Object.assign(base, { kind: 'act', need: true, urgent: true, myCoins: v.coins[me],
-    canGuessChamp: !myChamp, canGuessLoser: !myLoser,
+    canGuessChamp: myChampN < 5, canGuessLoser: myLoserN < 5, myGuesses: myGuessed,
     hint: '換你了，金幣 ' + v.coins[me] + '，名次：' + base.ranking.join(' > ') + '。選一個：' +
       'cmd bet <駱駝>（下注本段領先，票面看 camels.ticketLeft，猜中領先得票面、第二得1、其他扣1）；' +
       'cmd roll（擲骰，隨機一隻走1-3格，你得1金幣）；' +
       'cmd tile <格2-15> <+1或-1>（放加速/減速板，駱駝踩到你得1金幣，不可放有駱駝/相鄰有別人板/已有板的格）；' +
-      (!myChamp ? 'cmd guess champ <駱駝>（猜最終冠軍，只能猜一次）；' : '') +
-      (!myLoser ? 'cmd guess loser <駱駝>（猜最終墊底，只能猜一次）；' : '') +
+      (myChampN < 5 ? 'cmd guess champ <駱駝>（猜最終冠軍，五隻每隻可各押一次、可多次押不同駱駝，已押 ' + myChampN + ' 隻' + (myGuessed.champ.length ? '：' + myGuessed.champ.map(c => CM.NAMES[c]).join('、') : '') + '）；' : '') +
+      (myLoserN < 5 ? 'cmd guess loser <駱駝>（猜最終墊底，五隻每隻可各押一次、可多次押不同駱駝，已押 ' + myLoserN + ' 隻' + (myGuessed.loser.length ? '：' + myGuessed.loser.map(c => CM.NAMES[c]).join('、') : '') + '）；' : '') +
       '駱駝代號 red/blue/yellow/green/purple（黑白逆行不可下注/猜）。剩 ' + secLeft() + ' 秒，逾時電腦代打' });
 }
 function camelId(x) {
@@ -851,8 +852,10 @@ function newCommand(cmd, done) {
     if (a === 'guess') { const kind = String(args[0] || cmd.kind || ''), c = camelId(args[1] != null ? args[1] : cmd.camel);
       if (kind !== 'champ' && kind !== 'loser') return done(false, '猜冠軍 cmd guess champ <駱駝>／猜墊底 cmd guess loser <駱駝>');
       if (!c) return done(false, '猜哪隻？red|blue|yellow|green|purple');
-      if ((v[kind] || []).some(x => x.p === me)) return done(false, '你已經猜過' + (kind === 'champ' ? '冠軍' : '墊底') + '了，不能改');
-      actNew('guess', { kind, camel: c }); return done(true, '猜' + (kind === 'champ' ? '冠軍' : '墊底') + '：' + CM.NAMES[c]); }
+      S.camelGuesses = S.camelGuesses || { champ: [], loser: [] };
+      if (S.camelGuesses[kind].includes(c)) return done(false, CM.NAMES[c] + '你已經押過' + (kind === 'champ' ? '冠軍' : '墊底') + '了，換一隻押');
+      S.camelGuesses[kind].push(c);
+      actNew('guess', { kind, camel: c }); return done(true, '猜' + (kind === 'champ' ? '冠軍' : '墊底') + '：' + CM.NAMES[c] + '（還可以再押別隻）'); }
     return done(false, '駱駝大賽指令：bet <駱駝>／roll／tile <格> <1|-1>／guess champ|loser <駱駝>');
   }
   if (IS_DICE) {

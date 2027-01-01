@@ -185,10 +185,10 @@
     advance(g); return true;
   }
 
-  function guess(g, p, kind, camel) { // 猜冠軍／墊底：每人每種只能押一次，只能押正常駱駝
+  function guess(g, p, kind, camel) { // 猜冠軍／墊底：五隻駱駝每隻冠軍、墊底各可押一次，可多次押不同駱駝（同駱駝冠軍＋墊底各一次也可以）
     if (!canAct(g, p) || (kind !== 'champ' && kind !== 'loser') || !isNormal(camel)) return false;
     var list = g[kind];
-    if (list.some(function (b) { return b.p === p; })) return false;
+    if (list.some(function (b) { return b.p === p && b.camel === camel; })) return false; // 同一組合不可重複押
     list.push({ p: p, camel: camel });
     setEvent(g, { type: 'guess', p: p, kind: kind }); // 不放 camel，避免 event 進 view 洩漏
     advance(g); return true;
@@ -267,8 +267,10 @@
     var progress = Math.max(0, Math.min(1, leaderPos / TRACK)); // 越接近終點，領先／墊底機率越能代表冠軍／墊底
     [['champ', sim.lead], ['loser', sim.last]].forEach(function (pair) {
       var kind = pair[0], probs = pair[1];
-      if (g[kind].some(function (b) { return b.p === p; })) return;
-      var best = NORMAL.reduce(function (a, c) { return probs[c] > probs[a] ? c : a; }, NORMAL[0]);
+      var mine = g[kind].filter(function (b) { return b.p === p; }).map(function (b) { return b.camel; });
+      var pool = NORMAL.filter(function (c) { return mine.indexOf(c) < 0; }); // 已押過的組合不再押，其餘可繼續押
+      if (!pool.length) return;
+      var best = pool.reduce(function (a, c) { return probs[c] > probs[a] ? c : a; }, pool[0]);
       var prob = probs[best] * progress + 0.2 * (1 - progress); // 早期往平均 1/5 收縮
       var pay = GUESS_PAY[Math.min(g[kind].length, GUESS_PAY.length - 1)]; // 押注順序越後面賠越少
       var ev = prob * pay - (1 - prob) - (1 - progress) * 1.5; // 減等待價值：晚點押看得更準

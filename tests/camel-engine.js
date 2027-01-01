@@ -186,12 +186,19 @@ ok(E.normLevel('hard') === 'hard' && E.normLevel('x') === 'normal', 'normLevel')
   eq(g.lastEvent, { type: 'guess', p: 0, kind: 'champ', seq: g.lastEvent.seq }, 'guess event 不露 camel');
   ok(!('camel' in g.lastEvent), 'guess event 無 camel 欄位');
   g.turn = 0;
-  ok(!E.guess(g, 0, 'champ', 'blue'), '每人每種只能押一次');
-  ok(E.guess(g, 0, 'loser', 'green'), '冠軍與墊底可各押一次');
+  ok(!E.guess(g, 0, 'champ', 'red'), '同一組合（紅冠軍）不可重複押');
+  g.turn = 0;
+  ok(E.guess(g, 0, 'champ', 'blue'), '同一人可再押第二隻冠軍');
+  g.turn = 0;
+  ok(E.guess(g, 0, 'loser', 'red'), '同駱駝冠軍與墊底可各押一次');
+  g.turn = 0;
+  ok(E.guess(g, 0, 'loser', 'green'), '同一人可再押第二隻墊底');
+  g.turn = 0;
+  ok(!E.guess(g, 0, 'loser', 'red'), '同一組合（紅墊底）不可重複押');
   g.turn = 1;
   ok(!E.guess(g, 1, 'champ', 'black') && !E.guess(g, 1, 'loser', 'white'), '不可押黑白駱駝');
   ok(!E.guess(g, 1, 'middle', 'red'), 'kind 不合法拒絕');
-  eq(g.champ, [{ p: 0, camel: 'red' }], 'champ 保順序紀錄');
+  eq(g.champ, [{ p: 0, camel: 'red' }, { p: 0, camel: 'blue' }], 'champ 多次押保順序紀錄');
 })();
 
 /* ---------- view 不洩漏 ---------- */
@@ -213,30 +220,30 @@ ok(E.normLevel('hard') === 'hard' && E.normLevel('x') === 'normal', 'normLevel')
   g.coins = [10, 0, 10, 10, 10, 10];
   g.champ = [ // blue 是冠軍（疊在 red 上面一起衝線，blue 在上面）
     { p: 0, camel: 'blue' }, { p: 1, camel: 'red' }, { p: 2, camel: 'blue' },
-    { p: 3, camel: 'blue' }, { p: 4, camel: 'blue' }, { p: 5, camel: 'blue' }
-  ];
-  g.loser = [{ p: 1, camel: 'purple' }, { p: 0, camel: 'green' }]; // purple 墊底
+    { p: 3, camel: 'blue' }, { p: 4, camel: 'blue' }, { p: 5, camel: 'blue' }, { p: 0, camel: 'red' }
+  ]; // p0 同時押了 blue 冠軍（押中第 1 個）與 red 冠軍（押錯）：同一人多次押，各自結算
+  g.loser = [{ p: 1, camel: 'purple' }, { p: 0, camel: 'green' }, { p: 0, camel: 'purple' }]; // purple 墊底，p0 押兩隻墊底一錯一中
   g.bets = [{ p: 2, camel: 'blue', value: 5 }, { p: 3, camel: 'red', value: 3 }, { p: 4, camel: 'green', value: 2 }];
   forceRoll(g, 0, 'red', 2); // red 帶 blue 到 17 > 16，結束；p0 擲骰 +1
   ok(g.phase === 'final', '跨過 16 格進 final');
   eq(g.final.ranking, ['blue', 'red', 'yellow', 'green', 'purple'], 'final ranking');
   ok(g.final.champ === 'blue' && g.final.loser === 'purple', '冠軍是疊背上層、墊底是最後一名');
   eq(g.final.legDelta, [0, 0, 5, 1, -1, 0], 'final 先結本段下注（領先票面、第二 1、其他 -1）');
-  eq(g.final.champBets.map(function (b) { return b.delta; }), [8, 0, 5, 3, 2, 1], '冠軍押中依第幾個押中得 8/5/3/2/1、押錯 -1（金幣 0 不低於 0）');
-  eq(g.final.champBets.map(function (b) { return b.hitOrder; }), [1, 0, 2, 3, 4, 5], 'hitOrder');
-  eq(g.final.loserBets.map(function (b) { return b.delta; }), [8, -1], '墊底押中得 8、押錯 -1');
+  eq(g.final.champBets.map(function (b) { return b.delta; }), [8, 0, 5, 3, 2, 1, -1], '冠軍押中依第幾個押中得 8/5/3/2/1、押錯 -1（金幣 0 不低於 0）');
+  eq(g.final.champBets.map(function (b) { return b.hitOrder; }), [1, 0, 2, 3, 4, 5, 0], 'hitOrder');
+  eq(g.final.loserBets.map(function (b) { return b.delta; }), [8, -1, 5], '墊底押中依順序得 8/5、押錯 -1（同一人兩注各自算）');
   // 金幣：起始 [10,0,10,10,10,10] + 擲骰 p0+1 + legDelta + champ + loser
-  eq(g.coins, [18, 8, 20, 14, 11, 11], 'final 金幣已套用到 g.coins');
+  eq(g.coins, [22, 8, 20, 14, 11, 11], 'final 金幣已套用到 g.coins');
   eq(g.final.coins, g.coins, 'final.coins 與 g.coins 一致');
-  ok(g.final.winner === 2, 'winner 是金幣最高者');
-  eq(g.final.order, [2, 0, 3, 4, 5, 1], 'order 依金幣高到低（同分小 index 在前）');
+  ok(g.final.winner === 0, 'winner 是金幣最高者');
+  eq(g.final.order, [0, 2, 3, 4, 5, 1], 'order 依金幣高到低（同分小 index 在前）');
   ok(g.lastEvent.end === 'final' && g.lastEvent.to === 17, 'roll event 標記 end=final');
   var v = E.view(g);
   eq(v.champ[0], { p: 0, camel: 'blue' }, 'final 時 view 全露猜測');
   ok(!E.roll(g, g.turn) && !E.bet(g, g.turn, 'red'), 'final 不能再行動');
   // record
   var rec = E.record(g, ['甲', '乙', '丙', '丁', '戊', '己'], 999);
-  ok(rec.game === 'camel' && rec.winner === 2 && rec.ts === 999, 'record 基本欄位');
+  ok(rec.game === 'camel' && rec.winner === 0 && rec.ts === 999, 'record 基本欄位');
   eq(rec.who, ['甲', '乙', '丙', '丁', '戊', '己'], 'record who 名稱陣列');
   eq(rec.coins, g.coins, 'record coins');
   ok(E.record(setup(4, { '5': ['red'], '6': ['blue'], '3': ['yellow'], '4': ['green'], '9': ['purple'], '14': ['black'], '15': ['white'] }), ['甲', '乙']) === null, '未結束 record 回 null');

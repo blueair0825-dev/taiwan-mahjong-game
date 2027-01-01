@@ -1032,6 +1032,11 @@ test('阿瓦隆不播音樂、按鈕音效照常，回別的遊戲音樂會恢�
   a.snd.sfx('click'); assert(a.log.started > n, '音效要在'); n = a.log.started; eq(st.musicOn, true, '不能改到原本的設定'); st.screen = 'game'; a.snd.startBGM(true); assert(a.log.started > n, '別的遊戲要有音樂');
 });
 
+test('駱駝大賽不播原生音樂（有阿拉伯配樂）、音效照常，回別的遊戲音樂恢復', function () {
+  var st = { musicOn: true, sfxOn: true, voice: {}, screen: 'camel' }, a = loadSound(st); a.snd.ensureAudio(); a.snd.startBGM(true); var n = a.log.started; a.snd.startBGM(true); eq(a.log.started, n, '駱駝大賽不能有原生音樂');
+  a.snd.sfx('click'); assert(a.log.started > n, '音效要在'); n = a.log.started; eq(st.musicOn, true, '不能改到原本的設定'); st.screen = 'game'; a.snd.startBGM(true); assert(a.log.started > n, '別的遊戲要有音樂');
+});
+
 test('瞇牌心跳 J「快版漸強」：節奏固定、越來越大聲、翻牌前結束', function () {
   var beats = loadSound({ musicOn: false, sfxOn: true, voice: {} }).snd.heartbeatSchedule();
   var main = beats.filter(function (b) { return b.accent; });

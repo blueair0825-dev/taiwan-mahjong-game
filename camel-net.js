@@ -18,7 +18,7 @@
   var E = window.CamelEngine, BR = window.__camelBridge;
   if (!E || !BR) return;
   var ROOM = 'catmj-camel-room', SOLO = 'catmj-camel-solo', KEEP = 15 * 60000, MAX = E.MAX, TURN = 60000, SEND = 170;
-  var LEG_MS = 7000, ANIM_MS = 2600, FLIP_MS = 1400; // 段結算停留、擲骰動畫（神秘骰＋衝刺）、自動翻牌間隔
+  var LEG_MS = 7000, ANIM_MS = 4600, TOAST_MS = 2400, FLIP_MS = 1400; // 段結算停留、擲骰動畫（神秘骰＋一格一格跳＋衝刺）、動作提示停留、自動翻牌間隔
   var AIS = [['張飛', 'zhangfei'], ['關公', 'guangong'], ['劉備', 'liubei'], ['趙雲', 'zhaoyun'], ['孔明', 'glasses']]; // 照 bluff 前五個
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onOver: function () {} }, out = [], outTimer = null;
   /* 斷線照顧（app.js 的 roomCare，各遊戲共用）：房主自己斷線或手機睡著時倒數先停，回來重新給這一步的時間 */
@@ -200,11 +200,14 @@
     clearTimeout(N.stepTimer); N.g = null; N.v = null; N.phase = 'room'; N.due = 0; N.reveal = freshReveal(); N.recorded = false;
     forget(N.mode === 'solo' ? SOLO : ROOM); changed();
   }
-  /* 剛擲完骰：下一步至少等動畫播完。同一顆骰只等一次（animSeq 記住，段結算／揭曉／換房主都不重等） */
+  /* 剛有人行動：下一步至少等提示／動畫播完，讓大家看清楚誰做了什麼。
+     同一動作只等一次（animSeq 記住，段結算／揭曉／換房主都不重等） */
   function takeAnim() {
-    var ev = N.g && N.g.lastEvent; if (!ev || ev.type !== 'roll') return 0;
+    var ev = N.g && N.g.lastEvent; if (!ev) return 0;
+    if (['roll', 'bet', 'tile', 'guess'].indexOf(ev.type) < 0) return 0;
     var seq = typeof ev.seq === 'number' ? ev.seq : N.g.ply;
-    if (seq === N.animSeq) return 0; N.animSeq = seq; return ANIM_MS;
+    if (seq === N.animSeq) return 0; N.animSeq = seq;
+    return ev.type === 'roll' ? ANIM_MS : TOAST_MS;
   }
   /* 猜冠軍／墊底的押注牌（照下注先後排）：優先讀引擎 g，讀不到就讀 view（view 未結束只有 {p}，final 才有 camel） */
   function guesses(kind) {
@@ -274,7 +277,7 @@
       key = 'reveal:' + N.reveal.stage + ':' + N.reveal.idx; delay = takeAnim() + FLIP_MS;
       run = N.reveal.stage === 'choice' ? function () { chooseReveal('champFirst'); } : flipNext;
     } else if (N.who[p] && (N.who[p].ai || away(p))) {
-      key = 'ai:' + g.ply + ':' + p; delay = takeAnim() + 1800 + Math.random() * 1200; // 動畫播完才開始想
+      key = 'ai:' + g.ply + ':' + p; delay = takeAnim() + 1700 + Math.random() * 1100; // 提示／動畫播完才開始想，每步間隔約 4 秒以上看得清楚
       run = function () { aiTurn(p); };
     } else if (N.mode === 'solo') { takeAnim(); N.due = 0; N.planKey = 'solo:' + g.ply; return; } // 自己跟電腦玩：慢慢想（動畫由畫面擋操作）
     else {

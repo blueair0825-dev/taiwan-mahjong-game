@@ -9,7 +9,7 @@
 - `node cmd.js bet blue` 下注本段領先（票面 5→3→2 先拿先得，猜中領先得票面、第二得 1、其他扣 1；黑白不可下注）
 - `node cmd.js roll` 擲骰（隨機抽一隻未擲的駱駝走 1～3 格，你得 1 金幣）
 - `node cmd.js tile 9 1` 放加速板（`tile 9 -1` 減速板；格 2～15，不可放有駱駝、相鄰有別人板、已有板的格；駱駝踩到你得 1 金幣，每人同時一塊、可移動）
-- `node cmd.js guess champ red` 猜最終冠軍、`node cmd.js guess loser green` 猜最終墊底（各只能猜一次，越早猜中賠越多：8/5/3/2/1，猜錯扣 1）
+- `node cmd.js guess champ red` 猜最終冠軍、`node cmd.js guess loser green` 猜最終墊底（五隻駱駝每隻冠軍、墊底各可押一次，可以多次押不同駱駝，同一組合不能重複；越早猜中賠越多：8/5/3/2/1，猜錯扣 1）
 - `node cmd.js wait` 等輪到你，看 state 的 `task.camels`（名次/位置/剩票）、`task.ranking`、`task.diceLeft`、`task.paceSummary`（預算資料）
 - `node cmd.js leave` / `quit` 離開
 
