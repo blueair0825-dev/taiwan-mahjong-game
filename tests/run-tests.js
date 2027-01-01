@@ -2220,7 +2220,7 @@ test('傳情畫意：圖壓縮後形狀不變、太大會縮小、壞資料擋�
   assert(!DW.hasInk([[DW.ERASE, 1, '0000']]), '只用橡皮擦不算有畫'); eq(DW.cleanText('  聖誕\n 老人\u200b '), '聖誕 老人'); eq(DW.cleanText('一二三四五六七八九十一二三四五六七八').length, 16);
 });
 test('傳情畫意：題庫沒有重複、不會太長；發題不重複、避開最近玩過的', function () {
-  eq(new Set(DWW).size, DWW.length); assert(DWW.length > 250); DWW.forEach(function (w) { assert(Array.from(w).length <= 8, w); });
+  eq(new Set(DWW).size, DWW.length); assert(DWW.length >= 600, '綜合至少 600 題：' + DWW.length); DWW.forEach(function (w) { assert(Array.from(w).length <= 8, w); });
   var used = DWW.slice(0, 150), d = [].concat.apply([], DW.deal(8, DWW, used)); eq(new Set(d).size, 24); d.forEach(function (w) { assert(used.indexOf(w) < 0); }); eq([].concat.apply([], DW.deal(8, DWW, DWW)).length, 24);
 });
 test('傳情畫意：存一局、分數和遊戲裡一樣、壞資料擋掉、累計排名', function () {
@@ -2286,8 +2286,9 @@ test('超級猜一猜：存一局、壞資料擋掉、累計排名', function ()
   g = SK.newGame(3, 'x', SK.deal(3, DWW)); eq(SK.record(g, who, 1), null, '都沒畫不存');
 });
 test('超級猜一猜：主題題庫夠用、家人的題目優先、只有一張圖不投票', function () {
-  var T = require(path.join(__dirname, '..', 'sketch-words.js')); eq(Object.keys(T), ['all', 'animal', 'food', 'toon', 'idiom', 'home']);
-  Object.keys(T).slice(1).forEach(function (k) { var l = T[k].words; eq(new Set(l).size, l.length, k); assert(l.length >= 48, k + l.length); l.forEach(function (x) { assert(Array.from(x).length <= 8, x); }); });
+  var T = require(path.join(__dirname, '..', 'sketch-words.js')); eq(Object.keys(T), ['all', 'animal', 'food', 'toon', 'idiom', 'taiwan', 'transport', 'jobs', 'sports', 'festival', 'weird', 'home']);
+  var least = { animal: 450, food: 500, toon: 450, idiom: 180, taiwan: 100, transport: 320, jobs: 100, sports: 100, festival: 100, weird: 100, home: 120 };
+  Object.keys(least).forEach(function (k) { var l = T[k].words; eq(new Set(l).size, l.length, k); assert(l.length >= least[k], k + ' 至少 ' + least[k] + ' 題，只有 ' + l.length); assert(T[k].name && T[k].hint, k + ' 要有名字和提示'); l.forEach(function (x) { assert(Array.from(x).length <= 8, x); }); });
   [[], ['甲'], ['甲', '乙', '丙', '丁', T.home.words[40]], Array.from({ length: 40 }, function (_, i) { return '題' + i; })].forEach(function (own) { for (var n = 3; n <= 8; n++) {
     var d = SK.dealOwn(n, T.home.words, own, T.home.words.slice(0, 30)), all = [].concat.apply([], d); eq(d.length, n); d.forEach(function (x) { eq(x.length, 3); }); eq(new Set(all).size, n * 3, '不重複');
     eq(all.filter(function (x) { return own.indexOf(x) >= 0; }).length, Math.min(own.length, n * 3)); if (own.length >= n) d.forEach(function (x) { assert(own.indexOf(x[0]) >= 0); });
@@ -2295,6 +2296,31 @@ test('超級猜一猜：主題題庫夠用、家人的題目優先、只有一�
   var d = SK.dealOwn(3, T.home.words, ['甲', '乙', '丙', '丁'], ['甲']); assert([].concat.apply([], d).indexOf('甲') < 0, '剛玩過的先不要');
   eq(SK.normWords({ b: { t: '乙', ts: 2 }, a: { t: ' 甲 ', ts: 1 }, c: { t: '乙', ts: 3 }, d: null, e: { t: 5 }, f: { t: '' } }).map(function (x) { return x.id + x.t; }), ['a甲', 'b乙']); eq(SK.normWords(null), []); eq(SK.normWords('x'), []);
   var g = SK.newGame(3, 'x', SK.deal(3, DWW)), i; for (i = 0; i < 3; i++) SK.skip(g, i); SK.advance(g); SK.submit(g, 0, { v: 1, d: dwInk(1) }); SK.skip(g, 1); SK.skip(g, 2); SK.advance(g); SK.skip(g, 1); SK.skip(g, 2); SK.advance(g); SK.next(g); SK.next(g); SK.next(g); eq(g.phase, 'over');
+});
+test('畫圖遊戲發題：題目快抽完只回收最舊的、連玩多局不提早重複、題庫太小不出現 undefined', function () {
+  var T = require(path.join(__dirname, '..', 'sketch-words.js')), i, g, used, flat;
+  // 合成 180 題：4 人每局 12 個選項，15 局全不重複，第 16 局只回收最舊的 12 題
+  var pool = Array.from({ length: 180 }, function (_, x) { return '題' + x; });
+  used = []; var first = null;
+  for (g = 0; g < 15; g++) { flat = [].concat.apply([], DW.deal(4, pool, used, seeded(100 + g))); eq(new Set(flat).size, 12); flat.forEach(function (w) { assert(used.indexOf(w) < 0, '第 ' + (g + 1) + ' 局重複 ' + w); }); if (!g) first = flat.slice(); used = used.concat(flat); }
+  flat = [].concat.apply([], DW.deal(4, pool, used, seeded(200))); eq(flat.slice().sort(), first.slice().sort(), '第 16 局只回收最舊 12 題');
+  // 真實動物題庫：6 人連玩 10 局（180 個選項）不重複；4 人玩到抽完才回收最舊
+  used = [];
+  for (g = 0; g < 10; g++) { flat = [].concat.apply([], DW.deal(6, T.animal.words, used, seeded(300 + g))); eq(new Set(flat).size, 18); flat.forEach(function (w) { assert(used.indexOf(w) < 0, '動物第 ' + (g + 1) + ' 局重複 ' + w); }); used = used.concat(flat); }
+  // 常玩四類大題庫：動物/交通 4 人與 6 人連玩多局不提早重複
+  [['animal', 4, 30], ['animal', 6, 20], ['transport', 4, 20], ['transport', 6, 15]].forEach(function (cfg) {
+    used = [];
+    for (g = 0; g < cfg[2]; g++) { flat = [].concat.apply([], DW.deal(cfg[1], T[cfg[0]].words, used, seeded(400 + g))); eq(new Set(flat).size, cfg[1] * 3); flat.forEach(function (w) { assert(used.indexOf(w) < 0, cfg[0] + ' ' + cfg[1] + '人第 ' + (g + 1) + ' 局重複 ' + w); }); used = used.concat(flat); }
+  });
+  // used 裡有不在目前題庫的舊題：跳過，只回收在題庫裡最舊的
+  var small = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛'];
+  flat = [].concat.apply([], DW.deal(2, small, ['不在題庫', '甲', '乙', '丙', '丁', '戊', '己'], seeded(7)));
+  eq(flat.slice().sort(), ['庚', '辛', '甲', '乙', '丙', '丁'].sort(), '先用沒玩過的，再回收最舊');
+  // 題庫比需要還小：每人還是 3 個、沒有 undefined（重複無可避免）
+  flat = [].concat.apply([], DW.deal(4, ['甲', '乙'], ['甲', '乙'], seeded(8))); eq(flat.length, 12); flat.forEach(function (w) { assert(w === '甲' || w === '乙', '不出現 undefined'); });
+  eq(DW.deal(3, [], [], seeded(9)), [[], [], []], '空題庫不出現 undefined');
+  // 防重複記憶上限 1000（app.js roomPages remember）
+  assert(read('app.js').indexOf('.slice(-1000)') > 0, 'remember 上限要 1000');
 });
 test('超級猜一猜：檔案都有掛上，離線快取有包含', function () {
   var html = read('index.html'), sw = read('sw.js');

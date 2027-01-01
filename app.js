@@ -10270,7 +10270,7 @@
       used: function () { try { var l = JSON.parse(localStorage.getItem(USED_WORDS)); return Array.isArray(l) ? l : []; } catch (e) { return []; } },
       remember: function (words) { // 看過的題目每支手機都記，換房主也不會馬上抽到一樣的
         var l = [].concat.apply([], words.map(function (w) { return w.slice(0, 3); }));
-        try { localStorage.setItem(USED_WORDS, JSON.stringify(this.used().filter(function (w) { return l.indexOf(w) < 0; }).concat(l).slice(-150))); } catch (e) {}
+        try { localStorage.setItem(USED_WORDS, JSON.stringify(this.used().filter(function (w) { return l.indexOf(w) < 0; }).concat(l).slice(-1000))); } catch (e) {}
       }
     };
   }

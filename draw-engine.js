@@ -193,13 +193,18 @@
     if (p > last) { b++; p = 0; } else if (p < 0) { b--; p = last; }
     return b < 0 || b >= n ? null : [b, p];
   }
-  /* 從題庫抽題：每人 3 個，全場不重複，盡量避開最近玩過的 */
+  /* 從題庫抽題：每人 3 個，全場不重複，避開最近玩過的（used 舊的在前、新的在後）。
+     沒玩過的不夠時，只回收 used 裡最舊、且還在目前題庫的題目補足，不整池重置，
+     免得剛玩過的馬上又出現。題庫本身比需要還小時才重複使用（不會出現 undefined）。 */
   function deal(n, list, used, rng) {
-    rng = rng || Math.random; used = used || [];
-    var fresh = list.filter(function (w) { return used.indexOf(w) < 0; }), need = n * 3;
-    if (fresh.length < need) fresh = list.slice();
-    for (var i = 0; i < need; i++) { var j = i + Math.floor(rng() * (fresh.length - i)), t = fresh[i]; fresh[i] = fresh[j]; fresh[j] = t; }
-    var out = []; for (var k = 0; k < n; k++) out.push(fresh.slice(k * 3, k * 3 + 3));
+    rng = rng || Math.random; used = used || []; list = list || [];
+    var need = n * 3, seen = {}, fresh = [], i, w;
+    list.forEach(function (x) { if (!seen[x]) { seen[x] = 1; if (used.indexOf(x) < 0) fresh.push(x); } });
+    for (i = 0; i < used.length && fresh.length < need; i++) { w = used[i]; if (seen[w] && fresh.indexOf(w) < 0) fresh.push(w); }
+    for (i = 0; i < Math.min(need, fresh.length); i++) { var j = i + Math.floor(rng() * (fresh.length - i)), t = fresh[i]; fresh[i] = fresh[j]; fresh[j] = t; }
+    var pool = fresh.slice(0, need);
+    while (pool.length && pool.length < need) pool = pool.concat(fresh); // 題庫太小才會走到這裡
+    var out = []; for (var k = 0; k < n; k++) out.push(pool.slice(k * 3, k * 3 + 3));
     return out;
   }
   var api = { record: record, normGame: normGame, standings: standings, roll: roll, goodDice: goodDice, MIN: MIN, MAX: MAX, SIZE: SIZE, TEXT: TEXT, COLORS: COLORS, WIDTHS: WIDTHS, ERASE: ERASE, INK_MAX: INK_MAX, TIMES: TIMES, normTime: normTime, steps: steps, kind: kind, bookOf: bookOf, playerOf: playerOf,
