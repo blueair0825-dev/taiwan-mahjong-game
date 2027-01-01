@@ -248,15 +248,16 @@
   }
   /* 一步的動畫時間：擲骰揭曉＋逐格跳＋大字提示，客人畫面不跳步、倒數含動畫 */
   function animOf(events) {
+    // 與 richman.js 事件佇列同節奏：骰子 1150 + 逐格 400/格 + 事件卡約 1700/張
     if (!events || !events.length) return 0;
-    var ms = 900;
+    var ms = 0, cards = 0;
     events.forEach(function (ev) {
-      if (ev.type === 'dice') ms = Math.max(ms, 1500);
-      else if (ev.type === 'move') ms = Math.max(ms, 1500 + (ev.path ? ev.path.length : 0) * 420 + 700);
-      else if (ev.type === 'chance' || ev.type === 'fate') ms = Math.max(ms, 2600);
-      else if (ev.type === 'over') ms = Math.max(ms, 2200);
+      if (ev.type === 'dice') ms += 1150;
+      else if (ev.type === 'move') ms += 240 + (ev.path ? ev.path.length : 0) * 400;
+      else if (['gain', 'pay', 'turn', 'start', 'extraRollStart', 'bankPass', 'land'].indexOf(ev.type) < 0) cards++;
     });
-    return Math.min(8000, ms);
+    ms += cards * 1700;
+    return Math.min(16000, Math.max(700, ms));
   }
   function finish() { // 進 over 那一刻：wins＋戰績只做這一次（recorded 跟著備份走）
     if (N.recorded) { N.due = 0; changed(); return; }

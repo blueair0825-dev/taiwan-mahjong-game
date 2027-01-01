@@ -19,7 +19,8 @@ function helper() {
         winner: v.winner, standings: v.standings ? v.standings.map(function (r) { return r.name + ':' + r.total; }) : null,
         who: n.who.map(function (w) { return { name: w.name, ai: w.ai || 0, off: !!w.off, takeover: !!w.takeover }; }),
         seats: n.seats.map(function (s) { return { name: s.name, on: !!s.on, spec: !!s.spec, auto: !!s.auto }; }),
-        joined: n.joined, host: RichmanNet.isHost(), roomName: n.roomName, anim: !!Richman.debug().anim,
+        joined: n.joined, host: RichmanNet.isHost(), roomName: n.roomName, anim: !!(Richman.debug().anim || Richman.debug().diceShown || Richman.debug().evCard || Richman.debug().animQueue.length),
+        evcard: (document.querySelector('.rm-evcard') || {}).textContent || '', dice: (document.querySelector('.rm-dicewrap') || {}).textContent || '',
         myCards: v.players && n.me >= 0 ? v.players[n.me].cards : null,
         otherCards: v.players ? v.players.map(function (p, i) { return i === n.me ? 'me' : p.cards; }) : [],
         cardCounts: v.players ? v.players.map(function (p) { return p.cardCount; }) : [],
@@ -47,9 +48,14 @@ function helper() {
       if (!v || n.phase !== 'playing' || v.turn !== n.me || n.me < 0 || RichmanNet.auto() || Richman.debug().anim) return false;
       var me = v.players[n.me]; if (!me || me.bankrupt) return false;
       var act = null;
-      if (v.pending) {
+      if (v.pending && v.pending.kind === 'bankPass') {
+        var bb = document.querySelector('[data-rm="bank-pass"][data-op="none"]');
+        if (bb && vis(bb) && !bb.disabled) { bb.click(); __acts.push('bank-none'); return 'bank-none'; }
+        return false;
+      } else if (v.pending) {
         var t = v.tiles[v.pending.tile], cost = v.pending.kind === 'buy' ? t.price : v.pending.cost;
-        act = me.cash >= cost + 800 ? (v.pending.kind === 'buy' ? 'buy' : 'upgrade') : 'decline';
+        act = v.pending.kind === 'buy' || v.pending.kind === 'upgrade'
+          ? (me.cash >= cost + 800 ? (v.pending.kind === 'buy' ? 'buy' : 'upgrade') : 'decline') : 'decline';
       } else if (v.phase === 'roll') {
         if (me.jail > 0 && me.cards && me.cards.indexOf('pardon') >= 0) act = 'pardon';
         else if (me.jail > 0 && me.cash >= 3000) act = 'bail';
@@ -68,7 +74,8 @@ function helper() {
       var tiles = [].slice.call(document.querySelectorAll('.rm-tile')), pawns = [].slice.call(document.querySelectorAll('.rm-pawn'));
       tiles.forEach(function (t, idx) { var q = t.getBoundingClientRect();
         if (q.width < 8 || q.height < 8) out.push('格子太小 ' + idx); });
-      pawns.forEach(function (p) { var q = p.getBoundingClientRect(), tile = p.parentElement.getBoundingClientRect();
+      pawns.forEach(function (p) { if (p.classList.contains('rm-pawn-moving')) return;
+        var q = p.getBoundingClientRect(), tile = p.parentElement.getBoundingClientRect();
         var cx = q.left + q.width / 2, cy = q.bottom;
         if (cx < tile.left - 26 || cx > tile.right + 26 || cy < tile.top - 30 || cy > tile.bottom + 30) out.push('棋子不在格子附近 ' + p.textContent.slice(0, 8)); });
       return { out: out, tiles: tiles.length, pawns: pawns.length, imgOk: !!(img && img.complete && img.naturalWidth > 0) };
@@ -455,7 +462,7 @@ async function shots(mk) {
   await P.ev('(function(){var N=RichmanNet.state,g=N.g;var seq=g.log.length?g.log[g.log.length-1].seq:0;' +
     'g.log.push({type:"god",seat:N.me,god:"wealth",seq:seq+1});N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
   await sleep(450); await P.shot('god');
-  ok(/財神/.test((await P.i()).toast + (await P.i()).root), tag + '神明附身提示顯示');
+  ok(/財神/.test((await P.i()).evcard + (await P.i()).root), tag + '神明附身提示顯示');
   /* 機會＋命運揭曉 */
   await sleep(2400);
   await P.ev('(function(){var N=RichmanNet.state,g=N.g;var seq=g.log.length?g.log[g.log.length-1].seq:0;' +
@@ -463,9 +470,11 @@ async function shots(mk) {
     'g.log.push({type:"fate",seat:(N.me+1)%4,id:"wallet",seq:seq+2});' +
     'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
   await sleep(350);
-  var toast = (await P.i()).toast;
+  var toast = (await P.i()).evcard;
   await P.shot('chance-fate');
-  ok(/機會/.test(toast) && /命運/.test(toast), tag + '機會命運揭曉顯示', toast);
+  ok(/機會/.test(toast), tag + '機會卡先顯示（命運排隊在後）', toast);
+  var fateSeen = await until(async function () { var e = (await P.i()).evcard; return /命運/.test(e) ? e : null; }, 9000);
+  ok(!!fateSeen, tag + '命運卡接著顯示', fateSeen);
   /* 結算揭曉 */
   await sleep(2400);
   await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);Richman.debug().anim=null;' +
@@ -498,7 +507,98 @@ async function shots(mk) {
   await clean([P, Q], tag);
 }
 
-var SCEN = { solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+
+/* ---------- 修正驗證：逐格走、走完才跳卡、電腦事件卡、銀行、地圖填滿 ---------- */
+async function fixmove(mk) {
+  var tag = '修正：', P = await phone(mk, '修正甲', 1); // 真實時間看動畫
+  await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 52; }, 15000);
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  await until(async function () { return !(await P.i()).anim; }, 30000);
+  /* 地圖填滿框高、無藍色空格 */
+  await sleep(700);
+  var cover = await P.ev('(function(){var w=document.querySelector(".rm-mapwrap").getBoundingClientRect();' +
+    'var m=document.querySelector(".rm-map").getBoundingClientRect();' +
+    'return {wrapH:Math.round(w.height),mapH:Math.round(m.height),topGap:Math.round(m.top-w.top),bottomGap:Math.round(w.bottom-m.bottom)};})()');
+  ok(cover.mapH >= cover.wrapH - 10 && cover.topGap <= 6 && cover.bottomGap <= 6, tag + '地圖填滿框高無留白', cover);
+  await P.shot('fix-map-cover');
+  /* 擺局面：我的前方 6 格是別人旅館；電腦前方 4 格是命運；銀行在我前方 */
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);' +
+    'g.players.forEach(function(p){p.cash=15000;p.deposit=0;p.loan=0;p.jail=0;p.hospital=0;p.bankrupt=false;p.god=null;p.cards=[]});' +
+    'g.tiles.forEach(function(t){if(t.type==="land"){t.owner=-1;t.level=0;t.sealed=0;t.buildCosts=[]}});' +
+    'g.godsOnMap=[];g.roadblocks=[];g.pending=null;g.phase="roll";g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);' +
+    'window.__fix={rentTile:23,fateTile:g.tiles.findIndex(function(t){return t.type==="fate"}),' +
+    'bankTile:g.tiles.findIndex(function(t){return t.type==="bank"})};' +
+    'var rt=g.tiles[23];rt.owner=(N.me+1)%4;rt.level=3;rt.buildCosts=[1000,1000,1000];' +
+    'g.players[N.me].pos=17;g.players[N.me].cards=["dice"];' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(400);
+  /* 真人遙控骰子走 6 格到別人旅館：途中不可跳過路費卡，走完才跳 */
+  await P.ev('RichmanNet.act({type:"card",card:"dice",steps:6})');
+  await sleep(500);
+  var during = await P.i();
+  ok(!/過路費/.test(during.evcard), tag + '走的途中不跳過路費卡', during.evcard);
+  await P.shot('fix-1-dice-or-moving');
+  var samples = [], rentSeen = '';
+  for (var k = 0; k < 22; k++) {
+    var ec = (await P.i()).evcard; if (/過路費/.test(ec)) rentSeen = ec;
+    var pt = await P.ev('(function(){var e=document.getElementById("rm-moving-pawn");if(!e)return null;' +
+      'var r=e.getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)];})()');
+    if (pt) samples.push(pt);
+    if (k === 4) await P.shot('fix-2-moving');
+    await sleep(300);
+  }
+  var distinct = samples.filter(function (pt, i) { return i === 0 || Math.hypot(pt[0] - samples[i - 1][0], pt[1] - samples[i - 1][1]) > 3; });
+  ok(distinct.length >= 3, tag + '棋子逐格平滑移動（取樣 ' + samples.length + ' 點、移動 ' + distinct.length + ' 段）', samples);
+  var rentCard = rentSeen || (await P.i()).evcard;
+  ok(/過路費/.test(rentCard) && /\$/.test(rentCard), tag + '走完才跳過路費卡（付給誰多少）', rentCard);
+  await P.shot('fix-3-rent-card');
+  await until(async function () { return !(await P.i()).anim; }, 10000);
+  /* 電腦踩命運：全桌看得到命運卡 */
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var ai=(N.me+1)%4;g.turn=ai;g.turnIdx=g.order.indexOf(ai);g.phase="roll";g.pending=null;' +
+    'g.players[ai].pos=(window.__fix.fateTile-4+g.tiles.length)%g.tiles.length;g.players[ai].cards=["dice"];' +
+    'var r=RichmanEngine.apply(g,ai,{type:"card",card:"dice",steps:4});window.__fixFate=r.events.map(function(e){return e.type});' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(900);
+  ok(!/命運/.test((await P.i()).evcard), tag + '電腦走的途中不跳命運卡', (await P.i()).evcard);
+  await P.shot('fix-4-ai-moving');
+  await until(async function () { return /命運/.test((await P.i()).evcard); }, 10000);
+  ok(/命運/.test((await P.i()).evcard), tag + '電腦踩命運全桌跳命運卡', (await P.i()).evcard);
+  await P.shot('fix-5-ai-fate-card');
+  await until(async function () { return !(await P.i()).anim; }, 12000);
+  /* 經過銀行：暫停跳存領選單，存完繼續走 */
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);g.phase="roll";g.pending=null;' +
+    'g.players[N.me].pos=(window.__fix.bankTile-2+g.tiles.length)%g.tiles.length;' +
+    'g.players[N.me].cash=9000;g.players[N.me].deposit=0;g.players[N.me].cards=["dice"];' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(300);
+  await P.ev('RichmanNet.act({type:"card",card:"dice",steps:5})');
+  await until(async function () { var i = await P.i(); return i.pending === 'bankPass@' + await P.ev('window.__fix.bankTile') && !i.anim; }, 12000);
+  var bankUI = await P.ev('document.querySelector(".rm-bank-pending")?document.querySelector(".rm-bank-pending").innerText:""');
+  ok(/經過銀行/.test(bankUI) && /存 \$500/.test(bankUI) && /領全部/.test(bankUI), tag + '經過銀行跳存領選單', bankUI.slice(0, 120));
+  await P.shot('fix-6-bank-pass');
+  await P.ev('document.querySelector("[data-rm=\\"bank-pass\\"][data-op=\\"deposit\\"][data-amt=\\"1000\\"]").click()');
+  await until(async function () { return !(await P.i()).anim; }, 12000);
+  var afterBank = await P.ev('(function(){var N=RichmanNet.state;return {deposit:N.g.players[N.me].deposit,pos:N.g.players[N.me].pos,bank:window.__fix.bankTile};})()');
+  ok(afterBank.deposit === 1000 && afterBank.pos === (afterBank.bank + 3) % 52, tag + '存款後繼續走完剩餘步數', afterBank);
+  await P.shot('fix-7-after-bank');
+  /* 停銀行貸款卡 */
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);g.phase="roll";g.pending=null;' +
+    'g.players[N.me].pos=(window.__fix.bankTile-2+g.tiles.length)%g.tiles.length;g.players[N.me].cards=["dice"];g.players[N.me].loan=0;' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(300);
+  await P.ev('RichmanNet.act({type:"card",card:"dice",steps:2})');
+  await until(async function () { var i = await P.i(); return i.pending.indexOf('bankLoan') === 0 && !i.anim; }, 12000);
+  ok(await P.do('has("bank-loan")'), tag + '停銀行跳貸款確認卡');
+  await P.shot('fix-8-bank-loan');
+  await clean([P], tag);
+}
+
+var SCEN = { fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {

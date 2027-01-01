@@ -42,11 +42,13 @@
           'over' 結算完成（g.standings/g.winner）。
    設計取捨（定版未明說處）：開局每人抽 1 張卡；神明同時最多 2 位在地圖、附身 5 個自己回合、
    離身後隔 3 個玩家回合再隨機出現；搶神明後剩餘回合重置 5；查封以地主自己回合結束扣 1、共 3 回合；
-   路障只擋前進移動（後退不觸發）；稅務格付現金 5%（最低 100、上限 1000）；銀行格領 $500。 */
+   路障只擋前進移動（後退不觸發）；稅務格付現金 5%（最低 100、上限 1000）；銀行：停下可貸款 $3,000（結算扣 $3,300）或還款，
+   經過可存/領款（真人暫停選、電腦自動），存款過起點 +10% 利息，存款計入結算、貸款扣結算。 */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.RichmanEngine = make(); })(this, function () {
   'use strict';
   var TILE_COUNTS = { 2: 26, 3: 36, 4: 52 };
-  var START_CASH = 10000, SALARY = 2000, BAIL = 1000, HOSPITAL_FEE = 500, HAND_MAX = 5;
+  var START_CASH = 15000, SALARY = 2000, BAIL = 1000, HOSPITAL_FEE = 500, HAND_MAX = 5;
+  var LOAN_AMOUNT = 3000, LOAN_DUE = 3300; // 貸款本金與應還（本金+10%）
   var AI_IDENTITIES = [
     { name: '張飛', avatar: 'zhangfei' }, { name: '關公', avatar: 'guangong' },
     { name: '劉備', avatar: 'liubei' }, { name: '趙雲', avatar: 'zhaoyun' }
@@ -147,6 +149,7 @@
     return sum;
   }
   function refreshAssets(g) { g.players.forEach(function (p, i) { p.assets = assetsOf(g, i); }); }
+  function totalOf(g, seat) { var p = g.players[seat]; return p.cash + assetsOf(g, seat) + (p.deposit || 0) - (p.loan || 0); }
   function godType(g, seat) { var p = g.players[seat]; return p && p.god ? p.god.type : null; }
   function aliveSeats(g) { return g.players.map(function (p, i) { return i; }).filter(function (i) { return !g.players[i].bankrupt; }); }
 
@@ -156,7 +159,7 @@
     if (events) events.push(ev);
     return ev;
   }
-  // 現金進出全走這裡：to=null 是銀行。g.bankFlow = 銀行淨付出，守恆：sum(cash) = 40000 + bankFlow
+  // 現金進出全走這裡：to=null 是銀行。g.bankFlow = 銀行淨付出，守恆：sum(cash+deposit) = 60000 + bankFlow
   function addCash(g, seat, amount, events, reason) {
     if (!amount) return;
     g.players[seat].cash += amount; g.bankFlow += amount;
@@ -192,6 +195,11 @@
     amount = Math.max(0, Math.floor(amount));
     if (!amount || from === to) return true;
     var p = g.players[from];
+    if (p.cash < amount && p.deposit > 0) { // 現金不夠先自動領存款，不夠再賣房賣地
+      var wd = Math.min(p.deposit, amount - p.cash);
+      p.deposit -= wd; p.cash += wd;
+      emit(g, events, { type: 'bankWithdraw', seat: from, amount: wd, deposit: p.deposit, cash: p.cash, auto: true });
+    }
     while (p.cash < amount && sellOne(g, from, events)) { /* 籌錢 */ }
     if (p.cash >= amount) {
       p.cash -= amount;
@@ -266,16 +274,16 @@
       return {
         name: String((p && p.name) || '玩家').slice(0, 20), avatar: String((p && p.avatar) || 'handsome'),
         ai: normLevel(p && p.ai) && p && p.ai ? normLevel(p.ai) : 0, bot: !!(p && p.bot),
-        cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0
+        cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0
       };
     });
     var fillLevel = normLevel(opts.aiLevel);
     AI_IDENTITIES.forEach(function (id) {
       if (players.length >= 4) return;
       if (players.some(function (p) { return p.name === id.name; })) return;
-      players.push({ name: id.name, avatar: id.avatar, ai: fillLevel, bot: false, cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0 });
+      players.push({ name: id.name, avatar: id.avatar, ai: fillLevel, bot: false, cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0 });
     });
-    while (players.length < 4) players.push({ name: '電腦' + players.length, avatar: 'handsome', ai: fillLevel, bot: false, cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0 });
+    while (players.length < 4) players.push({ name: '電腦' + players.length, avatar: 'handsome', ai: fillLevel, bot: false, cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0 });
 
     var g = {
       game: 'richman', playerCount: playerCount, n: 4,
@@ -303,7 +311,7 @@
   function computeStandings(g) {
     refreshAssets(g);
     var rows = g.players.map(function (p, i) {
-      return { seat: i, name: p.name, avatar: p.avatar, ai: p.ai, bot: p.bot, cash: p.cash, assets: p.assets, total: p.cash + p.assets, bankrupt: p.bankrupt };
+      return { seat: i, name: p.name, avatar: p.avatar, ai: p.ai, bot: p.bot, cash: p.cash, assets: p.assets, deposit: p.deposit || 0, loan: p.loan || 0, total: p.cash + p.assets + (p.deposit || 0) - (p.loan || 0), bankrupt: p.bankrupt };
     }).sort(function (a, b) { return b.total - a.total || b.cash - a.cash || a.seat - b.seat; });
     rows.forEach(function (r, i) { r.rank = i + 1; });
     return rows;
@@ -358,24 +366,49 @@
     var amount = god === 'wealth' ? SALARY * 2 : god === 'poor' ? 0 : SALARY;
     emit(g, events, { type: 'passStart', seat: seat, amount: amount });
     if (amount) addCash(g, seat, amount, events, 'salary');
+    var dep = g.players[seat].deposit || 0;
+    if (dep > 0) { var interest = round10(dep * 0.1); if (interest > 0) {
+      g.players[seat].deposit += interest; g.bankFlow += interest;
+      emit(g, events, { type: 'bankInterest', seat: seat, amount: interest, deposit: g.players[seat].deposit });
+    } }
     drawCard(g, seat, events, 'passStart');
   }
   function tryPickGod(g, seat, pos, events) {
     var found = g.godsOnMap.filter(function (x) { return x.pos === pos; })[0];
     if (found) possess(g, seat, found.type, events, 'map');
   }
+  /* 銀行存領：amount 正數；回傳實際金額。存款/貸款金額公開（view 不遮） */
+  function bankDeposit(g, seat, amount, events) {
+    var p = g.players[seat], amt = Math.max(0, Math.min(Math.floor(amount) || 0, p.cash));
+    if (!amt) return 0;
+    p.cash -= amt; p.deposit = (p.deposit || 0) + amt;
+    emit(g, events, { type: 'bankDeposit', seat: seat, amount: amt, deposit: p.deposit, cash: p.cash });
+    return amt;
+  }
+  function bankWithdraw(g, seat, amount, events) {
+    var p = g.players[seat], amt = Math.max(0, Math.min(Math.floor(amount) || 0, p.deposit || 0));
+    if (!amt) return 0;
+    p.deposit -= amt; p.cash += amt;
+    emit(g, events, { type: 'bankWithdraw', seat: seat, amount: amt, deposit: p.deposit, cash: p.cash });
+    return amt;
+  }
+  function bankAutoPass(g, seat, events) { // 電腦經過銀行：現金多存、現金少領
+    var p = g.players[seat];
+    if (p.cash >= 6000) bankDeposit(g, seat, 1000, events);
+    else if (p.cash < 2000 && (p.deposit || 0) > 0) bankWithdraw(g, seat, Math.min(1000, p.deposit), events);
+  }
   function movePlayer(g, seat, steps, events, opts) {
     opts = opts || {};
-    var p = g.players[seat], from = p.pos, path = [], blocked = false;
+    var p = g.players[seat], from = p.pos, path = [], blocked = false, paused = false;
     if (opts.teleport !== undefined && opts.teleport !== null) {
       p.pos = opts.teleport; path = [p.pos];
-    } else if (steps < 0) { // 後退：不給過起點獎金、路障不觸發，路過神明照請
+    } else if (steps < 0) { // 後退：不給過起點獎金、路障不觸發，路過神明照請（經過銀行不存領）
       for (var b = 0; b < -steps; b++) {
         p.pos = (p.pos - 1 + g.tiles.length) % g.tiles.length; path.push(p.pos);
         tryPickGod(g, seat, p.pos, events);
       }
     } else {
-      for (var s = 0; s < steps; s++) {
+      for (var s2 = 0; s2 < steps; s2++) {
         p.pos = (p.pos + 1) % g.tiles.length; path.push(p.pos);
         if (p.pos === 0) passStart(g, seat, events);
         tryPickGod(g, seat, p.pos, events);
@@ -386,9 +419,19 @@
           emit(g, events, { type: 'roadblockHit', seat: seat, pos: p.pos, owner: rb.owner });
           break;
         }
+        // 經過銀行（不是停下）：真人暫停選存/領，選完繼續走剩餘步數；電腦自動判斷不暫停
+        if (g.tiles[p.pos].type === 'bank' && s2 < steps - 1 && !opts.noBankPass) {
+          if (p.ai > 0) bankAutoPass(g, seat, events);
+          else {
+            paused = true;
+            g.pending = { kind: 'bankPass', tile: p.pos, remaining: steps - s2 - 1, depth: opts.depth || 0 };
+            break;
+          }
+        }
       }
     }
-    emit(g, events, { type: 'move', seat: seat, from: from, to: p.pos, path: path, steps: steps, blocked: blocked });
+    emit(g, events, { type: 'move', seat: seat, from: from, to: p.pos, path: path, steps: steps, blocked: blocked, partial: paused });
+    if (paused) { emit(g, events, { type: 'bankPass', seat: seat, tile: p.pos, remaining: g.pending.remaining }); return; }
     // 移動結束停同格搶神明（路過不搶）
     if (!p.bankrupt) {
       var victim = g.players.map(function (q, i) { return i; }).filter(function (i) {
@@ -403,7 +446,6 @@
     }
     if (opts.trigger !== false && !p.bankrupt) resolveTile(g, seat, events, opts.depth || 0, opts);
   }
-
   function sendJail(g, seat, events, reason) {
     var p = g.players[seat];
     p.jail = 2; p.hospital = 0; g.extraRolls = 0;
@@ -507,7 +549,10 @@
       var tax = Math.max(100, Math.min(1000, round10(p.cash * 0.05)));
       emit(g, events, { type: 'tax', seat: seat, amount: tax });
       pay(g, seat, null, tax, events, 'tax');
-    } else if (t.type === 'bank') addCash(g, seat, 500, events, 'bank');
+    } else if (t.type === 'bank') {
+      if ((p.loan || 0) > 0) g.pending = { kind: 'bankRepay', tile: idx, due: p.loan };
+      else g.pending = { kind: 'bankLoan', tile: idx, amount: LOAN_AMOUNT, due: LOAN_DUE };
+    }
   }
 
   /* ---------- 行動 ---------- */
@@ -623,6 +668,31 @@
     if (act.type === 'roll') {
       if (g.phase !== 'roll') return err('badPhase');
       doRoll(g, seat, events, 0);
+    } else if (act.type === 'bankPass') { // 經過銀行選存/領/不動作，選完繼續走剩餘步數
+      if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'bankPass') return err('noPending');
+      var bp = g.pending, op = act.op || 'none';
+      var amt = act.amount === 'all' ? (op === 'deposit' ? p.cash : (p.deposit || 0)) : Math.floor(Number(act.amount) || 0);
+      if (op === 'deposit') { if (!bankDeposit(g, seat, amt, events)) return err('badAmount'); }
+      else if (op === 'withdraw') { if (!bankWithdraw(g, seat, amt, events)) return err('badAmount'); }
+      else if (op !== 'none') return err('badAction');
+      else emit(g, events, { type: 'bankNone', seat: seat, tile: bp.tile });
+      g.pending = null;
+      if (bp.remaining > 0) movePlayer(g, seat, bp.remaining, events, { depth: bp.depth || 0, noBankPass: true });
+      else resolveTile(g, seat, events, bp.depth || 0, {});
+    } else if (act.type === 'bankLoan') { // 停在銀行貸款（同時最多一筆）
+      if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'bankLoan') return err('noPending');
+      if ((p.loan || 0) > 0) return err('hasLoan');
+      p.loan = LOAN_DUE;
+      emit(g, events, { type: 'bankLoan', seat: seat, amount: LOAN_AMOUNT, due: LOAN_DUE });
+      addCash(g, seat, LOAN_AMOUNT, events, 'loan');
+      g.pending = null;
+    } else if (act.type === 'bankRepay') { // 提前還款：停銀行或自己回合任何時候（現金要夠）
+      if (!((p.loan || 0) > 0)) return err('noLoan');
+      if (p.cash < p.loan) return err('cantAfford');
+      var due = p.loan; p.loan = 0;
+      pay(g, seat, null, due, events, 'loanRepay');
+      emit(g, events, { type: 'bankRepay', seat: seat, amount: due });
+      if (g.pending && g.pending.kind === 'bankRepay') g.pending = null;
     } else if (act.type === 'buy') {
       if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'buy') return err('noPending');
       var t = g.tiles[g.pending.tile];
@@ -645,8 +715,15 @@
       g.pending = null;
     } else if (act.type === 'decline') {
       if (g.phase !== 'act' || !g.pending) return err('noPending');
-      emit(g, events, { type: 'decline', seat: seat, tile: g.pending.tile, kind: g.pending.kind });
-      g.pending = null;
+      if (g.pending.kind === 'bankPass') { // 經過銀行選不動作：照樣走完剩餘步數
+        var bp2 = g.pending;
+        emit(g, events, { type: 'bankNone', seat: seat, tile: bp2.tile });
+        g.pending = null;
+        if (bp2.remaining > 0) movePlayer(g, seat, bp2.remaining, events, { depth: bp2.depth || 0, noBankPass: true });
+      } else {
+        emit(g, events, { type: 'decline', seat: seat, tile: g.pending.tile, kind: g.pending.kind });
+        g.pending = null;
+      }
     } else if (act.type === 'bail') {
       if (g.phase !== 'roll' || !(p.jail > 0)) return err('notJailed');
       if (p.cash < BAIL) return err('cantAfford');
@@ -661,6 +738,7 @@
       if (e2) return err(e2);
     } else if (act.type === 'end') {
       if (g.phase !== 'act') return err('badPhase');
+      if (g.pending && g.pending.kind === 'bankPass') return err('bankPending'); // 先選存領才能繼續走
       g.pending = null;
       if (g.extraRolls > 0 && p.jail === 0 && p.hospital === 0 && !p.bankrupt) {
         g.extraRolls--; g.phase = 'roll'; g.dice = null;
@@ -684,10 +762,12 @@
     var p = g.players[seat], out = [];
     if (g.phase === 'roll') {
       out.push('roll', 'card');
+      if ((p.loan || 0) > 0) out.push('bankRepay');
       if (p.jail > 0) out.push('bail');
       if (p.jail > 0 || p.hospital > 0) out.push('pardon');
     } else if (g.phase === 'act') {
-      if (g.pending) out.push(g.pending.kind === 'buy' ? 'buy' : 'upgrade', 'decline');
+      if (g.pending) out.push(g.pending.kind === 'buy' ? 'buy' : g.pending.kind === 'upgrade' ? 'upgrade' : g.pending.kind, 'decline');
+      if ((p.loan || 0) > 0) out.push('bankRepay');
       out.push('card', 'end');
       if (p.jail > 0 || p.hospital > 0) out.push('pardon');
     }
@@ -724,7 +804,7 @@
       var avgCash = alive.reduce(function (s, i) { return s + g.players[i].cash; }, 0) / alive.length;
       if (has('equalize') && p.cash < avgCash - (level === 3 ? 800 : 1500)) return { type: 'card', card: 'equalize' };
       var leader = alive.filter(function (i) { return i !== seat; })
-        .sort(function (a, b) { return (g.players[b].cash + assetsOf(g, b)) - (g.players[a].cash + assetsOf(g, a)); })[0];
+        .sort(function (a, b) { return totalOf(g, b) - totalOf(g, a); })[0];
       if (has('deed')) {
         var deedCand = g.tiles.map(function (t, i) { return { t: t, i: i }; }).filter(function (x) {
           if (x.t.type !== 'land' || x.t.owner < 0 || x.t.owner === seat || x.t.level !== 0 || p.cash < x.t.price + reserve) return false;
@@ -733,7 +813,7 @@
         if (deedCand) return { type: 'card', card: 'deed', tile: deedCand.i };
       }
       if (level === 3 && has('trap') && leader !== undefined && g.players[leader].jail === 0 &&
-          (g.players[leader].cash + assetsOf(g, leader)) > (p.cash + assetsOf(g, seat)) + 3000)
+          totalOf(g, leader) > totalOf(g, seat) + 3000)
         return { type: 'card', card: 'trap', target: leader };
       if (has('demolish') || has('seal')) {
         var worst = g.tiles.map(function (t, i) { return { t: t, i: i, rent: rentOf(g, i, seat) }; })
@@ -753,6 +833,15 @@
     }
 
     if (g.phase === 'act') {
+      if (g.pending && g.pending.kind === 'bankPass') {
+        if (p.cash >= 6000) return { type: 'bankPass', op: 'deposit', amount: 1000 };
+        if (p.cash < 2000 && (p.deposit || 0) > 0) return { type: 'bankPass', op: 'withdraw', amount: Math.min(1000, p.deposit) };
+        return { type: 'bankPass', op: 'none' };
+      }
+      if (g.pending && g.pending.kind === 'bankLoan')
+        return p.cash < 2500 && !(p.loan > 0) ? { type: 'bankLoan' } : { type: 'decline' };
+      if (g.pending && g.pending.kind === 'bankRepay')
+        return p.cash >= (p.loan || 0) + 3000 ? { type: 'bankRepay' } : { type: 'decline' };
       if (g.pending && g.pending.kind === 'buy') {
         var t = g.tiles[g.pending.tile], dg = districtGain(t);
         var want = level === 1 ? rnd() < 0.6
@@ -811,6 +900,7 @@
   function auto(g, seat) {
     if (g.phase === 'over' || seat !== g.turn) return { type: 'end' };
     if (g.phase === 'roll') return { type: 'roll' };
+    if (g.pending && g.pending.kind === 'bankPass') return { type: 'bankPass', op: 'none' };
     if (g.pending) return { type: 'decline' };
     return { type: 'end' };
   }
@@ -863,10 +953,10 @@
 
   return {
     TILE_COUNTS: TILE_COUNTS, START_CASH: START_CASH, SALARY: SALARY, BAIL: BAIL, HOSPITAL_FEE: HOSPITAL_FEE,
-    HAND_MAX: HAND_MAX, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
+    HAND_MAX: HAND_MAX, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
     CARDS: CARDS, CARD_NAMES: CARD_NAMES, RENT_MULT: RENT_MULT, CHANCE: CHANCE, FATE: FATE,
     normLevel: normLevel, rand: rand, buildTiles: buildTiles, buildCostOf: buildCostOf,
-    districtComplete: districtComplete, rentOf: rentOf, assetsOf: assetsOf,
+    districtComplete: districtComplete, rentOf: rentOf, assetsOf: assetsOf, totalOf: totalOf,
     newGame: newGame, apply: apply, view: view, legalActions: legalActions,
     think: think, auto: auto, record: record, normRecord: normRecord, standings: standings
   };
