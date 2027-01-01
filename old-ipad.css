@@ -6034,6 +6034,7 @@ to{opacity:1}
 .rm-mapwrap{position:relative;min-height:0;overflow:hidden;border:4px solid #0e6b5c;outline:2px solid #d9a441;border-radius:22px;background:linear-gradient(180deg,#a8ddb5,#dff3e4 60%,#f6e3a1);box-shadow:0 6px 18px rgba(0,0,0,.45);touch-action:none}
 .rm-map{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform .38s ease}
 .rm-mapwrap.rm-dragging .rm-map{transition:none}
+.rm-route{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;pointer-events:none;z-index:1}
 .rm-mapimg{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .rm-mapfallback{position:absolute;top:0;right:0;bottom:0;left:0;display:grid;place-items:center;font-size:42px;font-weight:900;color:#2e7d5b;background:linear-gradient(160deg,#cdeffd,#a8ddb5 55%,#f6e3a1)}
 .rm-tile{position:absolute;transform:translate(-50%,-50%);min-height:34px;border:2px solid rgba(138,90,34,.65);border-radius:9px;background:rgba(255,248,230,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:1px;z-index:2}
@@ -6058,6 +6059,10 @@ to{filter:brightness(1.18)}
 .rm-z-far .rm-tile-label{background:rgba(255,248,230,.88);padding:0 3px}
 .rm-z-far .rm-tile-label b{font-size:9px}
 .rm-z-far .rm-build{height:24px}
+.rm-z-far .rm-build-1{height:17px}
+.rm-z-far .rm-build-2{height:21px}
+.rm-z-far .rm-build-3{height:26px}
+.rm-z-far .rm-build-4{height:31px}
 .rm-z-far .rm-tile-god img{height:30px}
 .rm-z-far .rm-badge{font-size:8px}
 .rm-z-mid .rm-lab-sub{display:none}
@@ -6067,6 +6072,10 @@ to{filter:brightness(1.18)}
 .rm-z-near .rm-tile-label b{font-size:8.5px}
 .rm-z-near .rm-tile-label span{font-size:7.5px}
 .rm-build{position:absolute;left:82%;bottom:62%;transform:translateX(-50%);height:34px;width:auto;z-index:1;pointer-events:none;filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
+.rm-build-1{height:25px}
+.rm-build-2{height:31px}
+.rm-build-3{height:38px}
+.rm-build-4{height:45px}
 .rm-badge{position:absolute;left:50%;top:-11px;transform:translateX(-50%);z-index:6;white-space:nowrap;font-size:9px;font-weight:900;color:#fff;border-radius:999px;padding:1px 5px}
 .rm-sealed{background:#6a1b9a}
 .rm-roadblock{background:#c62828;top:auto;bottom:-11px}

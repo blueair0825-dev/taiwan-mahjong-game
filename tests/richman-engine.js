@@ -8,9 +8,11 @@ function clone(g) { return JSON.parse(JSON.stringify(g)); }
 function tileIdx(g, pred) { for (var i = 0; i < g.tiles.length; i++) if (pred(g.tiles[i], i)) return i; return -1; }
 function landIdx(g, nth) { var c = 0; for (var i = 0; i < g.tiles.length; i++) if (g.tiles[i].type === 'land' && c++ === nth) return i; return -1; }
 
-/* 構造局面：2 真人開局（26格、補2電腦），清掉隨機狀態方便逐項測 */
+/* 構造局面：2 人小圖開局後手動補 2 個座位（測 4 座位情境），清掉隨機狀態方便逐項測 */
 function setup(seed) {
   var g = E.newGame({ players: [{ name: '甲', avatar: 'handsome', ai: 0 }, { name: '乙', avatar: 'beauty', ai: 0 }], rounds: 15, seed: seed || 12345 });
+  ['張飛', '關公'].forEach(function (name) { g.players.push({ name: name, avatar: 'handsome', ai: 2, bot: false, cash: 15000, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0 }); });
+  g.n = 4;
   g.order = [0, 1, 2, 3]; g.turnIdx = 0; g.turn = 0; g.round = 1; g.phase = 'roll';
   g.pending = null; g.doubles = 0; g.extraRolls = 0; g.godsOnMap = []; g.roadblocks = []; g.log = [];
   E.GODS.forEach(function (t) { g.godCooldown[t] = 99; }); // 測試中不自動生神明（專測時再開）
@@ -51,7 +53,7 @@ function forceEvent(g, seat, target, type, id) { // 移到 target 格並強制�
   throw new Error('找不到事件種子 ' + type + ' ' + id);
 }
 function cashSum(g) { return g.players.reduce(function (s, p) { return s + p.cash; }, 0); }
-function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { return a + (p.deposit || 0); }, 0) === 60000 + g.bankFlow; }
+function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { return a + (p.deposit || 0); }, 0) === g.players.length * 15000 + g.bankFlow; }
 
 /* ---------- 地圖 ---------- */
 (function () {
@@ -74,16 +76,16 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
     lands.forEach(function (t) { districts[t.district] = (districts[t.district] || 0) + 1; });
     ok(Object.keys(districts).every(function (d) { return districts[d] >= 3 && districts[d] <= 4; }),
       cfg[0] + '人每區 3-4 塊（' + Object.keys(districts).map(function (d) { return districts[d]; }).join('/') + '）');
-    ok(g.players.length === 4, cfg[0] + '人開房補電腦到 4 人');
+    ok(g.players.length === cfg[0] && g.n === cfg[0] && g.order.length === cfg[0], cfg[0] + '人總座位就是 ' + cfg[0] + ' 個');
   });
   var g2 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }], seed: 3 });
-  eq(g2.players.slice(2).map(function (p) { return p.name; }), ['張飛', '關公'], '補位電腦照大廳名單');
+  ok(g2.players.length === 2, '2 人開局只有 2 個座位、不補滿 4 人');
   ok(g2.players.every(function (p) { return p.cash === 15000 && p.cards.length === 1; }), '起始 $15,000、每人 1 張卡');
   ok(g2.godsOnMap.length === 2 && g2.godsOnMap[0].type !== g2.godsOnMap[1].type, '開局地圖上 2 位不同神明');
   eq(clone(E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }], seed: 42 })),
      clone(E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }], seed: 42 })), '同種子開局相同（可重現，含抓位）');
   var orders = {};
-  for (var s = 0; s < 100; s++) orders[E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }], seed: s }).order.join(',')] = 1;
+  for (var s = 0; s < 100; s++) orders[E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }, { name: '丙', ai: 0 }, { name: '丁', ai: 0 }], seed: s }).order.join(',')] = 1;
   ok(Object.keys(orders).length > 10, '抓位順序隨機（100 種子 ' + Object.keys(orders).length + ' 種）');
   ok(E.CHANCE.length === 12 && E.FATE.length === 12 && E.CARDS.length === 13, '機會12/命運12/卡片13');
 })();
@@ -116,11 +118,11 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   var rentFull = E.rentOf(g, li, 1);
   g.tiles.forEach(function (x, i) { if (x.type === 'land' && x.district === district && i !== li) x.owner = -1; });
   ok(rentFull === E.rentOf(g, li, 1) * 2, '集滿一區過路費加倍');
-  // 旅館封頂
-  t.level = 3;
+  // 旅館封頂（第4級）
+  t.level = 4;
   var idx101 = tileIdx(g, function (x) { return x.name === '信義101'; });
-  g.tiles[idx101].owner = 1; g.tiles[idx101].level = 3;
-  ok(E.rentOf(g, idx101, 0) === 2400, '101旅館過路費 2400（約2500上限）');
+  g.tiles[idx101].owner = 1; g.tiles[idx101].level = 4;
+  ok(E.rentOf(g, idx101, 0) === 3200, '101旅館過路費 3200');
   // decline / 不合法行動不改狀態
   var g2 = setup(); moveTo(g2, 0, landIdx(g2, 1));
   ok(E.apply(g2, 0, { type: 'decline' }).ok && g2.tiles[landIdx(g2, 1)].owner === -1, 'decline 不買');
@@ -199,9 +201,9 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   var li4b = landIdx(g4, 4);
   moveTo(g4, 0, li4b);
   ok(g4.tiles[li4b].level === 0 && g4.pending && g4.pending.kind === 'buy', '土地公停空地不蓋（照常待買）');
-  g4.tiles[li4].level = 3;
+  g4.tiles[li4].level = 4;
   moveTo(g4, 0, li4);
-  ok(g4.tiles[li4].level === 3, '土地公旅館封頂不再蓋');
+  ok(g4.tiles[li4].level === 4, '土地公旅館封頂不再蓋');
   // 衰神：請到遺失一半卡＋蓋房50%失敗錢照扣
   var g5 = setup();
   g5.players[0].cards = ['free', 'free', 'free', 'free'];
@@ -453,7 +455,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
 (function () {
   function finishedGame(players) {
     var g = E.newGame({ players: players, rounds: 15, seed: 5 });
-    g.players[1].bankrupt = true; g.players[2].bankrupt = true; g.players[3].bankrupt = true;
+    g.players.forEach(function (p, i) { if (i > 0) p.bankrupt = true; });
     g.turn = 0; g.phase = 'act'; g.pending = null;
     E.apply(g, 0, { type: 'end' });
     return g;

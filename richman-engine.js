@@ -1,12 +1,12 @@
 /* 地產大亨 richman-engine.js — 規則、電腦對手、成績整理（沒有畫面，node 也能跑）
-   台北地圖買地蓋房：2 人 26 格／3 人 36 格／4 人 52 格（人數指開房人數，內部補電腦到 4 人）。
+   台北地圖買地蓋房：2 人 26 格／3 人 36 格／4 人 52 格（人數＝總座位數，電腦只補到所選人數）。
    狀態 g 全部可 JSON 序列化（換房主備份用）；隨機種子存在 g.seed，rand(g) 步進（view 不給 seed）。
 
    API：
      RichmanEngine.newGame(opts)
        opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:15|30, turnSecs:0|30|60,
                 seed, aiLevel:補位電腦難度(預設2) }
-       玩家數 2-4 決定地圖大小；不足 4 人補電腦（張飛/關公/劉備/趙雲，照大廳慣例）。
+       玩家數 2-4＝總座位數並決定地圖大小；呼叫端先補電腦到所選人數（張飛/關公/劉備/趙雲），引擎不再另外補人。
        開局抓位：g.order 是隨機行動順序（座位 index 陣列），g.turn 是目前行動座位。
      RichmanEngine.apply(g, seat, action) -> {ok:true, events:[...]} | {ok:false, error:'代碼'}
        失敗不改狀態。events 同時進 g.log（UI 大字提示用，每筆有 seq/type 與參數；
@@ -62,7 +62,7 @@
     deed: '購地卡', seal: '查封卡', free: '免費卡', equalize: '均富卡', steal: '搶奪卡',
     pardon: '免罪卡', sendgod: '送神卡', trap: '陷害卡'
   };
-  var RENT_MULT = [1, 2.5, 5, 7.5]; // 空地/1級/2級/旅館：空地約地價1成，101旅館 3200*0.1*7.5=2400
+  var RENT_MULT = [1, 2.5, 5, 7.5, 10]; // 空地/透天厝/小店/大樓/旅館：空地約地價1成，101旅館 3200*0.1*10=3200
   var LAND_NAMES = ['西門町', '北門', '大稻埕', '寧夏夜市', '中山站', '雙連', '民權西路', '圓山', '士林夜市', '劍潭',
     '芝山', '天母', '石牌', '北投溫泉', '關渡', '淡水河畔', '竹圍', '紅樹林', '內湖', '大直',
     '松山機場', '南京東路', '小巨蛋', '忠孝復興', '大安森林公園', '永康街', '中正紀念堂', '植物園', '公館', '景美',
@@ -277,20 +277,14 @@
         cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0
       };
     });
-    var fillLevel = normLevel(opts.aiLevel);
-    AI_IDENTITIES.forEach(function (id) {
-      if (players.length >= 4) return;
-      if (players.some(function (p) { return p.name === id.name; })) return;
-      players.push({ name: id.name, avatar: id.avatar, ai: fillLevel, bot: false, cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0 });
-    });
-    while (players.length < 4) players.push({ name: '電腦' + players.length, avatar: 'handsome', ai: fillLevel, bot: false, cash: START_CASH, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0 });
+    /* 總座位＝playerCount：2 人就是 2 個座位，不再補滿 4 人（電腦由呼叫端補到所選人數） */
 
     var g = {
-      game: 'richman', playerCount: playerCount, n: 4,
+      game: 'richman', playerCount: playerCount, n: playerCount,
       rounds: Number(opts.rounds) >= 30 ? 30 : 15,
       turnSecs: [0, 30, 60].indexOf(Number(opts.turnSecs)) >= 0 ? Number(opts.turnSecs) : 0,
       players: players, tiles: buildTiles(playerCount),
-      order: [0, 1, 2, 3], turnIdx: 0, turn: 0, round: 1, ply: 0,
+      order: players.map(function (_, i) { return i; }), turnIdx: 0, turn: 0, round: 1, ply: 0,
       phase: 'roll', dice: null, doubles: 0, extraRolls: 0, pending: null,
       godsOnMap: [], godCooldown: {}, roadblocks: [], log: [], bankFlow: 0,
       winner: -1, standings: null,
@@ -475,7 +469,7 @@
     } else if (id === 'rollAgain') { g.extraRolls++; emit(g, events, { type: 'extraRoll', seat: seat, reason: 'chance' }); }
     else if (id === 'freeBuild') {
       var cands = g.tiles.map(function (t, i) { return { t: t, i: i }; })
-        .filter(function (x) { return x.t.type === 'land' && x.t.owner === seat && x.t.level < 3; })
+        .filter(function (x) { return x.t.type === 'land' && x.t.owner === seat && x.t.level < 4; })
         .sort(function (a, b) { return b.t.price - a.t.price; });
       if (cands.length) { cands[0].t.level++; cands[0].t.buildCosts.push(0); emit(g, events, { type: 'build', seat: seat, tile: cands[0].i, name: cands[0].t.name, level: cands[0].t.level, cost: 0, reason: 'chance' }); }
       else addCash(g, seat, 500, events, 'chanceNoBuild');
@@ -519,14 +513,14 @@
         if (p.cash >= t.price) g.pending = { kind: 'buy', tile: idx, price: t.price };
         else emit(g, events, { type: 'cantAfford', seat: seat, tile: idx, price: t.price });
       } else {
-        if (godType(g, seat) === 'land' && t.level < 3) { // 土地公：有地主的地自動免費蓋一級
+        if (godType(g, seat) === 'land' && t.level < 4) { // 土地公：有地主的地自動免費蓋一級
           t.level++; t.buildCosts.push(0);
           emit(g, events, { type: 'build', seat: seat, tile: idx, name: t.name, level: t.level, cost: 0, reason: 'landGod', owner: t.owner });
         }
         if (t.owner === seat) {
           var cost = buildCostOf(t); if (godType(g, seat) === 'fortune') cost = round10(cost / 2);
-          if (t.level < 3 && p.cash >= cost) g.pending = { kind: 'upgrade', tile: idx, cost: cost };
-          else if (t.level < 3) emit(g, events, { type: 'cantAfford', seat: seat, tile: idx, price: cost });
+          if (t.level < 4 && p.cash >= cost) g.pending = { kind: 'upgrade', tile: idx, cost: cost };
+          else if (t.level < 4) emit(g, events, { type: 'cantAfford', seat: seat, tile: idx, price: cost });
         } else if (!g.players[t.owner].bankrupt) {
           if (t.sealed > 0) emit(g, events, { type: 'rentSealed', seat: seat, tile: idx, owner: t.owner, sealed: t.sealed });
           else if (godType(g, seat) === 'wealth') emit(g, events, { type: 'rentFree', seat: seat, tile: idx, owner: t.owner, reason: 'wealth' });
@@ -584,7 +578,7 @@
   }
 
   function validTarget(g, seat, target) {
-    return target % 1 === 0 && target >= 0 && target < 4 && target !== seat && !g.players[target].bankrupt;
+    return target % 1 === 0 && target >= 0 && target < g.players.length && target !== seat && !g.players[target].bankrupt;
   }
   function doCard(g, seat, act, events) {
     var p = g.players[seat], card = act.card;
@@ -877,7 +871,7 @@
         if (g.godsOnMap.some(function (x) { return x.pos === pos && GOOD_GODS.indexOf(x.type) >= 0; })) score += 5;
         if (g.godsOnMap.some(function (x) { return x.pos === pos && GOOD_GODS.indexOf(x.type) < 0; })) score -= 5;
         if (tile.type === 'land' && tile.owner === -1 && p.cash >= tile.price) { var dg2 = districtGain(tile); score += 2 + dg2.mine + (dg2.mine + 1 === dg2.total ? 4 : 0); }
-        else if (tile.type === 'land' && tile.owner === seat && tile.level < 3) score += 1.5;
+        else if (tile.type === 'land' && tile.owner === seat && tile.level < 4) score += 1.5;
         else if (tile.type === 'land' && tile.owner >= 0) score -= rentOf(g, pos, seat) / 300;
         else if (tile.type === 'police' || tile.type === 'crash') score -= 4;
         else if (tile.type === 'card' || tile.type === 'bank' || tile.type === 'chance') score += 1;

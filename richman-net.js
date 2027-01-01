@@ -5,8 +5,8 @@
    公開連線一條每秒最多約 10 則：房主送出去的都排隊，隔 SEND 毫秒一則，同收件人的 view 只留最新。
 
    座位模型：
-     seats  房間裡所有真人（含觀戰者 spec:true）；who  引擎 4 個座位（真人＋電腦補滿）
-     人數 playerCount（2-4）決定地圖大小，引擎再補電腦到 4 人；真人超過 playerCount 的先觀戰。
+     seats  房間裡所有真人（含觀戰者 spec:true）；who  引擎座位（真人＋電腦補到所選人數）
+     人數 playerCount（2-4）＝總座位數並決定地圖大小，電腦只補到 playerCount；真人超過 playerCount 的先觀戰。
      觀戰：已開始的房間隨時進（me=-1 看公開 view、語音聊天）；接管純電腦位置
      （資產不變、換成觀戰者名字頭像身體），真人斷線代打的位置不可接管；
      接管者離開換回原電腦。破產者自動變觀戰（畫面切觀戰視角，座位還在）。
@@ -221,7 +221,7 @@
     var names = humans.map(function (s) { return s.name; }), entries = humans.map(function (s) {
       return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, ai: 0, bot: !!s.bot };
     });
-    /* 人數決定地圖：先補電腦到 playerCount 人給引擎，引擎再補滿 4 人 */
+    /* 總座位＝playerCount：補電腦到所選人數給引擎（2 人＝1 真人＋1 電腦） */
     E.AI_IDENTITIES.forEach(function (idn) {
       if (entries.length >= N.playerCount || names.indexOf(idn.name) >= 0) return;
       entries.push({ id: 'ai-' + entries.length, name: idn.name, avatar: BR.normalizeAvatarId(idn.avatar, 'handsome'), body: BODIES[entries.length % BODIES.length], ai: N.level });
@@ -316,7 +316,7 @@
   /* 接管純電腦位置：資產不變，換成觀戰者名字頭像身體；真人斷線代打位置不可接管 */
   function canTakeover(seat) {
     var g = N.g || N.v; // 客人端只有 view，破產狀態照 view 查
-    return N.phase === 'playing' && g && seat >= 0 && seat < 4 && N.who[seat] && !!N.who[seat].ai && !g.players[seat].bankrupt;
+    return N.phase === 'playing' && g && seat >= 0 && seat < N.who.length && N.who[seat] && !!N.who[seat].ai && !g.players[seat].bankrupt;
   }
   function hostTakeover(id, seat) {
     var s = seatOf(id);
@@ -386,10 +386,10 @@
     if (was) N.onChange();
   }
   function goodGame(g, n) { // 客人收到的 view 基本形狀，壞資料不吃
-    return !!g && n === 4 && Array.isArray(g.players) && g.players.length === 4 &&
+    return !!g && n >= 2 && n <= 4 && Array.isArray(g.players) && g.players.length === n &&
       Array.isArray(g.tiles) && [26, 36, 52].indexOf(g.tiles.length) >= 0 &&
       ['roll', 'act', 'over'].indexOf(g.phase) >= 0 &&
-      g.turn >= 0 && g.turn < 4 && g.turn % 1 === 0 && g.round >= 1;
+      g.turn >= 0 && g.turn < n && g.turn % 1 === 0 && g.round >= 1;
   }
   function gotView(v) {
     if (!v || !Array.isArray(v.seats) || !Array.isArray(v.who) || (N.joined && v.rev < N.rev) || (v.phase !== 'room' && !goodGame(v.g, v.who.length))) return false;

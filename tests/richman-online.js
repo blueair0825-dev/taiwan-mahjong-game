@@ -144,12 +144,12 @@ async function solo(mk) {
   ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 26; }), tag + '開局 26 格', await P.i());
   await until(async function () { var i = await P.i(); return i.turn === i.me && !i.anim; }, 30000);
   var fit = await P.do('fit()');
-  ok(fit && !fit.out.length && fit.tiles === 26 && fit.pawns === 4 && fit.imgOk, tag + '版面：26 格、4 棋子、地圖素材載入、按鈕不超出', fit);
+  ok(fit && !fit.out.length && fit.tiles === 26 && fit.pawns === 2 && fit.imgOk, tag + '版面：26 格、2 棋子（你＋1 電腦）、地圖素材載入、按鈕不超出', fit);
   ok(masked(await P.i()), tag + '別人手牌遮蔽');
   var done = await play([P], function (is) { return is[0].phase === 'over' && is[0].gp === 'over' && is[0].standings; }, 300000, wrong);
   ok(!!done, tag + '完整一局到結算', await P.i());
   var i = await P.i();
-  ok(i.standings && i.standings.length === 4 && i.winner >= 0, tag + '結算名次 4 人、冠軍 seat=' + i.winner, i.standings);
+  ok(i.standings && i.standings.length === 2 && i.winner >= 0, tag + '結算名次 2 人、冠軍 seat=' + i.winner, i.standings);
   var acts = await P.ev('__acts');
   ok(acts.length > 10 && acts.indexOf('roll') >= 0, tag + '我實際行動 ' + acts.length + ' 次（' + acts.slice(0, 20).join(',') + '…）');
   /* 結算揭曉：逐位公佈到全部公開 */
@@ -210,7 +210,7 @@ async function duo(mk) {
 /* ---------- 觀戰接管 ---------- */
 async function spec(mk) {
   var tag = '觀戰：', A = await phone(mk, '觀戰房主', 8), B = await phone(mk, '觀戰客人', 8), C = await phone(mk, '觀戰路人', 8);
-  await createRoom(A, 2, 0);
+  await createRoom(A, 4, 0); /* 4 人房：2 真人＋2 電腦，才有電腦位置可接管 */
   await joinRoom(B, '觀戰房主');
   await until(async function () { return (await infos([A, B])).every(function (x) { return x.joined && x.seats.length === 2; }); });
   await A.do('press("net-start")');
@@ -411,7 +411,7 @@ async function maps(mk) {
     await until(async function () { return (await P.do('fit()')).imgOk; }, 10000);
     await sleep(300);
     var fit = await P.do('fit()');
-    ok(fit && !fit.out.length && fit.tiles === c[1] && fit.pawns === 4 && fit.imgOk,
+    ok(fit && !fit.out.length && fit.tiles === c[1] && fit.pawns === c[0] && fit.imgOk,
        tag + c[0] + ' 人版面：格子/棋子/素材/不超出', fit);
     await P.shot('map-' + c[0] + 'p');
     ok(await leaveGame(P), tag + c[0] + ' 人離開回大廳');
