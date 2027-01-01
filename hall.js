@@ -52,9 +52,15 @@
   function topicHallChat() { return HALL_BASE + '/chat'; }
   function topicHallVoice() { return HALL_BASE + '/voice'; }
   function topicPhoto() { return HALL_BASE + '/photo'; } // 自己的照片：誰缺圖就問，有的人傳給他
-  function setHallView(view) {
+  /* multi：麻將、大老二、白癡大老二按了「多人遊玩」，看房間清單那一頁 */
+  function setHallMulti(on) {
+    state.hallMulti = state.hallView !== 'games' && !!on;
+    try { sessionStorage.setItem('catmj-hall-multi', state.hallMulti ? '1' : ''); } catch (e) {}
+  }
+  function setHallView(view, multi) {
     state.hallView = (view === 'mahjong' || view === 'big2' || view === 'idiot2') ? view : 'games';
     try { sessionStorage.setItem('catmj-hall-view', state.hallView); } catch (e) {}
+    setHallMulti(multi);
     state.hallRenderSig = null; // 切層強制重繪標題/面板/房間數
     if (state.screen === 'hall') renderHall();
   }
@@ -182,6 +188,7 @@
     state.hallView = (opts.view === 'mahjong' || opts.view === 'big2' || opts.view === 'idiot2')
       ? opts.view : 'games';
     try { sessionStorage.setItem('catmj-hall-view', state.hallView); } catch (e) {}
+    setHallMulti(opts.multi);
     if (!state.mode && !state.big2Active) { state.voice.scope = 'hall'; resetVoiceMode(); }
     showScreen('hall');
     renderHall();
@@ -501,6 +508,7 @@
     $('hall-mahjong').classList.toggle('hidden', !inMahjong);
     $('hall-big2').classList.toggle('hidden', !inBig2);
     $('hall-idiot2').classList.toggle('hidden', !inIdiot2);
+    ['hall-mahjong', 'hall-big2', 'hall-idiot2'].forEach(function (id) { $(id).classList.toggle('multi', !!state.hallMulti); });
     $('btn-hall-back').classList.toggle('hidden', !inList);
     $('btn-hall-profile').classList.toggle('hidden', inList);
     $('hall-title').textContent = inMahjong ? '台灣麻將' : inBig2 ? '大老二' :
@@ -663,6 +671,9 @@
     });
     $('btn-enter-idiot2').addEventListener('click', function () {
       ensureAudio(); sfx('click'); setHallView('idiot2');
+    });
+    [['btn-hall-multi', 'mahjong'], ['btn-hall-big2-multi', 'big2'], ['btn-hall-idiot2-multi', 'idiot2']].forEach(function (x) {
+      $(x[0]).addEventListener('click', function () { ensureAudio(); sfx('click'); setHallView(x[1], true); });
     });
     $('hall-games').addEventListener('click', function (e) {
       var b = e && e.target && e.target.closest && e.target.closest('[data-cat],[data-hot]'); if (!b) return;

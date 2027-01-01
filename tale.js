@@ -31,7 +31,7 @@
     var v = N.v, st = name(v.st), me = teller(), off = NET.off(v.st), wait = N.who.filter(function (_, i) { return !v.done[i] && NET.off(i) !== 1; }).length, need = E.need(v.n), h = mine();
     if (v.phase === 'tell') {
       if (me) return ['輪到你說故事', '先選一張圖']; var t = v.skip >= 0 ? (v.skip === N.me ? '時間到，這次先跳過你' : name(v.skip) + ' 這次先跳過') : '這輪的說書人';
-      return [t, off === 2 ? st + ' 斷線了，等他回來' : off ? st + ' 不在，等一下換人' : N.talk === 1 ? '🎤 ' + st + ' 正在說，仔細聽！' : N.talk === 2 ? st + ' 說完了，快好了' : st + ' 在想提示'];
+      return [t, off === 2 ? st + ' 斷線了，等他回來' : off ? st + ' 不在，等一下換人' : N.talk === 1 ? '🎤 ' + st + ' 正在錄提示，等一下就能聽' : N.talk === 2 ? st + ' 說完了，快好了' : st + ' 在想提示'];
     }
     if (v.phase === 'play') return [me ? '你說完提示了' : st + ' 說完提示了', N.me < 0 ? '大家正在挑圖' : me ? '等大家出圖（還有 ' + wait + ' 人）' : v.done[N.me] ? '出好了，還有 ' + wait + ' 人在挑' : need > 1 ? '挑 2 張最像的圖' + (h && h.out.length ? '，還差 1 張' : '') : '挑一張最像的圖'];
     if (v.phase === 'vote') return [N.me < 0 || me ? '大家正在投票' : '點圖放大再投，不能投自己的', me ? '等大家投票（還有 ' + wait + ' 人）' : N.me >= 0 && v.done[N.me] ? '投好了，還有 ' + wait + ' 人（可以改）' : '猜猜哪張是' + st + (N.me >= 0 ? '的？' : '的')];
@@ -41,7 +41,8 @@
   function draw() {
     var v = N.v; if (!v || !S.active) return; var key = N.game + '/' + v.ply, shown = v.phase === 'show' || v.phase === 'over';
     if (key !== S.key) {
-      var first = !S.key; S.key = key; S.beep = ''; if (R.state || R.clip) REC.reset(); S.speak = false;
+      var first = !S.key; S.key = key; S.beep = ''; if (S.speak) { S.speak = false; S.card = 0; } // 提示送出了（或時間到）：收起放大的圖，回到桌面
+      if (R.state || R.clip) REC.reset(); S.speak = false;
       if (myTell()) { S.card = 0; BR.sfx('turn-mine'); } else if (v.phase === 'play' && !teller()) BR.sfx('turn-mine'); else if (v.phase === 'vote') BR.sfx('st-ten'); else if (v.phase === 'show' && !first) BR.sfx(N.me >= 0 && v.gain[N.me] ? 'b2-win' : 'b2-lose');
     }
     var box = $('tale'); box.dataset.mode = v.phase; box.dataset.n = v.n > 6 ? 'many' : 'few'; $('tl-round').textContent = '第 ' + v.round + ' 輪';
@@ -63,7 +64,7 @@
   function voiceOn() { return !!(BR.state.voice && BR.state.voice.on); }
   function replayHTML() {
     var c = N.clip, v = N.v; if (N.phase !== 'playing' || !v || v.phase === 'tell' || teller() && !c) return ''; if (!c) return '<span>' + (v.phase === 'show' ? '' : '這輪沒有錄音，忘了就請他再說一次') + '</span>';
-    if (c.bad) return ''; return '<button type="button" class="tl-again' + (R.playing ? ' on' : '') + '" data-tl="again"' + (c.url ? '' : ' disabled') + '>' + (!c.url ? '錄音傳送中…' : R.playing ? '■ 停止' : '▶ 再聽一次') + '</button>' + (R.playing ? '<span>' + (voiceOn() ? '正在重聽，聊天先靜音' : '正在重聽') + '</span>' : '');
+    if (c.bad) return ''; return '<button type="button" class="tl-again' + (R.playing ? ' on' : '') + '" data-tl="again"' + (c.url ? '' : ' disabled') + '>' + (!c.url ? '錄音傳送中…' : R.playing ? '■ 停止' : S.heard === c.url ? '▶ 再聽一次' : '▶ 聽提示') + '</button>' + (R.playing ? '<span>' + (voiceOn() ? '正在重聽，聊天先靜音' : '正在重聽') + '</span>' : '');
   }
   function lostText() { return BR.lostText(N.lost); }
   function foot() {
@@ -87,26 +88,47 @@
 
   /* ---------- 放大看圖、說提示 ---------- */
   function zoom() {
-    var a = list(), k = -1; a.forEach(function (x, i) { if (x.c === S.card) k = i; }); var on = k >= 0 && !!S.card; if (!on) { S.card = 0; S.speak = false; } show('tl-big', on); if (!on) { S.box = ''; return; }
+    var a = list(), k = -1; a.forEach(function (x, i) { if (x.c === S.card) k = i; }); var on = k >= 0 && !!S.card; if (!on) { S.card = 0; S.speak = false; } show('tl-big', on); if (!on) { S.box = ''; Z.key = ''; return; }
     var x = a[k], do_ = can(x), title = '第 ' + (k + 1) + ' 張，共 ' + a.length + ' 張', say = '', left = '再看看', right = '', act = 'yes', third = '', dead = false, top = '';
     if (S.speak && do_ !== 'tell') S.speak = false;
     if (S.speak) {
       var s = R.state; title = '說出你的提示'; left = '';
       if (!s) { say = S.hurry ? '快想一個提示！<small>說什麼都可以，最多 10 秒</small>' : '想好了再按「開始說」<small>一個詞、一句話、唱一句歌都可以，最多 10 秒</small>'; left = '換一張圖'; right = '🎤 開始說'; act = 'talk'; }
       else if (s === 'ask') { say = '等麥克風…<small>手機問要不要用麥克風，請按允許</small>'; right = '等一下'; dead = true; }
-      else if (s === 'on') { say = '<b class="tl-red">🔴 正在錄音，剩 <span id="tl-sec">' + REC.left() + '</span> 秒</b><small>大聲說出你的提示</small>'; right = '我說完了'; act = 'stop'; }
+      else if (s === 'on') { say = '<b class="tl-red">🔴 正在錄音，剩 <span id="tl-sec">' + REC.left() + '</span> 秒</b><small>聊天先靜音了，大聲說出你的提示</small>'; right = '我說完了'; act = 'stop'; }
       else if (s === 'free') { say = '🎤 直接大聲說給大家聽<small>沒有麥克風，這次不能重聽</small>'; right = '我說完了'; act = 'send'; }
       else if (s === 'work') { say = '整理錄音…'; right = '等一下'; dead = true; }
-      else { say = R.clip ? '說好了！要送出嗎？<small>可以先聽一次，不滿意就重說</small>' : '沒有錄到聲音<small>大家有聽到就直接送出，不然重說一次</small>'; left = '重說'; right = '送出'; act = 'send'; if (R.clip) third = R.playing ? '■ 停止' : '▶ 聽一次'; top = '換一張圖'; }
+      else { say = R.clip ? '說好了！要送出嗎？<small>可以先聽一次，不滿意就重說</small>' : '沒有錄到聲音<small>聊天聽不到你剛剛說的，請重說一次</small>'; left = '重說'; right = '送出'; act = 'send'; if (R.clip) third = R.playing ? '■ 停止' : '▶ 聽一次'; top = '換一張圖'; }
       if (NET.sending()) { right = '送出中…'; dead = true; left = ''; third = ''; top = ''; }
     } else if (x.votes) title = BR.esc(x.tag) + ' 的圖' + (x.votes.length ? '：' + x.votes.map(name).join('、') + ' 投這張' : '，沒有人投');
     else { right = { tell: '用這張出題', play: '出這張', vote: '投這張', own: '自己的不能投', voted: '已經投這張' }[do_] || ''; dead = do_ === 'own' || do_ === 'voted'; if (x.no) title = '第 ' + x.no + ' 張，共 ' + a.length + ' 張'; }
     if (N.lost) title = '<span class="tl-lost">' + lostText() + '</span>'; // 放大圖、錄音時也看得到
-    var sig = JSON.stringify([x.c, title, say.replace(/>\d+</, '><'), left, right, third, top, dead, S.speak]); if (sig === S.box) { size(); return; } S.box = sig;
-    $('tl-big').innerHTML = '<h3>' + (top ? '<button type="button" data-tl="swap">' + top + '</button>' : '') + '<span>' + title + '</span></h3><div class="tl-pic" id="tl-pic"><div id="tl-one"><img src="' + url(x.c) + '" alt="" draggable="false"></div>' + (S.speak || a.length < 2 ? '' : '<button type="button" class="tl-ar l" data-tl="prev" aria-label="上一張">◀</button><button type="button" class="tl-ar r" data-tl="more" aria-label="下一張">▶</button>') + '</div>' +
+    var sig = JSON.stringify([x.c, title, say.replace(/>\d+</, '><'), left, right, third, top, dead, S.speak]); zoomKey(x.c + '/' + S.speak); if (sig === S.box) { size(); return; } S.box = sig;
+    $('tl-big').innerHTML = '<h3>' + (top ? '<button type="button" data-tl="swap">' + top + '</button>' : '') + '<span>' + title + '</span><button type="button" class="hidden" id="tl-fit" data-tl="fit">回原比例</button></h3><div class="tl-pic" id="tl-pic"><div id="tl-one"><img src="' + url(x.c) + '" alt="" draggable="false"></div>' + (S.speak || a.length < 2 ? '' : '<button type="button" class="tl-ar l" data-tl="prev" aria-label="上一張">◀</button><button type="button" class="tl-ar r" data-tl="more" aria-label="下一張">▶</button>') + '</div>' +
       (say ? '<div class="tl-say">' + say + '</div>' : '') + (third ? '<div class="tl-row"><button type="button" class="blue" data-tl="hear">' + third + '</button></div>' : '') + '<div class="tl-row">' + (left ? '<button type="button" class="cream" data-tl="' + (left === '重說' ? 'redo' : left === '換一張圖' ? 'swap' : 'shut') + '">' + left + '</button>' : '') + (right ? '<button type="button" class="green" data-tl="' + act + '"' + (dead ? ' disabled' : '') + '>' + right + '</button>' : '') + '</div>'; size();
   }
-  function size() { var p = $('tl-pic'); if (!p) return; var w = Math.max(60, Math.min(p.clientWidth - 8, Math.floor((p.clientHeight - 8) / 1.5), 620)), d = $('tl-one'); d.style.width = w + 'px'; d.style.height = Math.round(w * 1.5) + 'px'; }
+  /* 雙指放大、拖曳：Z.s 倍數，Z.x、Z.y 位移。換一張圖、關掉就回原比例 */
+  var Z = { s: 1, x: 0, y: 0, key: '', p: {} };
+  function zoomKey(k) { if (Z.key !== k) { Z.key = k; Z.s = 1; Z.x = Z.y = 0; } }
+  function place() {
+    var p = $('tl-pic'), d = $('tl-one'); if (!p || !d) return; if (Z.s < 1.03) { Z.s = 1; Z.x = Z.y = 0; }
+    var mx = Math.max(0, (d.offsetWidth * Z.s - p.clientWidth) / 2), my = Math.max(0, (d.offsetHeight * Z.s - p.clientHeight) / 2), big = Z.s > 1;
+    Z.x = Math.max(-mx, Math.min(mx, Z.x)); Z.y = Math.max(-my, Math.min(my, Z.y));
+    d.style.transform = big ? 'translate(' + Z.x + 'px,' + Z.y + 'px) scale(' + Z.s + ')' : ''; p.classList.toggle('zoomed', big); show('tl-fit', big);
+  }
+  function onPinch(e) {
+    var P = Z.p, t = e.type, ids = Object.keys(P);
+    if (t === 'pointerdown') {
+      if (e.isPrimary) { P = Z.p = {}; ids = []; } if (!e.target.closest('#tl-pic') || e.target.closest('button') || ids.length > 1) return;
+      P[e.pointerId] = { x: e.clientX, y: e.clientY }; try { $('tl-big').setPointerCapture(e.pointerId); } catch (x) {} return; // 畫面重畫也不會斷掉
+    }
+    if (!P[e.pointerId]) return; if (t !== 'pointermove') { delete P[e.pointerId]; return; }
+    var pic = $('tl-pic'); if (!pic) return; var q = pic.getBoundingClientRect(), cx = q.left + q.width / 2, cy = q.top + q.height / 2, o = ids.filter(function (i) { return i !== String(e.pointerId); })[0], a = P[e.pointerId], b = { x: e.clientX, y: e.clientY };
+    if (o) { var w = P[o], d0 = Math.hypot(a.x - w.x, a.y - w.y) || 1, s = Math.max(1, Math.min(5, Z.s * Math.hypot(b.x - w.x, b.y - w.y) / d0)), r = s / Z.s; // 兩指中間的那一點跟著手指走
+      Z.x = (b.x + w.x) / 2 - cx - ((a.x + w.x) / 2 - cx - Z.x) * r; Z.y = (b.y + w.y) / 2 - cy - ((a.y + w.y) / 2 - cy - Z.y) * r; Z.s = s;
+    } else if (Z.s > 1) { Z.x += b.x - a.x; Z.y += b.y - a.y; } P[e.pointerId] = b; if (o || Z.s > 1) place();
+  }
+  function size() { var p = $('tl-pic'); if (!p) return; var w = Math.max(60, Math.min(p.clientWidth - 8, Math.floor((p.clientHeight - 8) / 1.5), 620)), d = $('tl-one'); d.style.width = w + 'px'; d.style.height = Math.round(w * 1.5) + 'px'; place(); }
   function turn(by) { var a = list(), k = -1; a.forEach(function (x, i) { if (x.c === S.card) k = i; }); if (k < 0 || S.speak) return; S.card = a[(k + by + a.length) % a.length].c; BR.sfx('click'); zoom(); }
   function yes() {
     var x = list().filter(function (c) { return c.c === S.card; })[0], a = can(x); if (a === 'tell') { S.speak = true; draw(); return; }
@@ -118,9 +140,9 @@
   }
   function onTable(e) {
     var b = e.target.closest('[data-tl]'); if (!b || b.disabled) return; var a = b.dataset.tl; BR.ensureAudio();
-    if (a === 'again') { if (N.clip) REC.play(N.clip.url, N.clip.blob); return; } if (a === 'hear') { if (R.clip) REC.play(R.clip.url); return; } if (a === 'talk' || a === 'redo') { if (myTell()) REC.start(); return; }
+    if (a === 'again') { if (N.clip) { S.heard = N.clip.url; REC.play(N.clip.url, N.clip.blob); } return; } if (a === 'hear') { if (R.clip) REC.play(R.clip.url); return; } if (a === 'talk' || a === 'redo') { if (myTell()) REC.start(); return; }
     if (a === 'stop') { REC.stop(); return; } if (a === 'send') { if (R.state === 'free') REC.stop(); if (myTell()) sendTell(); return; } if (a === 'yes') { yes(); return; } if (a === 'prev') { turn(-1); return; } if (a === 'more') { turn(1); return; }
-    BR.sfx('click'); if (a === 'shut') { S.card = 0; zoom(); } else if (a === 'swap') { REC.reset(); S.speak = false; S.card = 0; draw(); } else if (a === 'over') showOver(); else if (a === 'next') NET.skip();
+    BR.sfx('click'); if (a === 'fit') { Z.s = 1; place(); } else if (a === 'shut') { S.card = 0; zoom(); } else if (a === 'swap') { REC.reset(); S.speak = false; S.card = 0; draw(); } else if (a === 'over') showOver(); else if (a === 'next') NET.skip();
     else if (a === 'skip') { if (S.sure !== S.key) { S.sure = S.key; b.textContent = '再按一次跳過'; } else NET.skip(); }
   }
 
@@ -133,12 +155,12 @@
   function blank() { if (N.v && N.mode) return; ['tl-who', 'tl-clue', 'tl-cards', 'tl-foot', 'tl-time', 'tl-round', 'tl-big'].forEach(function (i) { $(i).innerHTML = ''; }); show('tl-big', false); S.key = S.cards = S.foot = S.box = S.late = ''; S.card = 0; S.speak = false; REC.reset(); }
   function showReady() {
     S.page = 'ready'; blank();
-    showPanel('<h2>妙語說書人</h2><p>看圖說一句提示，猜猜哪張是說書人的圖。<br>3～8 個人，每人一支手機。</p>' + (NET.saved() ? '<button class="btn btn-mint" data-tp="resume">▶ 回到剛剛的房間</button>' : '') + '<button class="btn btn-pink" data-tp="rooms">跟家人玩</button>' +
+    showPanel('<h2>妙語說書人</h2><p>看圖說一句提示，猜猜哪張是說書人的圖。<br>3～8 個人，每人一支手機。</p>' + (NET.saved() ? '<button class="btn btn-mint" data-tp="resume">▶ 回到剛剛的房間</button>' : '') + '<button class="btn btn-mint btn-multi" data-tp="rooms">多人遊玩</button>' +
       '<div class="st-sub"><button data-tp="help">玩法說明</button><button data-tp="avatar">換人物</button></div><div class="st-sub"><button data-tp="hall">回大廳</button></div>');
   }
   function help(back) {
     S.page = 'help';
-    showPanel('<h2>玩法說明</h2><div class="st-help tl-help"><p><b>1. 說書人</b>選一張圖，用<b>說的</b>出提示。會錄音（最多 10 秒），大家可以重聽。</p><p><b>2. 其他人</b>從手牌挑一張最像的圖。3 個人玩的時候，每人出 2 張。</p><p><b>3. 投票：</b>圖洗牌後排出來，猜哪張是說書人的，不能投自己的。</p>' +
+    showPanel('<h2>玩法說明</h2><div class="st-help tl-help"><p><b>1. 說書人</b>選一張圖，用<b>說的</b>出提示。會錄音（最多 10 秒），錄的時候只有說書人靜音，大家可以繼續聊天；送出後按「聽提示」，可以重聽。</p><p><b>2. 其他人</b>從手牌挑一張最像的圖。3 個人玩的時候，每人出 2 張。</p><p><b>3. 投票：</b>圖洗牌後排出來，猜哪張是說書人的，不能投自己的。</p>' +
       '<p><b>4. 算分：</b>有人猜中、有人沒猜中，說書人和猜中的人各 3 分。<b>全部猜中或都沒猜中，說書人 0 分</b>，其他人各 2 分。你的圖騙到一票，多 1 分。</p><p>所以提示不能太明顯，也不能太難猜。<b>先到 30 分的人贏。</b></p><p>錄音會經過網路傳給大家，這輪結束就刪掉。</p></div><button class="btn btn-pink" data-tp="' + back + '">知道了</button>');
   }
   function menu() {
@@ -148,10 +170,10 @@
   }
   function showRooms() {
     S.page = 'rooms'; var rs = NET.rooms();
-    showPanel('<h2>跟家人玩</h2><p>要 3～8 個人。</p><div class="st-rooms">' + (rs.length ? rs.map(function (r) { var full = r.humans >= E.MAX;
+    showPanel('<h2>多人遊玩</h2><p>要 3～8 個人。</p><div class="st-rooms">' + (rs.length ? rs.map(function (r) { var full = r.humans >= E.MAX;
       return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '正在玩' : '等人加入') + '</span><button data-tp="join" data-room="' + BR.esc(r.roomId) + '"' + (full ? ' disabled' : '') + '>' + (full ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
     }).join('') : BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>' : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>') +
-      '</div><button class="btn btn-pink" data-tp="create">開新房間</button><div class="st-sub"><button data-tp="ready">返回</button></div>');
+      '</div><button class="btn btn-mint" data-tp="create">開新房間</button><div class="st-sub"><button data-tp="ready">返回</button></div>');
   }
   function onRooms() {
     var rs = NET.rooms(), el = $('hall-tale-meta'); if (el) el.textContent = rs.length ? rs.length + ' 間房間・可以加入' : '';
@@ -204,8 +226,10 @@
     $('tl-cards').addEventListener('click', function (e) { var b = e.target.closest('[data-c]'); if (!b) return; BR.sfx('click'); S.card = Number(b.dataset.c); S.speak = false; zoom(); });
     $('tl-big').addEventListener('click', onTable); $('tl-foot').addEventListener('click', onTable);
     $('tl-panel').addEventListener('click', function (e) { var b = e.target.closest('[data-tp]'); if (b) onPanel(b); });
-    var x0 = null; $('tl-big').addEventListener('touchstart', function (e) { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+    var x0 = null; $('tl-big').addEventListener('touchstart', function (e) { x0 = e.touches.length === 1 && Z.s === 1 ? e.touches[0].clientX : null; }, { passive: true });
     $('tl-big').addEventListener('touchend', function (e) { var d = x0 === null ? 0 : e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(d) > 45) turn(d > 0 ? -1 : 1); });
+    ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(function (k) { $('tl-big').addEventListener(k, onPinch); });
+    $('tl-big').addEventListener('touchmove', function (e) { if (e.cancelable && e.target.closest('#tl-pic')) e.preventDefault(); }, { passive: false }); // 不要變成放大整個網頁
     $('tale').addEventListener('error', function (e) { var i = e.target; if (i.tagName !== 'IMG' || Number(i.dataset.try) > 4) return; i.dataset.try = Number(i.dataset.try || 0) + 1; setTimeout(function () { if (i.isConnected) i.src = i.src.replace(/&r=\d+$/, '') + '&r=' + i.dataset.try; }, 1500); }, true); // 圖沒載到就再試
     window.addEventListener('resize', function () { resize(); setTimeout(resize, 300); });
     setInterval(function () { if (!S.active || N.phase !== 'playing') return; clock(); foot(); var s = $('tl-sec'); if (s) s.textContent = REC.left(); }, 250);

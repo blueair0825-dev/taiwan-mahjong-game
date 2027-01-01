@@ -139,7 +139,7 @@
   function blank() { if (N.v && N.mode) return; ['av-seats', 'av-mid', 'av-track'].forEach(function (i) { $(i).innerHTML = ''; }); ['av-foot', 'av-yes', 'av-no', 'av-id'].forEach(function (i) { $(i).classList.add('hidden'); }); S.key = ''; $('avalon').dataset.mood = ''; }
   function showReady() {
     S.page = 'ready'; blank();
-    showPanel('<h2>阿瓦隆</h2><p>圍著營火，找出誰是壞人。5～8 個人玩，人不夠電腦會補。</p>' + (NET.saved() ? '<button class="btn btn-mint" data-av="resume">▶ 回到剛剛的房間</button>' : '') + '<button class="btn btn-pink" data-av="rooms">開始玩</button>' +
+    showPanel('<h2>阿瓦隆</h2><p>圍著營火，找出誰是壞人。5～8 個人玩，人不夠電腦會補。</p>' + (NET.saved() ? '<button class="btn btn-mint" data-av="resume">▶ 回到剛剛的房間</button>' : '') + '<button class="btn btn-mint btn-multi" data-av="rooms">多人遊玩</button>' +
       '<div class="st-sub"><button data-av="help">玩法說明</button><button data-av="avatar">換人物</button></div><div class="st-sub"><button data-av="hall">回大廳</button></div>');
   }
   function help(back) {
@@ -173,10 +173,10 @@
   }
   function showRooms() {
     S.page = 'rooms'; var list = NET.rooms();
-    showPanel('<h2>開始玩</h2><p>自己玩也可以，開新房間後電腦會補滿。</p><div class="st-rooms">' + (list.length ? list.map(function (r) { var full = r.humans >= E.MAX;
+    showPanel('<h2>多人遊玩</h2><p>自己玩也可以，開新房間後電腦會補滿。</p><div class="st-rooms">' + (list.length ? list.map(function (r) { var full = r.humans >= E.MAX;
       return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '正在玩' : '等人加入') + '</span><button data-av="join" data-room="' + BR.esc(r.roomId) + '"' + (full ? ' disabled' : '') + '>' + (full ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
     }).join('') : BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>' : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>') +
-      '</div><button class="btn btn-pink" data-av="create">開新房間</button><div class="st-sub"><button data-av="ready">返回</button></div>');
+      '</div><button class="btn btn-mint" data-av="create">開新房間</button><div class="st-sub"><button data-av="ready">返回</button></div>');
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-avalon-meta'); if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';

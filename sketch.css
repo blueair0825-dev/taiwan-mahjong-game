@@ -71,8 +71,6 @@
 .sk-words span{flex:1;min-width:0;font-size:20px;font-weight:700;text-align:left;overflow-wrap:anywhere}
 .sk-words button{flex:none;min-width:48px;min-height:42px;padding:0 8px;border-radius:10px;border:2px solid #d98a8a;background:#fff;color:#b03a2e;font-size:16px;font-weight:900}
 /* 排行榜分頁變 5 個：窄的手機不放圖示 */
-.lb-tabs-5 i{font-style:normal}
-@media (max-width:480px){.lb-tabs-5 i{display:none}.lb-tabs-5 button{font-size:clamp(.85rem,4vw,1.1rem)}}
 /* 畫廊 */
 #sk-gallery,#dw-gallery{z-index:85;background:rgba(3,25,17,.72);padding:calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
 #sk-gallery .sk-gcard,#dw-gallery .sk-gcard{width:min(820px,97vw);display:flex;flex-direction:column;overflow:hidden}

@@ -59,7 +59,7 @@
     if (window.CamelAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'camel-assets.js?v=20270101-162';
+    sc.src = 'camel-assets.js?v=20270101-163';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -826,8 +826,7 @@
     showPanel('<h2>駱駝大賽</h2>'
       + (NET.saved() ? '<button class="btn btn-mint" data-cm="resume-net">▶ 回到剛剛的連線房間</button>' : '')
       + (NET.saved(true) ? '<button class="btn btn-blue" data-cm="resume">▶ 繼續上一局</button>' : '')
-      + '<button class="btn btn-mint" data-cm="rooms">連線跟家人玩</button>'
-      + '<button class="btn btn-pink" data-cm="setup">自己跟電腦玩</button>' + SUB);
+      + '<button class="btn btn-pink btn-solo" data-cm="setup">單人遊玩</button><button class="btn btn-mint btn-multi" data-cm="rooms">多人遊玩</button>' + SUB);
   }
   function showSetup() {
     S.page = 'setup'; var p = pref();
@@ -871,7 +870,7 @@
   }
   function showRooms() {
     S.page = 'rooms'; var list = NET.rooms(), max = E.MAX || 6;
-    showPanel('<h2>連線跟家人玩</h2><p>2～6 個人，人不夠可以加電腦。</p><div class="st-rooms">'
+    showPanel('<h2>多人遊玩</h2><p>2～6 個人，人不夠可以加電腦。</p><div class="st-rooms">'
       + (list.length ? list.map(function (r) {
           return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・'
             + (r.playing ? '正在玩' : '等人加入') + '</span>'
@@ -881,7 +880,7 @@
         }).join('')
         : BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>'
           : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>')
-      + '</div><button class="btn btn-pink" data-cm="create">開新房間</button>'
+      + '</div><button class="btn btn-mint" data-cm="create">開新房間</button>'
       + '<div class="st-sub"><button data-cm="ready">返回</button></div>');
   }
   function onRooms() {

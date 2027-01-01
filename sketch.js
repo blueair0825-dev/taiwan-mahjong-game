@@ -268,7 +268,7 @@
     showPanel('<h2>超級猜一猜</h2><p>自己畫、大家猜，畫的人決定誰猜對。<br>每個人用自己的手機，' + E.MIN + '～' + E.MAX + ' 人。</p>' + back + '<div class="st-rooms">' + (list.length ? list.map(function (r) {
       return '<div><span><b>' + esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '玩到一半' : '等人加入') + '</span>' +
         '<button data-dw="join" data-room="' + esc(r.roomId) + '"' + (r.humans >= E.MAX ? ' disabled' : '') + '>' + (r.humans >= E.MAX ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
-    }).join('') : '<p>現在沒有房間，開一間等家人進來吧。</p>') + '</div><button class="btn btn-pink" data-dw="create">開新房間</button>' +
+    }).join('') : '<p>現在沒有房間，開一間等家人進來吧。</p>') + '</div><button class="btn btn-mint" data-dw="create">開新房間</button>' +
       '<div class="st-sub"><button data-dw="help">玩法說明</button><button data-dw="avatar">換人物</button></div><div class="st-sub"><button data-dw="words">✏️ 我們家的題目</button></div><div class="st-sub"><button data-dw="gallery">🎨 畫廊</button><button data-dw="hall">回大廳</button></div>');
   }
   function onRooms() {

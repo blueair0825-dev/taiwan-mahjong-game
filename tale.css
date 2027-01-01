@@ -48,7 +48,9 @@
 .tl-big{position:absolute;z-index:3;left:0;right:0;top:0;bottom:0;background:#1d1138;display:flex;flex-direction:column;align-items:center;padding:8px}
 .tl-big h3{flex:none;width:100%;margin:0;font-size:21px;min-height:44px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.25}
 .tl-big h3 button{min-height:44px;margin-right:12px;padding:4px 12px;border-radius:12px;border:2px solid #b9822e;background:#fff3cf;color:#5a3418;font-size:17px;font-weight:900}
-.tl-pic{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;position:relative}
+.tl-pic{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;touch-action:none}
+.tl-pic.zoomed .tl-ar{display:none}
+.tl-big h3 #tl-fit{margin:0 0 0 12px;white-space:nowrap}
 #tl-one{flex:none;border:4px solid #fff6e0;border-radius:15px;overflow:hidden;background:#cbb994}
 .tl-ar{position:absolute;top:50%;margin-top:-34px;width:50px;height:68px;padding:0;border:2px solid #fff;border-radius:13px;background:rgba(30,15,60,.8);color:#fff;font-size:26px;font-weight:900}
 .tl-ar.l{left:0}.tl-ar.r{right:0}

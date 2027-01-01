@@ -693,7 +693,7 @@
     toast(on ? '代打開啟，電腦幫你打；回來按「換我打」接手' : '取消代打，換你自己打了');
   }
   /* 雲端排行榜（20261221-67）：一局計分，房主/單人寫入。
-     大頭 -15/中頭 -10/小頭 -5，贏家拿三家扣分總和（通常 +30）；真人 >=2 進真人榜，
+     贏家 +15、小頭 +5、中頭 0、大頭 -10；真人 >=2 進真人榜，
      只有 1 個真人進單人榜（大老二不分難度），榜上只列真人。 */
   function lbScoreBig2(st) {
     if (!BR.lbSubmit || !B2.lbSeats || !B2.lbRoundId) return;
@@ -803,12 +803,12 @@
   }
   function startSingle(variant) {
     B2.variant = normVariant(variant);
-    // 有未打完的續玩存檔卻開新場＝放棄上一局（-73）：警告後扣 2 分
+    // 有未打完的續玩存檔卻開新場＝放棄上一局（-73）：警告後扣 10 分
     var save = soloSaveLoad();
     if (save && save.phase === 'playing' && save.lbSeats &&
         save.lbSeats.length === 4 && BR.confirmLeavePenalty) {
       BR.confirmLeavePenalty(
-        '上一局還沒打完，開始新的一場等於放棄上一局，會扣排行榜積分 2 分喔。想繼續打上一局請按「繼續上一局」。',
+        '上一局還沒打完，開始新的一場等於放棄上一局，會扣排行榜積分 10 分喔。想繼續打上一局請按「繼續上一局」。',
         function (yes) {
           if (!yes) return;
           if (BR.lbSubmitLeave) BR.lbSubmitLeave({
@@ -824,7 +824,7 @@
           });
           soloSaveClear();
           startSingleNow();
-        });
+        }, lbGameKey());
       return;
     }
     startSingleNow();
@@ -905,7 +905,7 @@
       type: B2.spectator ? 'b2-spectate' : 'b2-join', canSpec: true, canHost: true,
       clientId: m.clientId, name: m.name, avatar: m.avatar });
   }
-  /* 按離開（-73）：這一局進行中先警告扣 2 分，確認才扣分離開；
+  /* 按離開（-73）：這一局進行中先警告扣 10 分，確認才扣分離開；
      等待房間/結算後直接離開不扣。房主中途離開也扣。 */
   function big2LeavePenaltyInfo() {
     if (B2.spectator) return null; // 觀戰隨時可以走
@@ -941,14 +941,14 @@
     var info = big2LeavePenaltyInfo();
     if (!info || !BR.confirmLeavePenalty) { leaveToHall(); return; }
     BR.confirmLeavePenalty(
-      '這一局還沒打完，中途離開會扣排行榜積分 2 分喔。只是休息一下的話，把畫面滑掉就好，單人回來可以繼續打。',
+      '這一局還沒打完，中途離開會扣排行榜積分 10 分喔。只是休息一下的話，把畫面滑掉就好，單人回來可以繼續打。',
       function (yes) {
         if (!yes) return;
         if (!big2LeavePenaltyInfo()) { leaveToHall(); return; } // 詢問的時候打完了，或房主不見了
         if (BR.lbSubmitLeave) BR.lbSubmitLeave(info);
         if (B2.mode === 'single') soloSaveClear();
-        leaveToHall('中途離開，排行榜扣 2 分');
-      });
+        leaveToHall('中途離開，排行榜扣 10 分');
+      }, lbGameKey());
   }
   function leaveToHall(msg) {
     clearTimeout(B2.aiTimer); clearReady(); clearInterval(B2.pingTimer);
@@ -967,12 +967,13 @@
     B2.spectator = false; B2.specs = []; BR.state.spectator = false;
     if (BR.state.hallJoined) BR.switchVoiceScope('hall');
     else { BR.stopVoice(true); BR.state.voice.scope = 'hall'; }
+    var wasOnline = B2.mode === 'host' || B2.mode === 'guest';
     wish.clear(); B2.active = false; B2.mode = null; B2.game = null; B2.view = null; B2.phase = 'lobby';
     BR.state.big2Active = false;
     BR.state.token = null; BR.state.roomName = '';
     hideOverlays();
     BR.ensureSubscriptions();
-    BR.setHallView(hallViewOf());
+    BR.setHallView(hallViewOf(), wasOnline); // 連線離開回房間清單，單人回第一頁
     BR.showScreen('hall');
     BR.renderHall();
     BR.publishHallPresence();

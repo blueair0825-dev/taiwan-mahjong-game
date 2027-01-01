@@ -102,6 +102,8 @@
 .av-acts button{display:flex;align-items:center;justify-content:center;gap:8px}.av-acts button span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .av-acts button:active,.av-head button:active,#av-panel .btn:active{transform:translateY(2px)}
 #av-panel .btn-pink{--c1:rgba(150,40,24,.72);--c2:rgba(84,14,8,.88)}#av-panel .btn-mint{--c1:rgba(38,122,52,.75);--c2:rgba(9,58,22,.88)}
+/* 開新房間：跟其他遊戲同一個樣子 */
+#app #av-panel .btn[data-av=create]{border:2px solid rgba(255,215,120,.85);border-radius:999px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.45);box-shadow:0 3px 8px rgba(0,0,0,.25);background:linear-gradient(180deg,#43a047,#1b5e20)}
 #av-panel .st-card>p{font-size:19px}
 .av-see{width:100%;display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 .av-see p{width:100%;color:#b71c1c;font-size:19px!important}
@@ -153,8 +155,6 @@
 .hall-game-tile-avalon .hall-game-tile-top{color:#1a2650}
 .hall-game-tile-avalon .hall-game-tile-bottom{color:#d84a00}
 /* 排行榜有九個遊戲：一排五個，分兩排 */
-#lb-body .lb-tabs-6{flex-wrap:wrap;border-radius:20px}#lb-body .lb-tabs-6 button,#lb-body .lb-tabs-6 button[data-lb-game]{flex:1 0 19%;font-size:18px;padding:7px 0}
-@media (max-width:560px){#lb-body .lb-tabs-6 button,#lb-body .lb-tabs-6 button[data-lb-game]{font-size:clamp(14px,4.2vw,17px)}}
 .lb-wl.av-wl span{display:inline-block;white-space:nowrap;margin-right:7px}
 @media (max-width:340px){.lb-wl.av-wl span{margin-right:0}}
 /* 很小的螢幕：布條放進座位、代替頭像；劍縮到角落，不擋名字 */

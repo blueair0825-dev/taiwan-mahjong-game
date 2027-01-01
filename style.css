@@ -2187,7 +2187,6 @@ html,body{overflow-x:clip}
 .lb-back{flex:none;background:rgba(255,248,236,.14);border:2px solid #d9a441;color:#ffe9b8;
   border-radius:999px;padding:9px 16px;font-size:1.05rem;font-weight:900;font-family:inherit;cursor:pointer}
 .lb-top h2{margin:0;font-size:1.7rem;font-weight:900;color:#ffd76e;text-shadow:0 2px 0 rgba(0,0,0,.35)}
-.lb-sub{font-size:.95rem;color:#bfe6d2;margin:0 2px 12px}
 .lb-tabs{display:flex;background:rgba(0,0,0,.28);border:2px solid #d9a441;border-radius:999px;padding:4px;margin-bottom:10px}
 .lb-tabs button{flex:1;text-align:center;padding:11px 0;font-size:1.2rem;font-weight:900;border:none;
   border-radius:999px;background:transparent;color:#cfe9da;font-family:inherit;cursor:pointer}
@@ -4834,7 +4833,6 @@ html,body{height:var(--app-h)}
 .lb-top{flex:none}
 #lb-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 .lb-head{flex:none}
-.lb-filters-ghost{visibility:hidden}
 .lb-list{flex:1 1 auto;min-height:180px;overflow-y:auto;overflow-x:hidden;
   touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   scrollbar-gutter:stable;padding-right:2px;
@@ -4844,28 +4842,6 @@ html,body{height:var(--app-h)}
 .lb-list::-webkit-scrollbar-thumb{background:#d9a441;border-radius:6px}
 .lb-list>.lb-empty{height:100%;box-sizing:border-box;display:flex;
   flex-direction:column;align-items:center;justify-content:center}
-.lb-foot{flex:none;padding-top:8px;box-sizing:border-box;
-  min-height:calc(1.55em * 3 + 8px)}
-@media (orientation:landscape) and (max-height:520px){
-  .lb-card{padding:10px 14px}
-  .lb-sub{display:none}
-  .lb-top{margin-bottom:2px}
-  .lb-top h2{font-size:1.35rem}
-  .lb-back{padding:6px 14px}
-  .lb-tabs{margin-bottom:7px}
-  .lb-tabs button{padding:7px 0;font-size:1.05rem}
-  .lb-filters{margin-bottom:8px}
-  .lb-filters button{padding:6px 0;font-size:.98rem}
-  .lb-list{min-height:80px}
-  .lb-row{padding:7px 12px;margin-bottom:8px}
-  .lb-avatar{width:42px;height:42px}
-  .lb-name{font-size:1.15rem}
-  .lb-wl{font-size:.88rem;margin-top:1px}
-  .lb-bar{margin-top:4px}
-  .lb-next{font-size:.8rem;margin-top:2px}
-  .lb-foot{font-size:.8rem;padding-top:5px;min-height:calc(1.55em * 2 + 5px)}
-}
-
 /* ===== -72：大廳選單捲不到底修復 =====
    根因：#hall 本身是 overflow-y:auto 捲動容器，#hall-menu 絕對定位在
    大廳卡片裡，真機手指滑選單時捲的是大廳、不是選單內層，
@@ -5169,12 +5145,6 @@ html,body{height:var(--app-h)}
 .chi-opt .ting-sub{position:absolute;top:-10px;left:50%;transform:translateX(-50%);margin:0;font-size:10.5px;padding:0 6px}
 #wait-hint.ting-under-chi .ting-claim{visibility:hidden}
 
-/* -79 白癡大老二：排行榜遊戲分頁變三個，字縮一點、不換行 */
-.lb-tabs button{padding-left:2px;padding-right:2px;white-space:nowrap;min-width:0}
-@media (max-width:520px){.lb-tabs button{font-size:1.02rem}}
-@media (max-width:380px){.lb-tabs button{font-size:.95rem}}
-.lb-tabs button[data-lb-game="idiot2"]{flex:1.45}
-
 /* 不要把 body 改成 position:fixed：iPhone 主畫面 App 底部會多一塊白色（-83 的錯，-86 拿掉）。
    高度一律由 --app-h 決定，app.js 會處理網頁縮放。 */
 
@@ -5345,4 +5315,138 @@ html,body{height:var(--app-h)}
   #mj-invite h2{margin:0 0 2px!important;font-size:22px}
   #mj-invite p{margin:2px 0 6px}
   #mj-invite .mj-invite-note{min-height:20px;margin:2px 0}
+}
+
+/* 每款遊戲首頁的「單人遊玩」「多人遊玩」：單人紅、在上；多人綠、在下，大小字級都一樣 */
+#app .btn.btn-solo,#app .btn.btn-multi{width:100%;min-height:60px;padding:6px 20px;border:2px solid rgba(255,215,120,.85);border-radius:999px;
+  color:#fff;font-size:22px;font-weight:900;text-shadow:0 1px 2px rgba(0,0,0,.45);box-shadow:0 3px 8px rgba(0,0,0,.25)}
+#app .btn.btn-solo{background:linear-gradient(180deg,#ff7043,#c62828)}
+#app .btn.btn-multi{background:linear-gradient(180deg,#43a047,#1b5e20)}
+@media (orientation:landscape) and (max-height:520px){
+  #app .btn.btn-solo,#app .btn.btn-multi{min-height:46px;padding:4px 16px;font-size:20px}
+}
+/* 麻將、大老二、白癡大老二：第一頁只有兩顆按鈕（hp-s），按「多人遊玩」才看到房間（hp-m） */
+.hall-panel:not(.multi)>.hp-m,.hall-panel.multi>.hp-s{display:none!important}
+#hall-mahjong .btn-hall-multi{grid-column:1/-1;grid-row:2}
+#hall-mahjong:not(.multi) #voice-bar-hall{grid-row:3}
+#hall-mahjong:not(.multi) .hall-lobby-chat-row{grid-row:4}
+
+/* ===== 排行榜縮小版：一次看到更多人，字不變小 =====
+   遊戲分頁一排六個、難度只在需要時出現；說明收進「頭銜說明／計分說明」。 */
+.lb-card{position:relative;padding:10px 10px 8px}
+.lb-top h2{font-size:1.5rem}
+.lb-back{padding:6px 13px;min-height:38px;font-size:1.08rem}
+.lb-tabs{display:grid;grid-template-columns:repeat(6,1fr);border-radius:16px;padding:3px;margin-bottom:6px}
+.lb-tabs button{min-width:0;min-height:38px;padding:0;font-size:1.1rem;letter-spacing:-.5px;white-space:nowrap}
+.lb-tabs i{display:none}
+.lb-filters{gap:6px;margin-bottom:6px}
+.lb-filters button{min-height:38px;padding:0;font-size:1.1rem}
+.lb-row{min-height:62px;box-sizing:border-box;gap:9px;padding:5px 11px 5px 6px;margin-bottom:6px;border-width:1.5px;border-radius:13px}
+.lb-rank{width:28px;font-size:1.45rem}
+.lb-row .lb-avatar{width:44px;height:44px;border-width:2px;box-sizing:border-box}
+.lb-row .lb-nameline{gap:6px;flex-wrap:nowrap;line-height:1.15}
+.lb-row .lb-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb-row .lb-name.long{font-size:1.15rem}
+.lb-you{flex:none;font-size:.9rem;padding:1px 7px}
+.lb-pt{margin-left:auto;flex:none;font-size:1.6rem;line-height:1.1;color:#ffd76e}
+.lb-line2{display:flex;align-items:center;margin-top:3px;white-space:nowrap}
+.lb-line2 .lb-badge{flex:none;font-size:.95rem;line-height:1.3;padding:1px 9px}
+.lb-row .lb-wl{font-size:1rem;line-height:1.3;margin-top:2px;word-spacing:-2px}
+.lb-line2 .lb-wl{margin:0 0 0 7px}
+.lb-gap{margin-left:auto;padding-left:4px;font-size:1rem;color:#ffe9b8}
+.lb-more{display:block;font-size:.95rem;color:#cfe9da;margin-top:2px}
+.lb-row .lb-pts b{display:block;font-size:1.6rem;line-height:1.1}
+.lb-row .lb-pts span{font-size:.95rem;line-height:1.2}
+.lb-foot{flex:none;padding-top:6px;text-align:center}
+.lb-info-btn{min-height:40px;padding:0 18px;border-radius:999px;border:2px solid #e0b040;background:#fff6dc;color:#5a3a08;font-size:1.1rem;font-weight:900;font-family:inherit;cursor:pointer}
+#lb-info-overlay{z-index:81;padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom))}
+.lb-info{width:min(100%,400px);max-height:100%;overflow-y:auto;box-sizing:border-box;background:linear-gradient(180deg,#14704a,#0c3d28);border:3px solid #e0b040;border-radius:22px;padding:12px 14px;color:#fff;text-align:center}
+.lb-info h3{margin:0 0 2px;color:#ffd76e;font-size:1.5rem}
+.lb-info p{margin:2px 0 8px;color:#c6e8d6;font-size:1.08rem;line-height:1.4}
+.lb-info ol{list-style:none;margin:0;padding:0;display:grid;grid-gap:4px}
+.lb-info li{display:flex;align-items:center;min-height:40px;padding:3px 12px;border-radius:12px;background:rgba(0,0,0,.18);font-size:1.25rem;font-weight:900}
+.lb-info li .lb-badge{font-size:1.15rem;min-width:50px}
+.lb-info .need{margin-left:auto;text-align:right}
+.lb-info small{display:block;font-size:1rem}
+.lb-info li.me{background:#fff6dc;color:#4a2a08;box-shadow:0 0 0 3px #ffd76e}
+.lb-info li.me small{color:#8a4a12}
+.lb-info .how{background:rgba(0,0,0,.22);border-radius:12px;padding:6px 8px;margin:6px 0 0;color:#ffe9b8}
+#lb-info-ok{width:100%;min-height:48px;margin-top:8px;border:0;border-radius:999px;background:linear-gradient(180deg,#ffe08a,#e0a83a);color:#4a2a08;font-size:1.25rem;font-weight:900;font-family:inherit;cursor:pointer}
+@media (max-width:520px){
+  .lb-row{gap:7px;padding:5px 8px 5px 4px}
+  .lb-rank{width:24px}
+  .lb-row .lb-avatar{width:42px;height:42px}
+  .lb-line2 .lb-badge{padding:1px 7px}
+  .lb-line2 .lb-wl{margin-left:5px;letter-spacing:-.3px}
+  .lb-gap{letter-spacing:-.3px}
+}
+@media (max-width:380px){
+  .lb-tabs button{font-size:1.02rem}
+  .lb-row .lb-avatar{width:40px;height:40px}
+  .lb-row .lb-wl,.lb-gap{font-size:.95rem}
+}
+@media (max-width:360px){
+  .lb-tabs button{font-size:.95rem;letter-spacing:-1px}
+  .lb-rank{width:20px;font-size:1.3rem}
+  .lb-row{gap:6px}
+  .lb-row .lb-avatar{width:38px;height:38px}
+  .lb-row .lb-name{font-size:1.25rem}
+  .lb-row .lb-name.long{font-size:1.02rem}
+  .lb-pt,.lb-row .lb-pts b{font-size:1.45rem}
+  .lb-line2 .lb-badge{font-size:.85rem;padding:1px 6px}
+  .lb-row .lb-wl,.lb-gap{font-size:.9rem}
+  .lb-info{padding:10px 12px}
+  .lb-info p{font-size:1rem}
+  .lb-info .how{padding:5px 4px;letter-spacing:-.3px}
+  .lb-info li{min-height:38px;font-size:1.15rem}
+  .lb-info small{font-size:.92rem}
+}
+@media (max-width:330px){
+  .lb-row .lb-avatar{width:30px;height:30px}
+  .lb-row .lb-wl,.lb-gap{font-size:.86rem}
+  .lb-row .lb-name.long{font-size:.95rem}
+}
+@media (orientation:portrait) and (max-height:660px){
+  .lb-info{padding:8px 12px}
+  .lb-info h3{font-size:1.3rem}
+  .lb-info p{margin-bottom:5px}
+  .lb-info ol{grid-gap:3px}
+  .lb-info li{min-height:33px;padding:1px 12px}
+  .lb-info li .lb-badge{font-size:1rem;padding:1px 11px}
+  .lb-info small{line-height:1.15}
+  #lb-info-ok{min-height:42px;margin-top:6px}
+}
+@media (orientation:portrait) and (max-height:600px){
+  #lb-info-overlay{padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:calc(6px + env(safe-area-inset-bottom))}
+  .lb-info li{min-height:30px;padding:0 12px;line-height:1.25}
+  .lb-info .how{margin-top:4px;padding:3px 4px;line-height:1.3}
+  #lb-info-ok{min-height:40px;margin-top:5px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .lb-card{width:min(700px,97vw);padding:6px 10px}
+  .lb-top{margin-bottom:3px}
+  .lb-back{min-height:34px;padding:3px 13px}
+  .lb-tabs{margin-bottom:4px;padding:2px}
+  .lb-tabs button{min-height:36px;font-size:1rem}
+  .lb-filters{margin-bottom:4px}
+  .lb-filters button{min-height:34px}
+  .lb-list{min-height:80px}
+  .lb-row{min-height:56px;padding-top:2px;padding-bottom:2px;margin-bottom:4px}
+  .lb-row .lb-avatar{width:40px;height:40px}
+  .lb-foot{position:absolute;top:6px;right:12px;padding:0}
+  .lb-info-btn{min-height:36px}
+  .lb-info{width:min(100%,760px);padding:8px 14px}
+  .lb-info h3{font-size:1.2rem}
+  .lb-info p{margin:0 0 4px;font-size:1rem}
+  .lb-info ol{grid-template-columns:repeat(3,1fr)}
+  .lb-info li{min-height:36px;padding:2px 8px;font-size:1.1rem}
+  .lb-info li .lb-badge{font-size:1rem}
+  .lb-info small{font-size:.92rem}
+  .lb-info .how{margin:4px 0 0;padding:3px}
+  .lb-info .how br{display:none}
+  #lb-info-ok{min-height:38px;margin-top:4px}
+}
+@media (orientation:landscape) and (max-height:520px) and (min-width:600px){
+  .lb-tabs{grid-template-columns:repeat(12,1fr)}
+  .lb-tabs button{letter-spacing:-1px}
 }

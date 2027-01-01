@@ -274,11 +274,11 @@
   function sub(list) { return '<div class="st-sub">' + list.map(function (b) { return '<button type="button" data-bg="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div>'; }
   function showRooms() {
     page = 'rooms'; var list = NET.rooms();
-    showPanel('<h2>連線跟家人玩</h2><p>最多 4 個人，人不夠電腦會補。</p><div class="st-rooms">' + (list.length ? list.map(function (r) {
+    showPanel('<h2>多人遊玩</h2><p>最多 4 個人，人不夠電腦會補。</p><div class="st-rooms">' + (list.length ? list.map(function (r) {
       var full = r.humans >= NET.MAX;
       return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '正在玩' : '等人加入') + '</span><button type="button" data-bg="join" data-room="' + BR.esc(r.roomId) + '"' + (full ? ' disabled' : '') + '>' + (full ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
     }).join('') : BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>' : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>') +
-      '</div><button type="button" class="btn btn-pink" data-bg="create">開新房間</button>' + sub([['home', '返回']]));
+      '</div><button type="button" class="btn btn-mint" data-bg="create">開新房間</button>' + sub([['home', '返回']]));
   }
   function onRooms() {
     var list = NET.rooms(), el = document.getElementById('hall-bang-meta'); if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';

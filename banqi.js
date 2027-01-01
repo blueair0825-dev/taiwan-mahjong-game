@@ -256,7 +256,7 @@
       (savedSolo() ? '<button class="btn btn-blue" data-bq="resume">▶ 繼續上一局</button>' : '') +
       '<div class="bq-pick"><b>電腦</b>' + choices('level', p.level, Object.keys(LV).map(function (k) { return [k, LV[k]]; })) +
       '<p>' + (r ? '我對「' + LV[p.level] + '」：' + r[0] + ' 勝 ' + r[1] + ' 敗 ' + r[2] + ' 和' : '還沒跟「' + LV[p.level] + '」的' + AI.name + '下過') + '</p></div>' +
-      '<button class="btn btn-pink" data-bq="solo">單人遊玩</button><button class="btn btn-mint" data-bq="rooms">連線跟家人玩</button>' + SUB);
+      '<button class="btn btn-pink btn-solo" data-bq="solo">單人遊玩</button><button class="btn btn-mint btn-multi" data-bq="rooms">多人遊玩</button>' + SUB);
   }
   function help(back) {
     showPanel('<h2>玩法說明</h2><div class="st-help bq-help"><p>32 顆棋蓋著。輪到你時，<b>翻一顆</b>、<b>走一格</b>、或<b>吃一顆</b>。第一個人翻到什麼顏色，就是那個顏色。</p>' +
@@ -298,10 +298,10 @@
   function showRooms() {
     S.phase = 'ready'; S.page = 'rooms';
     var list = NET.rooms();
-    showPanel('<h2>連線跟家人玩</h2><p>兩個人下棋，其他人可以進來看。</p><div class="st-rooms">' + (list.length ? list.map(function (r) {
+    showPanel('<h2>多人遊玩</h2><p>兩個人下棋，其他人可以進來看。</p><div class="st-rooms">' + (list.length ? list.map(function (r) {
       return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '下棋中' : '等人加入') + '</span>' +
         '<button data-bq="join" data-room="' + BR.esc(r.roomId) + '"' + (r.humans >= 8 ? ' disabled' : '') + '>' + (r.humans >= 8 ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
-    }).join('') : (BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>' : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>')) + '</div><button class="btn btn-pink" data-bq="create">開新房間</button><div class="st-sub"><button data-bq="ready">返回</button></div>');
+    }).join('') : (BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>' : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>')) + '</div><button class="btn btn-mint" data-bq="create">開新房間</button><div class="st-sub"><button data-bq="ready">返回</button></div>');
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-banqi-meta');

@@ -163,7 +163,7 @@
   function showReady() {
     S.page = 'ready'; blank();
     showPanel('<h2>十一點半</h2>' + (NET.saved() ? '<button class="btn btn-mint" data-evp="resume-net">▶ 回到剛剛的連線房間</button>' : '') + (NET.saved(true) ? '<button class="btn btn-blue" data-evp="resume">▶ 繼續上一局</button>' : '') +
-      '<button class="btn btn-mint" data-evp="rooms">多人遊玩</button><button class="btn btn-pink" data-evp="setup">單人遊玩</button><div class="st-sub"><button data-evp="help">玩法說明</button><button data-evp="avatar">換人物</button></div><div class="st-sub"><button data-evp="hall">回大廳</button></div>');
+      '<button class="btn btn-pink btn-solo" data-evp="setup">單人遊玩</button><button class="btn btn-mint btn-multi" data-evp="rooms">多人遊玩</button><div class="st-sub"><button data-evp="help">玩法說明</button><button data-evp="avatar">換人物</button></div><div class="st-sub"><button data-evp="hall">回大廳</button></div>');
   }
   function showSetup() {
     S.page = 'setup'; var p = NET.purse(), b = p.bank[BR.state.clientId];
@@ -191,7 +191,7 @@
     showPanel('<h2>多人遊玩</h2><p>一桌最多 6 個，人不夠可以加電腦。</p><div class="st-rooms">' + (list.length ? list.map(function (r) {
       var full = r.humans >= E.MAX; return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '正在玩' : '等人加入') + '</span><button data-evp="join" data-room="' + BR.esc(r.roomId) + '"' + (full ? ' disabled' : '') + '>' + (full ? '滿了' : '加入') + '</button></div>';
     }).join('') : BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>' : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>') +
-      '</div><button class="btn btn-pink" data-evp="create">開新房間</button><div class="st-sub"><button data-evp="ready">返回</button></div>');
+      '</div><button class="btn btn-mint" data-evp="create">開新房間</button><div class="st-sub"><button data-evp="ready">返回</button></div>');
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-eleven-meta'); if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';

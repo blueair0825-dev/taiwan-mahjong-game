@@ -138,8 +138,6 @@
 .hall-game-tile-bluff .hall-game-tile-top{color:#d50000}
 .hall-game-tile-bluff .hall-game-tile-bottom{color:#1b1b1b}
 /* 排行榜分頁變 7 個：窄的手機排成兩排 */
-#lb-body .lb-tabs-6 i{display:none}
-@media (max-width:560px){.lb-tabs-6{flex-wrap:wrap;border-radius:20px}.lb-tabs-6 button,.lb-tabs-6 button[data-lb-game]{flex:1 0 24%;font-size:17px;padding:6px 0}}
 /* 同一個人是房主又是代打：牌子兩排，頭像再小一點；最小的手機收起頭像，牌子放名字前面 */
 @media (orientation:portrait) and (max-height:719px){#bluff[data-n="many"] .bl-who .two-av .avatar{width:18px!important;height:18px!important}}
 @media (orientation:portrait) and (max-height:540px){#bluff .bl-who .two-av .avatar{display:none}}

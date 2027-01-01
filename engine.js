@@ -2620,15 +2620,26 @@
     }
     return { points: points, ranks: ranked.ranks };
   }
-  // 大老二一局：輸家照剩牌分數高低大頭 -15/中頭 -10/小頭 -5，同分平分；
-  // 贏家拿三家扣分總和（通常 +30），整局積分零和。
+  // 大老二／白癡大老二一局：贏家 +15、小頭 +5、中頭 0、大頭 -10，輸家同分平分。
+  // 名次：1 贏家、2 大頭、3 中頭、4 小頭（輸最多的排前面，雲端舊紀錄也是這樣存）。
+  var LB_BIG2_TABLE = [15, -10, 0, 5];
+  // 雲端上的舊紀錄照名次用新規則重算；名次不完整的就留原本的分數。
+  function lbBig2Rescore(players) {
+    var ranks = players.map(function (p) { return p.rank; });
+    if (!/^1(222|224|233|234)$/.test(ranks.slice().sort().join(''))) return;
+    players.forEach(function (p) {
+      var n = ranks.filter(function (r) { return r === p.rank; }).length, sum = 0;
+      for (var i = 0; i < n; i++) sum += LB_BIG2_TABLE[p.rank - 1 + i];
+      p.points = sum / n;
+    });
+  }
   function lbBig2Points(winner, losers) {
     var points = [0, 0, 0, 0], ranks = [0, 0, 0, 0];
     ranks[winner] = 1;
     var sorted = (losers || []).slice().sort(function (a, b) {
       return (Number(b.score) || 0) - (Number(a.score) || 0) || a.seat - b.seat;
     });
-    var table = [-15, -10, -5], i = 0;
+    var table = LB_BIG2_TABLE.slice(1), i = 0;
     while (i < sorted.length) {
       var j = i;
       while (j + 1 < sorted.length &&
@@ -2641,7 +2652,7 @@
       }
       i = j + 1;
     }
-    points[winner] = -points.reduce(function (a, b) { return a + b; }, 0);
+    points[winner] = LB_BIG2_TABLE[0];
     return { points: points, ranks: ranks };
   }
   // 駱駝大賽一局：照金幣排名給積分（人數不同積分表不同，整局零和）；
@@ -2742,6 +2753,7 @@
       });
     }
     if (!players.some(function (p) { return p.human; })) return null;
+    if ((game === 'big2' || game === 'idiot2') && !m.leave) lbBig2Rescore(players);
     return {
       ts: Math.max(0, Number(m.ts) || 0), game: game, type: type,
       leave: !!m.leave,

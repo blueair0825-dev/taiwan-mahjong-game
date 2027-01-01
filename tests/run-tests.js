@@ -799,7 +799,7 @@ test('大老二結算：剩最多張的是大頭，張數一樣比最大張點�
   eq([q.bySeat[2].tier, q.bySeat[3].tier, q.bySeat[1].tier], ['大頭', '中頭', '小頭']);
   eq(q.bySeat[1].tie, true); eq(r.bySeat[1].tie, false);
   var lb = MJ.lbBig2Points(0, q.losers); // 排行榜跟著同一個名次
-  eq(lb.points, [30, -5, -15, -10]); eq(lb.ranks, [1, 4, 2, 3]);
+  eq(lb.points, [15, 5, -10, 0]); eq(lb.ranks, [1, 4, 2, 3]);
 });
 test('大老二加倍：8 張以上、10 張以上、每張老二各一次，每次加自己那一級的金額', function () {
   var c = B2.cardId, ex = function (h) { return B2.scoreHand(h).doubles; };
@@ -1555,6 +1555,11 @@ test('大廳：選遊戲、返回、開房間、選單按鈕都有作用，會�
   [['btn-enter-mahjong', 'mahjong'], ['btn-enter-big2', 'big2'], ['btn-enter-idiot2', 'idiot2'], ['btn-hall-back', 'games']].forEach(function (x) {
     a.$(x[0]).click(); eq([a.state.hallView, a.store['catmj-hall-view']], [x[1], x[1]]);
   });
+  [['btn-enter-mahjong', 'btn-hall-multi', 'mahjong'], ['btn-enter-big2', 'btn-hall-big2-multi', 'big2'], ['btn-enter-idiot2', 'btn-hall-idiot2-multi', 'idiot2']].forEach(function (x) {
+    a.$(x[0]).click(); eq([a.state.hallMulti, a.store['catmj-hall-multi']], [false, ''], '進來先看到單人／多人');
+    a.$(x[1]).click(); eq([a.state.hallView, a.state.hallMulti, a.store['catmj-hall-multi']], [x[2], true, '1'], '按多人遊玩看房間');
+    a.$('btn-hall-back').click(); eq([a.state.hallView, a.state.hallMulti], ['games', false]);
+  });
   a.$('hall-room-name').value = '一起玩'; a.$('btn-hall-create').click();
   eq(a.called('startHost')[0][1], { fromHall: true, roomName: '一起玩' });
   a.$('hall-menu').classList.add('hidden');
@@ -1645,7 +1650,17 @@ test('斷線時先存在手機，連上後自動補送', function () {
   eq(a.cloud.puts.length, 1, '補送過就不再送');
 });
 
-test('中途離開只扣自己 2 分', function () {
+test('大老二舊紀錄照名次用新積分重算，同分平分，中途離開不重算', function () {
+  function m(ranks, pts, leave, game) { return { ts: 1, game: game || 'big2', type: 'human', leave: !!leave, players: ranks.map(function (r, i) { return { name: '人' + i, human: true, money: 0, points: pts[i], rank: r }; }) }; }
+  function p(x) { return MJ.lbNormalizeMatch(x).players.map(function (q) { return q.points; }); }
+  eq(p(m([1, 2, 3, 4], [30, -15, -10, -5])), [15, -10, 0, 5]); eq(p(m([4, 3, 2, 1], [-5, -10, -15, 30], false, 'idiot2')), [5, 0, -10, 15]);
+  eq(p(m([1, 2, 2, 4], [30, -12.5, -12.5, -5])), [15, -5, -5, 5]); eq(p(m([1, 2, 3, 3], [30, -15, -7.5, -7.5])), [15, -10, 2.5, 2.5]);
+  eq(p(m([4, 1, 1, 1], [-2, 0, 0, 0], true)), [-2, 0, 0, 0]); eq(p(m([1, 2, 3, 4], [8, -8, 1, 1], false, 'mahjong')), [8, -8, 1, 1]);
+});
+test('大老二、白癡大老二中途離開扣 10 分，不影響麻將', function () {
+  ['big2', 'idiot2'].forEach(function (g) { var a = loadLb(lbState()); a.lb.lbSubmitLeave({ id: 'leave-2', game: g, myIndex: 1, players: [{ name: '媽媽' }, { name: '主人', human: true }, { name: '弟弟' }, { name: '妹妹' }] }); eq(a.cloud.store['leave-2'].players.map(function (p) { return p.points; }), [0, -10, 0, 0]); });
+});
+test('麻將中途離開只扣自己 2 分', function () {
   var a = loadLb(lbState());
   a.lb.lbSubmitLeave({ id: 'leave-1', game: 'mahjong', difficulty: 'normal', myIndex: 0,
     players: [{ name: '主人', human: true }, { name: '媽媽' }, { name: '弟弟' }, { name: '妹妹' }] });

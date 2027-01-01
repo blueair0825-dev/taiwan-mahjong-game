@@ -352,7 +352,7 @@
         '<p>我的最高紀錄：<b>' + (n ? '地下 ' + n + ' 層' : '還沒有') + '</b><br>全家第一：<b>' +
         (top ? BR.esc(top.name) + ' ' + top.floor + ' 層' : '還沒有人') + '</b><br>' + rulesText(BD.config()) + '</p>' + speedHTML(speed)) +
       (S.test ? '<button class="btn btn-pink" data-st="start">開始遊戲</button>' :
-        '<button class="btn btn-pink" data-st="start">自己玩</button><button class="btn btn-mint" data-st="rooms">跟家人玩</button>') + SUB, true);
+        '<button class="btn btn-pink btn-solo" data-st="start">單人遊玩</button><button class="btn btn-mint btn-multi" data-st="rooms">多人遊玩</button>') + SUB, true);
   }
   function menu() {
     if (S.net) { netMenu(); return; }
@@ -370,7 +370,7 @@
       '<p><b>' + S.game.maxHp / 2 + ' 顆愛心</b>：踩到尖刺或碰到頂端扣半顆，' + (S.game.heal ? '每往下 ' + S.game.heal + ' 層補半顆' : '不會補回來') + '。扣完就結束。</p>' +
       '<p><b>掉到最底下</b>沒踩到地板，馬上結束。</p>' +
       '<p><b>地板</b>：綠色普通、灰色有刺、粉紅色會彈起來、藍色會帶著你走、黃色站一下就翻掉。</p>' +
-      '<p><b>跟家人玩</b>：走過去就能推人，對方按反方向可以頂住。先出局的人可以按表情加油，活到最後的人贏。</p></div>' +
+      '<p><b>多人遊玩</b>：走過去就能推人，對方按反方向可以頂住。先出局的人可以按表情加油，活到最後的人贏。</p></div>' +
       '<button class="btn btn-pink" data-st="menu">知道了</button>');
   }
   function pause() {
@@ -423,13 +423,13 @@
   function showRooms() {
     S.phase = 'ready'; S.page = 'rooms';
     var list = NET.rooms();
-    showPanel('<h2>跟家人玩</h2><p>2～4 個人，同一張地圖互推，活到最後的人贏。</p><div class="st-rooms">' +
+    showPanel('<h2>多人遊玩</h2><p>2～4 個人，同一張地圖互推，活到最後的人贏。</p><div class="st-rooms">' +
       (list.length ? list.map(function (r) {
         var full = r.humans >= 4;
         return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '遊戲中，可以先看' : '等人加入') + '</span>' +
           '<button data-st="join" data-room="' + BR.esc(r.roomId) + '"' + (full ? ' disabled' : '') + '>' + (full ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
       }).join('') : '<p>現在沒有房間，開一間等家人進來吧。</p>') + '</div>' +
-      '<button class="btn btn-pink" data-st="create">開新房間</button><div class="st-sub"><button data-st="ready">返回</button></div>');
+      '<button class="btn btn-mint" data-st="create">開新房間</button><div class="st-sub"><button data-st="ready">返回</button></div>');
   }
   function onRooms() {
     var n = NET.rooms().length, el = $('hall-stairs-meta');

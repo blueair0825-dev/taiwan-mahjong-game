@@ -15,26 +15,26 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20270101-162">
-<link rel="stylesheet" href="big2.css?v=20270101-162">
-<link rel="stylesheet" href="stairs.css?v=20270101-162">
-<link rel="stylesheet" href="banqi.css?v=20270101-162">
-<link rel="stylesheet" href="draw.css?v=20270101-162">
-<link rel="stylesheet" href="sketch.css?v=20270101-162">
-<link rel="stylesheet" href="bluff.css?v=20270101-162">
-<link rel="stylesheet" href="camel.css?v=20270101-162">
-<link rel="stylesheet" href="richman.css?v=20270101-162">
-<link rel="stylesheet" href="eleven.css?v=20270101-162">
-<link rel="stylesheet" href="spy.css?v=20270101-162">
-<link rel="stylesheet" href="boom.css?v=20270101-162">
-<link rel="stylesheet" href="avalon.css?v=20270101-162">
-<link rel="stylesheet" href="tale.css?v=20270101-162">
-<link rel="stylesheet" href="bang.css?v=20270101-162">
+<link rel="stylesheet" href="style.css?v=20270101-163">
+<link rel="stylesheet" href="big2.css?v=20270101-163">
+<link rel="stylesheet" href="stairs.css?v=20270101-163">
+<link rel="stylesheet" href="banqi.css?v=20270101-163">
+<link rel="stylesheet" href="draw.css?v=20270101-163">
+<link rel="stylesheet" href="sketch.css?v=20270101-163">
+<link rel="stylesheet" href="bluff.css?v=20270101-163">
+<link rel="stylesheet" href="camel.css?v=20270101-163">
+<link rel="stylesheet" href="richman.css?v=20270101-163">
+<link rel="stylesheet" href="eleven.css?v=20270101-163">
+<link rel="stylesheet" href="spy.css?v=20270101-163">
+<link rel="stylesheet" href="boom.css?v=20270101-163">
+<link rel="stylesheet" href="avalon.css?v=20270101-163">
+<link rel="stylesheet" href="tale.css?v=20270101-163">
+<link rel="stylesheet" href="bang.css?v=20270101-163">
 <script>
 /* 舊 iPad（iPadOS 14）不認得新的排版寫法：換成專用樣式。新手機不會進來這裡。 */
 if(window.CSS&&!CSS.supports('aspect-ratio','1')){
   [].forEach.call(document.querySelectorAll('link[href*=".css?v="]'),function(l){l.parentNode.removeChild(l);});
-  document.write('<link rel="stylesheet" href="old-ipad.css?v=20270101-162"><script src="old-ipad.js?v=20270101-162"><\/script>');
+  document.write('<link rel="stylesheet" href="old-ipad.css?v=20270101-163"><script src="old-ipad.js?v=20270101-163"><\/script>');
 }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
@@ -47,7 +47,7 @@ if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@4
    有新版跳出大按鈕強制更新；對局中只顯示小提示，打完回大廳再跳。
    檢查時機：開啟、每 60 秒、回到前景、畫面切換回大廳。 */
 (function(){
-  var CURRENT='20270101-162';
+  var CURRENT='20270101-163';
   function parse(v){var m=/^(\d+)-(\d+)$/.exec(v||'');return m?[+m[1],+m[2]]:null;}
   function newer(a,b){var x=parse(a),y=parse(b);if(!x||!y)return false;return x[0]>y[0]||(x[0]===y[0]&&x[1]>y[1]);}
   function onHome(){return ['entry','hall','home'].some(function(id){var h=document.getElementById(id);return h&&!h.classList.contains('hidden');});}
@@ -139,7 +139,7 @@ if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@4
       <button class="btn btn-mint btn-enter-hall" id="btn-enter-hall">進入大廳</button>
       <p class="entry-note">會記住姓名和頭像，下次打開不用再輸入。</p>
     </div>
-    <p class="version-tag">版本 20270101-162</p>
+    <p class="version-tag">版本 20270101-163</p>
   </section>
 
   <!-- HALL：共同大廳，語音預設打開，大家先聊天，再選要玩的遊戲 -->
@@ -351,14 +351,14 @@ if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@4
       </div>
       <!-- 大廳第二層：點進台灣麻將才看到單人／房間清單／開新房間 -->
       <div class="hall-panel hidden" id="hall-mahjong">
-        <button class="btn btn-blue btn-hall-single" id="btn-hall-single">單人遊玩</button>
-        <p class="hall-actions-note">單人：跟張飛、關公、劉備打</p>
-        <div class="hall-section-title" id="hall-rooms-title">目前已開的房間</div>
-        <div class="hall-rooms" id="hall-rooms"><p class="waiting-note">還沒有房間，開一間邀大家進來吧。</p></div>
-        <label class="hall-room-name-label" for="hall-room-name">新房間名稱（預設你的名字，可以改）</label>
-        <input type="text" id="hall-room-name" maxlength="16" aria-label="新房間名稱">
-        <button class="btn btn-pink btn-create-room" id="btn-hall-create">開新房間</button>
-        <p class="hall-note">等待房間的語音跟大廳是通的，開始玩以後只有同房間的人聽得到。</p>
+        <button class="btn btn-pink btn-solo btn-hall-single hp-s" id="btn-hall-single">單人遊玩</button>
+        <button class="btn btn-mint btn-multi btn-hall-multi hp-s" id="btn-hall-multi">多人遊玩</button>
+        <div class="hall-section-title hp-m" id="hall-rooms-title">目前已開的房間</div>
+        <div class="hall-rooms hp-m" id="hall-rooms"><p class="waiting-note">還沒有房間，開一間邀大家進來吧。</p></div>
+        <label class="hall-room-name-label hp-m" for="hall-room-name">新房間名稱（預設你的名字，可以改）</label>
+        <input type="text" class="hp-m" id="hall-room-name" maxlength="16" aria-label="新房間名稱">
+        <button class="btn btn-mint btn-create-room hp-m" id="btn-hall-create">開新房間</button>
+        <p class="hall-note hp-m">等待房間的語音跟大廳是通的，開始玩以後只有同房間的人聽得到。</p>
         <div class="hall-lobby-chat-row">
           <button class="small-btn hall-small-btn" id="btn-hall-code">輸入房號</button>
           <button class="small-btn hall-small-btn" id="btn-hall-chat-mahjong">打字聊天</button>
@@ -366,36 +366,37 @@ if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@4
       </div>
       <!-- 大廳第二層：大老二 -->
       <div class="hall-panel hidden" id="hall-big2">
-        <button class="btn btn-blue btn-hall-single hidden" id="btn-hall-big2-resume">▶ 繼續上一局</button>
-        <p class="hall-actions-note hidden" id="hall-big2-resume-note"></p>
-        <button class="btn btn-blue btn-hall-single" id="btn-hall-big2-single">單人遊玩</button>
-        <p class="hall-actions-note">單人：跟張飛、關公、劉備打大老二</p>
-        <div class="hall-section-title" id="hall-big2-rooms-title">目前已開的房間</div>
-        <div class="hall-rooms" id="hall-big2-rooms"><p class="waiting-note">目前沒有大老二房間，按下面「開新房間」開一間吧！</p></div>
-        <label class="hall-room-name-label" for="hall-big2-room-name">新房間名稱（預設你的名字，可以改）</label>
-        <input type="text" id="hall-big2-room-name" maxlength="16" aria-label="新大老二房間名稱">
-        <button class="btn btn-pink btn-create-room" id="btn-hall-big2-create">開新房間</button>
-        <div class="b2-amt-title">輸家付多少錢（房主設定，全房照這個算；先改好金額，再按上面「開新房間」）</div>
-        <div class="b2-amt-box" id="hall-big2-amounts"></div>
-        <p class="hall-note">等待房間的語音跟大廳是通的，開始玩以後只有同房間的人聽得到。最多 4 個真人，空位由電腦補。</p>
+        <button class="btn btn-blue btn-hall-single hp-s hidden" id="btn-hall-big2-resume">▶ 繼續上一局</button>
+        <p class="hall-actions-note hp-s hidden" id="hall-big2-resume-note"></p>
+        <button class="btn btn-pink btn-solo btn-hall-single hp-s" id="btn-hall-big2-single">單人遊玩</button>
+        <button class="btn btn-mint btn-multi btn-hall-multi hp-s" id="btn-hall-big2-multi">多人遊玩</button>
+        <div class="hall-section-title hp-m" id="hall-big2-rooms-title">目前已開的房間</div>
+        <div class="hall-rooms hp-m" id="hall-big2-rooms"><p class="waiting-note">目前沒有大老二房間，按下面「開新房間」開一間吧！</p></div>
+        <label class="hall-room-name-label hp-m" for="hall-big2-room-name">新房間名稱（預設你的名字，可以改）</label>
+        <input type="text" class="hp-m" id="hall-big2-room-name" maxlength="16" aria-label="新大老二房間名稱">
+        <button class="btn btn-mint btn-create-room hp-m" id="btn-hall-big2-create">開新房間</button>
+        <div class="b2-amt-title hp-m">輸家付多少錢（房主設定，全房照這個算；先改好金額，再按上面「開新房間」）</div>
+        <div class="b2-amt-box hp-m" id="hall-big2-amounts"></div>
+        <p class="hall-note hp-m">等待房間的語音跟大廳是通的，開始玩以後只有同房間的人聽得到。最多 4 個真人，空位由電腦補。</p>
         <div class="hall-lobby-chat-row">
           <button class="small-btn hall-small-btn" id="btn-hall-chat-big2">打字聊天</button>
         </div>
       </div>
       <!-- 大廳第二層：白癡大老二（跟大老二一樣，多了接桌上的牌） -->
       <div class="hall-panel hidden" id="hall-idiot2">
-        <button class="btn btn-blue btn-hall-single hidden" id="btn-hall-idiot2-resume">▶ 繼續上一局</button>
-        <p class="hall-actions-note hidden" id="hall-idiot2-resume-note"></p>
-        <button class="btn btn-blue btn-hall-single" id="btn-hall-idiot2-single">單人遊玩</button>
-        <p class="hall-actions-note">規則跟大老二一樣，多了「接牌」：桌上的牌不到 5 張，輪到你就能拿自己的牌接上去，例如桌上是 3，你出 4567 接成 3-7 順子</p>
-        <div class="hall-section-title" id="hall-idiot2-rooms-title">目前已開的房間</div>
-        <div class="hall-rooms" id="hall-idiot2-rooms"><p class="waiting-note">目前沒有白癡大老二房間，按下面「開新房間」開一間吧！</p></div>
-        <label class="hall-room-name-label" for="hall-idiot2-room-name">新房間名稱（預設你的名字，可以改）</label>
-        <input type="text" id="hall-idiot2-room-name" maxlength="16" aria-label="新白癡大老二房間名稱">
-        <button class="btn btn-pink btn-create-room" id="btn-hall-idiot2-create">開新房間</button>
-        <div class="b2-amt-title">輸家付多少錢（房主設定，全房照這個算；先改好金額，再按上面「開新房間」）</div>
-        <div class="b2-amt-box" id="hall-idiot2-amounts"></div>
-        <p class="hall-note">等待房間的語音跟大廳是通的，開始玩以後只有同房間的人聽得到。最多 4 個真人，空位由電腦補。</p>
+        <button class="btn btn-blue btn-hall-single hp-s hidden" id="btn-hall-idiot2-resume">▶ 繼續上一局</button>
+        <p class="hall-actions-note hp-s hidden" id="hall-idiot2-resume-note"></p>
+        <button class="btn btn-pink btn-solo btn-hall-single hp-s" id="btn-hall-idiot2-single">單人遊玩</button>
+        <button class="btn btn-mint btn-multi btn-hall-multi hp-s" id="btn-hall-idiot2-multi">多人遊玩</button>
+        <p class="hall-actions-note hp-s">規則跟大老二一樣，多了「接牌」：桌上的牌不到 5 張，輪到你就能拿自己的牌接上去，例如桌上是 3，你出 4567 接成 3-7 順子</p>
+        <div class="hall-section-title hp-m" id="hall-idiot2-rooms-title">目前已開的房間</div>
+        <div class="hall-rooms hp-m" id="hall-idiot2-rooms"><p class="waiting-note">目前沒有白癡大老二房間，按下面「開新房間」開一間吧！</p></div>
+        <label class="hall-room-name-label hp-m" for="hall-idiot2-room-name">新房間名稱（預設你的名字，可以改）</label>
+        <input type="text" class="hp-m" id="hall-idiot2-room-name" maxlength="16" aria-label="新白癡大老二房間名稱">
+        <button class="btn btn-mint btn-create-room hp-m" id="btn-hall-idiot2-create">開新房間</button>
+        <div class="b2-amt-title hp-m">輸家付多少錢（房主設定，全房照這個算；先改好金額，再按上面「開新房間」）</div>
+        <div class="b2-amt-box hp-m" id="hall-idiot2-amounts"></div>
+        <p class="hall-note hp-m">等待房間的語音跟大廳是通的，開始玩以後只有同房間的人聽得到。最多 4 個真人，空位由電腦補。</p>
         <div class="hall-lobby-chat-row">
           <button class="small-btn hall-small-btn" id="btn-hall-chat-idiot2">打字聊天</button>
         </div>
@@ -480,7 +481,7 @@ if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@4
       <button class="btn btn-hutest" id="btn-test-menu">測試用</button>
     </div>
     <p class="home-note">單人玩不用網路。連線玩時把 4 碼房號告訴大家，或傳邀請連結（最多再邀 3 個人上場，觀戰的人不限座位），空位會由 AI 補上；房主的頁面要一直開著，關掉房間就結束了喔。</p>
-  <p class="version-tag">版本 20270101-162</p>
+  <p class="version-tag">版本 20270101-163</p>
   </section>
 
   <!-- LOBBY -->
@@ -847,8 +848,8 @@ if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@4
       <h1>砰砰大作戰</h1>
       <p>放炸彈、炸箱子、撿道具，<br>活到最後的人就贏！</p>
       <div id="bg-levels" role="group" aria-label="電腦厲害程度"><button type="button" data-lv="easy">輕鬆</button><button type="button" data-lv="normal">普通</button><button type="button" data-lv="hard">厲害</button></div>
-      <button type="button" id="bg-btn-start" class="big">自己跟電腦玩</button>
-      <button type="button" id="bg-rooms" class="big" data-bg="rooms">連線跟家人玩</button>
+      <button type="button" id="bg-btn-start" class="btn btn-pink btn-solo big">單人遊玩</button>
+      <button type="button" id="bg-rooms" class="btn btn-mint btn-multi big" data-bg="rooms">多人遊玩</button>
       <div id="bg-legend"></div>
       <div class="row"><button type="button" id="bg-btn-swap" class="plain"></button><button type="button" id="bg-hall" class="plain">回大廳</button></div>
     </div></div>
@@ -1158,6 +1159,10 @@ if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@4
     <div id="lb-body"></div>
   </div>
 </div>
+<!-- 排行榜：頭銜說明、計分說明 -->
+<div class="overlay hidden" id="lb-info-overlay" role="dialog" aria-modal="true" aria-label="排行榜說明">
+  <div class="lb-info"><div id="lb-info-body"></div><button type="button" id="lb-info-ok">知道了</button></div>
+</div>
 <!-- 下樓梯：最後畫面、後台 -->
 <div class="overlay hidden" id="st-board-overlay" role="dialog" aria-modal="true" aria-label="小朋友下樓梯">
   <div class="overlay-card st-board-card" id="st-board-card"></div>
@@ -1317,81 +1322,81 @@ if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@4
 <div id="connecting-hint" class="hidden" role="status" aria-live="polite"><span class="connecting-spinner" aria-hidden="true"></span><span id="connecting-text">連線中…</span></div>
 <div id="voice-audios" aria-hidden="true"></div>
 <div id="toast"></div>
-<script src="engine.js?v=20270101-162"></script>
-<script src="tiles-data.js?v=20270101-162"></script>
-<script src="voice-config.js?v=20270101-162"></script>
-<script src="sound.js?v=20270101-162"></script>
-<script src="leaderboard.js?v=20270101-162"></script>
-<script src="announcer.js?v=20270101-162"></script>
-<script src="hall.js?v=20270101-162"></script>
-<script src="voice-map.js?v=20270101-162"></script>
-<script src="birds.js?v=20270101-162"></script>
-<script src="dogs.js?v=20270101-162"></script>
-<script src="photos.js?v=20270101-162"></script>
-<script src="app.js?v=20270101-162"></script>
-<script src="big2-engine.js?v=20270101-162"></script>
-<script src="big2.js?v=20270101-162"></script>
-<script src="stairs-engine.js?v=20270101-162"></script>
-<script src="stairs-voice.js?v=20270101-162"></script>
-<script src="stairs-board.js?v=20270101-162"></script>
-<script src="stairs-sync.js?v=20270101-162"></script>
-<script src="stairs-net.js?v=20270101-162"></script>
-<script src="stairs.js?v=20270101-162"></script>
-<script src="banqi-engine.js?v=20270101-162"></script>
-<script src="banqi-net.js?v=20270101-162"></script>
-<script src="banqi.js?v=20270101-162"></script>
-<script src="draw-words.js?v=20270101-162"></script>
-<script src="draw-engine.js?v=20270101-162"></script>
-<script src="draw-net.js?v=20270101-162"></script>
-<script src="draw.js?v=20270101-162"></script>
-<script src="sketch-words.js?v=20270101-162"></script>
-<script src="sketch-engine.js?v=20270101-162"></script>
-<script src="sketch-net.js?v=20270101-162"></script>
-<script src="sketch.js?v=20270101-162"></script>
-<script src="sketch-board.js?v=20270101-162"></script>
-<script src="draw-board.js?v=20270101-162"></script>
-<script src="bluff-engine.js?v=20270101-162"></script>
-<script src="bluff-net.js?v=20270101-162"></script>
-<script src="bluff.js?v=20270101-162"></script>
-<script src="bluff-board.js?v=20270101-162"></script>
-<script src="camel-engine.js?v=20270101-162"></script>
-<script src="camel-net.js?v=20270101-162"></script>
-<script src="camel.js?v=20270101-162"></script>
-<script src="richman-engine.js?v=20270101-162"></script>
-<script src="richman-net.js?v=20270101-162"></script>
-<script src="richman.js?v=20270101-162"></script>
-<script src="eleven-engine.js?v=20270101-162"></script>
-<script src="poker-cards.js?v=20270101-162"></script>
-<script src="eleven-net.js?v=20270101-162"></script>
-<script src="eleven-peek.js?v=20270101-162"></script>
-<script src="eleven.js?v=20270101-162"></script>
-<script src="spy-words.js?v=20270101-162"></script>
-<script src="spy-engine.js?v=20270101-162"></script>
-<script src="spy-net.js?v=20270101-162"></script>
-<script src="spy.js?v=20270101-162"></script>
-<script src="spy-board.js?v=20270101-162"></script>
-<script src="boom-engine.js?v=20270101-162"></script>
-<script src="boom-net.js?v=20270101-162"></script>
-<script src="boom-art.js?v=20270101-162"></script>
-<script src="boom-cards.js?v=20270101-162"></script>
-<script src="boom.js?v=20270101-162"></script>
-<script src="boom-board.js?v=20270101-162"></script>
-<script src="avalon-engine.js?v=20270101-162"></script>
-<script src="avalon-net.js?v=20270101-162"></script>
-<script src="avalon-art.js?v=20270101-162"></script>
-<script src="avalon.js?v=20270101-162"></script>
-<script src="tale-engine.js?v=20270101-162"></script>
-<script src="tale-net.js?v=20270101-162"></script>
-<script src="tale-rec.js?v=20270101-162"></script>
-<script src="tale.js?v=20270101-162"></script>
-<script src="avalon-board.js?v=20270101-162"></script>
-<script src="avalon-music.js?v=20270101-162"></script>
-<script src="bang-engine.js?v=20270101-162"></script>
-<script src="bang-draw.js?v=20270101-162"></script>
-<script src="bang-music.js?v=20270101-162"></script>
-<script src="bang-sync.js?v=20270101-162"></script>
-<script src="bang-net.js?v=20270101-162"></script>
-<script src="bang.js?v=20270101-162"></script>
+<script src="engine.js?v=20270101-163"></script>
+<script src="tiles-data.js?v=20270101-163"></script>
+<script src="voice-config.js?v=20270101-163"></script>
+<script src="sound.js?v=20270101-163"></script>
+<script src="leaderboard.js?v=20270101-163"></script>
+<script src="announcer.js?v=20270101-163"></script>
+<script src="hall.js?v=20270101-163"></script>
+<script src="voice-map.js?v=20270101-163"></script>
+<script src="birds.js?v=20270101-163"></script>
+<script src="dogs.js?v=20270101-163"></script>
+<script src="photos.js?v=20270101-163"></script>
+<script src="app.js?v=20270101-163"></script>
+<script src="big2-engine.js?v=20270101-163"></script>
+<script src="big2.js?v=20270101-163"></script>
+<script src="stairs-engine.js?v=20270101-163"></script>
+<script src="stairs-voice.js?v=20270101-163"></script>
+<script src="stairs-board.js?v=20270101-163"></script>
+<script src="stairs-sync.js?v=20270101-163"></script>
+<script src="stairs-net.js?v=20270101-163"></script>
+<script src="stairs.js?v=20270101-163"></script>
+<script src="banqi-engine.js?v=20270101-163"></script>
+<script src="banqi-net.js?v=20270101-163"></script>
+<script src="banqi.js?v=20270101-163"></script>
+<script src="draw-words.js?v=20270101-163"></script>
+<script src="draw-engine.js?v=20270101-163"></script>
+<script src="draw-net.js?v=20270101-163"></script>
+<script src="draw.js?v=20270101-163"></script>
+<script src="sketch-words.js?v=20270101-163"></script>
+<script src="sketch-engine.js?v=20270101-163"></script>
+<script src="sketch-net.js?v=20270101-163"></script>
+<script src="sketch.js?v=20270101-163"></script>
+<script src="sketch-board.js?v=20270101-163"></script>
+<script src="draw-board.js?v=20270101-163"></script>
+<script src="bluff-engine.js?v=20270101-163"></script>
+<script src="bluff-net.js?v=20270101-163"></script>
+<script src="bluff.js?v=20270101-163"></script>
+<script src="bluff-board.js?v=20270101-163"></script>
+<script src="camel-engine.js?v=20270101-163"></script>
+<script src="camel-net.js?v=20270101-163"></script>
+<script src="camel.js?v=20270101-163"></script>
+<script src="richman-engine.js?v=20270101-163"></script>
+<script src="richman-net.js?v=20270101-163"></script>
+<script src="richman.js?v=20270101-163"></script>
+<script src="eleven-engine.js?v=20270101-163"></script>
+<script src="poker-cards.js?v=20270101-163"></script>
+<script src="eleven-net.js?v=20270101-163"></script>
+<script src="eleven-peek.js?v=20270101-163"></script>
+<script src="eleven.js?v=20270101-163"></script>
+<script src="spy-words.js?v=20270101-163"></script>
+<script src="spy-engine.js?v=20270101-163"></script>
+<script src="spy-net.js?v=20270101-163"></script>
+<script src="spy.js?v=20270101-163"></script>
+<script src="spy-board.js?v=20270101-163"></script>
+<script src="boom-engine.js?v=20270101-163"></script>
+<script src="boom-net.js?v=20270101-163"></script>
+<script src="boom-art.js?v=20270101-163"></script>
+<script src="boom-cards.js?v=20270101-163"></script>
+<script src="boom.js?v=20270101-163"></script>
+<script src="boom-board.js?v=20270101-163"></script>
+<script src="avalon-engine.js?v=20270101-163"></script>
+<script src="avalon-net.js?v=20270101-163"></script>
+<script src="avalon-art.js?v=20270101-163"></script>
+<script src="avalon.js?v=20270101-163"></script>
+<script src="tale-engine.js?v=20270101-163"></script>
+<script src="tale-net.js?v=20270101-163"></script>
+<script src="tale-rec.js?v=20270101-163"></script>
+<script src="tale.js?v=20270101-163"></script>
+<script src="avalon-board.js?v=20270101-163"></script>
+<script src="avalon-music.js?v=20270101-163"></script>
+<script src="bang-engine.js?v=20270101-163"></script>
+<script src="bang-draw.js?v=20270101-163"></script>
+<script src="bang-music.js?v=20270101-163"></script>
+<script src="bang-sync.js?v=20270101-163"></script>
+<script src="bang-net.js?v=20270101-163"></script>
+<script src="bang.js?v=20270101-163"></script>
   <!-- 中途離開扣分警告（-73） -->
   <div id="leave-confirm-overlay" class="hidden" role="alertdialog" aria-modal="true">
     <div class="leave-confirm-card">

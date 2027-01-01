@@ -132,7 +132,7 @@
     mqtt: null, token: null, roomCode: null, roomName: '',
     // 共同大廳（20261219-37）：姓名頁 -> 共同大廳（語音/打字）-> 麻將房間列表
     screen: 'entry', hallJoined: false, hallPeople: {}, hallRooms: {},
-    hallView: 'games', big2Active: false, stairsRoom: false, banqiRoom: false, drawRoom: false, sketchRoom: false, bluffRoom: false, camelRoom: false, richmanRoom: false, elevenRoom: false, spyRoom: false, boomRoom: false, avalonRoom: false, taleRoom: false, bangRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
+    hallView: 'games', hallMulti: false, big2Active: false, stairsRoom: false, banqiRoom: false, drawRoom: false, sketchRoom: false, bluffRoom: false, camelRoom: false, richmanRoom: false, elevenRoom: false, spyRoom: false, boomRoom: false, avalonRoom: false, taleRoom: false, bangRoom: false, // 大廳第一層 games 選遊戲 / 第二層 mahjong 房間清單
     hallTimer: null, hallChatSeen: {}, pendingInvite: null, mqttReadyCallbacks: [],
     subscribedTopics: {},
     roomCodeReady: false, // 4 碼房號：請求頻道已定案可加入
@@ -4034,7 +4034,7 @@
   function closeReveal() { $('reveal-overlay').classList.add('hidden'); }
   function rulesHTML() {
     var money = state.roomMoney || state.moneySettings || defaultMoney();
-    return     '<b>共同大廳</b>：進入網址先輸入姓名選頭像（會記住），大家進同一個大廳，語音預設打開（第一次請允許麥克風，之後記住自動開；自己按離開語音就不會自動開），先聊天再選要玩的遊戲；點進台灣麻將才看到單人遊玩、目前已開的房間清單與開新房間，房間可開多間，房名預設開房人名稱、可以改。在等待房間還能跟大廳的人講話，開始玩以後只有同房間的人聽得到。<br>' +
+    return     '<b>共同大廳</b>：進入網址先輸入姓名選頭像（會記住），大家進同一個大廳，語音預設打開（第一次請允許麥克風，之後記住自動開；自己按離開語音就不會自動開），先聊天再選要玩的遊戲；點進台灣麻將選單人遊玩或多人遊玩，按多人遊玩會看到目前已開的房間清單與開新房間，房間可開多間，房名預設開房人名稱、可以改。在等待房間還能跟大廳的人講話，開始玩以後只有同房間的人聽得到。<br>' +
     '<b>開局</b>：比賽開始先把四家座位打亂，再由房主（單人時是你）擲三顆骰子，' +
     '從擲骰的人算起依點數數，數到的人當莊家；之後座位固定，莊家連莊時名牌會顯示「連1、連2…」；牌桌中央大字顯示目前局數（例如東風東、東風南、南風西），連莊不跳號。' +
     '<b>怎麼玩</b>：台灣 16 張麻將，每人 16 張、莊家 17 張，湊滿 5 組面子＋1 對將眼就胡牌。' +
@@ -4063,7 +4063,7 @@
     '有人胡牌會全畫面大字加煙火金光約 2 秒（自摸更盛大），點一下可跳過進結算。聊天室有大表情貼圖，點一下就送出，會顯示在發送者名牌上約 2 秒。' +
     '打完整場後，戰績會記在本機（主畫面「戰績」可看日期、模式、名次、輸贏金額、胡牌次數和總輸贏）。' +
     '一局打完結算畫面有「👀 看四家的牌」：看每家手牌、門前牌（暗槓公開）、聽哪幾張，還有海底還沒摸上來的牌照順序排出來，下一張有標記。' +
-    '大廳「🏆 排行榜」是全家人共用一份的雲端排行榜：麻將榜和大老二榜分開，各有真人榜和單人榜（麻將單人再分簡單/普通/厲害），榜上只列真人。麻將每一局照胡牌台數給分（胡牌 +(5+台數) 最多 +20、放槍 -(5+台數) 最多 -20、自摸其他三家各扣 (2+台數一半) 最多 -10 且胡牌者拿三家總和、沒輸沒贏/流局 +1，台數越大分越多）；大老二大頭 -15、中頭 -10、小頭 -5，贏家拿三家扣分總和（通常 +30），頭銜從新手、青銅、白銀、黃金、白金、鑽石、大師、宗師到傳說，輸了扣分可能掉頭銜，升階會跳慶祝畫面。點名字可以看到他跟誰玩過、對誰贏輸多少。名字一樣才算同一人，家人固定用同一個暱稱就好。' +
+    '大廳「🏆 排行榜」是全家人共用一份的雲端排行榜：麻將榜和大老二榜分開，各有真人榜和單人榜（麻將單人再分簡單/普通/厲害），榜上只列真人。麻將每一局照胡牌台數給分（胡牌 +(5+台數) 最多 +20、放槍 -(5+台數) 最多 -20、自摸其他三家各扣 (2+台數一半) 最多 -10 且胡牌者拿三家總和、沒輸沒贏/流局 +1，台數越大分越多）；大老二和白癡大老二贏家 +15、小頭 +5、中頭 0、大頭 -10；這一局還沒打完就離開，麻將扣 2 分、大老二扣 10 分；頭銜從新手、青銅、白銀、黃金、白金、鑽石、大師、宗師到傳說，輸了扣分可能掉頭銜，升階會跳慶祝畫面。點名字可以看到他跟誰玩過、對誰贏輸多少。名字一樣才算同一人，家人固定用同一個暱稱就好。' +
     '暫時離開位置時可按「☰ 選單」裡的「開啟代打」，電腦會幫你出牌、吃碰槓胡，名牌會顯示「代打中」；回來按「取消代打」立即接手。單人與連線都可以用，連線時由房主的電腦代打。<br>' +
     '<b>計分</b>：每人初始資金 1000 元。底和一台多少錢可以自己設定，預設底 50 元、一台 20 元；' +
     '本局設定是底 ' + money.base + ' 元、一台 ' + money.perTai + ' 元。' +
@@ -7045,6 +7045,7 @@
     state.pendingFirstHand = false; state.pendingNextHand = false; state.pendingRematch = false;
     clearPendingAction(); hideConnecting(); state.lastViewSeq = -1;
     clearTimeout(state.autoplayNextTimer); mjWish.clear(); state.myAutoplay = false; cancelPeek(); state.peek.key = null; cancelHuAnimation();
+    var wasOnline = state.mode === 'host' || state.mode === 'guest';
     state.mode = null; state.game = null; state.view = null; state.mySeat = 0;
     state.hostDiscardPauseMs = null; refreshDiscardPause();
     state.token = null; state.roomCode = null; state.roomName = '';
@@ -7058,10 +7059,8 @@
     $('settle-overlay').classList.add('hidden');
     if (state.hallJoined) {
       ensureSubscriptions(); // 退訂房間頻道，保留大廳頻道
-      state.hallView = 'mahjong'; // 離開房間回麻將房間清單，可再選房或回大廳
-      try { sessionStorage.setItem('catmj-hall-view', 'mahjong'); } catch (e) {}
       showScreen('hall');
-      renderHall();
+      setHallView('mahjong', wasOnline); // 離開房間回麻將房間清單，可再選房或回大廳；單人打完回第一頁
       publishHallPresence();
       maybeAutoEnableHallVoice();
     } else {
@@ -7662,7 +7661,7 @@
   // 麥克風此刻該不該收音（自由聊天/按住說話/靜音/回授保護統一判定）
   function micCurrentlyEnabled() {
     var v = state.voice;
-    if (v.hush === 'play') return false; // 妙語說書人正在重聽
+    if (v.hush) return false; // 妙語說書人正在錄音或重聽
     return MJ.voiceMicEnabled({
       on: v.on, muted: v.muted, mode: v.mode, pttHeld: v.pttHeld,
       feedbackGuard: Date.now() < v.feedbackGuardUntil
@@ -9059,9 +9058,9 @@
     else if (!state.pendingInvite && state.nickname) {
       // 頁面被 Chrome/自動更新重載：姓名已記住就直接回大廳，不停在輸入姓名頁；
       // 重載前在麻將房間清單就回清單，否則回選遊戲。
-      var savedView = null;
-      try { savedView = sessionStorage.getItem('catmj-hall-view'); } catch (e) {}
-      enterHall({ auto: true, view: savedView });
+      var savedView = null, savedMulti = false;
+      try { savedView = sessionStorage.getItem('catmj-hall-view'); savedMulti = !!sessionStorage.getItem('catmj-hall-multi'); } catch (e) {}
+      enterHall({ auto: true, view: savedView, multi: savedMulti });
     }
   }
   // scripted states for screenshots / smoke tests: ?demo=game|action|chat|settle
@@ -9096,7 +9095,7 @@
         'demo-room-4': { roomId: 'demo-room-4', roomCode: '3456', name: '爸爸的房間', hostName: '爸爸', hostClientId: 'demo-dad', humans: 1, spectators: 0, status: 'playing', ts: nowD - 3000 },
         'demo-big2-1': { roomId: 'demo-big2-1', game: 'big2', roomCode: '', name: '老婆的房間', hostName: '老婆', hostClientId: 'demo-wife', humans: 2, spectators: 0, status: 'waiting', seatClientIds: ['demo-wife', 'demo-mom', '', ''], ts: nowD }
       };
-      state.hallView = demo === 'hallrooms' ? 'mahjong' : demo === 'hallbig2' ? 'big2' : 'games';
+      state.hallView = demo === 'hallrooms' ? 'mahjong' : demo === 'hallbig2' ? 'big2' : 'games'; state.hallMulti = demo !== 'hall';
       showScreen('hall'); renderHall();
       window.__demoReady = true; return;
     }
@@ -10454,7 +10453,8 @@
     },
     leaveRoom: function () { state.taleRoom = false; window.__stairsBridge.leaveRoom(); },
     openVoiceMap: runVoiceCheck,
-    /* 聊天暫時靜音：'rec' 錄音中，別人的聲音先關；'play' 重聽中，自己的麥克風也關；'' 恢復。
+    /* 聊天暫時靜音：'rec' 自己是說書人、正在錄音；'play' 重聽中；'' 恢復。
+       兩種都是別人的聲音、自己送出去的麥克風一起關（錄音用的是另外複製的一份，不受影響）。
        只多蓋一層，語音有沒有開、有沒有按靜音都照原本的。 */
     hush: function (kind) {
       var v = state.voice; if ((v.hush || '') === kind) return; v.hush = kind;

@@ -108,7 +108,7 @@
   function showReady() {
     S.page = 'ready'; var p = pref(); blank();
     showPanel('<h2>吹牛骰子</h2>' + (NET.saved() ? '<button class="btn btn-mint" data-bl="resume-net">▶ 回到剛剛的連線房間</button>' : '') + (NET.saved(true) ? '<button class="btn btn-blue" data-bl="resume">▶ 繼續上一局</button>' : '') +
-      '<button class="btn btn-mint" data-bl="rooms">連線跟家人玩</button><button class="btn btn-pink" data-bl="setup">自己跟電腦玩</button>' + SUB);
+      '<button class="btn btn-pink btn-solo" data-bl="setup">單人遊玩</button><button class="btn btn-mint btn-multi" data-bl="rooms">多人遊玩</button>' + SUB);
   }
   function showSetup() {
     S.page = 'setup'; var p = pref();
@@ -129,10 +129,10 @@
   }
   function showRooms() {
     S.page = 'rooms'; var list = NET.rooms();
-    showPanel('<h2>連線跟家人玩</h2><p>2～8 個人，人不夠可以加電腦。</p><div class="st-rooms">' + (list.length ? list.map(function (r) {
+    showPanel('<h2>多人遊玩</h2><p>2～8 個人，人不夠可以加電腦。</p><div class="st-rooms">' + (list.length ? list.map(function (r) {
       return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '正在玩' : '等人加入') + '</span><button data-bl="join" data-room="' + BR.esc(r.roomId) + '"' + (r.humans >= 8 ? ' disabled' : '') + '>' + (r.humans >= 8 ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
     }).join('') : BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>' : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>') +
-      '</div><button class="btn btn-pink" data-bl="create">開新房間</button><div class="st-sub"><button data-bl="ready">返回</button></div>');
+      '</div><button class="btn btn-mint" data-bl="create">開新房間</button><div class="st-sub"><button data-bl="ready">返回</button></div>');
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-bluff-meta'); if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';

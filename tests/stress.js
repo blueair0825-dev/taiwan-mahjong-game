@@ -418,7 +418,7 @@ function b2Game(seed, log, stat) {
   });
   need(st.winnerGain === pays, '贏家收的錢不對', st.winnerGain + '/' + pays);
   var pt = MJ.lbBig2Points(g.winner, st.losers).points;
-  need(sum(pt) === 0 && pt[g.winner] === 30 && pt[ls[0]] === -15 && pt[ls[2]] === -5, '大老二排行榜分數不對', pt.join());
+  need(sum(pt) === 10 && pt[g.winner] === 15 && pt[ls[0]] === -10 && pt[ls[2]] === 5, '大老二排行榜分數不對', pt.join());
 }
 function b2Combo(seed, log) { // 任意兩組 5 張比大小；小→大不能互相矛盾
   var r = seeded(seed), d = B2.buildDeck(r), n = pick(r, [1, 2, 5, 5, 5]);

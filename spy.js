@@ -82,7 +82,7 @@
   function blank() { if (N.v && N.mode) return; ['sp-seats', 'sp-mid', 'sp-word', 'sp-time'].forEach(function (i) { $(i).innerHTML = ''; }); ['sp-word', 'sp-act', 'sp-skip', 'sp-foot'].forEach(function (i) { $(i).classList.add('hidden'); }); S.key = ''; }
   function showReady() {
     S.page = 'ready'; blank();
-    showPanel('<h2>誰是臥底</h2><p>4～8 個真人一起玩。坐在一起，或開遊戲裡的語音。</p>' + (NET.saved() ? '<button class="btn btn-mint" data-sp="resume">▶ 回到剛剛的房間</button>' : '') + '<button class="btn btn-pink" data-sp="rooms">跟家人玩</button>' +
+    showPanel('<h2>誰是臥底</h2><p>4～8 個真人一起玩。坐在一起，或開遊戲裡的語音。</p>' + (NET.saved() ? '<button class="btn btn-mint" data-sp="resume">▶ 回到剛剛的房間</button>' : '') + '<button class="btn btn-mint btn-multi" data-sp="rooms">多人遊玩</button>' +
       '<div class="st-sub"><button data-sp="help">玩法說明</button><button data-sp="avatar">換人物</button></div><div class="st-sub"><button data-sp="words">✏️ 我們家的題目</button></div><div class="st-sub"><button data-sp="hall">回大廳</button></div>');
   }
   function help(back) {
@@ -97,10 +97,10 @@
   }
   function showRooms() {
     S.page = 'rooms'; var list = NET.rooms();
-    showPanel('<h2>跟家人玩</h2><p>要 4～8 個人。</p><div class="st-rooms">' + (list.length ? list.map(function (r) { var full = r.humans >= E.MAX;
+    showPanel('<h2>多人遊玩</h2><p>要 4～8 個人。</p><div class="st-rooms">' + (list.length ? list.map(function (r) { var full = r.humans >= E.MAX;
       return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人・' + (r.playing ? '正在玩' : '等人加入') + '</span><button data-sp="join" data-room="' + BR.esc(r.roomId) + '"' + (full ? ' disabled' : '') + '>' + (full ? '滿了' : r.playing ? '進去看' : '加入') + '</button></div>';
     }).join('') : BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>' : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>') +
-      '</div><button class="btn btn-pink" data-sp="create">開新房間</button><div class="st-sub"><button data-sp="ready">返回</button></div>');
+      '</div><button class="btn btn-mint" data-sp="create">開新房間</button><div class="st-sub"><button data-sp="ready">返回</button></div>');
   }
   function onRooms() {
     var list = NET.rooms(), el = $('hall-spy-meta'); if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';

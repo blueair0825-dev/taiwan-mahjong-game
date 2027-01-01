@@ -107,7 +107,6 @@
 .st-speed>b{flex:none;font-size:18px;color:#8a4b08}
 .st-speed .st-choices{flex:1}
 .st-speed .st-choices button{font-size:18px;font-weight:900}
-.lb-tabs-4 button{font-size:clamp(.82rem,3.6vw,1.1rem);white-space:nowrap}
 .st-party{width:100%;display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 .st-cries{width:100%;display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
 .st-cries section{background:#fff3d6;border:2px solid #e3bb68;border-radius:14px;padding:8px 10px}
