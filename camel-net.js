@@ -18,7 +18,7 @@
   var E = window.CamelEngine, BR = window.__camelBridge;
   if (!E || !BR) return;
   var ROOM = 'catmj-camel-room', SOLO = 'catmj-camel-solo', KEEP = 15 * 60000, MAX = E.MAX, TURN = 60000, SEND = 170;
-  var LEG_MS = 7000, ANIM_MS = 4600, TOAST_MS = 2400, FLIP_MS = 1400; // 段結算停留、擲骰動畫（神秘骰＋一格一格跳＋衝刺）、動作提示停留、自動翻牌間隔
+  var LEG_MS = 7000, ANIM_MS = 4900, TOAST_MS = 2400, FLIP_MS = 1400; // 段結算停留、擲骰動畫（神秘骰＋一格一格跳＋衝刺）、動作提示停留、自動翻牌間隔
   var AIS = [['張飛', 'zhangfei'], ['關公', 'guangong'], ['劉備', 'liubei'], ['趙雲', 'zhaoyun'], ['孔明', 'glasses']]; // 照 bluff 前五個
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onOver: function () {} }, out = [], outTimer = null;
   /* 斷線照顧（app.js 的 roomCare，各遊戲共用）：房主自己斷線或手機睡著時倒數先停，回來重新給這一步的時間 */
@@ -40,8 +40,8 @@
   function cleanReveal(r) {
     var stage = r && ['choice', 'flip', 'done'].indexOf(r.stage) >= 0 ? r.stage : 'choice';
     var mode = r && ['champFirst', 'loserFirst', 'skip'].indexOf(r.mode) >= 0 ? r.mode : null;
-    var list = r && Array.isArray(r.list) ? r.list.filter(function (x) { return x && (x.kind === 'champ' || x.kind === 'loser') && x.p >= 0 && x.p < MAX && x.p % 1 === 0; })
-      .map(function (x) { var o = { kind: x.kind, p: x.p }; if (typeof x.camel === 'string' || typeof x.camel === 'number') o.camel = x.camel; return o; }) : [];
+    var list = r && Array.isArray(r.list) ? r.list.filter(function (x) { return x && (x.kind === 'switch' || ((x.kind === 'champ' || x.kind === 'loser') && x.p >= 0 && x.p < MAX && x.p % 1 === 0)); })
+      .map(function (x) { if (x.kind === 'switch') return { kind: 'switch' }; var o = { kind: x.kind, p: x.p }; if (typeof x.camel === 'string' || typeof x.camel === 'number') o.camel = x.camel; return o; }) : [];
     var idx = Math.max(0, Math.min(list.length, Math.floor(r && r.idx) || 0));
     if (stage === 'flip' && idx >= list.length) stage = 'done';
     if (stage === 'choice') { mode = null; idx = 0; list = []; }
@@ -224,10 +224,12 @@
     }
     return [];
   }
-  /* 翻牌順序：先看冠軍＝先翻墊底押注、再翻冠軍押注（先看墊底反之）；每組內從最後押的人開始翻、最先押的最後翻 */
+  /* 翻牌順序：兩副牌分開翻、不可混。先看冠軍＝只翻冠軍押注牌，翻完過場（switch）再翻墊底押注牌；
+     先看墊底反之。每副內從最後押的人開始翻、最先押的最後翻。switch 是一步過場，房主按了才換副 */
   function flipList(mode) {
     var champ = guesses('champ').reverse(), loser = guesses('loser').reverse();
-    return mode === 'loserFirst' ? champ.concat(loser) : loser.concat(champ);
+    var first = mode === 'loserFirst' ? loser : champ, second = mode === 'loserFirst' ? champ : loser;
+    return first.length && second.length ? first.concat([{ kind: 'switch' }], second) : first.concat(second);
   }
   function autoReveal() { // 房主不在／開代打／是 AI：自動推進揭曉
     var hs = seatOf(N.hostId), hp = N.who[playerOf(N.hostId)], ms = seatOf(myId());

@@ -31,7 +31,7 @@
     if (window.CamelAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'camel-assets.js?v=20270101-150';
+    sc.src = 'camel-assets.js?v=20270101-151';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -211,7 +211,7 @@
         tile = '<div class="cm-tile ' + (d > 0 ? 'cm-plus' : 'cm-minus') + '">' + pname(t.p)
           + (d > 0 ? '加速 +1' : '減速 −1') + '</div>'; }
       var legal = S.sheet === 'tile' && myTurn() && legalTile(v, n);
-      return '<div class="cm-cell' + (n === 16 ? ' cm-finish' : '') + (cnt >= 2 ? ' cm-stacked' : cnt === 1 ? ' cm-occupied' : '')
+      return '<div class="cm-cell' + (n >= 13 ? ' cm-toprow' : '') + (n === 16 ? ' cm-finish' : '') + (cnt >= 2 ? ' cm-stacked' : cnt === 1 ? ' cm-occupied' : '')
         + (hop && hop.pos === n ? ' cm-hop-cell' : '')
         + (legal ? ' cm-legal' : '') + '"' + (legal ? ' data-cm="cell" data-pos="' + n + '" role="button" aria-label="把板塊放在第 ' + n + ' 格"' : '') + '>'
         + '<span class="cm-num">' + n + '</span>'
@@ -227,9 +227,29 @@
       + (S.anim && S.anim.phase === 'sprint' ? sprintHTML(S.anim.ev) : '')
       + '</main>';
   }
+
+  /* 金字塔＋雙手搖（擲骰開頭）：兩隻卡通手套手握住金字塔搖一搖，骰子再從塔門掉出來 */
+  function pyramidHTML() {
+    var hand = '<svg viewBox="0 0 100 100"><g fill="#fff" stroke="#d9c9a8" stroke-width="3" stroke-linejoin="round">'
+      + '<rect x="6" y="58" width="30" height="34" rx="8" fill="#f2b63c" stroke="#d98a16"/>'
+      + '<path d="M30 88 L30 52 Q30 40 40 40 L42 26 Q43 16 51 17 Q58 18 57 28 L56 38 L58 22 Q60 12 68 14 Q75 16 73 27 L70 40 L74 28 Q77 19 84 22 Q90 25 86 35 L78 52 Q92 46 95 54 Q97 62 86 70 L66 88 Q48 96 30 88 Z"/></g></svg>';
+    return '<div class="cm-pyramid-wrap"><div class="cm-hand cm-hand-l">' + hand + '</div>'
+      + '<svg class="cm-pyramid" viewBox="0 0 240 190">'
+      + '<defs><linearGradient id="cmpL" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe29a"/><stop offset="1" stop-color="#e8a83e"/></linearGradient>'
+      + '<linearGradient id="cmpR" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d98a16"/><stop offset="1" stop-color="#a8640c"/></linearGradient></defs>'
+      + '<polygon points="120,8 8,178 120,178" fill="url(#cmpL)"/>'
+      + '<polygon points="120,8 232,178 120,178" fill="url(#cmpR)"/>'
+      + '<g stroke="rgba(122,74,8,.45)" stroke-width="3"><path d="M92 52 L148 52 M70 88 L170 88 M46 124 L194 124 M24 156 L216 156"/>'
+      + '<path d="M104 52 L96 88 M136 52 L144 88 M84 88 L72 124 M156 88 L168 124 M60 124 L44 156 M180 124 L196 156"/></g>'
+      + '<polygon points="120,8 98,44 142,44" fill="#fff3cf" stroke="#d98a16" stroke-width="3" stroke-linejoin="round"/>'
+      + '<circle cx="120" cy="30" r="8" fill="#f2b63c" stroke="#fff" stroke-width="3"/>'
+      + '<path d="M102 178 L102 140 Q120 122 138 140 L138 178 Z" fill="#4a2c08" stroke="#f7d774" stroke-width="4"/>'
+      + '<rect x="4" y="172" width="232" height="12" rx="6" fill="#c98a2d"/></svg>'
+      + '<div class="cm-hand cm-hand-r">' + hand + '</div></div>';
+  }
   function rollHTML(ev) {
     var faces = ['cm-front', 'cm-back', 'cm-right', 'cm-left', 'cm-top', 'cm-bottom-f'];
-    return '<div class="cm-roll" style="--cm-die:' + ccolor(ev.camel) + '"><div class="cm-shadow"></div>'
+    return '<div class="cm-roll" style="--cm-die:' + ccolor(ev.camel) + '">' + pyramidHTML() + '<div class="cm-shadow"></div>'
       + '<div class="cm-bigdie"><div class="cm-cube">'
       + faces.map(function (f) {
           return '<div class="cm-f ' + f + '"><span class="cm-q">？</span><span class="cm-dnum">' + ev.value + '</span>'
@@ -254,6 +274,22 @@
   }
 
   /* ---------- 玩家列／狀態列／抽屜 ---------- */
+  function betsOf(v, i) { return (v.bets || []).filter(function (b) { return b.p === i; }); }
+  function betChips(v, i) { /* 本段拿的下注牌全桌可見：駱駝顏色＋賠率 */
+    var mine = betsOf(v, i);
+    return '<span class="cm-mybets">' + (mine.length ? mine.map(function (b) {
+      return '<i class="cm-chip" style="background:' + ccolor(b.camel) + '" title="' + BR.esc(cname(b.camel)) + '賠率' + b.value + '">'
+        + BR.esc(shortName(b.camel)) + b.value + '</i>';
+    }).join('') : '<i class="cm-chip-none">還沒拿牌</i>') + '</span>';
+  }
+  function allBetsHTML(v) { /* 抽屜明細：大家拿的牌 */
+    return '<section class="cm-allbets"><b>大家拿的牌（本段領先下注）</b>'
+      + N.who.map(function (w, i) {
+          var mine = betsOf(v, i);
+          return '<div class="cm-allbets-row"><span>' + pnameFull(i) + '</span>'
+            + (mine.length ? betChips(v, i) : '<span class="cm-chip-none">還沒拿牌</span>') + '</div>';
+        }).join('') + '</section>';
+  }
   function playersHTML(v) {
     var n = N.who.length;
     return '<section class="cm-players" style="grid-template-columns:repeat(' + n + ',minmax(0,1fr))">'
@@ -262,7 +298,8 @@
           var turn = v.phase === 'play' && v.turn === i;
           return '<div class="cm-player' + (turn ? ' cm-turn' : '') + (turn && i === N.me ? ' cm-me-turn' : '') + '">'
             + BR.hostAvatar(BR.avatarSVG(w.avatar, 30, w.name), host, off)
-            + '<b>' + pnameFull(i) + '</b><span class="cm-coins">' + (v.coins[i] || 0) + ' 金幣</span></div>';
+            + '<b>' + pnameFull(i) + '</b><span class="cm-coins">' + (v.coins[i] || 0) + ' 金幣</span>'
+            + betChips(v, i) + '</div>';
         }).join('') + '</section>';
   }
   function waitText(v) {
@@ -289,6 +326,7 @@
               + (t ? '' : ' disabled') + '><b>' + BR.esc(cname(c)) + '</b><span>'
               + (t ? '猜中得 ' + t : '票拿完了') + '</span></button>';
           }).join('') + '</div></section>'
+        + allBetsHTML(v)
         + '<button type="button" class="cm-cancel" data-cm="sheet-actions">返回</button>';
     } else if (S.sheet === 'tile') {
       body = '<p class="cm-note">' + (S.tilePos ? '放在第 ' + S.tilePos + ' 格，要加速還是減速？'
@@ -322,13 +360,14 @@
         + '<section class="cm-secondary">'
         + '<button type="button" class="cm-sec" data-cm="guess-open">猜最終冠軍／墊底</button>'
         + '<button type="button" class="cm-sec" data-cm="invite"' + (N.mode === 'solo' ? ' disabled' : '') + '>邀請 Muse</button>'
-        + '<button type="button" class="cm-sec" data-cm="chat">聊天</button></section>';
+        + '<button type="button" class="cm-sec" data-cm="chat">聊天</button></section>' + allBetsHTML(v);
     } else {
       body = '<p class="cm-note">' + waitText(v) + '<br>你' + myBetsText(v) + '・' + guessText() + '</p>'
         + '<section class="cm-secondary' + (NET.auto() ? '' : ' cm-two') + '">'
         + (NET.auto() ? '<button type="button" class="cm-sec" data-cm="auto-off">換我玩</button>' : '')
         + '<button type="button" class="cm-sec" data-cm="invite"' + (N.mode === 'solo' ? ' disabled' : '') + '>邀請 Muse</button>'
         + '<button type="button" class="cm-sec" data-cm="chat">聊天</button></section>'
+        + allBetsHTML(v)
         + '<button type="button" class="cm-cancel" data-cm="sheet-close">收起</button>';
     }
     return '<section class="cm-sheet">' + head + body + '</section>';
@@ -383,10 +422,12 @@
 
   /* ---------- 最終結算：選擇／翻牌／完成 ---------- */
   function flipList(f, mode) {
-    /* 先看冠軍＝從墊底開始翻、冠軍最後；先看墊底＝反過來。同一種從最後押的人開始翻 */
+    /* 兩副牌分開翻、不可混：先看冠軍＝只翻冠軍押注牌，翻完過場（switch）再翻墊底押注牌；先看墊底反之。
+       每副內從最後押的人開始翻、最先押的最後翻（與 camel-net flipList 同序，idx 對齊） */
     var champ = (f.champBets || []).slice().reverse().map(function (b) { return { kind: 'champ', b: b }; });
     var loser = (f.loserBets || []).slice().reverse().map(function (b) { return { kind: 'loser', b: b }; });
-    return mode === 'loserFirst' ? champ.concat(loser) : loser.concat(champ);
+    var first = mode === 'loserFirst' ? loser : champ, second = mode === 'loserFirst' ? champ : loser;
+    return first.length && second.length ? first.concat([{ kind: 'switch' }], second) : first.concat(second);
   }
   function finalHTML(v) {
     var f = v.final, reveal = N.reveal || { stage: 'done' }, stage = reveal.stage || 'done';
@@ -397,25 +438,40 @@
         + '<div class="cm-final-sub">' + (boss ? '結算揭曉，要先看哪一個？' : '等房主選先看哪一個…') + '</div>'
         + '<button type="button" class="cm-choice-card" data-cm="reveal" data-v="champFirst"' + (boss ? '' : ' disabled') + '>'
         + '<img src="' + asset('cardChamp') + '" alt=""><span class="cm-choice-txt"><b>🏆 先看冠軍</b>'
-        + '<span>從墊底一路往上公佈，最後揭曉冠軍</span></span></button>'
+        + '<span>先翻冠軍押注牌，翻完再翻墊底牌</span></span></button>'
         + '<button type="button" class="cm-choice-card" data-cm="reveal" data-v="loserFirst"' + (boss ? '' : ' disabled') + '>'
         + '<img src="' + asset('cardLoser') + '" alt=""><span class="cm-choice-txt"><b>🐢 先看墊底</b>'
-        + '<span>從冠軍往下公佈，最後揭曉墊底</span></span></button>'
+        + '<span>先翻墊底押注牌，翻完再翻冠軍牌</span></span></button>'
         + (boss ? '<button type="button" class="cm-skipbtn" data-cm="reveal" data-v="skip">⏩ 跳過，全部直接公開</button>' : '')
         + '<div class="st-voice cm-voice-slot"></div>'
         + '</div></div>';
     }
     if (stage === 'flip') {
       var list = flipList(f, reveal.mode), idx = Math.min(reveal.idx || 0, list.length);
-      var flipped = list.slice(0, idx), rest = list.slice(idx);
+      var firstKind = reveal.mode === 'loserFirst' ? 'loser' : 'champ';
+      var secondKind = firstKind === 'champ' ? 'loser' : 'champ';
+      var decks = { champ: list.filter(function (x) { return x.kind === 'champ'; }),
+                    loser: list.filter(function (x) { return x.kind === 'loser'; }) };
+      var hasSwitch = decks[firstKind].length && decks[secondKind].length;
+      var boundary = decks[firstKind].length;
+      /* idx 落點：<boundary 翻第一副；==boundary 第一副翻完、等過場；>boundary 已換第二副 */
+      var atSwitch = hasSwitch && idx === boundary;
+      var curKind = hasSwitch && idx > boundary ? secondKind : firstKind;
+      var curDeck = decks[curKind];
+      var curFlippedN = curKind === firstKind ? Math.min(idx, boundary) : idx - boundary - 1;
+      var curFlipped = curDeck.slice(0, curFlippedN), curRest = curDeck.slice(curFlippedN);
+      var flippedCards = list.slice(0, idx).filter(function (x) { return x.b; });
+      var restCards = list.slice(idx).filter(function (x) { return x.b; });
+      var kindName = function (k) { return k === 'champ' ? '冠軍' : '墊底'; };
+      var kindIcon = function (k) { return k === 'champ' ? '🏆' : '🐢'; };
       var bank = N.who.map(function (w, i) {
         var all = (f.champBets || []).concat(f.loserBets || []).filter(function (b) { return b.p === i; });
         var totalDelta = all.reduce(function (s, b) { return s + b.delta; }, 0);
         var start = (f.coins[i] || 0) - totalDelta;
-        var got = flipped.filter(function (x) { return x.b.p === i; })
+        var got = flippedCards.filter(function (x) { return x.b.p === i; })
           .reduce(function (s, x) { return s + x.b.delta; }, 0);
-        var hasFlipped = flipped.some(function (x) { return x.b.p === i; });
-        var hasRest = rest.some(function (x) { return x.b.p === i; });
+        var hasFlipped = flippedCards.some(function (x) { return x.b.p === i; });
+        var hasRest = restCards.some(function (x) { return x.b.p === i; });
         var now = start + got;
         var note = !all.length ? '沒押' : hasRest && !hasFlipped ? '還沒翻'
           : (got ? signed(got) : '0') + (hasRest ? '・還有沒翻' : '');
@@ -424,24 +480,42 @@
           + '<span class="cm-bank-coins">' + (hasFlipped ? start + ' → ' + now : now) + '</span>'
           + '<small class="' + (got > 0 ? 'cm-gain-t' : got < 0 ? 'cm-lose-t' : '') + '">' + note + '</small></div>';
       }).join('');
-      var rows = flipped.map(function (x, k) {
+      /* 只列現在這副已翻的牌，另一副不混進來 */
+      var rows = curFlipped.map(function (x, k) {
         return '<div class="cm-rowline">' + BR.avatarSVG((N.who[x.b.p] || {}).avatar, 28, (N.who[x.b.p] || {}).name)
-          + '<span class="cm-grow">第 ' + (k + 1) + ' 張・' + (x.kind === 'champ' ? '冠軍' : '墊底') + '：'
+          + '<span class="cm-grow">' + kindName(curKind) + '牌第 ' + (k + 1) + ' 張：'
           + pname(x.b.p) + '押' + BR.esc(cname(x.b.camel)) + '</span>'
           + '<span class="' + numClass(x.b.delta) + '">' + (x.b.hit ? '押中 ' : '押錯 ') + signed(x.b.delta) + '</span></div>';
       }).join('');
+      var ranking = (f.ranking || []).slice();
+      var rankLine = ranking.length
+        ? '<div class="cm-final-sub">名次公佈（' + (firstKind === 'champ' ? '墊底→冠軍' : '冠軍→墊底') + '）：'
+          + (firstKind === 'champ' ? ranking.reverse() : ranking).map(function (c) { return BR.esc(cname(c)); }).join(' → ') + '</div>'
+        : '';
+      var title = atSwitch
+        ? kindIcon(curKind) + ' ' + kindName(curKind) + '牌翻完了！'
+        : kindIcon(curKind) + ' 現在翻：' + kindName(curKind) + '押注牌';
+      var sub = atSwitch
+        ? '接下來換翻' + kindName(secondKind) + '押注牌（' + decks[secondKind].length + ' 張）'
+        : kindName(curKind) + '牌已翻 ' + curFlippedN + '／' + curDeck.length + ' 張・最後押的先翻'
+          + (hasSwitch && curKind === firstKind ? '・翻完再換' + kindName(secondKind) + '牌' : '');
+      var btnLabel = atSwitch ? '開始翻' + kindName(secondKind) + '押注牌 ▶'
+        : restCards.length === 1 ? '翻開最後一張！'
+        : '翻下一張' + kindName(curKind) + '牌';
       return '<div class="cm-final"><div class="cm-final-in">'
-        + '<h1>🏆 揭曉中…</h1><div class="cm-final-sub">'
-        + (reveal.mode === 'loserFirst' ? '選了先看墊底：從冠軍開始翻，最後翻墊底'
-            : '選了先看冠軍：從墊底開始翻，最後翻冠軍')
-        + '・已翻 ' + idx + '／' + list.length + ' 張</div>'
+        + '<div class="cm-deck-banner"><img src="' + asset(curKind === 'champ' ? 'cardChamp' : 'cardLoser') + '" alt="">'
+        + '<span>' + title + '</span></div>'
+        + '<div class="cm-final-sub">' + sub + '</div>' + rankLine
         + '<div class="cm-bank">' + bank + '</div>'
-        + (rows || '<div class="cm-flip-hidden">？？？ 還沒開始翻 ？？？</div>')
-        + (rest.length ? '<div class="cm-flip-hidden">？？？ 還有 ' + rest.length + ' 張還沒翻 ？？？</div>' : '')
+        + (curKind === secondKind && hasSwitch
+            ? '<div class="cm-deck-done">✅ ' + kindName(firstKind) + '牌已翻完（' + decks[firstKind].length + ' 張）</div>' : '')
+        + (rows || '<div class="cm-flip-hidden">？？？ ' + kindName(curKind) + '牌還沒開始翻 ？？？</div>')
+        + (!atSwitch && curRest.length
+            ? '<div class="cm-flip-hidden">？？？ ' + kindName(curKind) + '牌還有 ' + curRest.length + ' 張還沒翻 ？？？</div>' : '')
         + (NET.boss()
-            ? '<button type="button" class="cm-bigbtn" data-cm="flip">'
-              + (rest.length === 1 ? '翻開最後一張！' : '翻下一張') + '</button>'
-            : '<p class="cm-waitline" style="text-align:center">等房主翻牌…</p>')
+            ? '<button type="button" class="cm-bigbtn" data-cm="flip">' + btnLabel + '</button>'
+            : '<p class="cm-waitline" style="text-align:center">'
+              + (atSwitch ? '等房主開始翻' + kindName(secondKind) + '牌…' : '等房主翻' + kindName(curKind) + '牌…') + '</p>')
         + '<div class="st-voice cm-voice-slot"></div>'
         + '</div></div>';
     }
@@ -500,12 +574,12 @@
     clearAnim();
     S.sheet = ''; S.tilePos = 0;
     S.anim = { ev: ev, phase: 'roll', snapshot: S.prevStacks, step: 0 };
-    S.animUntil = Date.now() + 1750 + hopTotal(ev) * 650 + 950;
+    S.animUntil = Date.now() + 2050 + hopTotal(ev) * 650 + 950;
     diceSound();
     S.animTimers.push(setTimeout(function () {
       if (!S.active || !S.anim) return;
       hopStep(1);
-    }, 1750));
+    }, 2050));
     draw(true); /* 馬上畫神秘骰＋移動前快照（一般 draw 會被動畫擋下） */
   }
   function hopStep(k) {
