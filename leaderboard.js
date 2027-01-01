@@ -303,6 +303,7 @@
     if (lbUI.game === 'spy') return '比誰分數最多・整局玩完才算<br>抓到臥底每人 1 分，臥底撐到最後 3 分・要用同一個名字';
     if (lbUI.game === 'bluff') return '比誰贏最多局・兩個真人以上、整局玩完才算<br>跟電腦單人玩的不算・每次要用同一個名字';
     if (lbUI.game === 'boom') return '比誰贏最多局・兩個真人以上、整局玩完才算<br>跟電腦單人玩的不算・每次要用同一個名字';
+    if (lbUI.game === 'camel') return '照金幣排名計分・真人榜和單人榜分開，單人再分簡單／普通／厲害<br>猜中冠軍、墊底的次數會一起統計・要用同一個名字';
     if (lbUI.game === 'draw') return '猜中：猜的人和畫的人各 +1<br>整局翻完才算・每次要用同一個名字';
     if (lbUI.game === 'sketch') return '猜對 +1・全對：畫的人 +2・全錯：-1<br>最好笑獎 +1・每次要用同一個名字';
     if (lbUI.game === 'stairs') return '只比最高層數，每人留最好的一次<br>點頭像可以看那一局的最後畫面';
@@ -343,7 +344,8 @@
       '<button data-lb-game="bluff" class="' + (lbUI.game === 'bluff' ? 'on' : '') + '"><i>🎲 </i>吹牛</button>' +
       '<button data-lb-game="boom" class="' + (lbUI.game === 'boom' ? 'on' : '') + '"><i>💣 </i>爆炸貓</button>' +
       '<button data-lb-game="spy" class="' + (lbUI.game === 'spy' ? 'on' : '') + '"><i>🕵️ </i>臥底</button>' +
-      '<button data-lb-game="avalon" class="' + (lbUI.game === 'avalon' ? 'on' : '') + '"><i>🏰 </i>阿瓦隆</button></div>' +
+      '<button data-lb-game="avalon" class="' + (lbUI.game === 'avalon' ? 'on' : '') + '"><i>🏰 </i>阿瓦隆</button>' +
+      '<button data-lb-game="camel" class="' + (lbUI.game === 'camel' ? 'on' : '') + '"><i>🐫 </i>駱駝</button></div>' +
       (lbUI.game === 'bluff' || lbUI.game === 'boom' || lbUI.game === 'spy' || lbUI.game === 'avalon' ? '' : '<div class="lb-filters">') + (lbUI.game === 'bluff' || lbUI.game === 'boom' || lbUI.game === 'spy' || lbUI.game === 'avalon' ? '' : lbUI.game === 'sketch' || lbUI.game === 'draw' ? '<button data-lb-gallery="' + lbUI.game + '">🎨 看大家畫的圖（畫廊）</button></div>' :
       '<button data-lb-type="human" class="' + (lbUI.type === 'human' ? 'on' : '') + '">👨‍👩‍👧 ' + (lbUI.game === 'stairs' ? '連線榜' : '真人榜') + '</button>' +
       '<button data-lb-type="solo" class="' + (lbUI.type === 'solo' ? 'on' : '') + '">🤖 單人榜</button></div>');
@@ -351,7 +353,7 @@
       html += '<div class="lb-filters">' + [['slow', '慢'], ['normal', '普通'], ['fast', '快']].map(function (s) {
         return '<button data-lb-speed="' + s[0] + '" class="' + (lbUI.speed === s[0] ? 'on' : '') + '">' + s[1] + '</button>';
       }).join('') + '</div>';
-    } else if (lbUI.game === 'mahjong' && lbUI.type === 'solo') {
+    } else if ((lbUI.game === 'mahjong' || lbUI.game === 'camel') && lbUI.type === 'solo') {
       html += '<div class="lb-filters">' + ['easy', 'normal', 'hard'].map(function (lv) {
         return '<button data-lb-diff="' + lv + '" class="' +
           (lbUI.difficulty === lv ? 'on' : '') + '">' +
@@ -387,7 +389,10 @@
           '<span class="lb-mid"><span class="lb-nameline"><span class="lb-name">' + esc(r.name) +
           '</span>' + lbBadgeHTML(r.points) +
           (r.name === myName ? '<span class="lb-you">你</span>' : '') + '</span>' +
-          '<span class="lb-wl">贏 ' + r.wins + ' 場・輸 ' + r.losses + ' 場</span>' +
+          '<span class="lb-wl">' + (lbUI.game === 'camel'
+            ? '贏 ' + r.wins + ' 場・猜中冠軍 ' + (r.champHits || 0) +
+              ' 次・墊底 ' + (r.loserHits || 0) + ' 次・共 ' + r.matches + ' 場'
+            : '贏 ' + r.wins + ' 場・輸 ' + r.losses + ' 場') + '</span>' +
           '<span class="lb-bar"><i style="width:' + t.pct + '%"></i></span>' +
           '<span class="lb-next">' + (t.nextName
             ? '差 ' + lbPointsText(t.toNext) + ' 分升' + t.nextName : '已是最高頭銜 👑') +
@@ -421,7 +426,12 @@
       esc(MJ.lbBoardLabel(key)) + (rank ? '第 ' + rank + ' 名' : '還沒上榜') + '</small></div>' +
       '<div class="lb-bar"><i style="width:' + t.pct + '%"></i></div>' +
       '<div class="lb-next">' + (t.nextName
-        ? '差 ' + lbPointsText(t.toNext) + ' 分升' + t.nextName : '已是最高頭銜 👑') + '</div></div>';
+        ? '差 ' + lbPointsText(t.toNext) + ' 分升' + t.nextName : '已是最高頭銜 👑') + '</div>' +
+      (lbUI.game === 'camel' && me
+        ? '<div class="lb-next">累計贏 ' + me.wins + ' 場・猜中冠軍 ' +
+          (me.champHits || 0) + ' 次・猜中墊底 ' + (me.loserHits || 0) +
+          ' 次・共 ' + me.matches + ' 場</div>'
+        : '') + '</div>';
     html += '<div class="lb-h2">對誰戰績</div>';
     if (!personal.vs.length) {
       html += '<div class="lb-empty">還沒有跟真人對打的紀錄</div>';
@@ -430,7 +440,8 @@
         return '<div class="lb-vs"><span class="who">對' + esc(v.name) + '</span>' +
           '<span class="rec">贏 ' + v.w + '・輸 ' + v.l + '</span>' +
           '<span class="net ' + (v.net >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
-          (v.net >= 0 ? '淨贏 ' : '淨輸 ') + Math.abs(v.net) + ' 元</span></div>';
+          (lbUI.game === 'camel' ? '同桌金幣共 ' + v.net + ' 枚'
+            : (v.net >= 0 ? '淨贏 ' : '淨輸 ') + Math.abs(v.net) + ' 元') + '</span></div>';
       }).join('');
     }
     html += '<div class="lb-h2">最近對戰紀錄</div>';
@@ -445,7 +456,9 @@
           '<span class="g">' + MJ.lbGameLabel(r.game) + '</span>' +
           '<span class="w">跟' + esc(others) + '（' + kind + '）</span>' +
           '<span class="m ' + (r.leave ? 'lb-neg' : r.money >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
-          (r.leave ? '中途離開' : (r.money >= 0 ? '贏 ' : '輸 ') + Math.abs(r.money) + ' 元') +
+          (r.leave ? '中途離開'
+            : r.game === 'camel' ? '第 ' + r.rank + ' 名・金幣 ' + r.money + ' 枚'
+            : (r.money >= 0 ? '贏 ' : '輸 ') + Math.abs(r.money) + ' 元') +
           '<span class="p">積分 ' + (r.points > 0 ? '+' : '') + lbPointsText(r.points) +
           '</span></span></div>';
       }).join('');
@@ -464,7 +477,7 @@
     var last = mine[mine.length - 1];
     lbUI.game = last.game;
     lbUI.type = last.type;
-    if (last.game === 'mahjong' && last.type === 'solo' && last.difficulty)
+    if ((last.game === 'mahjong' || last.game === 'camel') && last.type === 'solo' && last.difficulty)
       lbUI.difficulty = last.difficulty;
   }
   function openLb() {

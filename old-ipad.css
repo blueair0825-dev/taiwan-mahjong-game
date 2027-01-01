@@ -5965,6 +5965,16 @@ to{opacity:1}
 .cm-leg-row .avatar,.cm-leg-row>svg{width:24px!important;height:24px!important}
 .cm-ack-state{display:inline;margin-left:6px;--ml:0}
 .cm-legcard .cm-bigbtn{min-height:52px}
+.cm-board{touch-action:none}
+.cm-zoom{position:absolute;top:0;right:0;bottom:0;left:0;transform-origin:0 0;will-change:transform}
+.cm-zoom .cm-track{position:absolute;top:8px;right:8px;bottom:8px;left:8px;height:auto}
+.cm-zoomctl{position:absolute;right:10px;top:10px;z-index:7;display:flex;gap:6px}
+.cm-zoomctl button{min-width:38px;height:38px;opacity:.92;padding:0 10px;border-radius:12px;border:2.5px solid #d9a441;background:rgba(255,246,223,.94);color:#7a4a08;font-family:inherit;font-size:21px;font-weight:900;box-shadow:0 3px 8px rgba(90,50,0,.35);touch-action:manipulation}
+.cm-zoomctl .cm-zoom-home{font-size:18px;min-height:48px;padding:0 16px;background:#ffd75e;color:#5c3705;border-color:#7a4a08}
+.cm-final-row .cm-grow{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
+.cm-final-stats{display:block;font-size:15px;font-weight:800;color:#7a5410;margin-top:2px;--mt:0}
+.cm-info span.cm-diceleft-row{font-size:15px;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35}
+.cm-diceleft{font-style:normal;font-weight:900}
 /* eleven.css */
 #eleven{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;padding:4px 6px 8px;overflow:hidden;color:#fff;border-radius:14px;background:#3a2219;font-size:17px;-webkit-user-select:none;user-select:none;-webkit-user-select:none;--k:1px}
 #eleven.hidden,#eleven .hidden{display:none!important}

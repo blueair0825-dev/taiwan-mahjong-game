@@ -190,7 +190,9 @@
   }
   function setRoom(o) {
     if (!boss() || N.phase === 'playing') return;
-    if ('ai' in o) N.ai = Math.max(0, Math.min(MAX - N.seats.length, Math.floor(o.ai) || 0)); changed();
+    if ('ai' in o) N.ai = Math.max(0, Math.min(MAX - N.seats.length, Math.floor(o.ai) || 0));
+    if ('level' in o) N.level = E.normLevel(o.level);
+    changed();
   }
   function start() {
     if (!boss() || N.phase === 'playing') return false;
@@ -302,7 +304,7 @@
   }
   function aiTurn(p) {
     var g = N.g, ok = false;
-    try { ok = E.apply(g, p, E.think(g, p, N.mode === 'solo' ? N.level : 'normal')); } catch (e) {}
+    try { ok = E.apply(g, p, E.think(g, p, N.level)); } catch (e) {}
     if (!ok) { try { E.auto(g, p); } catch (e) {} }
     stepped();
   }

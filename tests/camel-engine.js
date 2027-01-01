@@ -121,11 +121,11 @@ ok(E.normLevel('hard') === 'hard' && E.normLevel('x') === 'normal', 'normLevel')
   ok(g2.coins[2] === 4 && g2.coins[0] === 4, '板塊主人 +1、擲骰者 +1');
   eq(g2.lastEvent.tile, { pos: 7, dir: 1, owner: 2 }, 'lastEvent.tile');
   ok(g2.tiles['7'], '板塊觸發後保留不移除（整段可重複觸發）');
-  // 觸發 -1：後退一格落下面
+  // 觸發 -1：後退一格，正常駱駝照樣疊最上面（只有逆行才鑽下面）
   var g3 = setup(4, { '5': ['red'], '6': ['green'], '2': ['blue'], '3': ['yellow'], '9': ['purple'], '14': ['black'], '15': ['white'] });
   g3.tiles = { '7': { p: 1, dir: -1 } };
   forceRoll(g3, 0, 'red', 2);
-  eq(g3.stacks['6'], ['red', 'green'], '板塊 -1：整段後退一格落下面');
+  eq(g3.stacks['6'], ['green', 'red'], '板塊 -1：正常駱駝後退一格仍疊最上面');
   ok(g3.coins[1] === 4, '板塊 -1 主人也 +1');
   // 逆行踩板塊同樣觸發、只觸發一次
   var g4 = setup(4, { '10': ['black', 'red'], '2': ['blue'], '3': ['yellow'], '4': ['green'], '9': ['purple'], '15': ['white'] });
@@ -133,6 +133,22 @@ ok(E.normLevel('hard') === 'hard' && E.normLevel('x') === 'normal', 'normLevel')
   forceRoll(g4, 0, 'black', 2);
   eq(g4.stacks['7'], ['black', 'red'], '逆行踩 -1 板塊再後退一格');
   ok(g4.coins[3] === 4, '逆行踩板塊主人 +1');
+  // 踩板落位全組合：上下只看移動者，不看板方向
+  var g5 = setup(4, { '5': ['red'], '6': ['white'], '2': ['blue'], '3': ['yellow'], '9': ['purple'], '14': ['black'], '4': ['green'] });
+  g5.tiles = { '7': { p: 1, dir: -1 } }; forceRoll(g5, 0, 'red', 2);
+  eq(g5.stacks['6'], ['white', 'red'], '紅踩 -1 落白駱駝格：紅在白上面');
+  var g6 = setup(4, { '5': ['red'], '8': ['black'], '2': ['blue'], '3': ['yellow'], '9': ['purple'], '15': ['white'], '4': ['green'] });
+  g6.tiles = { '7': { p: 1, dir: 1 } }; forceRoll(g6, 0, 'red', 2);
+  eq(g6.stacks['8'], ['black', 'red'], '紅踩 +1 落黑駱駝格：紅在黑上面');
+  var g7 = setup(4, { '5': ['blue', 'red', 'yellow'], '6': ['green', 'purple'], '2': ['black'], '15': ['white'] });
+  g7.tiles = { '7': { p: 1, dir: -1 } }; forceRoll(g7, 0, 'red', 2);
+  eq(g7.stacks['6'], ['green', 'purple', 'red', 'yellow'], '背整疊踩 -1 落正常疊：整疊在最上面、順序不變');
+  var g8 = setup(4, { '10': ['white', 'red'], '9': ['green'], '2': ['blue'], '3': ['yellow'], '4': ['purple'], '14': ['black'] });
+  g8.tiles = { '8': { p: 1, dir: 1 } }; forceRoll(g8, 0, 'white', 2);
+  eq(g8.stacks['9'], ['white', 'red', 'green'], '逆行踩 +1 板落格：整疊仍鑽最下面');
+  var g9 = setup(4, { '5': ['red'], '6': ['white', 'green'], '2': ['blue'], '3': ['yellow'], '9': ['purple'], '14': ['black'] });
+  forceRoll(g9, 0, 'red', 1);
+  eq(g9.stacks['6'], ['white', 'green', 'red'], '正常駱駝直接落黑白疊：疊最上面');
 })();
 
 /* ---------- 下注票 ---------- */

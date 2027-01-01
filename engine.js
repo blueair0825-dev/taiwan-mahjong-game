@@ -2644,23 +2644,63 @@
     points[winner] = -points.reduce(function (a, b) { return a + b; }, 0);
     return { points: points, ranks: ranks };
   }
+  // 駱駝大賽一局：照金幣排名給積分（人數不同積分表不同，整局零和）；
+  // 同金幣者平分那幾名的積分平均、名次相同。order 是座位照金幣高到低的
+  // 順序（camel-engine final.order），coins 是各座位金幣；回傳的 points／
+  // ranks 照座位順序（跟 lbMahjongPoints／lbBig2Points 一樣）。
+  // order 缺漏或跟 coins 對不起來時，改用 coins 自己排序。
+  var LB_CAMEL_TABLES = {
+    2: [10, -10], 3: [12, 0, -12], 4: [15, 5, -5, -15],
+    5: [15, 8, 0, -8, -15], 6: [15, 9, 3, -3, -9, -15]
+  };
+  function lbCamelPoints(order, coins) {
+    if (!Array.isArray(coins) && Array.isArray(order)) { coins = order; order = null; }
+    coins = Array.isArray(coins) ? coins.map(function (c) { return Number(c) || 0; }) : [];
+    var n = coins.length, table = LB_CAMEL_TABLES[n] || [];
+    var seats = coins.map(function (_, i) { return i; });
+    var validOrder = Array.isArray(order) && order.length === n &&
+      order.every(function (s) { return seats.indexOf(s) >= 0; }) &&
+      new Set(order).size === n;
+    var sorted = validOrder ? order.slice()
+      : seats.sort(function (a, b) { return coins[b] - coins[a] || a - b; });
+    var points = coins.map(function () { return 0; });
+    var ranks = coins.map(function () { return 1; });
+    var i = 0;
+    while (i < n) {
+      var j = i;
+      while (j + 1 < n && coins[sorted[j + 1]] === coins[sorted[i]]) j++;
+      var total = 0;
+      for (var k = i; k <= j; k++) total += table[k] || 0;
+      var each = total / (j - i + 1);
+      for (var m = i; m <= j; m++) {
+        points[sorted[m]] = each; ranks[sorted[m]] = i + 1;
+      }
+      i = j + 1;
+    }
+    return { points: points, ranks: ranks };
+  }
   function lbBoardKey(game, type, difficulty) {
     if (game === 'big2') return type === 'solo' ? 'big2-solo' : 'big2-human';
     if (game === 'idiot2') return type === 'solo' ? 'idiot2-solo' : 'idiot2-human';
+    if (game === 'camel') return type === 'solo'
+      ? 'camel-solo-' + normalizeAiLevel(difficulty) : 'camel-human';
     if (type === 'solo') return 'mahjong-solo-' + normalizeAiLevel(difficulty);
     return 'mahjong-human';
   }
   var LB_BOARDS = ['mahjong-human', 'mahjong-solo-easy', 'mahjong-solo-normal',
-    'mahjong-solo-hard', 'big2-human', 'big2-solo', 'idiot2-human', 'idiot2-solo'];
+    'mahjong-solo-hard', 'big2-human', 'big2-solo', 'idiot2-human', 'idiot2-solo',
+    'camel-human', 'camel-solo-easy', 'camel-solo-normal', 'camel-solo-hard'];
   // 排行榜遊戲名稱（紀錄裡的 game 值 → 中文）
-  var LB_GAME_LABELS = { mahjong: '麻將', big2: '大老二', idiot2: '白癡大老二' };
+  var LB_GAME_LABELS = { mahjong: '麻將', big2: '大老二', idiot2: '白癡大老二', camel: '駱駝大賽' };
   function lbGameLabel(game) { return LB_GAME_LABELS[game] || '麻將'; }
   function lbBoardLabel(key) {
     var labels = {
       'mahjong-human': '麻將真人榜', 'mahjong-solo-easy': '麻將單人榜（簡單）',
       'mahjong-solo-normal': '麻將單人榜（普通）', 'mahjong-solo-hard': '麻將單人榜（厲害）',
       'big2-human': '大老二真人榜', 'big2-solo': '大老二單人榜',
-      'idiot2-human': '白癡大老二真人榜', 'idiot2-solo': '白癡大老二單人榜'
+      'idiot2-human': '白癡大老二真人榜', 'idiot2-solo': '白癡大老二單人榜',
+      'camel-human': '駱駝真人榜', 'camel-solo-easy': '駱駝單人榜（簡單）',
+      'camel-solo-normal': '駱駝單人榜（普通）', 'camel-solo-hard': '駱駝單人榜（厲害）'
     };
     return labels[key] || key;
   }
@@ -2668,13 +2708,21 @@
   function lbNormalizeMatch(m) {
     if (!m || typeof m !== 'object') return null;
     var game = m.game === 'big2' ? 'big2' : m.game === 'idiot2' ? 'idiot2' :
-      m.game === 'mahjong' ? 'mahjong' : null;
+      m.game === 'camel' ? 'camel' : m.game === 'mahjong' ? 'mahjong' : null;
     if (!game) return null;
     var type = m.type === 'solo' ? 'solo' : m.type === 'human' ? 'human' : null;
     if (!type) return null;
-    if (!Array.isArray(m.players) || m.players.length !== 4) return null;
+    // 駱駝大賽 2–6 人，其他遊戲固定 4 人
+    if (!Array.isArray(m.players)) return null;
+    if (game === 'camel'
+      ? (m.players.length < 2 || m.players.length > 6)
+      : m.players.length !== 4) return null;
+    function clampStat(v, max) {
+      var n = Math.round(Number(v) || 0);
+      return Math.max(0, Math.min(max, n));
+    }
     var players = [];
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < m.players.length; i++) {
       var p = m.players[i];
       if (!p || typeof p !== 'object') return null;
       var name = String(p.name || '').trim().slice(0, 10);
@@ -2686,14 +2734,18 @@
         avatar: normalizeAvatarId(p.avatar, defaultAvatarForName(name)),
         money: Math.max(-100000, Math.min(100000, Math.round(money))),
         points: Math.max(-100, Math.min(100, points)),
-        rank: Math.max(1, Math.min(4, Math.round(rank) || 1))
+        rank: Math.max(1, Math.min(game === 'camel' ? 6 : 4, Math.round(rank) || 1)),
+        // 駱駝選填統計（猜中冠軍／墊底次數、該局金幣）；其他遊戲不帶也相容，缺了補 0
+        champHits: clampStat(p.champHits, 99),
+        loserHits: clampStat(p.loserHits, 99),
+        coins: clampStat(p.coins, 999)
       });
     }
     if (!players.some(function (p) { return p.human; })) return null;
     return {
       ts: Math.max(0, Number(m.ts) || 0), game: game, type: type,
       leave: !!m.leave,
-      difficulty: game === 'mahjong' && type === 'solo'
+      difficulty: (game === 'mahjong' || game === 'camel') && type === 'solo'
         ? normalizeAiLevel(m.difficulty) : null,
       players: players
     };
@@ -2718,13 +2770,24 @@
         if (!row) {
           row = rows[p.name] = {
             name: p.name, avatar: p.avatar, points: 0, wins: 0, losses: 0,
-            matches: 0, moneyNet: 0, lastTs: 0
+            matches: 0, moneyNet: 0, lastTs: 0,
+            champHits: 0, loserHits: 0, coinsTotal: 0, coins: 0
           };
           order.push(row);
         }
         row.points += p.points;
         row.matches += 1;
-        if (p.money > 0) row.wins += 1;
+        row.champHits += Number(p.champHits) || 0;
+        row.loserHits += Number(p.loserHits) || 0;
+        row.coinsTotal += Number(p.coins) || 0;
+        row.coins = row.coinsTotal;
+        if (m.game === 'camel') {
+          // 駱駝 money 是金幣（恆正），不能用 money>0 判贏，照名次算；
+          // 中途離開紀錄不給其他人勝場，只記離開的人一場輸
+          if (m.leave) { if (p.points < 0) row.losses += 1; }
+          else if (p.rank === 1) row.wins += 1;
+          else row.losses += 1;
+        } else if (p.money > 0) row.wins += 1;
         else if (p.money < 0 || (m.leave && p.points < 0)) row.losses += 1;
         row.moneyNet += p.money;
         if (m.ts >= row.lastTs) { row.lastTs = m.ts; row.avatar = p.avatar; }
@@ -2749,6 +2812,8 @@
         ts: m.ts, game: m.game, type: m.type, difficulty: m.difficulty,
         leave: !!m.leave,
         money: me.money, points: me.points, rank: me.rank,
+        champHits: Number(me.champHits) || 0, loserHits: Number(me.loserHits) || 0,
+        coins: Number(me.coins) || 0,
         others: m.players.filter(function (p) { return p !== me; })
           .map(function (p) { return { name: p.name, human: p.human }; })
       });
@@ -2821,7 +2886,8 @@
     normalizeLeaderboard: normalizeLeaderboard, leaderboardApply: leaderboardApply,
     LB_TIERS: LB_TIERS, LB_BOARDS: LB_BOARDS, lbTitleOf: lbTitleOf,
     lbPlacementPoints: lbPlacementPoints, lbMahjongPoints: lbMahjongPoints,
-    lbBig2Points: lbBig2Points, lbBoardKey: lbBoardKey, lbBoardLabel: lbBoardLabel,
+    lbBig2Points: lbBig2Points, lbCamelPoints: lbCamelPoints,
+    lbBoardKey: lbBoardKey, lbBoardLabel: lbBoardLabel,
     lbGameLabel: lbGameLabel,
     lbNormalizeMatch: lbNormalizeMatch, lbMatchList: lbMatchList,
     lbStandings: lbStandings, lbPersonal: lbPersonal,

@@ -15,7 +15,7 @@
   var S = { active: false, page: '', panel: false, sheet: '', sheetMin: false, tileDir: 0, tilePos: 0, guessKind: 'champ',
     lastSeq: null, round: null, turnKey: '', anim: null, animUntil: 0, animTimers: [], pendingEv: null,
     prevStacks: null, roomSig: '', bgm: null, diceSnd: null, toast: null, toastTimer: null, seatToastFor: '',
-    fabDrag: null, fabSuppressClick: 0 };
+    fabDrag: null, fabSuppressClick: 0, zoom: { s: 1, x: 0, y: 0 }, zp: {}, pinch: null, zoomSuppressClick: 0, lastTap: null };
   function $(id) { return document.getElementById(id); }
   function pref() { var p; try { p = JSON.parse(localStorage.getItem(PREF)); } catch (e) {} p = p || {};
     return { ai: Math.max(1, Math.min(5, Math.floor(p.ai) || 3)), level: LV[p.level] ? p.level : 'normal' }; }
@@ -46,6 +46,24 @@
     fab.style.top = (br.top - ar.top + FAB_MARGIN + p.y * rangeY) + 'px';
     fab.style.right = 'auto'; fab.style.bottom = 'auto';
   }
+  /* 地圖雙指縮放＋拖曳平移：疊在一起時放大看清上下順序；＋/−/回全圖給不會雙指的人 */
+  function zoomClamp(board) {
+    var z = S.zoom, r = board.getBoundingClientRect();
+    z.s = Math.max(1, Math.min(3.5, z.s));
+    z.x = Math.max(r.width * (1 - z.s), Math.min(0, z.x));
+    z.y = Math.max(r.height * (1 - z.s), Math.min(0, z.y));
+    if (z.s <= 1.01) { z.s = 1; z.x = 0; z.y = 0; }
+  }
+  function zoomApply(board) {
+    zoomClamp(board);
+    var el = board.querySelector('.cm-zoom');
+    if (el) el.style.transform = 'translate(' + S.zoom.x + 'px,' + S.zoom.y + 'px) scale(' + S.zoom.s + ')';
+  }
+  function zoomAt(board, cx, cy, factor) { /* 以 (cx,cy)（board 內座標）為中心縮放 */
+    var z = S.zoom, ns = Math.max(1, Math.min(3.5, z.s * factor));
+    z.x = cx - (cx - z.x) * ns / z.s; z.y = cy - (cy - z.y) * ns / z.s; z.s = ns;
+    zoomApply(board);
+  }
   function cname(c) { return (E.NAMES && E.NAMES[c]) || c; }
   function shortName(c) { return String(cname(c)).replace(/駱駝$/, ''); }
   function ccolor(c) { var x = E.COLORS && E.COLORS[c]; return (typeof x === 'string' && x.charAt(0) === '#') ? x : (PALETTE[c] || '#888'); }
@@ -58,7 +76,7 @@
     if (window.CamelAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'camel-assets.js?v=20270101-152';
+    sc.src = 'camel-assets.js?v=20270101-153';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -119,6 +137,13 @@
     var rolled = (v.rolled || []).map(function (r) { return r.camel; });
     return ALL.filter(function (c) { return rolled.indexOf(c) < 0; });
   }
+  function diceLeftHTML(v) { /* 底部列只顯示還沒擲的顏色（已下注看頭像卡、猜名單不顯示），彩色字不截斷 */
+    var left = diceLeftNames(v);
+    if (!left.length) return '本段骰子擲完了';
+    return '還沒擲：' + left.map(function (c) {
+      return '<i class="cm-diceleft" style="color:' + ccolor(c) + '">' + shortName(c) + '</i>';
+    }).join('、');
+  }
 
   /* ---------- 沙漠場景（直接搬 funny.html 的 scene SVG，id 改 cm- 前綴） ---------- */
   var SCENE = '<svg class="cm-scene" viewBox="0 0 400 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
@@ -174,7 +199,7 @@
   function hopStacks(rawStacks) {
     /* 步進中（rawStacks 是移動後最終 stacks）：先把移動整疊（carried）抽出來。
        中途每一跳浮在該格上方經過（不併進該格的疊，免得看起來疊上去又離開）；
-       最後一跳才照引擎落位併疊：正常落上面、逆行鑽下面、踩板照板方向（+1 上、−1 下）。 */
+       最後一跳才照引擎落位併疊：正常駱駝永遠落上面（踩 ±1 板也一樣），只有黑/白逆行鑽下面。 */
     var ev = S.anim.ev, dir = isCrazy(ev.camel) ? -1 : 1, carried = ev.carried || [ev.camel];
     var step = S.anim.step, total = hopTotal(ev), last = step >= total;
     var rawPos = last ? ev.to : (ev.from || 1) + dir * step;
@@ -185,7 +210,7 @@
     });
     var badge = step <= ev.value ? String(step) : (ev.tile.dir > 0 ? '+1' : '−1');
     if (!last) return { stacks: out, pos: pos, overlay: carried, badge: badge };
-    var onTop = ev.tile ? ev.tile.dir > 0 : !isCrazy(ev.camel);
+    var onTop = !isCrazy(ev.camel); /* 踩板只改落點格，上下只看移動者 */
     out[pos] = onTop ? (out[pos] || []).concat(carried) : carried.concat(out[pos] || []);
     return { stacks: out, pos: pos, overlay: null, badge: badge };
   }
@@ -248,7 +273,11 @@
         + tile + (hopHere ? '<span class="cm-step-count">' + hop.badge + '</span>' : '')
         + '<div class="cm-stack cm-s' + Math.min(cnt, 7) + (hopHere && !hop.overlay ? ' cm-hopping' : '') + '">' + camels + '</div>' + overlay + '</div>';
     }).join('');
-    return '<main class="cm-board">' + SCENE + ROUTE + '<div class="cm-track">' + cells + '</div>'
+    return '<main class="cm-board"><div class="cm-zoom" style="transform:translate(' + S.zoom.x + 'px,' + S.zoom.y + 'px) scale(' + S.zoom.s + ')">'
+      + SCENE + ROUTE + '<div class="cm-track">' + cells + '</div></div>'
+      + '<div class="cm-zoomctl"><button type="button" data-cm="zoom-in" aria-label="放大地圖">＋</button>'
+      + '<button type="button" data-cm="zoom-out" aria-label="縮小地圖">−</button>'
+      + (S.zoom.s > 1.01 ? '<button type="button" class="cm-zoom-home" data-cm="zoom-home">回到原比例</button>' : '') + '</div>'
       + (S.toast && !S.anim ? '<div class="cm-act-toast">' + S.toast + '</div>' : '')
       + (S.anim && S.anim.phase === 'roll' ? rollHTML(S.anim.ev) : '')
       + (S.anim && S.anim.phase === 'sprint' ? sprintHTML(S.anim.ev) : '')
@@ -390,7 +419,7 @@
         + '<button type="button" class="cm-sec" data-cm="guess-open">猜最終冠軍／墊底</button></section>'
         + allBetsHTML(v); /* 聊天／邀請 Muse 移到右上角選單，行動卡變小、地圖變大 */
     } else {
-      body = '<p class="cm-note">' + waitText(v) + '<br>你' + myBetsText(v) + '・' + guessText() + '</p>'
+      body = '<p class="cm-note">' + waitText(v) + '<br>' + diceLeftHTML(v) + '</p>'
         + (NET.auto() ? '<section class="cm-secondary cm-one">'
             + '<button type="button" class="cm-sec" data-cm="auto-off">換我玩</button></section>' : '')
         + allBetsHTML(v)
@@ -413,7 +442,7 @@
       + boardHTML(v, stacks)
       + '<section class="cm-bottom" style="' + ((S.sheet && !S.sheetMin) || bigMap ? 'display:none' : '') + '">'
       + '<div class="cm-info"><b id="cm-wait-main">' + waitText(v) + '</b>'
-      + '<span>你' + myBetsText(v) + '・' + guessText() + '</span></div>'
+      + '<span class="cm-diceleft-row">' + diceLeftHTML(v) + '</span></div>'
       + '<button type="button" class="cm-btn-act" data-cm="options">選項</button></section>'
       + sheetHTML(v)
       + (bigMap ? '<button type="button" class="cm-fab" data-cm="sheet-open" aria-label="輪到你行動，點按打開行動卡，可拖曳移動位置"><b>🎲 輪到你・行動</b><span>'
@@ -598,11 +627,14 @@
     var order = (f.order && f.order.length ? f.order
       : N.who.map(function (w, i) { return i; }).sort(function (a, b) { return (f.coins[b] || 0) - (f.coins[a] || 0); }));
     var medals = ['🥇', '🥈', '🥉'];
+    var hits = function (list, i) { return (list || []).filter(function (b) { return b.p === i && b.hit; }).length; };
     var rankRows = order.map(function (i, k) {
-      return '<div class="cm-rowline"' + (i === N.me ? ' style="border-color:#d98a16;background:#fff3cf"' : '') + '>'
+      return '<div class="cm-rowline cm-final-row"' + (i === N.me ? ' style="border-color:#d98a16;background:#fff3cf"' : '') + '>'
         + '<span class="cm-medal">' + (medals[k] || (k + 1)) + '</span>'
         + BR.avatarSVG(N.who[i].avatar, 28, N.who[i].name)
-        + '<span class="cm-grow">' + pnameFull(i) + '</span>'
+        + '<span class="cm-grow">' + pnameFull(i)
+        + '<small class="cm-final-stats">🏆 猜中冠軍 ' + hits(f.champBets, i) + ' 次・🐢 猜中墊底 ' + hits(f.loserBets, i)
+        + ' 次・累計勝 ' + ((N.wins && N.wins[N.who[i].id]) || 0) + ' 局</small></span>'
         + '<span class="cm-plus-num">' + (f.coins[i] || 0) + ' 金幣</span></div>';
     }).join('');
     var again = N.mode === 'solo' || NET.boss()
@@ -844,8 +876,11 @@
   function startHTML(text) {
     var n = N.seats.filter(function (s) { return s.on; }).length + N.ai;
     if (!NET.isHost()) return '<p class="st-wait">' + (!N.joined ? '正在進房間…'
-      : N.lost ? (BR.lostText ? BR.lostText(N.lost) : '連線中斷，正在重連…') : '等房主按開始') + '</p>';
-    return '<div class="cm-set">' + aiHTML(N.ai, 0, (E.MAX || 6) - N.seats.length) + '</div>'
+      : N.lost ? (BR.lostText ? BR.lostText(N.lost) : '連線中斷，正在重連…') : '等房主按開始') + '</p>'
+      + (N.ai ? '<p class="st-wait">電腦難度：' + LV[N.level] + '</p>' : '');
+    return '<div class="cm-set">' + aiHTML(N.ai, 0, (E.MAX || 6) - N.seats.length)
+      + '<b>厲害</b>' + choices('level', N.level, Object.keys(LV).map(function (k) { return [k, LV[k]]; }))
+      + '</div>'
       + '<button class="btn btn-pink" data-cm="net-start"' + (n < 2 ? ' disabled' : '') + '>'
       + (n < 2 ? '等家人進來' : text) + '</button>' + BR.awakeHint();
   }
@@ -897,6 +932,35 @@
     showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML() + startHTML('開始遊戲') + roomSub());
   }
 
+  /* ---------- 結算計分上榜：揭曉 done 時 net 呼叫 onOver 一次，只有房主/單人送 ---------- */
+  function onOverCamel() {
+    try {
+      if (!NET.boss() || !N.gid || S.lbSentGid === N.gid) return;
+      var st = BR.state || {};
+      if (st.huTest || st.spectatorTest || st.layoutTest) return; // 測試局不計分
+      var f = N.v && N.v.final;
+      if (!f || !Array.isArray(f.coins) || !Array.isArray(f.order) || N.who.length < 2) return;
+      var MJ = BR.MJ || window.MJ;
+      var submit = BR.lbSubmit || (window.MJLeaderboard && window.MJLeaderboard.lbSubmit);
+      if (!MJ || !MJ.lbCamelPoints || !submit) return;
+      var scored = MJ.lbCamelPoints(f.order.slice(), f.coins.slice());
+      if (!scored || !Array.isArray(scored.points) || !Array.isArray(scored.ranks)) return;
+      var hits = function (list, i) { return (list || []).filter(function (b) { return b.p === i && b.hit; }).length; };
+      var humans = N.who.filter(function (w) { return !w.ai; }).length;
+      var type = humans >= 2 ? 'human' : 'solo';
+      S.lbSentGid = N.gid;
+      submit('camel-' + N.gid, {
+        ts: Date.now(), game: 'camel', type: type,
+        difficulty: type === 'solo' ? N.level : null,
+        players: N.who.map(function (w, i) {
+          return { name: w.name, human: !w.ai, avatar: w.avatar,
+            money: f.coins[i] || 0, points: scored.points[i], rank: scored.ranks[i],
+            champHits: hits(f.champBets, i), loserHits: hits(f.loserBets, i), coins: f.coins[i] || 0 };
+        })
+      });
+    } catch (e) { /* 送出失敗不擋結算畫面 */ }
+  }
+
   /* ---------- NET 變化 ---------- */
   function onNet(why) {
     if (!S.active || !N.mode) return;
@@ -943,7 +1007,7 @@
     BR.ensureAudio(); bgmSync();
     if (a !== 'cell') BR.sfx('click');
     if (a === 'ai') { if (room) NET.setRoom({ ai: N.ai + Number(v) }); else { setPref({ ai: pref().ai + Number(v) }); showSetup(); } }
-    else if (a === 'level') { setPref({ level: v }); showSetup(); }
+    else if (a === 'level') { if (room) NET.setRoom({ level: v }); else { setPref({ level: v }); showSetup(); } }
     else if (a === 'setup') { NET.leave(true); showSetup(); }
     else if (a === 'solo') { var p = pref(); NET.leave(true); resetRound(); hidePanelQuiet(); NET.solo(p.ai, p.level); }
     else if (a === 'resume') { resetRound(); if (!NET.resume(true)) showReady(); else hidePanelQuiet(); }
@@ -966,6 +1030,13 @@
     else if (a === 'room') showRoom();
     else if (a === 'help') { var from = S.page; S.page = 'help';
       help(from === 'menu' ? 'menu' : from === 'invite' ? 'invite-back' : N.mode ? 'room' : 'ready'); }
+    else if (a === 'zoom-in' || a === 'zoom-out' || a === 'zoom-home') {
+      var bd = $('cm-root') && $('cm-root').querySelector('.cm-board');
+      if (bd) { var br2 = bd.getBoundingClientRect();
+        if (a === 'zoom-home') { S.zoom = { s: 1, x: 0, y: 0 }; zoomApply(bd); }
+        else zoomAt(bd, br2.width / 2, br2.height / 2, a === 'zoom-in' ? 1.45 : 1 / 1.45);
+        draw(true); }
+    }
     else if (a === 'options') { S.sheet = myTurn() ? 'actions' : 'wait'; S.sheetMin = false; draw(true); }
     else if (a === 'sheet-close') { S.sheet = ''; S.sheetMin = false; draw(true); }
     else if (a === 'sheet-min') { if (S.sheet === 'wait') S.sheet = ''; else S.sheetMin = true; draw(true); }
@@ -1033,6 +1104,7 @@
       bgmSync(); /* 自動播放被擋時，第一次點按再試 */
       var b = e.target.closest && e.target.closest('[data-cm]');
       if (b && b.classList.contains('cm-fab') && Date.now() - S.fabSuppressClick < 500) return; /* 剛拖曳完不誤觸開卡 */
+      if (b && b.dataset.cm === 'cell' && Date.now() - S.zoomSuppressClick < 500) return; /* 剛平移/縮放完不誤觸放板 */
       if (b) onAction(b);
     });
     /* 浮動行動鈕拖曳：按住拖到地圖任意位置（觸控＋滑鼠，pointer 統一處理）；
@@ -1081,11 +1153,72 @@
       };
       root.addEventListener('pointerup', fabEnd);
       root.addEventListener('pointercancel', fabEnd);
+      /* 地圖手勢：雙指捏合縮放、放大時單指拖曳平移、雙點回全圖（或放大）。
+         浮動鈕與縮放鈕不進手勢；放板點格短按照常，拖曳/捏合後抑制 click 不誤觸。 */
+      var gestureBoard = function (e) {
+        if (e.target.closest && (e.target.closest('.cm-fab') || e.target.closest('.cm-zoomctl')
+          || e.target.closest('.cm-act-toast') || e.target.closest('.cm-roll-wrap') || e.target.closest('.cm-sprint'))) return null;
+        return e.target.closest && e.target.closest('.cm-board');
+      };
+      root.addEventListener('pointerdown', function (e) {
+        var board = gestureBoard(e); if (!board) return;
+        S.zp[e.pointerId] = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
+        var ids = Object.keys(S.zp);
+        if (ids.length === 2) {
+          var a = S.zp[ids[0]], b2 = S.zp[ids[1]], r = board.getBoundingClientRect();
+          S.pinch = { d: Math.hypot(a.x - b2.x, a.y - b2.y) || 1,
+            cx: (a.x + b2.x) / 2 - r.left, cy: (a.y + b2.y) / 2 - r.top };
+          S.zoomSuppressClick = Date.now();
+        }
+        try { board.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      root.addEventListener('pointermove', function (e) {
+        var p = S.zp[e.pointerId]; if (!p) return;
+        var board = root.querySelector('.cm-board'); if (!board) return;
+        var dx = e.clientX - p.x, dy = e.clientY - p.y;
+        p.x = e.clientX; p.y = e.clientY;
+        if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 6) p.moved = true;
+        var ids = Object.keys(S.zp);
+        if (ids.length === 2 && S.pinch) {
+          var a = S.zp[ids[0]], b2 = S.zp[ids[1]], r = board.getBoundingClientRect();
+          var d = Math.hypot(a.x - b2.x, a.y - b2.y) || 1;
+          var cx = (a.x + b2.x) / 2 - r.left, cy = (a.y + b2.y) / 2 - r.top;
+          var ns = Math.max(1, Math.min(3.5, S.zoom.s * d / S.pinch.d));
+          S.zoom.x = cx - (S.pinch.cx - S.zoom.x) * ns / S.zoom.s;
+          S.zoom.y = cy - (S.pinch.cy - S.zoom.y) * ns / S.zoom.s;
+          S.zoom.s = ns; S.pinch = { d: d, cx: cx, cy: cy };
+          zoomApply(board); S.zoomSuppressClick = Date.now();
+          if (e.cancelable) e.preventDefault();
+        } else if (ids.length === 1 && S.zoom.s > 1 && p.moved) {
+          S.zoom.x += dx; S.zoom.y += dy; zoomApply(board);
+          S.zoomSuppressClick = Date.now();
+          if (e.cancelable) e.preventDefault();
+        }
+      });
+      var gestureEnd = function (e) {
+        var p = S.zp[e.pointerId]; if (!p) return;
+        delete S.zp[e.pointerId];
+        if (Object.keys(S.zp).length < 2) S.pinch = null;
+        var board = root.querySelector('.cm-board');
+        if (!p.moved && board) { /* 雙點：放大狀態回全圖、未放大放大到 2 倍（放板亮格不觸發，點格優先） */
+          var now = Date.now(), r = board.getBoundingClientRect();
+          if (S.lastTap && now - S.lastTap.t < 350
+            && Math.hypot(e.clientX - S.lastTap.x, e.clientY - S.lastTap.y) < 40
+            && !(e.target.closest && e.target.closest('[data-cm="cell"]'))) {
+            if (S.zoom.s > 1.01) { S.zoom = { s: 1, x: 0, y: 0 }; zoomApply(board); }
+            else zoomAt(board, e.clientX - r.left, e.clientY - r.top, 2);
+            S.zoomSuppressClick = now; S.lastTap = null; draw(true);
+          } else S.lastTap = { t: now, x: e.clientX, y: e.clientY };
+        }
+        if (p.moved) { S.zoomSuppressClick = Date.now(); draw(true); }
+      };
+      root.addEventListener('pointerup', gestureEnd);
+      root.addEventListener('pointercancel', gestureEnd);
       window.addEventListener('resize', function () { if (S.active && !S.fabDrag) placeFab(); });
     }
     setInterval(function () { if (S.active) tickText(); }, 500);
     setInterval(function () { if (!N.mode) onRooms(); }, 2000);
-    N.onChange = onNet; N.onRooms = onRooms;
+    N.onChange = onNet; N.onRooms = onRooms; N.onOver = onOverCamel;
   }
   bind();
   window.Camel = {

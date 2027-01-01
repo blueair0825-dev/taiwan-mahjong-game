@@ -48,7 +48,7 @@
 
   /* 移動一整段（自己＋背上全部）。tiles 只讀不改（板塊整段保留、可重複觸發，但一次移動只觸發一次）。
      正常駱駝前進、落既有疊最上面；逆行駱駝後退、鑽到既有疊最下面（整疊之後被它往回背）。
-     落點有板塊就再移 dir 格：+1 落上面、-1 落下面，不連鎖。回傳 {from, land, to, tile, carried}。 */
+     落點有板塊就再移 dir 格，不連鎖；落位只看移動者：正常駱駝永遠疊最上面（踩 ±1 板也一樣），只有黑/白逆行鑽最下面。回傳 {from, land, to, tile, carried}。 */
   function moveOnStacks(stacks, tiles, camel, value) {
     var from = posIn(stacks, camel), key = String(from), stack = stacks[key];
     var carried = stack.slice(stack.indexOf(camel));
@@ -56,7 +56,7 @@
     if (rest.length) stacks[key] = rest; else delete stacks[key];
     var land = isCrazy(camel) ? Math.max(0, from - value) : from + value;
     var tile = tiles[String(land)] || null, to = land, onTop = !isCrazy(camel);
-    if (tile) { to = land + tile.dir; onTop = tile.dir > 0; }
+    if (tile) { to = land + tile.dir; } /* 踩板只改落點格，不改上下：正常在上、逆行在下 */
     var dest = stacks[String(to)] || [];
     stacks[String(to)] = onTop ? dest.concat(carried) : carried.concat(dest);
     return { from: from, land: land, to: to, tile: tile ? { pos: land, dir: tile.dir, owner: tile.p } : null, carried: carried };
@@ -243,7 +243,7 @@
         var land = isCrazy(camel) ? Math.max(0, from - value) : from + value;
         if (land >= 2 && land <= TRACK - 1) landings[land] = (landings[land] || 0) + 1;
         var tile = tilesArr[land], to = land, onTop = !isCrazy(camel);
-        if (tile) { to = land + tile.dir; onTop = tile.dir > 0; }
+        if (tile) { to = land + tile.dir; } /* 踩板只改落點格，不改上下：正常在上、逆行在下 */
         var dest = stacks[to];
         if (!dest) stacks[to] = carried;
         else if (onTop) dest.push.apply(dest, carried);
@@ -263,8 +263,8 @@
 
   function think(g, p, level) {
     level = normLevel(level);
-    var sims = level === 'hard' ? 600 : level === 'normal' ? 400 : 200;
-    var noise = level === 'hard' ? 0.06 : level === 'normal' ? 0.3 : 1.4;
+    var sims = level === 'hard' ? 900 : level === 'normal' ? 400 : 120;
+    var noise = level === 'hard' ? 0.02 : level === 'normal' ? 0.3 : 2.2;
     var sim = simulate(g, sims), rank = ranking(g), leader = rank[0], leaderPos = posOf(g, leader);
     var cands = [{ act: { type: 'roll' }, score: 1 }]; // 擲骰期望 +1
     NORMAL.forEach(function (c) { // 下注期望：領先得票面、第二得 1、其他 -1
@@ -296,7 +296,7 @@
       if (dir === 1 && myBets.some(function (c) { var cp = posOf(g, c); return pos > cp && pos <= cp + 3; })) score += 0.3; // 加速板幫自己押的
       cands.push({ act: { type: 'tile', pos: pos, dir: dir }, score: score });
     });
-    if (level === 'easy' && Math.random() < 0.2) { // 簡單：偶爾亂選一個合法行動（擲骰權重高一點）
+    if (level === 'easy' && Math.random() < 0.35) { // 簡單：偶爾亂選一個合法行動（擲骰權重高一點）
       var pool = cands.map(function (c) { return c.act; }).concat([{ type: 'roll' }, { type: 'roll' }]);
       return pool[Math.floor(Math.random() * pool.length)];
     }
