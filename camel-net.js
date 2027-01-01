@@ -6,7 +6,7 @@
 
    狀態機（N.phase 是房間層，g.phase 是引擎層）：
      room    等人／選電腦數，g 可能還留著上一局（over 回來）或 null
-     playing g.phase = play（輪流行動）或 legEnd（段結算停 7 秒，房主可 skip）
+     playing g.phase = play（輪流行動）或 legEnd（段結算：所有真人按確認才進下一段，電腦/斷線代打自動確認）
      over    g.phase = final。進 final 那一刻 N.phase 就切 over，但揭曉還沒完：
              reveal.stage = choice（房主選先看冠軍／墊底／跳過）→ flip（房主逐張翻）→ done。
              畫面在 over 且 reveal 未 done 時顯示揭曉流程；wins 計數與 onOver（戰績）
@@ -18,7 +18,7 @@
   var E = window.CamelEngine, BR = window.__camelBridge;
   if (!E || !BR) return;
   var ROOM = 'catmj-camel-room', SOLO = 'catmj-camel-solo', KEEP = 15 * 60000, MAX = E.MAX, TURN = 60000, SEND = 170;
-  var LEG_MS = 7000, ANIM_MS = 4900, TOAST_MS = 2400, FLIP_MS = 1400; // 段結算停留、擲骰動畫（神秘骰＋一格一格跳＋衝刺）、動作提示停留、自動翻牌間隔
+  var ANIM_MS = 4900, TOAST_MS = 2400, FLIP_MS = 1400; // 段結算停留、擲骰動畫（神秘骰＋一格一格跳＋衝刺）、動作提示停留、自動翻牌間隔
   var AIS = [['張飛', 'zhangfei'], ['關公', 'guangong'], ['劉備', 'liubei'], ['趙雲', 'zhaoyun'], ['孔明', 'glasses']]; // 照 bluff 前五個
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onOver: function () {} }, out = [], outTimer = null;
   /* 斷線照顧（app.js 的 roomCare，各遊戲共用）：房主自己斷線或手機睡著時倒數先停，回來重新給這一步的時間 */
@@ -32,11 +32,17 @@
   function canAuto() { return N.phase === 'playing' && N.me >= 0; }
   function turned(id) {
     if (N.g && N.phase === 'playing' && N.g.phase === 'play' && N.g.turn === playerOf(id)) { N.due = 0; plan(true); }
-    else if (N.g && N.g.phase === 'final') plan(true); // 代打開關牽動揭曉要不要自動推進
+    else if (N.g && (N.g.phase === 'final' || N.g.phase === 'legEnd')) plan(true); // 代打開關牽動揭曉自動推進/段結算自動確認
     changed();
   }
   function busy() { return N.phase === 'playing' || (N.phase === 'over' && N.reveal && N.reveal.stage !== 'done'); } // 還在跑、需要排下一步
   function freshReveal() { return { stage: 'choice', mode: null, idx: 0, list: [] }; }
+  function freshLegAck() { return { key: '', acks: {} }; }
+  function cleanLegAck(a) {
+    var acks = {};
+    if (a && a.acks) Object.keys(a.acks).forEach(function (k) { var i = Math.floor(k); if (i >= 0 && i < MAX && a.acks[k]) acks[i] = 1; });
+    return { key: a && typeof a.key === 'string' ? a.key.slice(0, 40) : '', acks: acks };
+  }
   function cleanReveal(r) {
     var stage = r && ['choice', 'flip', 'done'].indexOf(r.stage) >= 0 ? r.stage : 'choice';
     var mode = r && ['champFirst', 'loserFirst', 'skip'].indexOf(r.mode) >= 0 ? r.mode : null;
@@ -49,14 +55,14 @@
   }
   function snap() {
     return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, ai: N.ai, level: N.level,
-      round: N.round, gid: N.gid, rev: N.rev, epoch: N.epoch, wins: N.wins, g: N.g, phase: N.phase, reveal: N.reveal, recorded: N.recorded, animSeq: N.animSeq };
+      round: N.round, gid: N.gid, rev: N.rev, epoch: N.epoch, wins: N.wins, g: N.g, phase: N.phase, reveal: N.reveal, legAck: N.legAck, recorded: N.recorded, animSeq: N.animSeq };
   }
-  var KEPT = ['seats', 'who', 'ai', 'level', 'round', 'gid', 'wins', 'g', 'phase', 'reveal', 'recorded', 'animSeq'];
+  var KEPT = ['seats', 'who', 'ai', 'level', 'round', 'gid', 'wins', 'g', 'phase', 'reveal', 'legAck', 'recorded', 'animSeq'];
   function take(s) {
-    out = []; KEPT.forEach(function (k) { N[k] = s[k]; }); N.reveal = cleanReveal(s.reveal); N.rev = s.rev + 5; N.me = playerOf(myId()); auto.take(); N.sent = 0; N.adAt = 0;
+    out = []; KEPT.forEach(function (k) { N[k] = s[k]; }); N.reveal = cleanReveal(s.reveal); N.legAck = cleanLegAck(s.legAck); N.rev = s.rev + 5; N.me = playerOf(myId()); auto.take(); N.sent = 0; N.adAt = 0;
     if (busy()) stepped(); else { N.due = 0; dropOff(); changed(); } // 接手時可能正卡在揭曉中途，照 reveal 接著推
   }
-  function down() { rest(); out = []; N.g = null; N.v = null; N.sent = 0; N.rev = 0; N.reveal = freshReveal(); N.recorded = false; forget(ROOM); N.onChange(); knock(N.token, 0); }
+  function down() { rest(); out = []; N.g = null; N.v = null; N.sent = 0; N.rev = 0; N.reveal = freshReveal(); N.legAck = freshLegAck(); N.recorded = false; forget(ROOM); N.onChange(); knock(N.token, 0); }
   function rest() { clearTimeout(N.stepTimer); N.due = 0; }
   function again() { rest(); plan(true); changed(); }
   reset();
@@ -64,7 +70,7 @@
     clearTimeout(N.stepTimer); clearInterval(N.timer); out = [];
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.ai = 0; N.level = 'normal';
     N.round = 0; N.gid = ''; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0;
-    N.reveal = freshReveal(); N.recorded = false; N.animSeq = -1; N.stepSeq = 0; N.planKey = ''; N.createdAt = 0; care.reset(); heir.reset(); auto.clear();
+    N.reveal = freshReveal(); N.legAck = freshLegAck(); N.recorded = false; N.animSeq = -1; N.stepSeq = 0; N.planKey = ''; N.createdAt = 0; care.reset(); heir.reset(); auto.clear();
   }
   function boss() { return N.mode === 'host' || N.mode === 'solo'; }
   function myId() { return BR.state.clientId; }
@@ -148,7 +154,7 @@
   function resume(isSolo) {
     var s = saved(isSolo); if (!s) return false;
     enter(isSolo ? 'solo' : 'host', s.token, s.roomName); N.hostId = myId(); N.joined = true; N.epoch = s.epoch || 0;
-    KEPT.forEach(function (k) { N[k] = s[k]; }); N.reveal = cleanReveal(s.reveal);
+    KEPT.forEach(function (k) { N[k] = s[k]; }); N.reveal = cleanReveal(s.reveal); N.legAck = cleanLegAck(s.legAck);
     N.rev = s.rev + 5; N.me = playerOf(myId()); N.seats.forEach(function (x) { x.seen = Date.now(); x.on = true; if (x.id === myId()) x.auto = false; }); // 回來就是自己玩
     stepped(); if (!isSolo) BR.syncVoiceScope(); return true;
   }
@@ -172,7 +178,7 @@
   /* ---------- 房主 ---------- */
   function left() { return N.due ? Math.max(0, N.due - Date.now()) : 0; }
   function pack() {
-    return { rev: N.rev, phase: N.phase, round: N.round, gid: N.gid, name: N.roomName, host: N.hostId, wins: N.wins, ai: N.ai, level: N.level, ms: left(), reveal: N.reveal,
+    return { rev: N.rev, phase: N.phase, round: N.round, gid: N.gid, name: N.roomName, host: N.hostId, wins: N.wins, ai: N.ai, level: N.level, ms: left(), reveal: N.reveal, legAck: N.legAck,
       who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, ai: w.ai ? 1 : 0, off: away(i) ? 1 : 0 }; }),
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on, auto: s.auto ? 1 : 0 }; }), g: N.v };
   }
@@ -190,14 +196,16 @@
     if (!boss() || N.phase === 'playing') return false;
     dropOff(); if (N.seats.length + N.ai < 2) { changed(); return false; }
     var names = N.seats.map(function (s) { return s.name; });
-    N.who = N.seats.map(clean).concat(AIS.filter(function (a) { return names.indexOf(a[0]) < 0; }).slice(0, N.ai).map(function (a, i) { return { id: 'ai-' + i, name: a[0], avatar: BR.normalizeAvatarId(a[1], 'handsome'), ai: 1 }; }));
+    /* 開局先抓位：真人＋電腦（Muse 也是座位真人）全部隨機打亂行動順序，不要永遠真人後面接電腦；
+       who 順序＝行動順序＝畫面玩家列順序，引擎 turn 0 就是抓位第一個。再來一局 start() 重跑所以重新抓位 */
+    N.who = E.shuffled(N.seats.map(clean).concat(AIS.filter(function (a) { return names.indexOf(a[0]) < 0; }).slice(0, N.ai).map(function (a, i) { return { id: 'ai-' + i, name: a[0], avatar: BR.normalizeAvatarId(a[1], 'handsome'), ai: 1 }; })));
     N.me = playerOf(myId()); N.round++; N.gid = Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36); N.g = E.newGame(N.who.length, Math.floor(Math.random() * 1000000000)); N.phase = 'playing';
-    N.reveal = freshReveal(); N.recorded = false; N.animSeq = -1; N.seats.forEach(function (s) { s.auto = false; }); // 新的一局都從自己玩開始
+    N.reveal = freshReveal(); N.legAck = freshLegAck(); N.recorded = false; N.animSeq = -1; N.seats.forEach(function (s) { s.auto = false; }); // 新的一局都從自己玩開始
     stepped(); BR.syncVoiceScope(); return true;
   }
   function stop() { // 房主先結束這局（揭曉翻到一半也可以停，就不記戰績）
     if (!boss() || (N.phase !== 'playing' && N.phase !== 'over')) return;
-    clearTimeout(N.stepTimer); N.g = null; N.v = null; N.phase = 'room'; N.due = 0; N.reveal = freshReveal(); N.recorded = false;
+    clearTimeout(N.stepTimer); N.g = null; N.v = null; N.phase = 'room'; N.due = 0; N.reveal = freshReveal(); N.legAck = freshLegAck(); N.recorded = false;
     forget(N.mode === 'solo' ? SOLO : ROOM); changed();
   }
   /* 剛有人行動：下一步至少等提示／動畫播完，讓大家看清楚誰做了什麼。
@@ -272,14 +280,16 @@
     clearTimeout(N.stepTimer); if (!boss() || !N.g || N.lost || !busy()) return;
     var g = N.g, seq = N.stepSeq, p = g.turn, key, delay, run, grace = 0;
     if (g.phase === 'legEnd') {
-      takeAnim(); key = 'leg' + g.leg + ':' + g.ply; delay = LEG_MS;
-      run = function () { E.nextLeg(g); stepped(); };
+      ensureLegAck();
+      if (!legAckDone()) { takeAnim(); N.due = 0; N.planKey = 'leg-ack:' + g.leg + ':' + g.ply; return; } // 等所有真人確認，不自動關
+      key = 'leg' + g.leg + ':' + g.ply; delay = takeAnim() + 600;
+      run = function () { N.legAck = freshLegAck(); E.nextLeg(g); stepped(); };
     } else if (g.phase === 'final') {
       if (!autoReveal()) { takeAnim(); N.due = 0; N.planKey = 'reveal-manual'; return; } // 等房主按，不設倒數
       key = 'reveal:' + N.reveal.stage + ':' + N.reveal.idx; delay = takeAnim() + FLIP_MS;
       run = N.reveal.stage === 'choice' ? function () { chooseReveal('champFirst'); } : flipNext;
     } else if (N.who[p] && (N.who[p].ai || away(p))) {
-      key = 'ai:' + g.ply + ':' + p; delay = takeAnim() + 1700 + Math.random() * 1100; // 提示／動畫播完才開始想，每步間隔約 4 秒以上看得清楚
+      key = 'ai:' + g.ply + ':' + p; delay = takeAnim() + 1700 + Math.random() * 1100 + (g.ply === 0 ? 2200 : 0); // 開局先讓抓位提示看清楚 // 提示／動畫播完才開始想，每步間隔約 4 秒以上看得清楚
       run = function () { aiTurn(p); };
     } else if (N.mode === 'solo') { takeAnim(); N.due = 0; N.planKey = 'solo:' + g.ply; return; } // 自己跟電腦玩：慢慢想（動畫由畫面擋操作）
     else {
@@ -296,7 +306,16 @@
     if (!ok) { try { E.auto(g, p); } catch (e) {} }
     stepped();
   }
-  function skip() { if (boss() && N.phase === 'playing' && N.g && N.g.phase === 'legEnd') { E.nextLeg(N.g); stepped(); } } // 房主跳過段結算等待
+  function ensureLegAck() { // 段結算確認：電腦與斷線/代打真人自動確認，在線真人要自己按
+    if (!N.g || N.g.phase !== 'legEnd') return;
+    var key = N.g.leg + ':' + N.g.ply;
+    if (!N.legAck || N.legAck.key !== key) N.legAck = { key: key, acks: {} };
+    N.who.forEach(function (w, i) { if (w.ai || away(i)) N.legAck.acks[i] = 1; });
+  }
+  function legAckDone() {
+    return N.who.every(function (w, i) { return w.ai || away(i) || (N.legAck && N.legAck.acks[i]); });
+  }
+  function skip() { if (boss()) hostDo(myId(), 'leg-ack', { r: N.round, ply: N.g && N.g.ply }); } // 相容舊呼叫：房主自己確認
   function hostReveal(id, type, m) { // 揭曉只有房主能推（客人送來的一律不理，畫面也不該給他按鈕）
     if (id !== N.hostId || N.phase !== 'over' || !N.g || N.g.phase !== 'final' || m.r !== N.round) return false;
     if (type === 'reveal' && N.reveal.stage === 'choice' && ['champFirst', 'loserFirst', 'skip'].indexOf(m.mode) >= 0) { chooseReveal(m.mode); return true; }
@@ -305,6 +324,11 @@
   }
   function hostDo(id, type, m) {
     if (type === 'reveal' || type === 'flip') return hostReveal(id, type, m);
+    if (type === 'leg-ack') {
+      var li = playerOf(id);
+      if (N.phase !== 'playing' || !N.g || N.g.phase !== 'legEnd' || li < 0 || m.r !== N.round) return false;
+      ensureLegAck(); N.legAck.acks[li] = 1; stepped(); return true;
+    }
     var i = playerOf(id); if (N.phase !== 'playing' || !N.g || N.g.phase !== 'play' || i < 0 || m.r !== N.round || m.ply !== N.g.ply) return false;
     var ok = type === 'bet' ? E.bet(N.g, i, m.camel) : type === 'roll' ? E.roll(N.g, i) :
       type === 'tile' ? E.tile(N.g, i, m.pos, m.dir) : type === 'guess' ? E.guess(N.g, i, m.kind, m.camel) : false;
@@ -335,7 +359,7 @@
     if (m.type === 'sync') send(id, 'view', full);
     else if (m.type !== 'ping' && !hostDo(id, m.type, m)) send(id, 'view', full);
   }
-  function back() { if (N.phase === 'playing' && N.g && N.g.phase === 'play') { N.due = 0; plan(true); changed(); } } // 輪到的人回來了：重新給他時間
+  function back() { if (N.phase === 'playing' && N.g && (N.g.phase === 'play' || N.g.phase === 'legEnd')) { N.due = 0; plan(true); changed(); } } // 輪到的人回來了：重新給他時間
 
   /* ---------- 客人 ---------- */
   function guestMessage(m) {
@@ -362,14 +386,14 @@
     N.seats = v.seats.slice(0, MAX).map(function (s) { return Object.assign(clean(s), { on: !!s.on, auto: !!s.auto }); });
     N.who = v.who.slice(0, MAX).map(function (w) { return Object.assign(clean(w), { ai: w.ai ? 1 : 0, off: !!w.off }); });
     N.me = playerOf(myId()); N.wins = v.wins || {}; N.ai = Math.max(0, Math.min(MAX - 1, Math.floor(v.ai) || 0)); N.level = E.normLevel(v.level);
-    N.reveal = cleanReveal(v.reveal); N.due = v.ms > 0 ? Date.now() + Math.min(TURN + ANIM_MS + 1000, v.ms) : 0;
+    N.reveal = cleanReveal(v.reveal); N.legAck = cleanLegAck(v.legAck); N.due = v.ms > 0 ? Date.now() + Math.min(TURN + ANIM_MS + 1000, v.ms) : 0;
     N.v = N.phase === 'room' ? null : v.g; N.sent = 0; auto.seen(); BR.syncVoiceScope(); N.onChange(); return true;
   }
   /* 我要行動：房主直接做，客人送給房主。沒送出去回傳 false */
   function act(type, extra) {
     var m = Object.assign({ r: N.round, ply: N.v && N.v.ply }, extra);
     if (boss()) return hostDo(myId(), type, m);
-    if (N.sent && Date.now() - N.sent < 3000) return true;
+    if (type !== 'leg-ack' && N.sent && Date.now() - N.sent < 3000) return true;
     if (!toHost(type, m)) { BR.toast('連線中，等一下再試'); return false; }
     N.sent = Date.now(); return true;
   }

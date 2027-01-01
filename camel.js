@@ -12,13 +12,40 @@
   var ALL = E.CAMELS || NORMAL.concat(CRAZY);
   var PALETTE = { red: '#c93b32', blue: '#2767c9', yellow: '#d9930d', green: '#2e9e57', purple: '#7c4dbc', black: '#222222', white: '#9aa3ad' };
   var VISUAL = [13, 14, 15, 16, 12, 11, 10, 9, 5, 6, 7, 8, 4, 3, 2, 1];
-  var S = { active: false, page: '', panel: false, sheet: '', tileDir: 0, tilePos: 0, guessKind: 'champ',
+  var S = { active: false, page: '', panel: false, sheet: '', sheetMin: false, tileDir: 0, tilePos: 0, guessKind: 'champ',
     lastSeq: null, round: null, turnKey: '', anim: null, animUntil: 0, animTimers: [], pendingEv: null,
-    prevStacks: null, roomSig: '', bgm: null, diceSnd: null, toast: null, toastTimer: null };
+    prevStacks: null, roomSig: '', bgm: null, diceSnd: null, toast: null, toastTimer: null, seatToastFor: '',
+    fabDrag: null, fabSuppressClick: 0 };
   function $(id) { return document.getElementById(id); }
   function pref() { var p; try { p = JSON.parse(localStorage.getItem(PREF)); } catch (e) {} p = p || {};
     return { ai: Math.max(1, Math.min(5, Math.floor(p.ai) || 3)), level: LV[p.level] ? p.level : 'normal' }; }
   function setPref(o) { try { localStorage.setItem(PREF, JSON.stringify(Object.assign(pref(), o))); } catch (e) {} }
+  /* 浮動行動鈕可拖曳：位置以「地圖內可移動範圍的比例」存 localStorage，換局/重開/換螢幕尺寸都維持 */
+  var FAB_KEY = 'catmj-camel-fab', FAB_MARGIN = 10;
+  function fabPos() {
+    var p; try { p = JSON.parse(localStorage.getItem(FAB_KEY)); } catch (e) {}
+    p = p || {};
+    var x = typeof p.x === 'number' && isFinite(p.x) ? p.x : 1; /* 預設右下 */
+    var y = typeof p.y === 'number' && isFinite(p.y) ? p.y : 1;
+    return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
+  }
+  function saveFabPos(x, y) {
+    try { localStorage.setItem(FAB_KEY, JSON.stringify({
+      x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) })); } catch (e) {}
+  }
+  function placeFab() { /* 依記住的比例把浮動鈕放回地圖內（夾邊界，不出地圖） */
+    var root = $('cm-root'); if (!root) return;
+    var fab = root.querySelector('.cm-fab'), board = root.querySelector('.cm-board');
+    if (!fab || !board) return;
+    var app = fab.offsetParent || root.querySelector('.cm-app'); if (!app) return;
+    var br = board.getBoundingClientRect(), ar = app.getBoundingClientRect();
+    var fw = fab.offsetWidth, fh = fab.offsetHeight, p = fabPos();
+    var rangeX = Math.max(0, br.width - fw - FAB_MARGIN * 2);
+    var rangeY = Math.max(0, br.height - fh - FAB_MARGIN * 2);
+    fab.style.left = (br.left - ar.left + FAB_MARGIN + p.x * rangeX) + 'px';
+    fab.style.top = (br.top - ar.top + FAB_MARGIN + p.y * rangeY) + 'px';
+    fab.style.right = 'auto'; fab.style.bottom = 'auto';
+  }
   function cname(c) { return (E.NAMES && E.NAMES[c]) || c; }
   function shortName(c) { return String(cname(c)).replace(/駱駝$/, ''); }
   function ccolor(c) { var x = E.COLORS && E.COLORS[c]; return (typeof x === 'string' && x.charAt(0) === '#') ? x : (PALETTE[c] || '#888'); }
@@ -31,7 +58,7 @@
     if (window.CamelAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'camel-assets.js?v=20270101-151';
+    sc.src = 'camel-assets.js?v=20270101-152';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -189,7 +216,7 @@
       var camels = stack.map(function (c) {
         var flip = isCrazy(c) ? !leftward : leftward; /* 黑白面朝逆行方向 */
         return '<div class="cm-camel cm-' + c + (flip ? ' cm-flip' : '') + '"><img src="' + img(c) + '" alt="">'
-          + '<span class="cm-nm">' + BR.esc(cname(c)) + (isCrazy(c) ? '・逆行' : '') + '</span></div>';
+          + '<span class="cm-nm">' + BR.esc(cname(c)) + '</span></div>';
       }).join('');
       var hopHere = hop && hop.pos === n;
       var overlay = '';
@@ -198,14 +225,14 @@
           + hop.overlay.map(function (c) {
               var flip = isCrazy(c) ? !leftward : leftward;
               return '<div class="cm-camel cm-' + c + (flip ? ' cm-flip' : '') + '"><img src="' + img(c) + '" alt="">'
-                + '<span class="cm-nm">' + BR.esc(cname(c)) + (isCrazy(c) ? '・逆行' : '') + '</span></div>';
+                + '<span class="cm-nm">' + BR.esc(cname(c)) + '</span></div>';
             }).join('') + '</div>';
       }
       var ranks = stack.filter(function (c) { return rankOf[c]; }).map(function (c) { return rankOf[c]; });
       var rank = '';
       if (ranks.length === 1) rank = '第 ' + ranks[0] + ' 名';
       else if (ranks.length > 1) rank = Math.min.apply(null, ranks) + '–' + Math.max.apply(null, ranks) + ' 名';
-      else if (cnt) rank = '逆行';
+      /* 黑白逆行不寫字：看臉與朝向就知道，標籤不擋人 */
       var t = v.tiles && v.tiles[n], tile = '';
       if (t) { var d = tileDirOf(t);
         tile = '<div class="cm-tile ' + (d > 0 ? 'cm-plus' : 'cm-minus') + '">' + pname(t.p)
@@ -313,10 +340,12 @@
       + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('camel/' + N.round + '/' + v.leg + '/' + v.ply + '/' + v.turn) : 0) + ' 秒';
   }
   function sheetHTML(v) {
-    if (!S.sheet) return '';
+    if (!S.sheet || S.sheetMin) return ''; /* 縮小：只留大地圖＋浮動行動鈕，sheet 內容狀態保留再打開 */
     var left = diceLeftNames(v), head = '<div class="cm-grab"></div><div class="cm-sheet-title"><b>'
-      + (myTurn() ? '輪到你行動' : '選項') + '</b><span>本段已擲 ' + (v.rolled || []).length + '／7'
-      + (left.length ? '・剩' + left.map(shortName).join('、') + '未擲' : '') + '</span></div>';
+      + (myTurn() ? '輪到你行動' : '選項') + '</b>'
+      + '<button type="button" class="cm-sheet-min" data-cm="sheet-min">▼ 縮小看地圖</button></div>'
+      + '<div class="cm-sheet-sub">本段已擲 ' + (v.rolled || []).length + '／7'
+      + (left.length ? '・剩' + left.map(shortName).join('、') + '未擲' : '') + '</div>';
     var body = '';
     if (S.sheet === 'bet') {
       body = '<section class="cm-bets"><div class="cm-bets-head"><b>本段領先下注</b><span>你' + myBetsText(v) + '</span></div>'
@@ -357,16 +386,13 @@
         + '<button type="button" class="cm-act cm-dicebtn" data-cm="roll">擲骰前進<small>隨機一隻駱駝走 1–3 格</small></button>'
         + '<button type="button" class="cm-act cm-tilebtn" data-cm="tile-open"' + (canTile ? '' : ' disabled') + '>放板塊<small>'
         + (canTile ? '加速 +1／減速 −1' : '沒地方放') + '</small></button></section>'
-        + '<section class="cm-secondary">'
-        + '<button type="button" class="cm-sec" data-cm="guess-open">猜最終冠軍／墊底</button>'
-        + '<button type="button" class="cm-sec" data-cm="invite"' + (N.mode === 'solo' ? ' disabled' : '') + '>邀請 Muse</button>'
-        + '<button type="button" class="cm-sec" data-cm="chat">聊天</button></section>' + allBetsHTML(v);
+        + '<section class="cm-secondary cm-one">'
+        + '<button type="button" class="cm-sec" data-cm="guess-open">猜最終冠軍／墊底</button></section>'
+        + allBetsHTML(v); /* 聊天／邀請 Muse 移到右上角選單，行動卡變小、地圖變大 */
     } else {
       body = '<p class="cm-note">' + waitText(v) + '<br>你' + myBetsText(v) + '・' + guessText() + '</p>'
-        + '<section class="cm-secondary' + (NET.auto() ? '' : ' cm-two') + '">'
-        + (NET.auto() ? '<button type="button" class="cm-sec" data-cm="auto-off">換我玩</button>' : '')
-        + '<button type="button" class="cm-sec" data-cm="invite"' + (N.mode === 'solo' ? ' disabled' : '') + '>邀請 Muse</button>'
-        + '<button type="button" class="cm-sec" data-cm="chat">聊天</button></section>'
+        + (NET.auto() ? '<section class="cm-secondary cm-one">'
+            + '<button type="button" class="cm-sec" data-cm="auto-off">換我玩</button></section>' : '')
         + allBetsHTML(v)
         + '<button type="button" class="cm-cancel" data-cm="sheet-close">收起</button>';
     }
@@ -376,7 +402,8 @@
     var stacks = (S.anim && S.anim.phase === 'roll') ? preStacks(v.stacks, S.anim.ev) : v.stacks;
     var sub = (N.mode === 'solo' ? '自己跟電腦玩' : BR.esc(N.roomName || ''))
       + '・第 ' + v.leg + ' 段賽程';
-    return '<div class="cm-app">'
+    var bigMap = myTurn() && S.sheet && S.sheetMin && !S.anim;
+    return '<div class="cm-app' + (bigMap ? ' cm-bigmap' : '') + '">'
       + '<header class="cm-head"><button type="button" class="cm-back" data-cm="menu" aria-label="選單">‹</button>'
       + '<div class="cm-title"><b>駱駝大賽</b><span>' + sub + '</span></div>'
       + '<div class="cm-voice cm-voice-slot"></div>'
@@ -384,11 +411,15 @@
       + '<button type="button" class="cm-menu-btn" data-cm="menu" aria-label="選單">☰</button></header>'
       + playersHTML(v)
       + boardHTML(v, stacks)
-      + '<section class="cm-bottom" style="' + (S.sheet ? 'display:none' : '') + '">'
+      + '<section class="cm-bottom" style="' + ((S.sheet && !S.sheetMin) || bigMap ? 'display:none' : '') + '">'
       + '<div class="cm-info"><b id="cm-wait-main">' + waitText(v) + '</b>'
       + '<span>你' + myBetsText(v) + '・' + guessText() + '</span></div>'
       + '<button type="button" class="cm-btn-act" data-cm="options">選項</button></section>'
       + sheetHTML(v)
+      + (bigMap ? '<button type="button" class="cm-fab" data-cm="sheet-open" aria-label="輪到你行動，點按打開行動卡，可拖曳移動位置"><b>🎲 輪到你・行動</b><span>'
+          + (S.sheet === 'tile' && S.tilePos && !S.tileDir ? '已選第 ' + S.tilePos + ' 格，點我選加速／減速'
+            : S.sheet === 'tile' ? '放板塊中，點我繼續' : S.sheet === 'bet' ? '下注中，點我繼續'
+            : S.sheet === 'guess' ? '猜冠軍／墊底中，點我繼續' : '先看地圖，點我選動作・可拖曳') + '</span></button>' : '')
       + (v.phase === 'legEnd' && !S.anim ? legHTML(v) : '')
       + '</div>';
   }
@@ -396,27 +427,52 @@
   /* ---------- 段結算 ---------- */
   function legHTML(v) {
     var r = v.legResult || {}, delta = r.delta || [];
-    function dOf(i) { return Array.isArray(delta) ? (delta[i] || 0) : (delta[i] || 0); }
-    var rows = N.who.map(function (w, i) {
+    var rollC = r.rollCoins || [], tileC = r.tileCoins || [];
+    var coins = r.coins || v.coins || [];
+    var acks = (N.legAck && N.legAck.acks) || {};
+    function ackState(i) {
+      var w = N.who[i] || {};
+      if (w.ai) return '🤖 電腦自動確認';
+      if (NET.off(i)) return '🤖 斷線代打確認';
+      return acks[i] ? '✅ 已確認' : '⏳ 還沒確認';
+    }
+    var rank = r.ranking || v.ranking || [];
+    var medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];
+    var rankLine = rank.length ? '<div class="cm-leg-rank">' + rank.map(function (c, i) {
+      return '<span>' + medals[i] + ' ' + BR.esc(cname(c)) + '</span>';
+    }).join('') + '</div>' : '';
+    var order = N.who.map(function (w, i) { return i; })
+      .sort(function (a, b) { return (coins[b] || 0) - (coins[a] || 0) || a - b; });
+    var rows = order.map(function (i, pos) {
+      var w = N.who[i];
       var bets = (r.detail || v.bets || []).filter(function (b) { return b.p === i; });
-      var detail = bets.length ? bets.map(function (b) {
+      var parts = [];
+      parts.push(bets.length ? '下注 ' + bets.map(function (b) {
         var d = b.delta != null ? b.delta
           : b.camel === r.leader ? b.value : b.camel === r.second ? 1 : -1;
-        return shortName(b.camel) + ' ' + b.value + '→' + signed(d);
-      }).join('、') : '沒下注';
-      var d = dOf(i);
-      return '<div class="cm-rowline">' + BR.avatarSVG(w.avatar, 28, w.name)
-        + '<span class="cm-grow">' + pnameFull(i) + '・' + BR.esc(detail) + '</span>'
-        + '<span class="' + numClass(d) + '">' + signed(d) + ' 金幣</span></div>';
+        return shortName(b.camel) + b.value + '→' + signed(d);
+      }).join('、') : '沒下注');
+      if (rollC[i]) parts.push('擲骰 +' + rollC[i]);
+      if (tileC[i]) parts.push('板塊 +' + tileC[i]);
+      var total = (delta[i] || 0) + (rollC[i] || 0) + (tileC[i] || 0);
+      return '<div class="cm-rowline cm-leg-row">' + BR.avatarSVG(w.avatar, 28, w.name)
+        + '<span class="cm-grow"><b>' + (pos + 1) + '. ' + pnameFull(i) + '</b>・' + BR.esc(parts.join('・'))
+        + '<small class="cm-ack-state">' + ackState(i) + '</small></span>'
+        + '<span class="cm-leg-total"><span class="' + numClass(total) + '">本段 ' + signed(total) + '</span>'
+        + '<small>餘額 ' + (coins[i] || 0) + ' 金幣</small></span></div>';
     }).join('');
+    var iAcked = N.me >= 0 && (acks[N.me] || (N.who[N.me] && N.who[N.me].ai) || NET.off(N.me));
+    var btn = N.me < 0 ? '<p class="cm-waitline">觀戰中，等大家確認…</p>'
+      : iAcked ? '<button type="button" class="cm-bigbtn" disabled>✅ 已確認，等其他人確認…</button>'
+      : '<button type="button" class="cm-bigbtn" data-cm="leg-ack">✅ 確認，看完了</button>';
     return '<div class="cm-overlay"><div class="cm-legcard"><h2>第 ' + v.leg + ' 段結算</h2>'
       + '<div class="cm-leg-camels">'
       + (r.leader ? '<figure><img src="' + img(r.leader) + '" alt=""><figcaption>🥇 領先：' + BR.esc(cname(r.leader)) + '</figcaption></figure>' : '')
       + (r.second ? '<figure><img src="' + img(r.second) + '" alt=""><figcaption>🥈 第二：' + BR.esc(cname(r.second)) + '</figcaption></figure>' : '')
-      + '</div><p class="cm-leg-sub">押中領先照票面得金幣，押中第二得 1，押錯扣 1</p>'
+      + '</div>' + rankLine
+      + '<p class="cm-leg-sub">押中領先照票面得金幣，押中第二得 1，押錯扣 1；擲骰與板塊被踩各 +1</p>'
       + rows
-      + (NET.boss() ? '<button type="button" class="cm-bigbtn" data-cm="leg-next">下一段 ▶</button>'
-          : '<p class="cm-waitline">等房主按下一段…<span data-cm-count></span></p>')
+      + '<p class="cm-leg-sub">所有真人都按確認，才進下一段</p>' + btn
       + '</div></div>';
   }
 
@@ -572,7 +628,7 @@
   }
   function startAnim(ev) {
     clearAnim();
-    S.sheet = ''; S.tilePos = 0;
+    S.sheet = ''; S.sheetMin = false; S.tilePos = 0;
     S.anim = { ev: ev, phase: 'roll', snapshot: S.prevStacks, step: 0 };
     S.animUntil = Date.now() + 2050 + hopTotal(ev) * 650 + 950;
     diceSound();
@@ -610,11 +666,11 @@
     if (ev.type === 'guess') return who + '猜了最終' + (ev.kind === 'champ' ? '冠軍' : '墊底');
     return '';
   }
-  function showToast(text) {
+  function showToast(text, ms) {
     if (!text) return;
     S.toast = BR.esc(text);
     clearTimeout(S.toastTimer);
-    S.toastTimer = setTimeout(function () { S.toast = null; draw(true); }, 2600);
+    S.toastTimer = setTimeout(function () { S.toast = null; draw(true); }, ms || 2600);
     draw(true);
   }
   function clearToast() { clearTimeout(S.toastTimer); S.toast = null; }
@@ -635,6 +691,7 @@
   function voiceHome() { var bar = $('voice-bar-camel'), home = $('cm-voice-home'); if (bar && home) home.appendChild(bar); }
   function draw(force) {
     if (!S.active) return;
+    if (S.fabDrag) return; /* 拖曳浮動鈕中不重繪，放開後 draw(true) 補畫 */
     if (S.anim && Date.now() < S.animUntil && !force) return; /* 動畫中不重繪，結束時 finishAnim 會畫 */
     var v = N.v, root = $('cm-root'); if (!root) return;
     voiceHome();
@@ -644,12 +701,20 @@
     }
     if (myTurn() && !S.anim) {
       var key = N.round + '/' + v.leg + '/' + v.ply + '/' + v.turn;
-      if (S.turnKey !== key) { S.turnKey = key; S.sheet = 'actions'; S.tilePos = 0; S.tileDir = 0; }
-      else if (S.sheet === 'wait') S.sheet = 'actions';
+      if (S.turnKey !== key) { S.turnKey = key; S.sheet = 'actions'; S.sheetMin = true; S.tilePos = 0; S.tileDir = 0; }
+      else if (S.sheet === 'wait') { S.sheet = 'actions'; S.sheetMin = true; }
+      /* 預設大地圖＋浮動行動鈕：先看情勢，要行動再按開，不自動彈卡壓地圖 */
     } else if (!myTurn() && ['actions', 'bet', 'tile', 'guess'].indexOf(S.sheet) >= 0) {
-      S.sheet = ''; S.tilePos = 0;
+      S.sheet = ''; S.sheetMin = false; S.tilePos = 0;
     }
     root.innerHTML = ROTATE + (v.phase === 'final' && v.final && !S.anim ? finalHTML(v) : appHTML(v));
+    placeFab();
+    if (v.phase === 'play' && v.ply === 0 && N.gid && S.seatToastFor !== N.gid && !S.anim) {
+      S.seatToastFor = N.gid; /* 開局抓位提示：順序照玩家列，誰先行動 */
+      var order = N.who.map(function (w, i) { return (w.name || '') + (i === N.me ? '（你）' : ''); }).join(' → ');
+      showToast('🎲 抓位完成：' + order + '，' + ((N.who[v.turn] || {}).name || '') + '先行動', 3800);
+      return;
+    }
     if (!S.anim) S.prevStacks = JSON.parse(JSON.stringify(v.stacks || {}));
     if (!S.panel) {
       var slot = root.querySelector('.cm-voice-slot'), bar = $('voice-bar-camel');
@@ -729,6 +794,9 @@
     var net = N.mode !== 'solo', play = N.me >= 0;
     showPanel('<h2>選單</h2>' + BR.hostLine(N)
       + '<button class="btn btn-pink" data-cm="close">繼續玩</button>'
+      + '<button class="btn btn-mint" data-cm="chat">💬 聊天</button>'
+      + '<button class="btn btn-mint" data-cm="invite"' + (net ? '' : ' disabled') + '>🤖 邀請 Muse'
+      + (net ? '' : '（連線房間才能邀請）') + '</button>'
       + (NET.canAuto() ? '<button class="btn btn-mint" data-cm="auto">'
           + (NET.auto() ? '🤖 取消代打（換我玩）' : '🤖 開啟代打') + '</button>' : '')
       + (net ? '<div class="st-voice"></div>' : '')
@@ -834,7 +902,7 @@
     if (!S.active || !N.mode) return;
     if (why === 'closed') { NET.leave(); clearAnim(); showReady(); return; }
     if (why === 'leave') { leave(); return; }
-    if (S.round !== N.round) { S.round = N.round; S.lastSeq = null; S.prevStacks = null; S.sheet = ''; S.turnKey = ''; }
+    if (S.round !== N.round) { S.round = N.round; S.lastSeq = null; S.prevStacks = null; S.sheet = ''; S.sheetMin = false; S.turnKey = ''; }
     checkEvent();
     if (N.phase === 'room') {
       if (S.page !== 'help' && S.page !== 'avatar' && S.page !== 'invite') showRoom();
@@ -855,7 +923,7 @@
   /* ---------- 進出與按鈕 ---------- */
   function open() {
     S.active = true; BR.showScreen('camel'); NET.leave(true); ensureAssets();
-    clearAnim(); S.lastSeq = null; S.round = null; S.prevStacks = null; S.sheet = ''; S.turnKey = '';
+    clearAnim(); S.lastSeq = null; S.round = null; S.prevStacks = null; S.sheet = ''; S.sheetMin = false; S.turnKey = '';
     BR.ensureAudio(); showReady(); bgmSync();
   }
   function leave() {
@@ -866,7 +934,7 @@
     BR.backToHall();
   }
   function onAvatarChange() { if (S.active && N.mode) NET.updateMe(); }
-  function act(type, extra) { S.sheet = ''; S.tilePos = 0; var ok = NET.act(type, extra); draw(true); return ok; }
+  function act(type, extra) { S.sheet = ''; S.sheetMin = false; S.tilePos = 0; var ok = NET.act(type, extra); draw(true); return ok; }
   function onAction(b) {
     var a = b.dataset.cm, v = b.dataset.v, room = N.mode === 'host';
     if (a === 'avatar') { BR.openAvatarPicker(); return; }
@@ -898,12 +966,14 @@
     else if (a === 'room') showRoom();
     else if (a === 'help') { var from = S.page; S.page = 'help';
       help(from === 'menu' ? 'menu' : from === 'invite' ? 'invite-back' : N.mode ? 'room' : 'ready'); }
-    else if (a === 'options') { S.sheet = myTurn() ? 'actions' : 'wait'; draw(true); }
-    else if (a === 'sheet-close') { S.sheet = ''; draw(true); }
-    else if (a === 'sheet-actions') { S.sheet = 'actions'; S.tilePos = 0; draw(true); }
-    else if (a === 'bet-open') { S.sheet = 'bet'; draw(true); }
-    else if (a === 'tile-open') { S.sheet = 'tile'; S.tilePos = 0; S.tileDir = 0; draw(true); }
-    else if (a === 'guess-open') { S.sheet = 'guess'; draw(true); }
+    else if (a === 'options') { S.sheet = myTurn() ? 'actions' : 'wait'; S.sheetMin = false; draw(true); }
+    else if (a === 'sheet-close') { S.sheet = ''; S.sheetMin = false; draw(true); }
+    else if (a === 'sheet-min') { if (S.sheet === 'wait') S.sheet = ''; else S.sheetMin = true; draw(true); }
+    else if (a === 'sheet-open') { S.sheetMin = false; draw(true); }
+    else if (a === 'sheet-actions') { S.sheet = 'actions'; S.sheetMin = false; S.tilePos = 0; draw(true); }
+    else if (a === 'bet-open') { S.sheet = 'bet'; S.sheetMin = false; draw(true); }
+    else if (a === 'tile-open') { S.sheet = 'tile'; S.sheetMin = false; S.tilePos = 0; S.tileDir = 0; draw(true); }
+    else if (a === 'guess-open') { S.sheet = 'guess'; S.sheetMin = false; draw(true); }
     else if (a === 'guess-kind') { S.guessKind = v; draw(true); }
     else if (a === 'bet') { if (myTurn()) act('bet', { camel: b.dataset.camel }); }
     else if (a === 'roll') { if (myTurn()) act('roll'); }
@@ -925,12 +995,13 @@
       else { S.tilePos = pos; draw(true); }
     }
     else if (a === 'chat') {
+      if (S.panel) hidePanel(); /* 從右上角選單開聊天：先收選單，聊天室不被面板擋 */
       /* 大廳共用聊天：bridge 有 openHallChat（app.js），沒有就用 window.__openChat */
       if (BR.openHallChat) BR.openHallChat();
       else if (window.__openChat) window.__openChat();
       else BR.toast('聊天室還沒準備好');
     }
-    else if (a === 'leg-next') NET.skip();
+    else if (a === 'leg-ack' || a === 'leg-next') NET.act('leg-ack');
     else if (a === 'reveal') { if (NET.boss()) NET.act('reveal', { mode: v }); }
     else if (a === 'flip') { if (NET.boss()) NET.act('flip'); }
     else if (a === 'again') {
@@ -947,7 +1018,7 @@
       if (a === 'stop') { S.page = ''; NET.stop(); } else leave();
     }
   }
-  function resetRound() { clearAnim(); clearToast(); S.lastSeq = null; S.round = null; S.prevStacks = null; S.sheet = ''; S.turnKey = ''; }
+  function resetRound() { clearAnim(); clearToast(); S.lastSeq = null; S.round = null; S.prevStacks = null; S.sheet = ''; S.sheetMin = false; S.turnKey = ''; }
   function hidePanelQuiet() {
     voiceHome(); $('cm-panel').classList.add('hidden'); S.panel = false; S.page = '';
   }
@@ -960,8 +1031,58 @@
     });
     if (root) root.addEventListener('click', function (e) {
       bgmSync(); /* 自動播放被擋時，第一次點按再試 */
-      var b = e.target.closest && e.target.closest('[data-cm]'); if (b) onAction(b);
+      var b = e.target.closest && e.target.closest('[data-cm]');
+      if (b && b.classList.contains('cm-fab') && Date.now() - S.fabSuppressClick < 500) return; /* 剛拖曳完不誤觸開卡 */
+      if (b) onAction(b);
     });
+    /* 浮動行動鈕拖曳：按住拖到地圖任意位置（觸控＋滑鼠，pointer 統一處理）；
+       位移超過 8px 才算拖曳，短按照常打開行動卡；位置夾在地圖內並記住 */
+    if (root) {
+      root.addEventListener('pointerdown', function (e) {
+        var fab = e.target.closest && e.target.closest('.cm-fab'); if (!fab) return;
+        var board = root.querySelector('.cm-board'); if (!board) return;
+        var fr = fab.getBoundingClientRect();
+        S.fabDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY,
+          fx: fr.left, fy: fr.top, fw: fr.width, fh: fr.height, moved: false };
+        try { fab.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      root.addEventListener('pointermove', function (e) {
+        var d = S.fabDrag; if (!d || e.pointerId !== d.id) return;
+        var dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+        if (!d.moved && Math.hypot(dx, dy) < 8) return; /* 門檻內算短按，不動 */
+        d.moved = true;
+        var fab = root.querySelector('.cm-fab'), board = root.querySelector('.cm-board');
+        if (!fab || !board) return;
+        fab.classList.add('cm-dragging');
+        var br = board.getBoundingClientRect(), app = fab.offsetParent;
+        var ar = app ? app.getBoundingClientRect() : { left: 0, top: 0 };
+        var left = Math.max(br.left + FAB_MARGIN,
+          Math.min(br.right - FAB_MARGIN - d.fw, d.fx + dx));
+        var top = Math.max(br.top + FAB_MARGIN,
+          Math.min(br.bottom - FAB_MARGIN - d.fh, d.fy + dy));
+        fab.style.left = (left - ar.left) + 'px'; fab.style.top = (top - ar.top) + 'px';
+        fab.style.right = 'auto'; fab.style.bottom = 'auto';
+        var rangeX = Math.max(1, br.width - d.fw - FAB_MARGIN * 2);
+        var rangeY = Math.max(1, br.height - d.fh - FAB_MARGIN * 2);
+        d.px = (left - br.left - FAB_MARGIN) / rangeX;
+        d.py = (top - br.top - FAB_MARGIN) / rangeY;
+        if (e.cancelable) e.preventDefault();
+      });
+      var fabEnd = function (e) {
+        var d = S.fabDrag; if (!d || e.pointerId !== d.id) return;
+        S.fabDrag = null;
+        var fab = root.querySelector('.cm-fab');
+        if (fab) fab.classList.remove('cm-dragging');
+        if (d.moved) {
+          saveFabPos(d.px == null ? fabPos().x : d.px, d.py == null ? fabPos().y : d.py);
+          S.fabSuppressClick = Date.now(); /* 放開的 click 不開卡 */
+          draw(true); /* 補畫拖曳期間被擋的重繪，並依記住位置定位；短按不重繪，click 照常開卡 */
+        }
+      };
+      root.addEventListener('pointerup', fabEnd);
+      root.addEventListener('pointercancel', fabEnd);
+      window.addEventListener('resize', function () { if (S.active && !S.fabDrag) placeFab(); });
+    }
     setInterval(function () { if (S.active) tickText(); }, 500);
     setInterval(function () { if (!N.mode) onRooms(); }, 2000);
     N.onChange = onNet; N.onRooms = onRooms;

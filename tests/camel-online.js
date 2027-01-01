@@ -24,8 +24,9 @@ function helper() {
         if (n.reveal.stage === 'flip') return D.press('flip') && 'flip';
         return false;
       }
-      if (v.phase === 'legEnd') return D.press('leg-next') && 'leg-next';
+      if (v.phase === 'legEnd') return D.press('leg-ack') && 'leg-ack';
       if (n.phase !== 'playing' || v.phase !== 'play' || v.turn !== n.me || CamelNet.auto()) return false;
+      D.press('sheet-open'); /* 行動卡預設縮小：先按浮動行動鈕打開 */
       var t; try { t = CamelEngine.think(v, n.me, 'normal'); } catch (e) { t = { type: 'roll' }; }
       __acts.push(t.type);
       if (t.type === 'bet' && D.press('bet-open')) return D.press('bet', t.camel) ? 'bet' : (D.press('sheet-actions'), D.press('roll') && 'roll');
@@ -128,7 +129,8 @@ async function shots(mk) {
   await P.do('press("net-start")');
   await until(async function () { return (await P.i()).phase === 'playing'; }, 8000);
   await until(async function () { return (await P.i()).turn === 0; }, 60000);
-  await P.shot('act-drawer');
+  await P.shot('act-drawer'); /* 預設大地圖＋浮動行動鈕 */
+  await P.do('press("sheet-open")'); await sleep(300); await P.shot('act-sheet');
   await P.do('press("bet-open")'); await sleep(300); await P.shot('bet');
   await P.do('press("sheet-actions")'); await P.do('press("tile-open")'); await sleep(300); await P.shot('tile');
   await P.do('press("sheet-actions")'); await P.do('press("guess-open")'); await sleep(300); await P.shot('guess');
@@ -136,7 +138,7 @@ async function shots(mk) {
   /* 擲骰神秘骰動畫中截圖 */
   await P.do('press("roll")'); await sleep(500); await P.shot('mystery-dice'); await sleep(1600); await P.shot('after-roll');
   /* 強制段結算與結算揭曉畫面截圖（真流程已在 solo/duo 跑完） */
-  await P.ev('(function(){var N=CamelNet.state,g=N.g;clearTimeout(N.stepTimer);g.phase="legEnd";g.legResult={leader:"purple",second:"red",delta:[5,1,-1,0],detail:[{p:0,camel:"purple",value:5,delta:5},{p:1,camel:"red",value:3,delta:1},{p:2,camel:"blue",value:2,delta:-1}]};N.v=CamelEngine.view(g);N.onChange()})()');
+  await P.ev('(function(){var N=CamelNet.state,g=N.g;clearTimeout(N.stepTimer);g.phase="legEnd";g.legResult={leader:"purple",second:"red",ranking:["purple","red","blue","green","yellow"],delta:[5,1,-1,0],rollCoins:[1,0,2,0],tileCoins:[0,1,0,0],coins:g.coins.slice(),detail:[{p:0,camel:"purple",value:5,delta:5},{p:1,camel:"red",value:3,delta:1},{p:2,camel:"blue",value:2,delta:-1}]};N.v=CamelEngine.view(g);N.onChange()})()');
   await sleep(400); await P.shot('leg-end');
   await P.ev('(function(){var N=CamelNet.state,g=N.g;g.phase="final";g.champ=[{p:0,camel:"purple"},{p:1,camel:"red"}];g.loser=[{p:0,camel:"blue"},{p:2,camel:"blue"}];g.final={champ:"purple",loser:"blue",ranking:["purple","red","green","yellow","blue"],legDelta:[0,0,0,0],champBets:[{p:0,camel:"purple",delta:8,hit:true,hitOrder:1},{p:1,camel:"red",delta:-1,hit:false,hitOrder:0}],loserBets:[{p:0,camel:"blue",delta:8,hit:true,hitOrder:1},{p:2,camel:"blue",delta:5,hit:true,hitOrder:2}],coins:[24,9,15,12],winner:0,order:[0,2,3,1]};N.phase="over";N.reveal={stage:"choice",mode:null,idx:0,list:[]};N.v=CamelEngine.view(g);N.onChange()})()');
   await sleep(400); await P.shot('settle-choice');

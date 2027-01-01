@@ -13,4 +13,6 @@
 - `node cmd.js wait` 等輪到你，看 state 的 `task.camels`（名次/位置/剩票）、`task.ranking`、`task.diceLeft`、`task.paceSummary`（預算資料）
 - `node cmd.js leave` / `quit` 離開
 
+每段結算要所有真人確認才進下一段，小程式會自動確認（結果在 state 的 task.legResult），不用下指令。
+
 全部公開資訊，別人猜冠軍/墊底只看得到有沒有猜、看不到猜哪隻，不要猜測或洩漏。一次邀請只玩一間房，房主關房小程式自動退出。

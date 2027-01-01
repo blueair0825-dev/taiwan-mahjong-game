@@ -206,6 +206,12 @@ function gotView(v) {
   if (v.host) S.hostId = v.host;
   S.phase = v.phase; S.total = v.total || {}; S.wins = v.wins || {}; S.seats = v.seats; S.who = v.who;
   S.me = playerOf(myId); S.v = v.phase === 'room' ? null : v.g; clock(v.left);
+  S.legAck = v.legAck || null;
+  if (IS_CAMEL && S.v && S.v.phase === 'legEnd' && S.me >= 0 && !(S.legAck && S.legAck.acks && S.legAck.acks[S.me])
+      && S.legAckSent !== (S.v.leg + ':' + S.v.ply)) {
+    S.legAckSent = S.v.leg + ':' + S.v.ply; // 段結算自動確認，不卡全桌（結果已寫進 state 可看）
+    toHost('leg-ack', { r: S.round, ply: S.v.ply });
+  }
   S.dice = v.dice || null; S.rollEnd = v.roll > 0 ? Date.now() + v.roll : 0;
   if (S.mine && (S.phase === 'room' || (IS_BANQI ? (!S.v || S.v.ply !== S.mine.m.ply) : IS_DRAW ? (S.phase !== 'play' || S.mine.m.step !== (S.v && S.v.step)) : S.mine.m.k !== stage()) || (S.v && S.v.done && S.v.done[S.me]))) S.mine = null;
   renderTaskImages();
@@ -780,7 +786,7 @@ function camelTask() {
     final: v.final ? { champ: CM.NAMES[v.final.champ], loser: CM.NAMES[v.final.loser], winner: nm(v.final.winner), coins: v.final.coins } : null,
     hint: '比賽結束，冠軍 ' + (v.final ? CM.NAMES[v.final.champ] : '') + '、墊底 ' + (v.final ? CM.NAMES[v.final.loser] : '') + '。等房主結算揭曉/再開一局，不再玩就 leave、quit' });
   if (v.phase === 'legEnd') return Object.assign(base, { kind: 'legEnd', legResult: v.legResult,
-    hint: '本段結束，領先 ' + (v.legResult ? CM.NAMES[v.legResult.leader] : '') + '，結算中，等下一段' });
+    hint: '本段結束，領先 ' + (v.legResult ? CM.NAMES[v.legResult.leader] : '') + '，結算中；已自動確認，等其他真人確認後進下一段' });
   if (me < 0) return Object.assign(base, { kind: 'watching', hint: '你中途加入，先看大家玩，下一局一起' });
   if (v.turn !== me) return Object.assign(base, { kind: 'wait', hint: '等 ' + nm(v.turn) + ' 行動。目前名次：' + base.ranking.join(' > ') + '；你的金幣 ' + v.coins[me] });
   const myChampN = (v.champ || []).filter(x => x.p === me).length, myLoserN = (v.loser || []).filter(x => x.p === me).length;

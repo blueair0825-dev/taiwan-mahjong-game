@@ -329,5 +329,24 @@ function playAiGame(n, seed, level) {
   ok(!!act && E.apply(g, g.turn, act), '有人猜過冠軍後 AI 仍給合法行動');
 })();
 
+(function () { /* 開局抓位 shuffled：多局順序有變化、每人恰一次、原陣列不改、結算賠付不受影響 */
+  var base = ['真人甲', '真人乙', '電腦1', '電腦2'], seen = {}, firsts = {}, badPerm = 0;
+  for (var i = 0; i < 300; i++) {
+    var o = E.shuffled(base);
+    seen[o.join(',')] = 1; firsts[o[0]] = 1;
+    if (o.length !== 4 || base.some(function (x) { return o.filter(function (y) { return y === x; }).length !== 1; })) badPerm++;
+  }
+  ok(badPerm === 0, '抓位 300 次：每人恰出現一次（真人/電腦混合）');
+  ok(Object.keys(seen).length > 12, '抓位順序有變化（300 次出現 ' + Object.keys(seen).length + ' 種順序）');
+  ok(Object.keys(firsts).length === 4, '起始玩家隨機（四人都有當過第一個）');
+  ok(base.join(',') === '真人甲,真人乙,電腦1,電腦2', '抓位不改原陣列');
+  ok(E.shuffled([1]).join() === '1' && E.shuffled([]).length === 0, '抓位邊界：1 人/0 人');
+  /* 賠付不受抓位影響：同 seed 同行動，賠付只看 index，who 順序換了金幣照 index 對應 */
+  var g1 = E.newGame(4, 424242), g2 = E.newGame(4, 424242);
+  [g1, g2].forEach(function (g) { var guard = 0; while (g.phase !== 'final' && guard++ < 500) { if (g.phase === 'legEnd') E.nextLeg(g); else E.apply(g, g.turn, { type: 'roll' }); /* 固定行動：think 有隨機噪聲不可比 */ } });
+  ok(JSON.stringify(g1.final.coins) === JSON.stringify(g2.final.coins) && g1.final.winner === g2.final.winner,
+    '抓位只換 who 順序，引擎賠付/winner 照 index 不受影響');
+})();
+
 console.log('\n通過 ' + pass + '，失敗 ' + fail);
 if (fail) { console.log('失敗項目：\n- ' + failures.join('\n- ')); process.exit(1); }

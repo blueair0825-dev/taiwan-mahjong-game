@@ -62,6 +62,11 @@
     return { from: from, land: land, to: to, tile: tile ? { pos: land, dir: tile.dir, owner: tile.p } : null, carried: carried };
   }
 
+  function shuffled(list) { /* 開局抓位：隨機打亂行動順序（真人/電腦/Muse 混合），回新陣列不改原陣列 */
+    var a = (list || []).slice();
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
+  }
   function freshTickets() {
     var t = {};
     NORMAL.forEach(function (c) { t[c] = TICKETS.slice(); });
@@ -74,10 +79,10 @@
     var g = {
       n: n, phase: 'play', leg: 1, turn: 0, ply: 0, coins: [],
       stacks: {}, diceLeft: CAMELS.slice(), rolled: [], tickets: freshTickets(),
-      bets: [], tiles: {}, champ: [], loser: [], legResult: null, final: null,
+      bets: [], tiles: {}, champ: [], loser: [], legResult: null, final: null, legRoll: [], legTile: [],
       lastEvent: null, seed: (seed === undefined || seed === null ? Math.floor(Math.random() * 4294967296) : Math.floor(Number(seed)) || 0) >>> 0
     };
-    for (var i = 0; i < n; i++) g.coins.push(3);
+    for (var i = 0; i < n; i++) { g.coins.push(3); g.legRoll.push(0); g.legTile.push(0); }
     var start = {};
     NORMAL.forEach(function (c) { // 固定 red..purple 順序各擲 1-3，疊在該格既有駱駝背上
       var p = die(g);
@@ -106,7 +111,8 @@
       delta[b.p] += g.coins[b.p] - before;
       detail.push({ p: b.p, camel: b.camel, value: b.value, delta: g.coins[b.p] - before });
     });
-    return { leader: rank[0], second: rank[1], delta: delta, detail: detail };
+    return { leader: rank[0], second: rank[1], delta: delta, detail: detail, ranking: rank,
+      rollCoins: (g.legRoll || []).slice(), tileCoins: (g.legTile || []).slice(), coins: g.coins.slice() };
   }
   function settleGuesses(g, list, answer) { // 依押注順序翻：押中者依第幾個押中得 8/5/3/2/1，押錯 -1
     var hits = 0;
@@ -149,9 +155,10 @@
     var camel = g.diceLeft.splice(Math.floor(rand(g) * g.diceLeft.length), 1)[0];
     var value = die(g);
     g.rolled.push({ camel: camel, value: value, by: p });
-    g.coins[p] += 1;
+    g.coins[p] += 1; if (!g.legRoll) { g.legRoll = g.coins.map(function () { return 0; }); g.legTile = g.coins.map(function () { return 0; }); }
+    g.legRoll[p]++;
     var mv = moveOnStacks(g.stacks, g.tiles, camel, value);
-    if (mv.tile) g.coins[mv.tile.owner] += 1; // 板塊主人 +1（板塊保留不移除）
+    if (mv.tile) { g.coins[mv.tile.owner] += 1; g.legTile[mv.tile.owner]++; } // 板塊主人 +1（板塊保留不移除）
     var end = null;
     if (finished(g.stacks)) { computeFinal(g); end = 'final'; }
     else if (!g.diceLeft.length) { g.legResult = settleBets(g); g.phase = 'legEnd'; end = 'leg'; }
@@ -163,6 +170,7 @@
     if (g.phase !== 'legEnd') return false;
     g.bets = []; g.tickets = freshTickets(); g.tiles = {};
     g.diceLeft = CAMELS.slice(); g.rolled = []; g.legResult = null;
+    g.legRoll = g.coins.map(function () { return 0; }); g.legTile = g.coins.map(function () { return 0; });
     g.leg++; g.phase = 'play';
     setEvent(g, { type: 'leg', leg: g.leg });
     return true;
@@ -320,7 +328,7 @@
   return {
     CAMELS: CAMELS, NORMAL: NORMAL, CRAZY: CRAZY, NAMES: NAMES, COLORS: COLORS,
     MAX: MAX, MIN: MIN, TRACK: TRACK, LEVELS: LEVELS, TICKETS: TICKETS, GUESS_PAY: GUESS_PAY,
-    normLevel: normLevel, rand: rand, newGame: newGame,
+    normLevel: normLevel, rand: rand, shuffled: shuffled, newGame: newGame,
     ranking: ranking, posOf: posOf, heightOf: heightOf,
     bet: bet, roll: roll, tile: tile, guess: guess, nextLeg: nextLeg,
     view: view, think: think, auto: auto, apply: apply, record: record
