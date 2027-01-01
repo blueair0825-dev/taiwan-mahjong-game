@@ -55,7 +55,7 @@
     if (window.RichmanAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'richman-assets.js?v=20270101-159';
+    sc.src = 'richman-assets.js?v=20270101-160';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);

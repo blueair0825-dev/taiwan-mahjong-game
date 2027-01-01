@@ -4676,6 +4676,17 @@ html,body{height:var(--app-h)}
 .install-steps b{color:#0a4a34}
 .install-share-icon{display:inline-block;border:2px solid #0a4a34;border-radius:8px;padding:0 8px;color:#0a4a34;font-weight:900}
 .install-card .btn{font-size:20px;padding:14px}
+.install-inapp b{color:#b3261e}
+/* 大廳上方「加入主畫面」：直向在標題下面一整排；兩欄版面放標題那排中間，不佔高度。
+   從主畫面圖示打開（app.js 藏）、進到麻將／大老二房間清單時不顯示 */
+#btn-install-hall{width:100%;padding:9px 14px;border-radius:999px;font-family:inherit;font-size:1.1rem;font-weight:900;line-height:1.3;
+  color:#4a2c14;background:linear-gradient(180deg,#ffe9b8,#f4c95d);border:2.5px solid #b97f16;
+  box-shadow:0 3px 8px rgba(0,0,0,.28);white-space:nowrap;cursor:pointer;text-shadow:none}
+.hall-card[data-view="mahjong"] #btn-install-hall{display:none}
+@media (orientation:landscape) and (max-height:520px),
+       (min-width:900px) and (min-height:521px){
+  #btn-install-hall{grid-column:1/-1;grid-row:1;justify-self:center;align-self:center;width:auto;padding:5px 18px;font-size:.98rem}
+}
 
 /* ===== 直向棄牌池改版（66，照核准示意圖）=====
    上下家兩直行（第一張在上方往下排、一直行最多 8 張、第二直行靠徽章）；

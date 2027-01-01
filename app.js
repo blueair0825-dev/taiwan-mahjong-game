@@ -10492,11 +10492,16 @@
     var b = $('btn-install-hall');
     if (b) b.classList.toggle('hidden', isStandalone());
   }
+  // 在 LINE、FB、IG 裡面打開的網頁不能加入主畫面
+  function inAppBrowser() { return /\bLine\/|FBAN|FBAV|Instagram|; wv\)/.test(navigator.userAgent); }
   function openInstallHelp() {
     var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    $('install-ios').classList.toggle('hidden', !isIOS);
-    $('install-android').classList.toggle('hidden', isIOS || !!deferredInstallPrompt);
+    var inApp = !deferredInstallPrompt && inAppBrowser();
+    $('install-browser').textContent = isIOS ? 'Safari' : 'Chrome';
+    $('install-inapp').classList.toggle('hidden', !inApp);
+    $('install-ios').classList.toggle('hidden', !isIOS || inApp);
+    $('install-android').classList.toggle('hidden', isIOS || inApp || !!deferredInstallPrompt);
     $('btn-install-now').classList.toggle('hidden', !deferredInstallPrompt);
     $('install-overlay').classList.remove('hidden');
   }
