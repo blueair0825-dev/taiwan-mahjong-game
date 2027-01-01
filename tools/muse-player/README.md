@@ -98,3 +98,4 @@ node cmd.js quit             # 結束 bot
 
 《吹牛骰子》加 `--game dice`（見 DICE.md）：喊數字、抓吹牛，別人的骰子不進 state。
 《駱駝大賽》加 `--game camel`（見 CAMEL.md）：下注領先、擲骰、放板、猜冠軍/墊底，全公開資訊。
+《地產大亨》加 `--game richman`（見 RICHMAN.md）：擲骰、買地蓋房、用 13 種卡片，別人的手牌不進 state。

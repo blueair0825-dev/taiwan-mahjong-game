@@ -12,6 +12,7 @@
    node cmd.js play <牌> [對象] [想要的牌] / drawcard / nope / give <牌> / place <位置>  爆炸貓
    node cmd.js play ♠3 ♥3 / pass / connect ♠3   大老二／白癡大老二（connect 接牌）
    node cmd.js discard 三條 / chi 二條 四條 / pong / kong / hu / pass / ankong <牌> / addkong <組號> / autoplay off  麻將
+   node cmd.js roll / buy / decline / upgrade / end / bail / pardon / card <卡> [參數]  地產大亨（見 RICHMAN.md）
    node cmd.js emo 0-5          表情        node cmd.js chat <文字>  聊天
    node cmd.js leave / quit     離開房間 / 結束 bot */
 const fs = require('fs'), path = require('path');
@@ -36,15 +37,30 @@ function showState(s) {
   if (t.imagePng) console.log('要看的圖：' + t.imagePng);
   if (t.guesses) console.log('大家猜的：' + t.guesses.map(g => g.index + '.' + g.name + '「' + g.text + '」' + (g.preMarked ? '（先勾猜對）' : '') + (g.correct ? '✓' : '')).join('　'));
   if (t.options) console.log('投票選項：' + t.options.map(o => o.index + '.' + o.name + ' ' + o.imagePng).join('\n　'));
-  if (t.boardText) console.log(t.boardText);
+  if (t.boardText && s.game !== 'richman') console.log(t.boardText); // 地產大亨地圖太長，留在 state.json 看
   if (t.myDice) console.log('你的骰子：' + t.myDice.join('、') + (t.bid ? '；目前喊 ' + t.bid.q + ' 個 ' + t.bid.f + '（' + t.bid.by + '）' : ''));
   if (t.myHandText) console.log('你的手牌：' + t.myHandText);
-  if (t.myCards) console.log('你的牌：' + t.myCards.join(' ') + '（' + t.myPoints + '）');
+  if (t.myCards && typeof t.myCards[0] === 'string') console.log('你的牌：' + t.myCards.join(' ') + '（' + t.myPoints + '）');
   if (t.options && t.options.length && typeof t.options[0] === 'string') console.log('可以出：' + t.options.join('；'));
   if (t.legalPlays) console.log('合法牌型：' + t.legalPlays.map(o => o.cmd + '（' + o.label + '）').join('；') || '（無，只能不要）');
   if (t.legalConnects && t.legalConnects.length) console.log('合法接牌：' + t.legalConnects.map(o => o.cmd + '（' + o.label + '）').join('；'));
   if (t.myColor) console.log('你是' + t.myColor + '棋，對方' + t.oppColor + '棋；你吃掉：' + (t.capturedByMe.join(' ') || '無') + '；對方吃掉：' + (t.capturedByOpp.join(' ') || '無') + '；還蓋著 ' + t.hiddenLeft + ' 顆');
   if (t.legalMoves) console.log('合法步：' + t.legalMoves.map(m => m.cmd.replace('move ', '')).join('、'));
+  if (s.game === 'richman' && t.players) {
+    console.log('局面：第 ' + t.gameRound + '／' + t.roundsTotal + ' 回合，輪到 ' + t.turnName);
+    console.log(t.players.map(p => p.index + '.' + p.name + ' 現金$' + p.cash + ' 資產$' + p.assets + ' 在' + p.pos + '.' + p.posName +
+      (p.god ? ' ' + p.god : '') + (p.jail ? ' 監獄' + p.jail : '') + (p.hospital ? ' 醫院' : '') + (p.bankrupt ? ' 破產' : '') + ' 手牌' + p.cardCount + '張').join('\n'));
+    if (t.myCash != null) console.log('你：現金 $' + t.myCash + '、資產 $' + t.myAssets + '、在 ' + t.myPos + '.' + t.myPosName +
+      (t.myGod ? '、' + t.myGod : '') + '、手牌：' + t.myCardsText +
+      (t.myLands && t.myLands.length ? '、地產：' + t.myLands.map(x => x.pos + '.' + x.name + (x.level ? x.level + '級' : '')).join('、') : ''));
+    if (t.pending) console.log('待決定：' + (t.pending.kind === 'buy'
+      ? '買 ' + t.pending.tile + '.' + t.pending.name + ' $' + t.pending.price + '（買下過路費 $' + t.pending.rentAfterBuy + '，' +
+        t.pending.district.name + ' ' + t.pending.district.mine + '／' + t.pending.district.total + '）'
+      : '在 ' + t.pending.tile + '.' + t.pending.name + ' 蓋一級房 $' + t.pending.cost + '（過路費 $' + t.pending.rentNow + ' → $' + t.pending.rentAfterBuild + '）'));
+    if (t.godsOnMap && t.godsOnMap.length) console.log('地圖上的神明：' + t.godsOnMap.map(g => g.god + '在' + g.pos + '.' + g.posName).join('、'));
+    if (t.legalCmds && t.legalCmds.length) console.log('可以：' + t.legalCmds.join('；'));
+    if (t.recentEvents && t.recentEvents.length) console.log('最近：' + t.recentEvents.join('；'));
+  }
   if (t.word) console.log('公布答案：' + t.word);
   if (t.standings) console.log('名次：' + t.standings.map(x => x.name + ' ' + x.score + (s.game === 'banqi' ? '勝' : '分')).join('　'));
   const chat = (s.chatLog || []).slice(-3);
@@ -100,10 +116,11 @@ async function send(cmd) {
     case 'bet': case 'hit': case 'open': case 'stand': case 'ready': case 'refill':
     case 'drawcard': case 'nope': case 'give': case 'place': case 'play': case 'pass': case 'connect':
     case 'discard': case 'chi': case 'pong': case 'kong': case 'hu': case 'ankong': case 'addkong': case 'autoplay':
+    case 'roll': case 'buy': case 'decline': case 'upgrade': case 'end': case 'bail': case 'pardon': case 'card':
       await send({ cmd: 'do', action: op, args: rest }); break;
     case 'emo': await send({ cmd: 'emo', e: Number(rest[0]) }); break;
     case 'chat': await send({ cmd: 'chat', text: rest.join(' ') }); break;
     case 'sync': case 'leave': case 'quit': await send({ cmd: op }); break;
-    default: console.log('用法：node cmd.js state|wait|pick|own|preview|draw|reopen|guess|judge|vote|move|bet|hit|open|stand|play|drawcard|nope|give|place|pass|connect|discard|chi|pong|kong|hu|ankong|addkong|bid|call|ready|emo|chat|leave|quit，詳見 README.md');
+    default: console.log('用法：node cmd.js state|wait|pick|own|preview|draw|reopen|guess|judge|vote|move|bet|hit|open|stand|play|drawcard|nope|give|place|pass|connect|discard|chi|pong|kong|hu|ankong|addkong|bid|call|ready|roll|buy|decline|upgrade|end|bail|pardon|card|emo|chat|leave|quit，詳見 README.md');
   }
 })();

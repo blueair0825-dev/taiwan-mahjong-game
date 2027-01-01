@@ -13,7 +13,11 @@
 代打（託管）：對局上方有明顯的「開啟代打／取消代打」按鈕，暫時離開位置時開啟，電腦用既有 AI 邏輯幫忙出牌、吃碰槓胡判定（不偷看別人的牌），名牌旁顯示藍色「代打中」徽章，自己與其他玩家都看得到；回來按「取消代打」立即接手（正輪到自己就由自己出牌）。單人與連線都支援：客人開啟代打會通知房主、由房主端 AI 代打該座位，客人畫面同步觀看；房主自己也可代打（結算停留 4 秒自動下一局）。代打跨局持續，直到取消為止。
 吃牌時被吃的那張牌會放在三張的中間並以金框標記，碰/槓被碰的那張依來源家位置擺放（上家最左、對家中間、下家最右）同樣金框標記。點任意一家棄牌池或牌桌中央，滿屏面板直接顯示四家打過的牌（由左至右依順序編號、被吃碰拿走的會標記）；點玩家的頭像、名牌或門前牌，滿屏面板顯示該家的手牌張數（大字「手牌 N 張」＋N 張綠色牌背，只顯示張數不洩漏牌面；自己的面板顯示自己牌面）、吃碰槓與花牌，面板內點名字可切換；四家棄牌面板右上角「四家門前牌」切到四家吃碰槓＋花牌一次看完，再點「四家棄牌」切回。別人的暗槓只顯示蓋牌，不會洩漏牌面。三位對手的牌背張數與實際剩餘手牌一致（16 張起、摸牌 17、吃碰槓後減少）。吃碰槓胡等動作按鈕只顯示真的能做的（沒有的動作不顯示灰按鈕），按鈕做得很大、字大好按，動作多時自動排兩排，不擋手牌；「打出這張」是寬大按鈕。
 
-本批（20270101-153）：駱駝大賽底部等待列只顯示還沒擲的顏色、地圖雙指縮放平移＋回到原比例、踩加速/減速板落位修正（正常駱駝永遠疊最上面）、雲端排行榜（真人榜＋單人簡單/普通/厲害）、電腦難度三級、戰績統計（勝場與猜中冠軍/墊底次數）。
+本批（20270101-154）：新增第 16 款遊戲《地產大亨》（2～4 人、不足電腦補滿 4 人，可單人跟電腦玩、房主裁判連線、觀戰可接管電腦位置、邀請 Muse 照其他款快速／認真）。台北卡通地圖依開房人數 26／36／52 格、可滑動縮放跟隨；房主選 15（預設）／30 回合、起始現金 $10,000、過起點 $2,000，買地蓋房（小店→透天厝→大樓→旅館）收過路費、集滿一區過路費加倍、雙骰同點再擲一次（連三次進監獄），機會／命運、監獄／醫院、13 種卡（只有陷害卡、沒有飛彈卡）、五神明（財神／福神／窮神／土地公／衰神；土地公走到有地主的地自動免費蓋一級、福神蓋房半價、衰神請到當下遺失一半卡片且附身期間蓋房一半機率失敗錢照扣）。回合到以現金加資產排名、破產淘汰觀戰且資產歸銀行變回空地，結算揭曉動畫。排行榜：整局玩完由房主存一次、雲端 `/leaderboard/richman/games`、電腦不上榜、沒網路先排隊補送；大廳排行榜新增「🏙️ 地產」頁籤，跟遊戲內排行榜同一份，全部／跟家人玩／自己跟電腦三種篩選。素材 base64 內嵌 `richman-assets.js`、進地產大亨才載入。連線沿用共用斷線照顧／換房主／電腦代打，語音／聊天沿用大廳。測試：`node tests/richman-engine.js`。
+
+上一批（20270101-153）：駱駝大賽底部等待列只顯示還沒擲的顏色、地圖雙指縮放平移＋回到原比例、踩加速/減速板落位修正（正常駱駝永遠疊最上面）、雲端排行榜（真人榜＋單人簡單/普通/厲害）、電腦難度三級、戰績統計（勝場與猜中冠軍/墊底次數）。
+
+上一批（20270101-152）：駱駝大賽行動卡可收合——輪到自己預設大地圖＋浮在地圖上的「🎲 輪到你・行動」大按鈕（先看情勢不自動彈卡壓地圖），按開行動卡、卡上有「▼ 縮小看地圖」鈕縮回大地圖；下注/放板/猜冠軍墊底第二層同樣可縮小再打開、已選狀態不遺失（放板縮小後仍可點亮起的格子）。黑白駱駝移除「逆行」標籤與名牌逆行字（看臉與朝向辨識，標籤不擋人）；最上排駱駝再縮一階臉不被切，名次標籤移到格子左下不擋臉。開局先抓位：真人＋電腦（Muse 同座位）每局隨機打亂行動順序（單人/連線/再來一局都重新抓），玩家列照抓位順序、起始玩家隨機，開局跳抓位提示（順序＋誰先）。
 
 上一批（20270101-151，已上傳）：駱駝大賽結算翻牌兩副分開——先看冠軍只翻冠軍押注牌、翻完明確過場再翻墊底牌（先看墊底反之），畫面用結算卡圖標明現在翻哪一副、只列該副已翻牌、銀行餘額即時增減；神秘金骰動畫改金字塔雙手搖約0.8秒、骰子從塔門掉出物理連續翻滾彈跳衰減停穩才揭曉顏色點數、影子同步。
 
@@ -472,7 +476,7 @@
 
 流暢度（20261219-18）：客人打牌/按吃碰槓胡立刻在自己畫面反應（樂觀更新），不等房主回覆；動作沒收到確認會自動重送（房主去重，不會打兩次），卡住超過約 1 秒顯示大字「連線中…」提示，不會像當機；斷線重連後房主/客人會自動補送最新畫面。連線訊息分級：打牌動作、加入、聊天維持可靠傳送（QoS1），全量畫面同步、心跳、語音招呼改用輕量傳送（QoS0，遺失會自動補同步）；只是登記「不要/吃/碰」還沒結案時不再廣播全量畫面給所有人，語音招呼也不再互相回覆塞爆通道。按了「不要」按鈕不會再跳回來。出牌特寫 2 秒與聽牌瞇牌 2.5 秒是故意節奏，維持不變。
 
-**改版上傳清單（每次都要一起，共 36 個文字檔）**：`index.html`、`style.css`、`big2.css`、`old-ipad.css`、`old-ipad.js`、`engine.js`、`big2-engine.js`、`tiles-data.js`、`voice-config.js`、`sound.js`、`announcer.js`、`hall.js`、`voice-map.js`、`leaderboard.js`、`birds.js`、`dogs.js`、`photos.js`、`app.js`、`big2.js`、`stairs-engine.js`、`stairs-voice.js`、`stairs-cries.js`、`stairs-board.js`、`stairs-sync.js`、`stairs-net.js`、`stairs.js`、`stairs.css`、`banqi-engine.js`、`banqi-net.js`、`banqi.js`、`banqi.css`、`README.md`、`version.txt`、`manifest.webmanifest`、`sw.js`、`icon.svg`。另外 4 個 PNG 圖示（`icon-192.png`、`icon-512.png`、`icon-maskable-512.png`、`apple-touch-icon.png`）上傳工具只接受文字檔、無法用 push-files 上傳，需用 GitHub 網頁另外上傳（圖示沒變就不用重傳；沒傳時 sw.js 內嵌 base64 圖示備援）。每次改版必須同步更新五處同一個版本號：index.html 內的版本參數（style/big2.css/engine/big2-engine/tiles-data/voice-config/app/big2.js 的 `?v=`）、版本標示、自動更新檢查的內嵌版本、`version.txt` 內容、以及 `sw.js` 開頭的 `VERSION`（service worker 快取版號，漏改會讓家人卡在舊版）。
+**改版上傳清單（每次都要一起，共 41 個文字檔）**：`index.html`、`style.css`、`big2.css`、`old-ipad.css`、`old-ipad.js`、`engine.js`、`big2-engine.js`、`tiles-data.js`、`voice-config.js`、`sound.js`、`announcer.js`、`hall.js`、`voice-map.js`、`leaderboard.js`、`birds.js`、`dogs.js`、`photos.js`、`app.js`、`big2.js`、`stairs-engine.js`、`stairs-voice.js`、`stairs-cries.js`、`stairs-board.js`、`stairs-sync.js`、`stairs-net.js`、`stairs.js`、`stairs.css`、`banqi-engine.js`、`banqi-net.js`、`banqi.js`、`banqi.css`、`richman-engine.js`、`richman-net.js`、`richman.js`、`richman.css`、`richman-assets.js`、`README.md`、`version.txt`、`manifest.webmanifest`、`sw.js`、`icon.svg`。另外 4 個 PNG 圖示（`icon-192.png`、`icon-512.png`、`icon-maskable-512.png`、`apple-touch-icon.png`）上傳工具只接受文字檔、無法用 push-files 上傳，需用 GitHub 網頁另外上傳（圖示沒變就不用重傳；沒傳時 sw.js 內嵌 base64 圖示備援）。每次改版必須同步更新五處同一個版本號：index.html 內的版本參數（style/big2.css/engine/big2-engine/tiles-data/voice-config/app/big2.js 的 `?v=`）、版本標示、自動更新檢查的內嵌版本、`version.txt` 內容、以及 `sw.js` 開頭的 `VERSION`（service worker 快取版號，漏改會讓家人卡在舊版）。
 
 ## 怎麼玩
 
@@ -575,6 +579,7 @@
 - `stairs.js`、`stairs.css`：下樓梯的畫面、左右按鈕、選單與人物
 - `draw-engine.js`：傳情畫意的規則（誰拿哪一本、圖的壓縮、發題）；`draw-words.js`：題庫；`draw-net.js`：連線房間；`draw.js`、`draw.css`：畫面
 - `sketch-engine.js`、`sketch-net.js`、`sketch.js`、`sketch-board.js`、`sketch.css`：超級猜一猜的規則、房間、畫面、排行榜和畫廊（題庫和圖的壓縮共用傳情畫意的）
+- `richman-engine.js`：地產大亨的規則、電腦對手與排行榜排名（Node 也能跑）；`richman-net.js`：房間、輪流、代打、觀戰接管；`richman.js`、`richman.css`：台北地圖畫面與排行榜頁籤共用列；`richman-assets.js`：地圖／建築／角色／音樂音效素材（base64 內嵌，進遊戲才載入）
 - `voice-config.js`：語音中繼的 App 名稱與 API Key（會公開，不可放 Secret Key）
 - `tests/run-tests.js`：Node 測試（`node tests/run-tests.js`）
 - `tests/stress.js`：大量自動對打找錯（`node tests/stress.js`，約 50 秒）；`tests/online-chaos.js`：模擬手機連線亂玩（`node tests/online-chaos.js`，約 70 秒，需要 Chrome，不會連到真的大廳）

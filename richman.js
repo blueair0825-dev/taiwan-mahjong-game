@@ -1,0 +1,999 @@
+/* 地產大亨 richman.js — 畫面：台北地圖 pan/zoom、棋子逐格跳、買地蓋房、13 張卡、神明、結算揭曉。
+   規則在 richman-engine.js，房間在 richman-net.js；素材延遲載入 richman-assets.js（window.RichmanAssets）。
+   全部畫面渲染進 #rm-root，面板用 #rm-panel（照 camel.js 的 showPanel 模式搬 voice-bar）。 */
+(function () {
+  'use strict';
+  var E = window.RichmanEngine, NET = window.RichmanNet, BR = window.__richmanBridge;
+  if (!E || !NET || !BR) return;
+  var N = NET.state, PREF = 'catmj-richman-pref';
+  var LV = { 1: '簡單', 2: '普通', 3: '厲害' };
+  var BODIES = { suit: '西裝', hoodie: '帽T', dress: '洋裝', sport: '運動服' };
+  var COLORS = ['#d63a2f', '#2471a3', '#1e9e57', '#8e44ad'];
+  var BUILD_IMG = ['', 'b_shop', 'b_house', 'b_office', 'b_hotel'];
+  var BUILD_NAME = ['空地', '小店', '透天厝', '大樓', '旅館'];
+  var CARD_DESC = {
+    dice: '自己選走 2～12 步，代替擲骰', roadblock: '在任一格放路障，別人走到就停下',
+    turtle: '指定一人下次只能走 1 步', stay: '原地再觸發腳下這格一次',
+    demolish: '拆別人一塊地的一級房子', deed: '付地價，強買別人一塊空地',
+    seal: '查封別人一塊地 3 回合，不收租', free: '付過路費時自動用掉，免付一次',
+    equalize: '全場現金平均分配', steal: '隨機搶別人一張卡',
+    pardon: '立刻出監獄／出院', sendgod: '送走窮神衰神，或請一位好神來',
+    trap: '陷害指定一人進監獄'
+  };
+  var CHANCE_TEXT = {
+    invoice: '發票中獎！領 $2,000', nightmarket: '夜市抽獎中了！領 $1,500', easycard: '悠遊卡退費 $800',
+    stock: '股票小賺 $1,200', fortuneGod: '福神來附身！', freeCard: '得到一張免費卡',
+    dinner: '朋友請客，省下 $500', go101: '直達信義101！', rollAgain: '再擲一次骰子！',
+    freeBuild: '免費蓋一級房子！', taxRefund: '退稅 $1,000', birthday: '生日快樂！每人送你 $300'
+  };
+  var FATE_TEXT = {
+    fine: '違規停車，罰 $800', taxEvasion: '補稅 $1,500', cold: '重感冒，住院一回合',
+    crash: '車禍！住院一回合', wallet: '錢包掉了，損失 $1,000', leak: '水管漏水，修理 $700',
+    police: '被警察抓到，進監獄！', poorGod: '窮神來附身了…', back3: '走錯路，後退 3 格',
+    loseCard: '弄丟一張卡', drinks: '請全場喝飲料，每人 $200', quake: '地震！一棟房子倒一級'
+  };
+  var S = { active: false, page: '', panel: false, sheet: '', cardSel: '', lastSeq: null, round: null,
+    anim: null, animTimers: [], toast: null, toastTimer: null, roomSig: '', bgm: null, sfxCache: {},
+    map: { scale: 1, tx: 0, ty: 0, follow: false }, drag: null, suppressClick: 0, revealStep: 0, lbType: '', tileInfo: -1 };
+  function $(id) { return document.getElementById(id); }
+  function pref() {
+    var p; try { p = JSON.parse(localStorage.getItem(PREF)); } catch (e) {} p = p || {};
+    return { playerCount: Math.max(2, Math.min(4, Math.floor(p.playerCount) || 4)),
+      rounds: Number(p.rounds) >= 30 ? 30 : 15,
+      turnSecs: [0, 30, 60].indexOf(Number(p.turnSecs)) >= 0 ? Number(p.turnSecs) : 60,
+      level: LV[p.level] ? Number(p.level) : 2, body: BODIES[p.body] ? p.body : 'suit' };
+  }
+  function setPref(o) { try { localStorage.setItem(PREF, JSON.stringify(Object.assign(pref(), o))); } catch (e) {} }
+  var BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+  function asset(k) {
+    var A = window.RichmanAssets; if (!A) return BLANK;
+    return A[k] || A[k.replace(/_/g, '-')] || BLANK;
+  }
+  function hasAsset(k) { var A = window.RichmanAssets; return !!(A && (A[k] || A[k.replace(/_/g, '-')])); }
+  var assetsLoading = false;
+  function ensureAssets() {
+    if (window.RichmanAssets || assetsLoading) return;
+    assetsLoading = true;
+    var sc = document.createElement('script');
+    sc.src = 'richman-assets.js?v=20270101-154';
+    sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
+    sc.onerror = function () { assetsLoading = false; };
+    document.head.appendChild(sc);
+  }
+  function money(n) { return '$' + Number(n || 0).toLocaleString('en-US'); }
+  function shortMoney(n) { n = Number(n || 0); return n >= 10000 ? '$' + (Math.round(n / 1000) / 10) + '萬' : money(n); }
+  function pname(i) { return i === N.me ? '我' : BR.esc((N.who[i] || {}).name || ''); }
+  function pnameFull(i) { var w = N.who[i] || {}; return BR.esc(w.name || '') + (i === N.me ? '（你）' : ''); }
+  function myTurn() {
+    return N.phase === 'playing' && N.v && N.v.phase !== 'over' && N.v.turn === N.me && N.me >= 0 && !NET.auto() && !S.anim &&
+      !(N.v.players[N.me] && N.v.players[N.me].bankrupt);
+  }
+  function isSpec() { return N.me < 0 || (N.v && N.v.players[N.me] && N.v.players[N.me].bankrupt); }
+
+  /* ---------- 音樂／音效 ---------- */
+  function bgmSync() {
+    if (!S.bgm && hasAsset('bgm')) { try { S.bgm = new Audio(asset('bgm')); S.bgm.loop = true; S.bgm.volume = 0.32; } catch (e) {} }
+    if (!S.bgm) return;
+    if (S.active && BR.state.musicOn) { var p = S.bgm.play(); if (p && p.catch) p.catch(function () {}); }
+    else if (!S.bgm.paused) S.bgm.pause();
+  }
+  function sfx(name) {
+    if (!BR.state.sfxOn || !hasAsset('sfx_' + name)) return;
+    try {
+      if (!S.sfxCache[name]) S.sfxCache[name] = new Audio(asset('sfx_' + name));
+      var a = S.sfxCache[name]; a.currentTime = 0; var p = a.play(); if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  }
+
+  /* ---------- 排行榜（房主存一次；雲端同 leaderboard.js，另放 /leaderboard/richman/games） ---------- */
+  var LBQ = 'catmj-richman-queue', LBC = 'catmj-richman-games';
+  function lbRead(k) { try { var v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }
+  function lbWrite(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  var lbGames = lbRead(LBC), lbQueue = lbRead(LBQ), lbSending = null, lbState = '';
+  function lbCloud(path, body) {
+    var LB = window.MJLeaderboard;
+    if (!LB) return Promise.reject(new Error('no lb'));
+    return LB.lbFetchJSON(LB.LB_URL + '/leaderboard/richman/' + path + '.json',
+      body ? { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  }
+  function lbSave(rec) {
+    if (!rec) return;
+    lbQueue[Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)] = rec;
+    lbWrite(LBQ, lbQueue); lbFlush();
+  }
+  function lbFlush() {
+    if (lbSending) return lbSending;
+    var chain = Promise.resolve();
+    Object.keys(lbQueue).forEach(function (id) {
+      chain = chain.then(function () { return lbCloud('games/' + id, lbQueue[id]); })
+        .then(function () { lbGames[id] = lbQueue[id]; delete lbQueue[id]; lbWrite(LBQ, lbQueue); lbWrite(LBC, lbGames); });
+    });
+    lbSending = chain.then(function () { lbSending = null; return true; }, function () { lbSending = null; return false; });
+    return lbSending;
+  }
+  function lbRefresh(then) {
+    lbState = 'wait';
+    return lbFlush().then(function () { return lbCloud('games'); })
+      .then(function (d) { lbGames = d && typeof d === 'object' ? d : {}; lbWrite(LBC, lbGames); lbState = ''; },
+        function () { lbState = 'off'; })
+      .then(function () { if (then) then(); });
+  }
+  /* 大廳排行榜（leaderboard.js）共用：type ''/'all'=全部、'human'=跟家人玩、'solo'=自己跟電腦 */
+  function lbListHTML(myName, type) {
+    var all = Object.assign({}, lbGames, lbQueue);
+    var rows = E.standings(Object.keys(all).map(function (k) { return E.normRecord(all[k]); }).filter(Boolean),
+      type === 'human' || type === 'solo' ? type : undefined);
+    if (!rows.length) return '<div class="lb-empty">' + (lbState === 'wait' ? '下載中…' : lbState === 'off' ? '現在連不上，等一下再看' : '還沒有紀錄<br>玩完一局就會記在這裡') + '</div>';
+    return rows.map(function (r) {
+      var me = r.name === myName;
+      return '<div class="lb-row' + (me ? ' me' : '') + '"><span class="lb-rank">' + r.rank + '</span>'
+        + '<span class="lb-avatar">' + BR.avatarSVG(me ? BR.state.avatarId : r.avatar, 52, r.name) + '</span>'
+        + '<span class="lb-mid"><span class="lb-nameline"><span class="lb-name">' + BR.esc(r.name) + '</span>'
+        + (me ? '<span class="lb-you">你</span>' : '') + '</span>'
+        + '<span class="lb-wl">玩 ' + r.games + ' 局・平均第 ' + r.avgRank.toFixed(1) + ' 名</span></span>'
+        + '<span class="lb-pts"><b>' + r.wins + '</b><span>勝</span></span></div>';
+    }).join('');
+  }
+  function lbHTML() {
+    var tabs = [['', '全部'], ['human', '跟家人'], ['solo', '自己玩']].map(function (t) {
+      return '<button data-rm="lb-type" data-v="' + t[0] + '" aria-pressed="' + (S.lbType === t[0]) + '">' + t[1] + '</button>';
+    }).join('');
+    return '<h2>🏆 地產大亨排行榜</h2><div class="st-choices rm-c3">' + tabs + '</div>' + lbListHTML(BR.state.nickname, S.lbType)
+      + '<div class="st-sub"><button data-rm="close">關閉</button></div>';
+  }
+  function showBoard() { S.page = 'board'; showPanel(lbHTML()); lbRefresh(function () { if (S.page === 'board') showPanel(lbHTML()); }); }
+
+  /* ---------- 地圖座標（素材 tiles；沒有素材時用方形環路備援） ---------- */
+  function tileCoords(v) {
+    var A = window.RichmanAssets, pc = v.playerCount, raw = A && A.tiles && (A.tiles[pc] || A.tiles[String(pc)]);
+    if (Array.isArray(raw) && raw.length === v.tiles.length)
+      return raw.map(function (t) { return Array.isArray(t) ? { x: t[0], y: t[1], w: t[2] || 0.08, h: t[3] || 0.06 }
+        : { x: t.x, y: t.y, w: t.w || 0.08, h: t.h || 0.06 }; });
+    var n = v.tiles.length, out = [], per = Math.ceil(n / 4);
+    for (var i = 0; i < n; i++) {
+      var side = Math.floor(i / per), k = (i % per) / per;
+      if (side === 0) out.push({ x: 0.08 + k * 0.84, y: 0.9, w: 0.08, h: 0.06 });
+      else if (side === 1) out.push({ x: 0.92, y: 0.9 - k * 0.8, w: 0.08, h: 0.06 });
+      else if (side === 2) out.push({ x: 0.92 - k * 0.84, y: 0.1, w: 0.08, h: 0.06 });
+      else out.push({ x: 0.08, y: 0.1 + k * 0.8, w: 0.08, h: 0.06 });
+    }
+    return out;
+  }
+  function pawnHTML(v, i, posIdx, sameCount) {
+    var p = v.players[i], w = N.who[i] || {};
+    if (p.bankrupt) return '';
+    var off = sameCount > 1 ? [[-19, -8], [19, -8], [-19, 16], [19, 16]][posIdx] || [0, 0] : [0, 0];
+    var photo = /^ph-/.test(p.avatar || '');
+    var head = '<span class="rm-pawn-head' + (photo ? ' rm-photo' : '') + '">' + BR.avatarSVG(p.avatar, 30, p.name) + '</span>';
+    var body = hasAsset('body_' + (w.body || 'suit')) ? '<img class="rm-pawn-body" src="' + asset('body_' + (w.body || 'suit')) + '" alt="">' : '';
+    var god = p.god ? '<span class="rm-pawn-god"><img src="' + asset('god_' + p.god.type) + '" alt="">'
+      + '<b>' + E.GOD_NAMES[p.god.type] + ' ' + p.god.left + '</b></span>' : '';
+    return '<div class="rm-pawn' + (v.turn === i && v.phase !== 'over' ? ' rm-pawn-turn' : '') + (S.anim && S.anim.seat === i ? ' rm-pawn-hop' : '') + '"'
+      + ' style="transform:translate(calc(-50% + ' + off[0] + 'px),calc(-92% + ' + off[1] + 'px))">'
+      + god + head + body + '<span class="rm-pawn-name" style="background:' + COLORS[i] + '">' + BR.esc(p.name) + '</span></div>';
+  }
+  /* 標籤詳細程度隨縮放：全圖只看特殊格與地主色點，中距只看地名，放大才看等級/價格。
+     格數少的地圖同倍率比較不擠，門檻放寬。 */
+  function labelLevel(v) {
+    var n = v.tiles.length, eff = S.map.scale * (n <= 26 ? 1.55 : n <= 36 ? 1.28 : 1);
+    return eff < 1.45 ? 'far' : eff < 2.15 ? 'mid' : 'near';
+  }
+  function mapHTML(v) {
+    var coords = tileCoords(v), posOf = v.players.map(function (p) { return p.pos; });
+    if (S.anim && S.anim.pos !== undefined) posOf[S.anim.seat] = S.anim.pos;
+    var counts = {};
+    var tiles = v.tiles.map(function (t, i) {
+      var c = coords[i], owner = t.owner, sealed = t.sealed > 0;
+      var rb = v.roadblocks.some(function (r) { return r.pos === i; });
+      var god = v.godsOnMap.filter(function (g) { return g.pos === i; })[0];
+      var here = posOf.map(function (pos, seat) { return pos === i ? seat : -1; }).filter(function (x) { return x >= 0; });
+      var shortName = { '大安森林公園': '大安公園', '中正紀念堂': '紀念堂', '淡水河畔': '淡水河' }[t.name] || t.name;
+      var label = t.type === 'land'
+        ? '<b>' + BR.esc(shortName) + '</b><span class="rm-lab-sub">' + (owner >= 0 ? BUILD_NAME[t.level] : money(t.price)) + '</span>'
+        : '<b>' + BR.esc(shortName) + '</b>';
+      /* 全圖時土地標籤收起，改地主色點＋等級小點（空地無主不標）；特殊格保留短名 */
+      var dot = t.type === 'land' && owner >= 0
+        ? '<span class="rm-owner-dot" style="background:' + COLORS[owner] + '">' + (t.level > 0 ? t.level : '') + '</span>' : '';
+      var bimg = '';
+      if (t.type === 'land' && owner >= 0 && t.level > 0) bimg = '<img class="rm-build" src="' + asset(BUILD_IMG[t.level]) + '" alt="">';
+      else if (t.type === 'police') bimg = '<img class="rm-build" src="' + asset('b_prison') + '" alt="">';
+      else if (t.type === 'crash') bimg = '<img class="rm-build" src="' + asset('b_hospital') + '" alt="">';
+      else if (t.type === 'bank') bimg = '<img class="rm-build" src="' + asset('b_bank') + '" alt="">';
+      var valid = S.sheet === 'card-tile' && validTiles(S.cardSel).indexOf(i) >= 0;
+      return '<div class="rm-tile rm-tile-' + t.type + (owner >= 0 ? ' rm-owned' : '') + (valid ? ' rm-valid' : '')
+        + (here.length ? ' rm-here' : '') + (god ? ' rm-godhere' : '') + '"'
+        + (valid ? ' data-rm="tile" data-pos="' + i + '" role="button" aria-label="選' + BR.esc(t.name) + '"'
+                 : ' data-info="' + i + '" role="button" aria-label="看' + BR.esc(t.name) + '詳情"')
+        + ' style="left:' + (c.x * 100) + '%;top:' + (c.y * 100) + '%;width:' + Math.max(6.5, c.w * 100) + '%'
+        + (owner >= 0 ? ';border-color:' + COLORS[owner] + ';box-shadow:0 0 0 2px ' + COLORS[owner] : '') + '">'
+        + bimg + '<span class="rm-tile-label">' + label + '</span>' + dot
+        + (sealed ? '<span class="rm-badge rm-sealed">查封 ' + t.sealed + '</span>' : '')
+        + (rb ? '<span class="rm-badge rm-roadblock">🚧路障</span>' : '')
+        + (god ? '<span class="rm-tile-god"><img src="' + asset('god_' + god.type) + '" alt=""><b>' + E.GOD_NAMES[god.type] + '</b></span>' : '')
+        + here.map(function (seat, k) { return pawnHTML(v, seat, k, here.length); }).join('')
+        + '</div>';
+    }).join('');
+    var mapKey = 'map' + v.playerCount;
+    return '<section class="rm-mapwrap rm-z-' + labelLevel(v) + '" id="rm-mapwrap"><div class="rm-map" id="rm-map">'
+      + (hasAsset(mapKey) ? '<img class="rm-mapimg" src="' + asset(mapKey) + '" alt="台北地圖" draggable="false">' : '<div class="rm-mapfallback">台北市</div>')
+      + tiles + '</div>'
+      + '<div class="rm-mapctl"><button type="button" data-rm="map-me">回到我</button>'
+      + '<button type="button" data-rm="map-all">全圖</button>'
+      + '<button type="button" data-rm="map-in" aria-label="放大">＋</button>'
+      + '<button type="button" data-rm="map-out" aria-label="縮小">−</button></div>'
+      + '<div class="rm-minimap" data-rm="map-all" role="button" aria-label="小地圖，點按看全圖">'
+      + (hasAsset(mapKey) ? '<img src="' + asset(mapKey) + '" alt="">' : '')
+      + '<span class="rm-miniview" id="rm-miniview"></span></div>'
+      + (S.anim && S.anim.dice ? diceHTML(S.anim.dice) : '')
+      + (S.toast ? '<div class="rm-toast">' + S.toast + '</div>' : '')
+      + '</section>';
+  }
+  function diceHTML(dice) {
+    var pips = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+    return '<div class="rm-dicewrap">' + dice.map(function (d) {
+      var cells = '';
+      for (var i = 0; i < 9; i++) cells += '<i class="' + (pips[d].indexOf(i) >= 0 ? 'on' : '') + '"></i>';
+      return '<span class="rm-die">' + cells + '</span>';
+    }).join('') + '<b>' + dice[0] + '＋' + dice[1] + '＝' + (dice[0] + dice[1]) + ' 步</b></div>';
+  }
+  function playersHTML(v) {
+    return '<section class="rm-players">' + v.players.map(function (p, i) {
+      var w = N.who[i] || {}, host = N.mode !== 'solo' && w.id === N.hostId, off = !!NET.off(i);
+      var turn = v.phase !== 'over' && v.turn === i && !p.bankrupt;
+      var status = p.bankrupt ? '破產' : p.jail > 0 ? '監獄 ' + p.jail : p.hospital > 0 ? '醫院' : p.turtle ? '烏龜' : '';
+      return '<div class="rm-player' + (turn ? ' rm-turn' + (i === N.me ? ' rm-turn-me' : '') : '') + (p.bankrupt ? ' rm-bankrupt' : '') + '" style="border-top:5px solid ' + COLORS[i] + '">'
+        + BR.hostAvatar(BR.avatarSVG(p.avatar, 30, p.name), host, off)
+        + '<b>' + pnameFull(i) + '</b>'
+        + '<span class="rm-cash">' + money(p.cash) + '</span>'
+        + '<span class="rm-assets">總 ' + shortMoney(p.cash + p.assets) + '・卡' + p.cardCount + (status ? '・' + status : '') + '</span>'
+        + (p.god ? '<span class="rm-godtag"><img src="' + asset('god_' + p.god.type) + '" alt="">' + E.GOD_NAMES[p.god.type] + '・' + p.god.left + '回</span>' : '')
+        + '</div>';
+    }).join('') + '</section>';
+  }
+  function waitText(v) {
+    if (N.lost) return BR.lostText ? BR.lostText(N.lost) : '連線中斷，正在重連…';
+    if (v.phase === 'over') return '比賽結束';
+    if (NET.auto()) return '電腦幫你玩中';
+    if (N.me >= 0 && v.players[N.me].bankrupt) return '你破產了，觀戰中・等 ' + pname(v.turn) + ' 行動';
+    if (myTurn() || (N.me >= 0 && v.turn === N.me && !NET.auto())) return v.phase === 'roll' ? '輪到你擲骰子' : '輪到你行動';
+    if (N.me < 0) return '👀 觀戰中・等 ' + pname(v.turn) + ' 行動';
+    return '等 ' + pname(v.turn) + ' ' + (BR.paceThink ? BR.paceThink() : '思考中')
+      + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('richman/' + N.round + '/' + v.ply + '/' + v.turn) : 0) + ' 秒';
+  }
+  function pendingHTML(v) {
+    if (!myTurn() || !v.pending) return '';
+    var t = v.tiles[v.pending.tile], me = v.players[N.me];
+    if (v.pending.kind === 'buy')
+      return '<section class="rm-pending"><b>停在「' + BR.esc(t.name) + '」</b>'
+        + '<span>地價 ' + money(t.price) + '・你有現金 ' + money(me.cash) + '・' + BR.esc(t.districtName) + '</span>'
+        + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="buy">買下來 ' + money(t.price) + '</button>'
+        + '<button type="button" class="rm-bigbtn" data-rm="decline">不買</button></div></section>';
+    var rent = E.rentOf(v, v.pending.tile, N.me);
+    return '<section class="rm-pending"><b>你的「' + BR.esc(t.name) + '」</b>'
+      + '<span>蓋成' + BUILD_NAME[t.level + 1] + '要 ' + money(v.pending.cost) + '・你有現金 ' + money(me.cash) + '・現在過路費約 ' + money(rent) + '</span>'
+      + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="upgrade">蓋房子 ' + money(v.pending.cost) + '</button>'
+      + '<button type="button" class="rm-bigbtn" data-rm="decline">先不蓋</button></div></section>';
+  }
+  function bottomHTML(v) {
+    var me = N.me >= 0 ? v.players[N.me] : null, mine = myTurn();
+    var main = '';
+    if (isSpec()) {
+      var takes = [0, 1, 2, 3].filter(function (i) { return NET.canTakeover(i); });
+      main = '<div class="rm-specbar"><b>' + waitText(v) + '</b>'
+        + (takes.length && N.me < 0 ? '<span>可以接管電腦的位置上場：</span>' + takes.map(function (i) {
+            return '<button type="button" class="rm-bigbtn" data-rm="takeover" data-v="' + i + '">接管 ' + BR.esc(v.players[i].name) + '（資產 ' + money(v.players[i].cash + v.players[i].assets) + '）</button>';
+          }).join('') : '')
+        + specsLine() + '<button type="button" class="rm-bigbtn" data-rm="assets">看資產</button></div>';
+      return '<section class="rm-bottom">' + main + '</section>';
+    }
+    if (v.phase === 'roll') {
+      if (me.jail > 0)
+        main = '<button type="button" class="rm-actbtn rm-roll" data-rm="bail"' + (mine && me.cash >= E.BAIL ? '' : ' disabled') + '>保釋出獄 ' + money(E.BAIL) + '</button>'
+          + (me.cards && me.cards.indexOf('pardon') >= 0 ? '<button type="button" class="rm-actbtn" data-rm="pardon"' + (mine ? '' : ' disabled') + '>用免罪卡出獄</button>' : '')
+          + '<button type="button" class="rm-actbtn" data-rm="roll"' + (mine ? '' : ' disabled') + '>服刑一回合</button>';
+      else if (me.hospital > 0)
+        main = (me.cards && me.cards.indexOf('pardon') >= 0 ? '<button type="button" class="rm-actbtn" data-rm="pardon"' + (mine ? '' : ' disabled') + '>用免罪卡出院</button>' : '')
+          + '<button type="button" class="rm-actbtn rm-roll" data-rm="roll"' + (mine ? '' : ' disabled') + '>住院一回合（付 ' + money(E.HOSPITAL_FEE) + '）</button>';
+      else main = '<button type="button" class="rm-actbtn rm-roll" data-rm="roll"' + (mine ? '' : ' disabled') + '>🎲 擲骰子</button>';
+    } else {
+      main = '<button type="button" class="rm-actbtn rm-roll" data-rm="end"' + (mine && !v.pending ? '' : ' disabled') + '>結束回合</button>';
+    }
+    return '<section class="rm-bottom"><div class="rm-status"><b id="rm-wait-main">' + waitText(v) + '</b>'
+      + '<span>第 ' + Math.min(v.round, v.rounds) + '／' + v.rounds + ' 回合・現金 ' + money(me.cash) + '</span></div>'
+      + '<div class="rm-actrow">' + main
+      + '<button type="button" class="rm-actbtn" data-rm="cards"' + (mine ? '' : ' disabled') + '>用卡片（' + me.cardCount + '）</button>'
+      + '<button type="button" class="rm-actbtn" data-rm="assets">看資產</button></div></section>';
+  }
+  function specsLine() {
+    var specs = (N.seats || []).filter(function (s) { return s.spec && s.on; });
+    return specs.length ? '<span class="rm-specs">👀 觀戰：' + specs.map(function (s) { return BR.esc(s.name); }).join('、') + '</span>' : '';
+  }
+  /* ---------- 卡片 ---------- */
+  function cardUsable(v, card) {
+    if (!myTurn()) return '還沒輪到你';
+    var me = v.players[N.me];
+    if (card === 'free') return '付過路費時自動用';
+    if (card === 'dice' && (v.phase !== 'roll' || me.jail > 0 || me.hospital > 0)) return '擲骰前才能用';
+    if (card === 'stay' && v.phase !== 'act') return '移動後才能用';
+    if (card === 'pardon' && !(me.jail > 0 || me.hospital > 0)) return '不在監獄／醫院';
+    if (card === 'sendgod' && me.god && E.GOOD_GODS.indexOf(me.god.type) >= 0) return '好神不用送';
+    return '';
+  }
+  function validTiles(card) {
+    var v = N.v; if (!v) return [];
+    return v.tiles.map(function (t, i) { return i; }).filter(function (i) {
+      var t = v.tiles[i];
+      if (card === 'roadblock') return i > 0 && !v.roadblocks.some(function (r) { return r.pos === i; });
+      if (card === 'demolish') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && t.level > 0;
+      if (card === 'deed') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && t.level === 0 && v.players[N.me].cash >= t.price;
+      if (card === 'seal') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && t.sealed === 0;
+      return false;
+    });
+  }
+  function sheetHTML(v) {
+    if (!S.sheet) return '';
+    var me = v.players[N.me] || { cards: [], cardCount: 0, pos: 0, cash: 0 }, head = '<div class="rm-sheet-title"><b>'
+      + (S.sheet === 'assets' ? '看資產' : S.sheet === 'tile-info' ? '格子詳情' : '用卡片') + '</b>'
+      + '<button type="button" data-rm="sheet-close">收起</button></div>';
+    var body = '';
+    if (S.sheet === 'assets') {
+      body = v.players.map(function (p, i) {
+        var lands = v.tiles.filter(function (t) { return t.type === 'land' && t.owner === i; });
+        return '<div class="rm-asset-row"><b style="color:' + COLORS[i] + '">' + pnameFull(i) + '</b>'
+          + '<span>現金 ' + money(p.cash) + '・總資產 ' + money(p.cash + p.assets) + '・卡 ' + p.cardCount + ' 張</span>'
+          + '<small>' + (lands.length ? lands.map(function (t) { return BR.esc(t.name) + '（' + BUILD_NAME[t.level] + (t.sealed ? '・查封' : '') + '）'; }).join('、') : '還沒有地') + '</small></div>';
+      }).join('');
+    } else if (S.sheet === 'tile-info') {
+      var ti = S.tileInfo, t = v.tiles[ti];
+      if (!t) body = '<p class="rm-note">點地圖上的格子看詳情。</p>';
+      else if (t.type !== 'land') {
+        var desc = { start: '經過領 $2,000，停下再抽一張卡', chance: '停下抽機會，好事比較多',
+          fate: '停下抽命運，小心壞事', card: '停下抽一張卡片', police: '停下被抓進監獄',
+          crash: '停下車禍進醫院', tax: '停下繳稅（現金 5%，$100–$1,000）', bank: '停下領 $500' }[t.type] || '';
+        body = '<div class="rm-asset-row"><b>' + BR.esc(t.name) + '</b><span>' + desc + '</span></div>';
+      } else {
+        var rent = t.owner >= 0 ? E.rentOf(v, ti, N.me >= 0 && N.me !== t.owner ? N.me : null) : 0;
+        body = '<div class="rm-asset-row"><b>' + BR.esc(t.name) + '</b>'
+          + '<span>' + BR.esc(t.districtName) + '・地價 ' + money(t.price) + '</span>'
+          + '<small>' + (t.owner >= 0
+              ? '地主：' + BR.esc(v.players[t.owner].name) + '・' + BUILD_NAME[t.level]
+                + (t.sealed ? '・查封中（' + t.sealed + ' 回合不收租）' : '・過路費 ' + money(rent))
+                + (E.districtComplete(v, t) ? '・集滿一區，過路費雙倍' : '')
+                + (t.level < 4 ? '<br>再蓋一級（' + BUILD_NAME[t.level + 1] + '）約 ' + money(E.buildCostOf ? E.buildCostOf(t) : 0) : '<br>已是旅館，最高級')
+              : '還沒有人買，停下來可以買') + '</small></div>';
+      }
+    } else if (S.sheet === 'cards') {
+      var counts = {};
+      (me.cards || []).forEach(function (c) { counts[c] = (counts[c] || 0) + 1; });
+      body = Object.keys(counts).length ? '<div class="rm-cardgrid">' + E.CARDS.filter(function (c) { return counts[c]; }).map(function (c) {
+        var why = cardUsable(v, c);
+        return '<button type="button" class="rm-card" data-rm="card" data-v="' + c + '"' + (why ? ' disabled' : '') + '>'
+          + '<img src="' + asset('card_' + c) + '" alt=""><b>' + E.CARD_NAMES[c] + (counts[c] > 1 ? ' ×' + counts[c] : '') + '</b>'
+          + '<span>' + CARD_DESC[c] + '</span>' + (why ? '<small>' + why + '</small>' : '') + '</button>';
+      }).join('') + '</div>' : '<p class="rm-note">你現在沒有卡片。經過起點、停在卡片格可以抽卡。</p>';
+    } else if (S.sheet === 'card-dice') {
+      body = '<p class="rm-note">遙控骰子：選要走幾步</p><div class="rm-stepgrid">'
+        + [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (n) {
+            var t = v.tiles[(me.pos + n) % v.tiles.length];
+            return '<button type="button" data-rm="card-dice" data-v="' + n + '"><b>' + n + ' 步</b><span>' + BR.esc(t.name) + '</span></button>';
+          }).join('') + '</div><button type="button" class="rm-cancel" data-rm="cards">返回</button>';
+    } else if (S.sheet === 'card-target') {
+      body = '<p class="rm-note">' + E.CARD_NAMES[S.cardSel] + '：選一個人</p><div class="rm-targetrow">'
+        + v.players.map(function (p, i) {
+            if (i === N.me || p.bankrupt) return '';
+            var dis = S.cardSel === 'steal' && !p.cardCount;
+            return '<button type="button" data-rm="card-target" data-v="' + i + '"' + (dis ? ' disabled' : '') + '>'
+              + BR.avatarSVG(p.avatar, 40, p.name) + '<b>' + BR.esc(p.name) + '</b><span>現金 ' + money(p.cash) + '・卡 ' + p.cardCount + (dis ? '・沒卡可搶' : '') + '</span></button>';
+          }).join('') + '</div><button type="button" class="rm-cancel" data-rm="cards">返回</button>';
+    } else if (S.sheet === 'card-tile') {
+      var list = validTiles(S.cardSel);
+      body = '<p class="rm-note">' + E.CARD_NAMES[S.cardSel] + '：點地圖上亮起來的格子，或從下面選</p>'
+        + (list.length ? '<div class="rm-tilelist">' + list.map(function (i) {
+            var t = v.tiles[i];
+            return '<button type="button" data-rm="tile" data-pos="' + i + '"><b>' + BR.esc(t.name) + '</b><span>'
+              + (t.type === 'land' && t.owner >= 0 ? BR.esc(v.players[t.owner].name) + '的・' + BUILD_NAME[t.level] + '・' + money(t.price) : t.type === 'land' ? money(t.price) : '') + '</span></button>';
+          }).join('') + '</div>' : '<p class="rm-note">現在沒有可以選的地。</p>')
+        + '<button type="button" class="rm-cancel" data-rm="cards">返回</button>';
+    } else if (S.sheet === 'card-sendgod') {
+      body = '<p class="rm-note">送神卡：' + (me.god ? '你身上是' + E.GOD_NAMES[me.god.type] : '你身上沒有神明') + '</p>'
+        + '<div class="rm-targetrow">'
+        + (me.god && E.GOOD_GODS.indexOf(me.god.type) < 0 ? '<button type="button" data-rm="card-sendgod" data-v="send"><b>送走' + E.GOD_NAMES[me.god.type] + '</b></button>' : '')
+        + (!me.god ? '<button type="button" data-rm="card-sendgod" data-v="invite"><b>請一位好神來</b><span>財神／福神／土地公隨機一位</span></button>' : '')
+        + '</div><button type="button" class="rm-cancel" data-rm="cards">返回</button>';
+    } else if (S.sheet === 'card-confirm') {
+      body = '<p class="rm-note">要用「' + E.CARD_NAMES[S.cardSel] + '」嗎？<br>' + CARD_DESC[S.cardSel] + '</p>'
+        + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="card-confirm">用這張卡</button>'
+        + '<button type="button" class="rm-bigbtn" data-rm="cards">返回</button></div>';
+    }
+    return '<section class="rm-sheet">' + head + body + '</section>';
+  }
+  function appHTML(v) {
+    var sub = N.mode === 'solo' ? '自己跟電腦玩・第 ' + Math.min(v.round, v.rounds) + '／' + v.rounds + ' 回合'
+      : BR.esc(N.roomName || '') + '・第 ' + Math.min(v.round, v.rounds) + '／' + v.rounds + ' 回';
+    return '<div class="rm-app">'
+      + '<header class="rm-head"><button type="button" class="rm-menu-btn" data-rm="menu" aria-label="選單">‹</button>'
+      + '<div class="rm-title"><b>地產大亨</b><span>' + sub + '</span></div>'
+      + '<div class="rm-voice rm-voice-slot"></div>'
+      + '<span class="rm-count" data-rm-count></span>'
+      + '<button type="button" class="rm-menu-btn" data-rm="menu" aria-label="選單">☰</button></header>'
+      + playersHTML(v) + mapHTML(v) + pendingHTML(v) + sheetHTML(v) + bottomHTML(v)
+      + '</div>';
+  }
+  /* ---------- 結算揭曉 ---------- */
+  function finalHTML(v) {
+    var rows = v.standings || [], shown = Math.min(S.revealStep, rows.length);
+    var order = rows.slice().reverse(); // 從最後一名往上公佈，冠軍最後
+    var list = order.slice(0, shown).map(function (r) {
+      return '<div class="rm-final-row' + (r.rank === 1 ? ' rm-champ' : '') + '"><span class="rm-rank">第 ' + r.rank + ' 名</span>'
+        + BR.avatarSVG(r.avatar, 44, r.name) + '<span class="rm-final-mid"><b>' + BR.esc(r.name) + (r.seat === N.me ? '（你）' : '') + (r.bankrupt ? '・破產' : '') + '</b>'
+        + '<small>現金 ' + money(r.cash) + '・地產 ' + money(r.assets) + '</small></span>'
+        + '<b class="rm-final-total">' + money(r.total) + '</b></div>';
+    }).join('');
+    var done = shown >= rows.length;
+    return '<div class="rm-final"><h2>' + (done ? '🏆 ' + BR.esc(rows[0].name) + ' 贏了！' : '結算揭曉') + '</h2>'
+      + '<p class="rm-note">現金＋地產，總資產最高的人贏</p>' + list
+      + (!done ? '<button type="button" class="rm-bigbtn rm-buy" data-rm="reveal-next">公佈下一位</button>'
+          + '<button type="button" class="rm-cancel" data-rm="reveal-all">全部公開</button>'
+        : '<div class="rm-final-btns">'
+          + (N.mode === 'solo' || NET.boss() ? '<button type="button" class="rm-again" data-rm="again">再來一局</button>'
+              : '<p class="rm-note">等房主開下一局…</p>')
+          + '<button type="button" class="rm-home" data-rm="hall">回大廳</button></div>'
+          + (N.mode !== 'solo' ? '<div class="rm-final-sub"><button type="button" data-rm="invite">🤖 邀請 Muse</button>'
+              + '<button type="button" data-rm="chat">聊天</button></div><div class="st-voice rm-voice-slot"></div>' : ''))
+      + '</div>';
+  }
+
+  /* ---------- 事件動畫與大字提示 ---------- */
+  function evText(ev) {
+    var v = N.v, who = ev.seat !== undefined ? pname(ev.seat) : '';
+    switch (ev.type) {
+      case 'dice': return who + '擲出 ' + ev.dice[0] + '＋' + ev.dice[1] + '＝' + ev.steps + ' 步' + (ev.doubles ? '，同點再擲一次！' : '');
+      case 'move': return '';
+      case 'land': return who + '停在「' + ev.name + '」';
+      case 'buy': return who + '買下「' + ev.name + '」' + money(ev.price);
+      case 'decline': return who + (ev.kind === 'buy' ? '不買這塊地' : '先不蓋房');
+      case 'build': return who + '在「' + ev.name + '」蓋成' + BUILD_NAME[ev.level] + (ev.cost ? '（' + money(ev.cost) + '）' : '（免費）');
+      case 'buildFail': return '衰神作怪，' + who + '蓋房失敗，錢照扣！';
+      case 'rent': return who + '付過路費 ' + money(ev.amount) + ' 給 ' + pname(ev.owner) + (ev.district ? '（集滿一區，雙倍！）' : '');
+      case 'rentFree': return who + (ev.reason === 'wealth' ? '有財神，免付過路費' : '用了免費卡，免付過路費');
+      case 'rentSealed': return '這塊地被查封，' + who + '不用付過路費';
+      case 'passStart': return who + '經過起點，領 ' + money(ev.amount);
+      case 'cardDraw': return who + '抽了一張卡';
+      case 'cardFull': return who + '手牌滿了，抽不到卡';
+      case 'cardUse': return who + '用了「' + E.CARD_NAMES[ev.card] + '」';
+      case 'chance': return '🎉 機會：' + (CHANCE_TEXT[ev.id] || '');
+      case 'fate': return '😱 命運：' + (FATE_TEXT[ev.id] || '');
+      case 'fateToChance': return '福神保佑，命運變機會！';
+      case 'jail': return who + '進監獄了！';
+      case 'hospital': return who + '住院了！';
+      case 'serveJail': return who + '服刑一回合' + (ev.left ? '，還剩 ' + ev.left + ' 回合' : '，出獄了');
+      case 'serveHospital': return who + '出院了，付醫藥費 ' + money(ev.fee);
+      case 'bail': return who + '保釋出獄 ' + money(ev.amount);
+      case 'pardon': return who + '用免罪卡出來了';
+      case 'god': return E.GOD_NAMES[ev.god] + '附身' + who + '（5 回合）';
+      case 'godAppear': return E.GOD_NAMES[ev.god] + '出現在地圖上了';
+      case 'godLeave': return E.GOD_NAMES[ev.god] + '離開' + who + '了';
+      case 'godSteal': return who + '搶走了 ' + pname(ev.from) + ' 的' + E.GOD_NAMES[ev.god] + '！';
+      case 'loseCards': return who + '遺失 ' + ev.count + ' 張卡';
+      case 'bankrupt': return '💸 ' + who + '破產了！地產歸銀行';
+      case 'roadblock': return who + '放了路障';
+      case 'roadblockHit': return who + '撞到路障，停下來了！';
+      case 'turtle': return who + '對 ' + pname(ev.target) + ' 用了烏龜卡';
+      case 'turtleMove': return '烏龜卡生效，' + who + '只能走 1 步';
+      case 'demolish': return '「' + ev.name + '」被拆到' + BUILD_NAME[ev.level];
+      case 'deed': return who + '強買了「' + ev.name + '」' + money(ev.price);
+      case 'seal': return '「' + ev.name + '」被查封 3 回合';
+      case 'equalize': return '均富卡！全場現金平均 ' + money(ev.each);
+      case 'steal': return who + '搶了 ' + pname(ev.target) + ' 一張卡';
+      case 'tax': return who + '繳稅 ' + money(ev.amount);
+      case 'sellHouse': return who + '賣掉「' + ev.name + '」一級房，拿回 ' + money(ev.amount);
+      case 'sellLand': return who + '賣掉「' + ev.name + '」，拿回 ' + money(ev.amount);
+      case 'cantAfford': return who + '錢不夠，買不起「' + (v && v.tiles[ev.tile] ? v.tiles[ev.tile].name : '') + '」';
+      case 'extraRoll': return who + '可以再擲一次！';
+      case 'threeDoubles': return who + '連擲三次同點，進監獄！';
+      case 'over': return '比賽結束！';
+      default: return '';
+    }
+  }
+  function clearAnim() { S.animTimers.forEach(clearTimeout); S.animTimers = []; S.anim = null; }
+  function showToast(html, ms) {
+    S.toast = html; clearTimeout(S.toastTimer);
+    S.toastTimer = setTimeout(function () { S.toast = null; draw(true); }, ms || 2600);
+  }
+  function checkEvents() {
+    var v = N.v; if (!v || !v.log || !v.log.length) return;
+    var maxSeq = v.log[v.log.length - 1].seq;
+    if (S.lastSeq === null) { S.lastSeq = maxSeq; return; } // 進房／重連不重播舊事件
+    var evs = v.log.filter(function (e) { return e.seq > S.lastSeq; });
+    if (!evs.length) return;
+    S.lastSeq = maxSeq;
+    if (!S.active) return;
+    var texts = evs.map(evText).filter(Boolean);
+    var dice = evs.filter(function (e) { return e.type === 'dice'; })[0];
+    var move = evs.filter(function (e) { return e.type === 'move' && e.path && e.path.length; })[0];
+    var sfxName = evs.some(function (e) { return e.type === 'over'; }) ? 'victory'
+      : evs.some(function (e) { return e.type === 'jail'; }) ? 'jail'
+      : evs.some(function (e) { return e.type === 'god'; }) ? 'god'
+      : evs.some(function (e) { return e.type === 'buy'; }) ? 'buy'
+      : evs.some(function (e) { return e.type === 'build'; }) ? 'build'
+      : evs.some(function (e) { return e.type === 'rent'; }) ? 'toll'
+      : evs.some(function (e) { return e.type === 'cardUse' || e.type === 'chance' || e.type === 'fate'; }) ? 'card'
+      : dice ? 'dice' : '';
+    if (sfxName) sfx(sfxName);
+    if (texts.length) showToast(texts.slice(-3).map(function (t) { return BR.esc(t); }).join('<br>'), Math.max(2400, N.animMs || 0));
+    if (!move && !dice) return;
+    clearAnim();
+    S.sheet = '';
+    S.anim = { seat: move ? move.seat : dice.seat, pos: move ? move.from : undefined, dice: dice ? dice.dice : null, path: move ? move.path : [], step: 0 };
+    var delay = dice ? 1500 : 500;
+    S.animTimers.push(setTimeout(function hop() {
+      if (!S.active || !S.anim) return;
+      if (S.anim.step >= S.anim.path.length) { S.anim = null; draw(true); return; }
+      S.anim.dice = null;
+      S.anim.pos = S.anim.path[S.anim.step]; S.anim.step++;
+      sfx('step');
+      if (S.map.follow || S.map.scale > 1.05) centerOn(S.anim.pos);
+      draw(true);
+      S.animTimers.push(setTimeout(hop, 420));
+    }, delay));
+    if (S.map.follow || S.map.scale > 1.05) centerOn(S.anim.pos);
+    draw(true);
+  }
+
+  /* ---------- 地圖 pan/zoom ---------- */
+  function mapEl() { return $('rm-map'); }
+  function wrapEl() { return $('rm-mapwrap'); }
+  /* scale 是相對「全圖剛好塞進框」的倍率：框比地圖矮（觀戰/卡片抽屜）時全圖先縮到塞得下，不裁掉底排 */
+  function fitScale(w) { return Math.min(1, w.clientHeight / Math.max(1, w.clientWidth)); }
+  function applyMap() {
+    var m = mapEl(), w = wrapEl(); if (!m || !w) return;
+    var size = w.clientWidth, scale = fitScale(w) * S.map.scale, scaled = size * scale;
+    S.map.tx = scaled <= w.clientWidth ? (w.clientWidth - scaled) / 2
+      : Math.max(w.clientWidth - scaled, Math.min(0, S.map.tx));
+    S.map.ty = scaled <= w.clientHeight ? (w.clientHeight - scaled) / 2
+      : Math.max(w.clientHeight - scaled, Math.min(0, S.map.ty));
+    m.style.width = size + 'px'; m.style.height = size + 'px';
+    m.style.transform = 'translate(' + S.map.tx + 'px,' + S.map.ty + 'px) scale(' + scale + ')';
+    if (N.v) { /* 縮放跨門檻時切標籤詳細程度，不重繪整張地圖 */
+      var lv = 'rm-z-' + labelLevel(N.v);
+      if (!w.classList.contains(lv)) { w.classList.remove('rm-z-far', 'rm-z-mid', 'rm-z-near'); w.classList.add(lv); }
+    }
+    var mv = $('rm-miniview');
+    if (mv) {
+      mv.style.left = Math.max(0, -S.map.tx / scaled * 100) + '%';
+      mv.style.top = Math.max(0, -S.map.ty / scaled * 100) + '%';
+      mv.style.width = Math.min(100, w.clientWidth / scaled * 100) + '%';
+      mv.style.height = Math.min(100, w.clientHeight / scaled * 100) + '%';
+    }
+  }
+  function centerOn(tileIdx, zoom) {
+    var v = N.v, w = wrapEl(); if (!v || !w) return;
+    if (zoom) S.map.scale = zoom;
+    var c = tileCoords(v)[tileIdx], size = w.clientWidth, scale = fitScale(w) * S.map.scale;
+    S.map.tx = w.clientWidth / 2 - c.x * size * scale;
+    S.map.ty = w.clientHeight / 2 - c.y * size * scale;
+    applyMap();
+  }
+  function zoomBy(f, cx, cy) {
+    var w = wrapEl(); if (!w) return;
+    var old = S.map.scale, next = Math.max(1, Math.min(3.2, old * f));
+    cx = cx === undefined ? w.clientWidth / 2 : cx; cy = cy === undefined ? w.clientHeight / 2 : cy;
+    S.map.tx = cx - (cx - S.map.tx) * next / old;
+    S.map.ty = cy - (cy - S.map.ty) * next / old;
+    S.map.scale = next; applyMap();
+  }
+
+  /* ---------- 畫面主繪 ---------- */
+  function voiceHome() { var bar = $('voice-bar-richman'), home = $('rm-voice-home'); if (bar && home) home.appendChild(bar); }
+  function draw(force) {
+    if (!S.active) return;
+    if (S.drag && S.drag.moved && !force) return;
+    var v = N.v, root = $('rm-root'); if (!root) return;
+    voiceHome();
+    if (!v || !N.mode || N.phase === 'room') { root.innerHTML = '<div class="rm-empty">🏙️ 地產大亨</div>'; return; }
+    if (v.phase === 'over' && !S.anim) root.innerHTML = finalHTML(v);
+    else root.innerHTML = appHTML(v);
+    applyMap();
+    if (!S.panel) {
+      var slot = root.querySelector('.rm-voice-slot'), bar = $('voice-bar-richman');
+      if (slot && bar) slot.appendChild(bar);
+    }
+    if (BR.updateVoiceUI) BR.updateVoiceUI();
+    tickText(); bgmSync();
+  }
+  function tickText() {
+    if (!S.active) return;
+    var t = Math.ceil(NET.left() / 1000);
+    var humanTurn = N.v && N.who[N.v.turn] && !N.who[N.v.turn].ai && !NET.off(N.v.turn);
+    var on = t > 0 && N.phase === 'playing' && N.turnSecs > 0 && N.mode !== 'solo' && humanTurn; /* 只在真人倒數時顯示，電腦思考不算倒數 */
+    document.querySelectorAll('#richman [data-rm-count]').forEach(function (el) {
+      el.textContent = on ? t : '';
+      el.classList.toggle('low', on && t <= 10);
+    });
+    var w = $('rm-wait-main');
+    if (w && N.v) w.textContent = waitText(N.v);
+  }
+
+  /* ---------- 面板（照 camel.js 模式） ---------- */
+  function showPanel(html) {
+    voiceHome();
+    $('rm-panel').innerHTML = '<div class="st-card">' + html + '</div>';
+    var slot = $('rm-panel').querySelector('.st-voice');
+    if (slot) slot.appendChild($('voice-bar-richman'));
+    $('rm-panel').classList.remove('hidden'); S.panel = true;
+    if (BR.updateVoiceUI) BR.updateVoiceUI();
+  }
+  function hidePanel() { voiceHome(); $('rm-panel').classList.add('hidden'); S.panel = false; S.page = ''; draw(true); }
+  function hidePanelQuiet() { voiceHome(); $('rm-panel').classList.add('hidden'); S.panel = false; S.page = ''; }
+  function choices(kind, now, list) {
+    return '<div class="st-choices rm-c' + list.length + '">' + list.map(function (o) {
+      return '<button data-rm="' + kind + '" data-v="' + o[0] + '" aria-pressed="'
+        + (String(now) === String(o[0])) + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  function cfgHTML(cfg, kind) {
+    return '<div class="rm-set"><b>人數（地圖大小）</b>'
+      + choices(kind + '-players', cfg.playerCount, [[2, '2 人小圖'], [3, '3 人中圖'], [4, '4 人大圖']])
+      + '<b>回合數</b>' + choices(kind + '-rounds', cfg.rounds, [[15, '15 回合'], [30, '30 回合']])
+      + '<b>每回合時間</b>' + choices(kind + '-secs', cfg.turnSecs, [[30, '30 秒'], [60, '60 秒'], [0, '不限時']])
+      + '<b>電腦厲害</b>' + choices(kind + '-level', cfg.level, [[1, '簡單'], [2, '普通'], [3, '厲害']])
+      + '<b>我的衣服</b><div class="rm-bodyrow">' + Object.keys(BODIES).map(function (b) {
+          return '<button type="button" data-rm="' + kind + '-body" data-v="' + b + '" aria-pressed="' + (cfg.body === b) + '">'
+            + '<img src="' + asset('body_' + b) + '" alt="">' + BODIES[b] + '</button>';
+        }).join('') + '</div></div>';
+  }
+  var SUB = '<div class="st-sub"><button data-rm="help">玩法說明</button><button data-rm="board">排行榜</button></div>'
+    + '<div class="st-sub"><button data-rm="avatar">換人物</button><button data-rm="hall">回大廳</button></div>';
+  function showReady() {
+    S.page = 'ready'; draw(true);
+    showPanel('<h2>地產大亨</h2>'
+      + (NET.saved() ? '<button class="btn btn-mint" data-rm="resume-net">▶ 回到剛剛的連線房間</button>' : '')
+      + (NET.saved(true) ? '<button class="btn btn-blue" data-rm="resume">▶ 繼續上一局</button>' : '')
+      + '<button class="btn btn-mint" data-rm="rooms">連線跟家人玩</button>'
+      + '<button class="btn btn-pink" data-rm="setup">自己跟電腦玩</button>' + SUB);
+  }
+  function showSetup() {
+    S.page = 'setup';
+    showPanel('<h2>跟電腦玩</h2>' + cfgHTML(pref(), 'pref')
+      + '<button class="btn btn-pink" data-rm="solo">開始</button>'
+      + '<div class="st-sub"><button data-rm="ready">返回</button></div>');
+  }
+  function help(back) {
+    showPanel('<h2>玩法說明</h2><div class="st-help rm-help">'
+      + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 26 格／3 人 36 格／4 人 52 格），人不夠電腦補滿 4 人。</p>'
+      + '<p>🎲 <b>擲雙骰</b>走路，經過起點領 $2,000 再抽一張卡。停在空地可以買，停在自己的地可以蓋房（小店→透天厝→大樓→旅館），停在別人的地付過路費。集滿同一區的地，過路費雙倍。</p>'
+      + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、送神、陷害。自己回合、擲骰前後都能用。</p>'
+      + '<p>✨ <b>神明</b>在地圖上，走到就附身 5 回合：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
+      + '<p>🚔 警察局進監獄 2 回合（可保釋 $1,000 或用免罪卡），車禍住院 1 回合。錢不夠會自動賣房賣地，還是付不出就破產，地產歸銀行。</p>'
+      + '<p>👀 已開始的房間可以隨時進來觀戰，還能接管電腦的位置上場。地圖可以滑動、雙指縮放。</p></div>'
+      + '<button class="btn btn-pink" data-rm="' + back + '">知道了</button>');
+  }
+  function menu() {
+    if (N.phase !== 'playing' && N.phase !== 'over') return;
+    S.page = 'menu';
+    var net = N.mode !== 'solo', play = N.me >= 0;
+    showPanel('<h2>選單</h2>' + BR.hostLine(N)
+      + '<button class="btn btn-pink" data-rm="close">繼續玩</button>'
+      + '<button class="btn btn-mint" data-rm="chat">💬 聊天</button>'
+      + '<button class="btn btn-mint" data-rm="invite"' + (net ? '' : ' disabled') + '>🤖 邀請 Muse'
+      + (net ? '' : '（連線房間才能邀請）') + '</button>'
+      + (NET.canAuto() ? '<button class="btn btn-mint" data-rm="auto">'
+          + (NET.auto() ? '🤖 取消代打（換我玩）' : '🤖 開啟代打') + '</button>' : '')
+      + (net ? '<div class="st-voice"></div>' : '')
+      + '<div class="st-sub"><button data-rm="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button>'
+      + '<button data-rm="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>'
+      + '<div class="st-sub"><button data-rm="help">玩法說明</button><button data-rm="board">排行榜</button></div>'
+      + '<div class="st-sub"><button data-rm="avatar">換人物</button>'
+      + (NET.isHost() && N.phase === 'playing' ? '<button data-rm="stop">結束這一局</button>' : '') + '</div>'
+      + '<div class="st-sub"><button data-rm="hall">'
+      + (!net ? '離開（下次可以繼續）' : NET.isHost() ? (BR.hasOthers(N) ? '離開（換別人當房主）' : '關閉房間')
+          : play ? '離開（電腦代打）' : '離開房間') + '</button></div>');
+  }
+  function showRooms() {
+    S.page = 'rooms'; var list = NET.rooms();
+    showPanel('<h2>連線跟家人玩</h2><p>2～4 個人，人不夠電腦補滿。已開始的房間可以進去觀戰、接管電腦。</p><div class="st-rooms">'
+      + (list.length ? list.map(function (r) {
+          return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人'
+            + (r.specs ? '・觀戰 ' + r.specs : '') + '・' + (r.playing ? '正在玩' : '等人加入') + '</span>'
+            + '<button data-rm="join" data-room="' + BR.esc(r.roomId) + '">'
+            + (r.playing ? '進去觀戰' : '加入') + '</button></div>';
+        }).join('')
+        : BR.linked() ? '<p>現在沒有房間，開一間等家人進來吧。<br>房主的手機要停在房間畫面、不要關螢幕，這裡才看得到。</p>'
+          : '<p><b>連線中，等一下…</b><br>連上後房間會自己出現；等很久都沒有，請把遊戲關掉重開。</p>')
+      + '</div><button class="btn btn-pink" data-rm="create">開新房間</button>'
+      + '<div class="st-sub"><button data-rm="ready">返回</button></div>');
+  }
+  function onRooms() {
+    var list = NET.rooms(), el = $('hall-richman-meta');
+    if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';
+    if (!S.active || S.page !== 'rooms' || N.mode) return;
+    var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.specs, r.playing]; }).concat(BR.linked()));
+    if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
+  }
+  function seatsHTML() {
+    var players = N.seats.filter(function (s) { return !s.spec; });
+    var specs = N.seats.filter(function (s) { return s.spec; });
+    return '<div class="st-seats rm-list">' + players.map(function (s) {
+        var n = N.wins[s.id];
+        return '<div class="' + (s.on ? '' : 'off') + '">'
+          + BR.hostAvatar(BR.avatarSVG(s.avatar, 38, s.name), s.id === N.hostId)
+          + '<span>' + BR.esc(s.name) + '</span><small>' + (!s.on ? '斷線' : '準備好了')
+          + (n ? '・贏 ' + n + ' 局' : '') + '</small></div>';
+      }).join('')
+      + '<div><i>🤖</i><span>電腦</span><small>補滿 4 人（' + LV[N.level] + '）</small></div>'
+      + specs.map(function (s) {
+          return '<div class="' + (s.on ? '' : 'off') + '">' + BR.avatarSVG(s.avatar, 38, s.name)
+            + '<span>' + BR.esc(s.name) + '</span><small>觀戰</small></div>';
+        }).join('') + '</div>';
+  }
+  function showRoom() {
+    if (BR.seatWatch) BR.seatWatch(N.seats);
+    S.page = 'room'; draw(true);
+    var host = NET.isHost();
+    var cfg = { playerCount: N.playerCount, rounds: N.rounds, turnSecs: N.turnSecs, level: N.level, body: pref().body };
+    showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML()
+      + (host ? cfgHTML(cfg, 'room')
+          + '<button class="btn btn-pink" data-rm="net-start">開始遊戲</button>' + BR.awakeHint()
+        : '<p class="st-wait">' + (!N.joined ? '正在進房間…'
+            : N.lost ? (BR.lostText ? BR.lostText(N.lost) : '連線中斷，正在重連…')
+            : '等房主按開始（' + N.playerCount + ' 人地圖・' + N.rounds + ' 回合・每回合 '
+              + (N.turnSecs ? N.turnSecs + ' 秒' : '不限時') + '）') + '</p>'
+          + '<div class="rm-set"><b>我的衣服</b><div class="rm-bodyrow">' + Object.keys(BODIES).map(function (b) {
+              return '<button type="button" data-rm="room-body" data-v="' + b + '" aria-pressed="' + (pref().body === b) + '">'
+                + '<img src="' + asset('body_' + b) + '" alt="">' + BODIES[b] + '</button>';
+            }).join('') + '</div></div>')
+      + '<div class="st-voice"></div><div class="st-sub"><button data-rm="invite">🤖 邀請 Muse</button>'
+      + '<button data-rm="help">玩法說明</button></div><div class="st-sub"><button data-rm="avatar">換人物</button>'
+      + '<button data-rm="hall">離開房間</button></div>');
+  }
+  function inviteText() {
+    var host = N.seats.filter(function (x) { return x.id === N.hostId; })[0];
+    var hostName = host ? host.name : String(N.roomName || '').replace(/的房間$/, '');
+    var pace = BR.invitePace ? BR.invitePace() : 'fast';
+    return '請你進歡樂遊戲館陪玩，當一個玩家。\n'
+      + '遊戲：地產大亨\n房主：' + hostName + '\n房間名稱：' + N.roomName + '\n'
+      + '陪玩速度：' + (pace === 'serious' ? '🧠 認真' : '⚡ 快速') + '\n\n做法：\n'
+      + '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n'
+      + '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game richman --room-name "' + N.roomName + '" --host-name "' + hostName + '" --pace ' + pace + ' --name "你自己的名字"。\n'
+      + '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等輪到你，看 state 的現金、地產、位置、手牌與大家資產，自己決定擲骰（cmd roll）、買地／不買（cmd buy／cmd decline）、蓋房（cmd upgrade）、用卡片（cmd card <卡> [參數]）、結束回合（cmd end）。細節看 tools/muse-player/RICHMAN.md。\n'
+      + '4. 每一步自己想。買地蓋房要留現金付過路費；集滿同一區過路費雙倍；神明附身效果看 state。只能看自己的手牌，不要偷看別人的。\n'
+      + '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。房主關房或房間結束時小程式會自己退出，你把 state 裡的原因告訴我即可。\n'
+      + '6. 同名房間有兩間時，小程式會驗房主、進最新開的那間；找不到房間它找滿 90 秒會停下來，你把原因告訴我，不要亂進別人的房。這段提示詞如果缺遊戲、房主或房間名稱，先問我重新複製，不要自己猜。';
+  }
+  function showInvite() {
+    S.page = 'invite';
+    showPanel('<h2>邀請 Muse</h2><p>複製下面這段，貼到你自己的 Muse 對話框，<br>它就會自己進來這間房陪玩。</p>'
+      + (BR.paceHTML ? BR.paceHTML() : '')
+      + '<textarea id="rm-invite-text" class="rm-invite-text" readonly aria-label="邀請 Muse 的提示詞" style="width:100%;min-height:150px"></textarea>'
+      + '<p id="rm-invite-note"></p>'
+      + '<button class="btn btn-pink" data-rm="copy-invite">複製提示詞</button>'
+      + '<div class="st-sub"><button data-rm="invite-back">回到房間</button></div>');
+    $('rm-invite-text').value = inviteText();
+    if (BR.bindPace) BR.bindPace(function () { $('rm-invite-text').value = inviteText(); });
+  }
+  function copyInvite(b) {
+    var ta = $('rm-invite-text'), note = $('rm-invite-note'), text = ta.value;
+    var done = function () { b.textContent = '已複製，再複製一次'; BR.toast('提示詞複製好了');
+      if (BR.inviteWait) BR.inviteWait(note, function () { return N.seats.map(function (x) { return x.id; }); });
+      else note.textContent = '✅ 複製好了，去貼給你的 Muse 吧'; };
+    var manual = function () { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+      note.textContent = '自動複製失敗，文字已選好，請長按複製'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {
+      try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); }
+    });
+    else { try { ta.focus(); ta.select(); if (document.execCommand('copy')) done(); else manual(); } catch (e) { manual(); } }
+  }
+
+  /* ---------- NET 變化 ---------- */
+  function onNet(why) {
+    if (!S.active || !N.mode) return;
+    if (why === 'closed') { NET.leave(); clearAnim(); showReady(); return; }
+    if (why === 'leave') { leave(); return; }
+    if (S.round !== N.round) { S.round = N.round; S.lastSeq = null; S.sheet = ''; S.revealStep = 0; S.map = { scale: 1, tx: 0, ty: 0, follow: false }; }
+    checkEvents();
+    if (N.phase === 'room') {
+      if (S.page !== 'help' && S.page !== 'avatar' && S.page !== 'invite' && S.page !== 'board') showRoom();
+      return;
+    }
+    if (N.phase === 'playing' || N.phase === 'over') {
+      if (S.page && S.page !== 'menu' && S.page !== 'help' && S.page !== 'invite' && S.page !== 'board') hidePanel();
+      else draw();
+      return;
+    }
+    draw();
+  }
+
+  /* ---------- 進出與按鈕 ---------- */
+  function open() {
+    S.active = true; BR.showScreen('richman'); NET.leave(true); NET.setBody(pref().body); ensureAssets();
+    clearAnim(); S.lastSeq = null; S.round = null; S.sheet = ''; S.revealStep = 0;
+    BR.ensureAudio(); showReady(); bgmSync();
+  }
+  function leave() {
+    clearAnim(); S.active = false; bgmSync();
+    NET.leave(true); voiceHome();
+    $('rm-panel').classList.add('hidden'); S.panel = false; S.page = '';
+    var root = $('rm-root'); if (root) root.innerHTML = '';
+    BR.backToHall();
+  }
+  function onAvatarChange() { if (S.active && N.mode) NET.updateMe(); }
+  function act(action) { S.sheet = ''; var ok = NET.act(action); draw(true); return ok; }
+  function onAction(b) {
+    var a = b.dataset.rm, v = b.dataset.v;
+    if (a === 'avatar') { BR.openAvatarPicker(); return; }
+    if (a === 'music') { BR.toggleMusic(); bgmSync(); if (S.page === 'menu') menu(); return; }
+    if (a === 'sfx') { BR.toggleSfx(); if (S.page === 'menu') menu(); return; }
+    BR.ensureAudio(); bgmSync();
+    if (a !== 'tile') BR.sfx('click');
+    if (a.indexOf('pref-') === 0) {
+      var k = a.slice(5), o = {};
+      o[k === 'players' ? 'playerCount' : k === 'secs' ? 'turnSecs' : k] = k === 'body' ? v : Number(v);
+      setPref(o); if (k === 'body') NET.setBody(v); showSetup();
+    }
+    else if (a.indexOf('room-') === 0 && a !== 'room') {
+      var k2 = a.slice(5);
+      if (k2 === 'body') { setPref({ body: v }); NET.setBody(v); showRoom(); }
+      else { var o2 = {}; o2[k2 === 'players' ? 'playerCount' : k2 === 'secs' ? 'turnSecs' : k2] = Number(v); NET.setRoom(o2); }
+    }
+    else if (a === 'setup') { NET.leave(true); showSetup(); }
+    else if (a === 'solo') { var p = pref(); NET.leave(true); resetRound(); hidePanelQuiet(); NET.solo(p); }
+    else if (a === 'resume') { resetRound(); if (!NET.resume(true)) showReady(); else hidePanelQuiet(); }
+    else if (a === 'resume-net') { resetRound(); if (!NET.resume()) showReady(); else hidePanelQuiet(); }
+    else if (a === 'rooms') { S.roomSig = ''; showRooms(); }
+    else if (a === 'create') { NET.forget(); resetRound(); NET.create(pref()); }
+    else if (a === 'join') {
+      var r = NET.rooms().filter(function (x) { return x.roomId === b.dataset.room; })[0];
+      if (!r) { BR.toast('這個房間剛剛關掉了'); showRooms(); } else { resetRound(); NET.join(r); }
+    }
+    else if (a === 'net-start') NET.start();
+    else if (a === 'invite') showInvite();
+    else if (a === 'copy-invite') copyInvite(b);
+    else if (a === 'invite-back') { if (N.phase === 'room') showRoom(); else hidePanel(); }
+    else if (a === 'close') hidePanel();
+    else if (a === 'board') showBoard();
+    else if (a === 'lb-type') { S.lbType = v; showPanel(lbHTML()); }
+    else if (a === 'auto') { hidePanel(); NET.setAuto(!NET.auto()); }
+    else if (a === 'ready') showReady();
+    else if (a === 'menu') menu();
+    else if (a === 'room') showRoom();
+    else if (a === 'help') {
+      var from = S.page; S.page = 'help';
+      help(from === 'menu' ? 'menu' : from === 'invite' ? 'invite-back' : N.mode && N.phase === 'room' ? 'room' : N.mode ? 'close' : 'ready');
+    }
+    else if (a === 'roll') { if (myTurn()) act({ type: 'roll' }); }
+    else if (a === 'buy') { if (myTurn()) act({ type: 'buy' }); }
+    else if (a === 'upgrade') { if (myTurn()) act({ type: 'upgrade' }); }
+    else if (a === 'decline') { if (myTurn()) act({ type: 'decline' }); }
+    else if (a === 'end') { if (myTurn()) act({ type: 'end' }); }
+    else if (a === 'bail') { if (myTurn()) act({ type: 'bail' }); }
+    else if (a === 'pardon') { if (myTurn()) act({ type: 'pardon' }); }
+    else if (a === 'cards') { S.sheet = 'cards'; draw(true); }
+    else if (a === 'assets') { S.sheet = 'assets'; draw(true); }
+    else if (a === 'sheet-close') { S.sheet = ''; draw(true); }
+    else if (a === 'card') {
+      S.cardSel = v;
+      S.sheet = v === 'dice' ? 'card-dice'
+        : ['turtle', 'steal', 'trap'].indexOf(v) >= 0 ? 'card-target'
+        : ['roadblock', 'demolish', 'deed', 'seal'].indexOf(v) >= 0 ? 'card-tile'
+        : v === 'sendgod' ? 'card-sendgod' : 'card-confirm';
+      draw(true);
+    }
+    else if (a === 'card-dice') { if (myTurn()) act({ type: 'card', card: 'dice', steps: Number(v) }); }
+    else if (a === 'card-target') { if (myTurn()) act({ type: 'card', card: S.cardSel, target: Number(v) }); }
+    else if (a === 'card-sendgod') { if (myTurn()) act({ type: 'card', card: 'sendgod', mode: v }); }
+    else if (a === 'card-confirm') { if (myTurn()) act({ type: 'card', card: S.cardSel }); }
+    else if (a === 'tile') {
+      var pos = Number(b.dataset.pos);
+      if (myTurn() && S.sheet === 'card-tile' && validTiles(S.cardSel).indexOf(pos) >= 0)
+        act({ type: 'card', card: S.cardSel, tile: pos, pos: pos });
+    }
+    else if (a === 'takeover') { NET.takeover(Number(v)); draw(true); }
+    else if (a === 'map-me') {
+      S.map.follow = true;
+      var seat = N.me >= 0 ? N.me : N.v.turn;
+      centerOn(N.v.players[seat].pos, Math.max(S.map.scale, 1.7)); draw(true);
+    }
+    else if (a === 'map-all') { S.map = { scale: 1, tx: 0, ty: 0, follow: false }; applyMap(); }
+    else if (a === 'map-in') zoomBy(1.3);
+    else if (a === 'map-out') zoomBy(1 / 1.3);
+    else if (a === 'reveal-next') { S.revealStep++; if (S.revealStep >= 4) sfx('victory'); draw(true); }
+    else if (a === 'reveal-all') { S.revealStep = 99; sfx('victory'); draw(true); }
+    else if (a === 'chat') {
+      if (S.panel) hidePanel();
+      if (BR.openHallChat) BR.openHallChat();
+      else if (window.__openChat) window.__openChat();
+      else BR.toast('聊天室還沒準備好');
+    }
+    else if (a === 'again') {
+      if (N.mode === 'solo') { resetRound(); NET.solo(pref()); }
+      else if (NET.boss()) NET.start();
+    }
+    else if (a === 'stop' || a === 'hall') {
+      var room = N.mode === 'host';
+      if (N.mode && N.mode !== 'solo' && N.phase === 'playing' && (N.me >= 0 || room) && !b.dataset.sure) {
+        b.dataset.sure = '1';
+        b.textContent = a === 'stop' ? '不算輸贏，再按一次'
+          : room ? (BR.hasOthers(N) ? '會換別人當房主，再按一次' : '房間會關掉，再按一次') : '確定離開？再按一次';
+        return;
+      }
+      if (a === 'stop') { S.page = ''; NET.stop(); } else leave();
+    }
+  }
+  function resetRound() { clearAnim(); S.toast = null; S.lastSeq = null; S.round = null; S.sheet = ''; S.revealStep = 0; S.map = { scale: 1, tx: 0, ty: 0, follow: false }; }
+  function bind() {
+    var enter = $('btn-enter-richman');
+    if (enter) enter.addEventListener('click', function () { BR.ensureAudio(); BR.sfx('click'); open(); });
+    var panel = $('rm-panel'), root = $('rm-root');
+    if (panel) panel.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-rm]'); if (b) onAction(b);
+    });
+    if (root) root.addEventListener('click', function (e) {
+      bgmSync();
+      if (Date.now() - S.suppressClick < 400) return; // 剛拖完地圖不誤觸
+      var b = e.target.closest && e.target.closest('[data-rm]'); if (b) { onAction(b); return; }
+      var tile = e.target.closest && e.target.closest('[data-info]'); // 點格看詳情（不用 data-rm，拖地圖才不會被擋）
+      if (tile && N.v) { S.tileInfo = Number(tile.dataset.info); S.sheet = 'tile-info'; draw(true); }
+    });
+    /* 地圖滑動＋雙指縮放（pointer 統一處理觸控與滑鼠） */
+    if (root) {
+      var pointers = {};
+      root.addEventListener('pointerdown', function (e) {
+        var w = e.target.closest && e.target.closest('#rm-mapwrap');
+        if (!w || e.target.closest('[data-rm]')) return;
+        pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+        var ids = Object.keys(pointers);
+        S.drag = { moved: false, tx: S.map.tx, ty: S.map.ty, scale: S.map.scale,
+          sx: e.clientX, sy: e.clientY,
+          pinch: ids.length === 2 ? Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y) : 0 };
+      });
+      root.addEventListener('pointermove', function (e) {
+        if (!pointers[e.pointerId] || !S.drag) return;
+        pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+        var ids = Object.keys(pointers), w = wrapEl(); if (!w) return;
+        if (ids.length === 2 && S.drag.pinch) {
+          var d = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y);
+          var rect = w.getBoundingClientRect();
+          var cx = (pointers[ids[0]].x + pointers[ids[1]].x) / 2 - rect.left;
+          var cy = (pointers[ids[0]].y + pointers[ids[1]].y) / 2 - rect.top;
+          S.map.tx = S.drag.tx; S.map.ty = S.drag.ty; S.map.scale = S.drag.scale;
+          zoomBy(d / S.drag.pinch, cx, cy);
+          S.drag.moved = true;
+        } else if (ids.length === 1) {
+          var dx = e.clientX - S.drag.sx, dy = e.clientY - S.drag.sy;
+          if (Math.hypot(dx, dy) > 6) S.drag.moved = true;
+          if (S.drag.moved) { S.map.tx = S.drag.tx + dx; S.map.ty = S.drag.ty + dy; S.map.follow = false; applyMap(); }
+        }
+        if (S.drag.moved && e.cancelable) e.preventDefault();
+      });
+      var endDrag = function (e) {
+        delete pointers[e.pointerId];
+        if (S.drag && S.drag.moved) S.suppressClick = Date.now();
+        if (!Object.keys(pointers).length) S.drag = null;
+      };
+      root.addEventListener('pointerup', endDrag);
+      root.addEventListener('pointercancel', endDrag);
+      root.addEventListener('wheel', function (e) {
+        var w = e.target.closest && e.target.closest('#rm-mapwrap'); if (!w) return;
+        e.preventDefault();
+        var rect = w.getBoundingClientRect();
+        zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - rect.left, e.clientY - rect.top);
+      }, { passive: false });
+      window.addEventListener('resize', function () { if (S.active) applyMap(); });
+    }
+    setInterval(function () { if (S.active) tickText(); }, 500);
+    setInterval(function () { if (!N.mode) onRooms(); }, 2000);
+    N.onChange = onNet; N.onRooms = onRooms; N.onOver = lbSave;
+    if (Object.keys(lbQueue).length) setTimeout(lbFlush, 5000);
+    window.addEventListener('online', function () { lbFlush(); });
+  }
+  bind();
+  window.RichmanBoard = { listHTML: lbListHTML, refresh: lbRefresh,
+    debug: function () { return { games: lbGames, queue: lbQueue }; } };
+  window.Richman = {
+    open: open,
+    joinRoom: function (id) { open(); onAction({ dataset: { rm: 'join', room: id } }); },
+    back: function (same) { open(); onAction({ dataset: { rm: same ? 'resume-net' : 'create' } }); },
+    onAvatarChange: onAvatarChange,
+    debug: function () { return S; }
+  };
+})();

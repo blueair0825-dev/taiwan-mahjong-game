@@ -11,7 +11,7 @@ const { MqttTransport, FakeBusTransport } = require('./transport');
 const BROKER = 'wss://broker.emqx.io:8084/mqtt';
 const HALL = 'catmj-family-hall-v1';
 const EMOS = ['😂', '👏', '❤️', '😱', '🤪', '👍'];
-const GAMES = { sketch: '超級猜一猜', draw: '傳情畫意', banqi: '暗棋', eleven: '十一點半', boom: '爆炸貓', big2: '大老二', idiot2: '白癡大老二', mahjong: '台灣麻將', dice: '吹牛骰子', camel: '駱駝大賽' };
+const GAMES = { sketch: '超級猜一猜', draw: '傳情畫意', banqi: '暗棋', eleven: '十一點半', boom: '爆炸貓', big2: '大老二', idiot2: '白癡大老二', mahjong: '台灣麻將', dice: '吹牛骰子', camel: '駱駝大賽', richman: '地產大亨' };
 /* 防呆：遊戲代號打錯直接報錯退出，不靜默當超級猜一猜（會去找錯遊戲的房） */
 const GAME_ARG = arg('game', 'sketch');
 if (!GAMES[GAME_ARG]) {
@@ -35,8 +35,9 @@ const IS_BIG2 = GAME === 'big2' || GAME === 'idiot2';
 const IS_IDIOT = GAME === 'idiot2';
 const IS_DICE = GAME === 'dice';
 const IS_CAMEL = GAME === 'camel';
+const IS_RICHMAN = GAME === 'richman';
 const GAME_CODE = IS_DICE ? 'bluff' : GAME; // 吹牛骰子連線代號是 bluff
-const IS_NEW = ['eleven', 'boom', 'big2', 'idiot2', 'mahjong', 'dice', 'camel'].includes(GAME);
+const IS_NEW = ['eleven', 'boom', 'big2', 'idiot2', 'mahjong', 'dice', 'camel', 'richman'].includes(GAME);
 const GAME_DIR = process.env.MUSE_PLAYER_GAME_DIR || process.env.RIN_GAME_DIR || path.join(__dirname, '..', '..');
 const BQ = IS_BANQI ? require(path.join(GAME_DIR, 'banqi-engine.js')) : null;
 
@@ -161,6 +162,7 @@ function knock() {
   if (IS_BIG2 && S.leftRoom) return;
   if (IS_BIG2) toHost('join', { name: NAME, avatar: AVATAR, canSpec: false, canHost: false });
   else if (GAME === 'mahjong') toHost('join', { name: NAME, avatar: AVATAR, spectator: false, annSync: false, hv: 0, discardPauseMs: 0 });
+  else if (IS_RICHMAN) toHost('join', Object.assign(myInfo(), { bot: true })); // 房主端標 bot，家人看得出是 Muse
   else toHost('join', myInfo());
 }
 
@@ -479,6 +481,7 @@ const B2E = IS_BIG2 ? require(path.join(GAME_DIR, 'big2-engine.js')) : null;
 const MJ = GAME === 'mahjong' ? require(path.join(GAME_DIR, 'engine.js')) : null;
 const BL = IS_DICE ? require(path.join(GAME_DIR, 'bluff-engine.js')) : null;
 const CM = IS_CAMEL ? require(path.join(GAME_DIR, 'camel-engine.js')) : null;
+const RM = IS_RICHMAN ? require(path.join(GAME_DIR, 'richman-engine.js')) : null;
 function nm(i) { return S.who[i] ? S.who[i].name : '玩家' + i; }
 function secLeft() { return S.deadline ? Math.max(0, Math.round((S.deadline - Date.now()) / 1000)) : null; }
 
@@ -497,7 +500,22 @@ function gotPack(v) {
   if (S.mine && S.v && S.mine.m.ply !== S.v.ply) S.mine = null;
   if (IS_DICE && S.v && S.v.phase === 'bid' && S.me >= 0 && !(S.secret && S.secret.r === S.round && S.secret.h === S.v.hand)) toHost('sync');
   if (GAME === 'boom' && S.v && S.me >= 0 && S.secret && S.secret.sv !== S.v.sv[S.me]) { /* 手牌版本落後，跟房主要 */ toHost('sync'); }
+  if (IS_RICHMAN) richmanSeatFix(v);
   writeState();
+}
+/* 地產大亨中途進房會被排觀戰（spec）：開打中自動接管一個純電腦位置上場（資產不變，遊戲本來就有的功能）；
+   等待房間被排觀戰就離開重進一次拿玩家位置（不然下一局房主開局會把觀戰者排除在外）。 */
+function richmanSeatFix(v) {
+  const mySeat = (v.seats || []).find(s => s && s.id === myId);
+  if (!mySeat || !mySeat.spec || S.me >= 0 || S.closed) return;
+  if (Date.now() - (S.rmFixAt || 0) < 5000) return;
+  if (S.phase === 'playing' && S.v) {
+    const seat = S.who.findIndex((w, i) => w.ai && !(S.v.players[i] && S.v.players[i].bankrupt));
+    if (seat >= 0) { S.rmFixAt = Date.now(); log('中途加入先觀戰，自動接管電腦位置 ' + seat + '（' + nm(seat) + '）上場'); toHost('takeover', { seat }); }
+  } else if (S.phase === 'room') {
+    S.rmFixAt = Date.now(); log('在等待房間被排觀戰，離開重進拿玩家位置');
+    toHost('bye'); S.joined = false; setTimeout(knock, 900);
+  }
 }
 function elevenTask() {
   const v = S.v, me = S.me;
@@ -807,13 +825,153 @@ function camelId(x) {
   const zh = { '紅': 'red', '藍': 'blue', '黃': 'yellow', '綠': 'green', '紫': 'purple' };
   return zh[t.replace(/駱駝$/, '')] || null;
 }
+/* 地產大亨：view 只給公開局面＋自己的手牌（別人 cards 是 null，只露 cardCount） */
+const RM_GOD_TEXT = {
+  wealth: '財神：過起點薪水雙倍、免付過路費', fortune: '福神：自己回合開始抽一張卡、蓋房半價、踩命運變機會',
+  land: '土地公：停在有地主的地自動免費蓋一級（自己的也算）', poor: '窮神：過起點沒薪水、付過路費雙倍',
+  unlucky: '衰神：請到當下丟掉一半卡片、蓋房一半機率失敗且錢照扣'
+};
+const RM_CARD_USE = {
+  dice: '遙控骰子：代替擲骰，自己指定走 2～12 步（cmd card dice <步數>，擲骰前用）',
+  roadblock: '路障：指定一格放路障，別人前進踩到就停在那格（cmd card roadblock <格號或地名>，不可放起點）',
+  turtle: '烏龜卡：指定一人下次移動只能走 1 步（cmd card turtle <玩家編號或名字>）',
+  stay: '停留卡：原地再觸發腳下格一次（cmd card stay，移動後用）',
+  demolish: '拆屋卡：拆別人一塊有房的地一級（cmd card demolish <格號或地名>）',
+  deed: '購地卡：付地價強買別人一塊空地（cmd card deed <格號或地名>）',
+  seal: '查封卡：查封別人一塊地 3 回合不收租（cmd card seal <格號或地名>）',
+  free: '免費卡：付過路費時自動消耗免付，不用也無法手動用',
+  equalize: '均富卡：全場未破產的人現金平均（cmd card equalize）',
+  steal: '搶奪卡：隨機搶別人一張卡（cmd card steal <玩家編號或名字>）',
+  pardon: '免罪卡：立刻出監獄/醫院（cmd pardon 或 cmd card pardon）',
+  sendgod: '送神卡：送走自己的窮神/衰神，或請一位隨機好神（cmd card sendgod send／cmd card sendgod invite）',
+  trap: '陷害卡：指定一人進監獄（cmd card trap <玩家編號或名字>）'
+};
+function rmTileText(v, i) {
+  const t = v.tiles[i];
+  if (t.type !== 'land') return i + '.' + t.name;
+  return i + '.' + t.name + '（' + t.districtName + '，地價' + t.price +
+    (t.owner < 0 ? '，空地' : '，' + nm(t.owner) + '的' + (t.level ? ' ' + t.level + '級房' : '') + ' 過路費' + RM.rentOf(v, i, S.me >= 0 ? S.me : null)) +
+    (t.sealed > 0 ? '，查封中剩' + t.sealed + '回合' : '') + '）';
+}
+function rmDistrict(v, tile) {
+  const lands = v.tiles.map((t, i) => ({ t, i })).filter(x => x.t.type === 'land' && x.t.district === tile.district);
+  return { name: tile.districtName, total: lands.length,
+    mine: lands.filter(x => x.t.owner === S.me).length,
+    tiles: lands.map(x => ({ pos: x.i, name: x.t.name, price: x.t.price, owner: x.t.owner, ownerName: x.t.owner < 0 ? null : nm(x.t.owner), level: x.t.level })) };
+}
+function rmEventText(e) {
+  const who = e.seat != null ? nm(e.seat) : '';
+  const map = {
+    dice: () => who + ' 擲出 ' + (e.dice || []).join('+') + '=' + e.steps + (e.doubles ? '（同點再擲）' : ''),
+    move: () => who + ' 走到第 ' + e.to + ' 格' + (e.blocked ? '（被路障擋下）' : ''),
+    buy: () => who + ' 買下 ' + e.name + '（$' + e.price + '）',
+    build: () => who + ' 在 ' + e.name + ' 蓋到 ' + e.level + ' 級（$' + (e.cost || 0) + '）',
+    buildFail: () => who + ' 在 ' + e.name + ' 蓋房失敗（衰神，錢照扣）',
+    decline: () => who + ' 放棄' + (e.kind === 'buy' ? '買地' : '蓋房'),
+    rent: () => who + ' 付過路費 $' + e.amount + ' 給 ' + nm(e.owner),
+    rentFree: () => who + ' 免付過路費' + (e.reason === 'wealth' ? '（財神）' : '（免費卡）'),
+    rentSealed: () => who + ' 踩到查封中的地，不用付租',
+    passStart: () => who + ' 過起點領薪水 $' + e.amount,
+    god: () => who + ' 請到' + RM.GOD_NAMES[e.god],
+    godSteal: () => who + ' 搶走 ' + nm(e.from) + ' 的' + RM.GOD_NAMES[e.god],
+    godLeave: () => who + ' 的' + RM.GOD_NAMES[e.god] + '離開了',
+    godAppear: () => RM.GOD_NAMES[e.god] + '出現在第 ' + e.pos + ' 格',
+    jail: () => who + ' 進監獄', hospital: () => who + ' 進醫院',
+    serveJail: () => who + ' 服刑一回合（剩 ' + e.left + '）',
+    serveHospital: () => who + ' 住院一回合（醫藥費 $' + e.fee + '）',
+    bail: () => who + ' 保釋出獄', pardon: () => who + ' 用免罪卡出來了',
+    cardUse: () => who + ' 用了' + RM.CARD_NAMES[e.card],
+    bankrupt: () => who + ' 破產了', tax: () => who + ' 繳稅 $' + e.amount,
+    chance: () => who + ' 踩到機會', fate: () => who + ' 踩到命運',
+    roadblockHit: () => who + ' 踩到路障停下', threeDoubles: () => who + ' 連三次同點進監獄',
+    over: () => '比賽結束，' + nm(e.winner) + ' 贏了'
+  };
+  return map[e.type] ? map[e.type]() : null;
+}
+function richmanTask() {
+  const v = S.v, me = S.me;
+  const players = v.players.map((p, i) => ({ index: i, name: nm(i), ai: !!(S.who[i] && S.who[i].ai), bot: !!(S.who[i] && S.who[i].bot),
+    cash: p.cash, assets: p.assets, total: p.cash + p.assets, pos: p.pos, posName: v.tiles[p.pos] ? v.tiles[p.pos].name : '',
+    god: p.god ? RM.GOD_NAMES[p.god.type] : null, godLeft: p.god ? p.god.left : 0,
+    jail: p.jail, hospital: p.hospital, turtle: !!p.turtle, bankrupt: !!p.bankrupt, cardCount: p.cardCount,
+    lands: v.tiles.filter(t => t.type === 'land' && t.owner === i).length }));
+  const tiles = v.tiles.map((t, i) => ({ pos: i, name: t.name, type: t.type, district: t.district, districtName: t.districtName,
+    price: t.price, owner: t.owner, ownerName: t.owner < 0 ? null : nm(t.owner), level: t.level, sealed: t.sealed,
+    rent: t.type === 'land' && t.owner >= 0 ? RM.rentOf(v, i, me >= 0 ? me : null) : null,
+    districtComplete: t.type === 'land' ? RM.districtComplete(v, t) : false }));
+  const mine = me >= 0 ? v.players[me] : null;
+  const myCards = mine && Array.isArray(mine.cards) ? mine.cards.map(c => ({ card: c, name: RM.CARD_NAMES[c], use: RM_CARD_USE[c] })) : [];
+  const myLands = me >= 0 ? tiles.filter(t => t.owner === me) : [];
+  let pending = null;
+  if (v.pending) {
+    const t = v.tiles[v.pending.tile], d = rmDistrict(v, t);
+    pending = { kind: v.pending.kind, tile: v.pending.tile, name: t.name, district: d,
+      price: v.pending.price || null, cost: v.pending.cost || null, level: t.level,
+      rentNow: RM.rentOf(v, v.pending.tile, null),
+      rentAfterBuy: v.pending.kind === 'buy' ? Math.round(t.price * 0.1 * ((d.mine + 1 === d.total) ? 2 : 1) / 10) * 10 : null,
+      rentAfterBuild: v.pending.kind === 'upgrade' ? Math.round(t.price * 0.1 * RM.RENT_MULT[Math.min(3, t.level + 1)] * (RM.districtComplete(v, t) ? 2 : 1) / 10) * 10 : null };
+  }
+  const legalCmds = [];
+  if (me >= 0 && v.turn === me && v.phase !== 'over' && mine && !mine.bankrupt) {
+    if (v.phase === 'roll') {
+      legalCmds.push(mine.jail > 0 ? 'cmd roll（服刑一回合）' : mine.hospital > 0 ? 'cmd roll（住院一回合，付醫藥費 $500）' : 'cmd roll（擲雙骰）');
+      if (mine.jail > 0 && mine.cash >= RM.BAIL) legalCmds.push('cmd bail（保釋 $' + RM.BAIL + ' 出獄，之後可擲骰）');
+      if ((mine.jail > 0 || mine.hospital > 0) && mine.cards.includes('pardon')) legalCmds.push('cmd pardon（用免罪卡出來）');
+    } else if (v.phase === 'act') {
+      if (pending && pending.kind === 'buy') legalCmds.push('cmd buy（買 ' + pending.name + ' $' + pending.price + '）', 'cmd decline（不買）');
+      if (pending && pending.kind === 'upgrade') legalCmds.push('cmd upgrade（蓋一級房 $' + pending.cost + '）', 'cmd decline（不蓋）');
+      legalCmds.push('cmd end（結束回合' + (v.extraRolls > 0 ? '，同點/機會再擲一次' : '') + '）');
+    }
+    myCards.filter(c => c.card !== 'free').forEach(c => legalCmds.push('cmd card ' + c.card + '（' + c.name + '）'));
+  }
+  const base = { ply: v.ply, gameRound: v.round, roundsTotal: v.rounds, roundsLeft: Math.max(0, v.rounds - v.round + 1),
+    turn: v.turn, turnName: nm(v.turn), enginePhase: v.phase, dice: v.dice, doubles: v.doubles, extraRolls: v.extraRolls,
+    players, tiles, boardText: tiles.map((t, i) => rmTileText(v, i)).join('\n'),
+    godsOnMap: (v.godsOnMap || []).map(g => ({ god: RM.GOD_NAMES[g.type], pos: g.pos, posName: v.tiles[g.pos] ? v.tiles[g.pos].name : '' })),
+    roadblocks: (v.roadblocks || []).map(r => ({ pos: r.pos, by: nm(r.owner) })),
+    myCash: mine ? mine.cash : null, myAssets: mine ? mine.assets : null, myTotal: mine ? mine.cash + mine.assets : null,
+    myPos: mine ? mine.pos : null, myPosName: mine && v.tiles[mine.pos] ? v.tiles[mine.pos].name : null,
+    myGod: mine && mine.god ? RM.GOD_NAMES[mine.god.type] + '（剩 ' + mine.god.left + ' 回合）' : null,
+    myCards, myCardsText: myCards.map(c => c.name).join('、') || '（沒牌）', myLands,
+    pending, legal: v.legal || [], legalCmds,
+    recentEvents: (v.log || []).slice(-12).map(rmEventText).filter(Boolean).slice(-8) };
+  const head = '第 ' + v.round + '／' + v.rounds + ' 回合，' +
+    players.map(p => p.name + ' 現金$' + p.cash + ' 資產$' + p.assets + ' 在' + p.pos + '.' + p.posName +
+      (p.god ? ' ' + p.god : '') + (p.jail ? ' 監獄' + p.jail : '') + (p.hospital ? ' 醫院' : '') + (p.bankrupt ? ' 破產' : '')).join('；') + '。';
+  if (S.phase === 'over' || v.phase === 'over') return Object.assign(base, { kind: 'over', need: false,
+    standings: (v.standings || []).map(r => ({ rank: r.rank, name: nm(r.seat), cash: r.cash, assets: r.assets, total: r.total })),
+    hint: '比賽結束，' + (v.winner >= 0 ? nm(v.winner) + ' 贏了' : '') + '。等房主再開一局，不再玩就 leave、quit' });
+  if (me < 0) return Object.assign(base, { kind: 'watching',
+    hint: head + '你在觀戰（中途加入會自動接管電腦位置，沒有電腦位置就等下一局），不要爆料任何人的手牌' });
+  if (mine.bankrupt) return Object.assign(base, { kind: 'watching', hint: head + '你破產了，看大家玩完這一局' });
+  if (v.turn !== me) return Object.assign(base, { kind: 'wait',
+    hint: head + '等 ' + nm(v.turn) + ' 行動。你的現金 $' + mine.cash + '，手牌：' + base.myCardsText });
+  const sec = secLeft();
+  const tail = '你的現金 $' + mine.cash + '、資產 $' + mine.assets + '，手牌：' + base.myCardsText +
+    (base.myGod ? '，' + base.myGod : '') + '。可以：' + legalCmds.join('；') +
+    (sec != null ? '（剩 ' + sec + ' 秒，逾時電腦代打這一步）' : '（不限時）');
+  if (v.phase === 'roll') return Object.assign(base, { kind: 'roll', need: true, urgent: true,
+    hint: head + '換你了，你在 ' + mine.pos + '.' + base.myPosName + '。' +
+      (mine.jail > 0 ? '你在監獄（剩 ' + mine.jail + ' 回合）：cmd roll 服刑，或保釋/免罪卡出來再擲。'
+        : mine.hospital > 0 ? '你在醫院：cmd roll 住院一回合，或免罪卡出來再擲。'
+        : '擲雙骰前進（同點再擲，連三次同點進監獄；過起點領 $2000 並抽卡）。') + tail });
+  // act
+  return Object.assign(base, { kind: pending ? 'decide' : 'act', need: true, urgent: true,
+    hint: head + '換你決定，你停在 ' + mine.pos + '.' + base.myPosName +
+      (v.dice ? '（擲出 ' + v.dice.join('+') + '）' : '') + '。' +
+      (pending && pending.kind === 'buy' ? '這是空地，要買嗎？地價 $' + pending.price + '，買下過路費 $' + pending.rentAfterBuy +
+        '，' + pending.district.name + '你已有 ' + pending.district.mine + '／' + pending.district.total + ' 塊（集滿過路費雙倍）。cmd buy 或 cmd decline，決定後 cmd end。'
+        : pending && pending.kind === 'upgrade' ? '這是你的地（' + pending.level + ' 級房），蓋一級 $' + pending.cost +
+          '，過路費 $' + pending.rentNow + ' → $' + pending.rentAfterBuild + '。cmd upgrade 或 cmd decline，決定後 cmd end。'
+        : '可以用卡片，或 cmd end 結束回合。') + tail });
+}
 function newTaskInfo() {
   if (S.closed) return { kind: 'closed', hint: S.closed };
   if (!S.token) return { kind: 'searching', hint: searchingHint() };
   if (!S.joined) return { kind: 'joining', hint: '加入房間中，等房主回應' };
-  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE || IS_CAMEL) {
+  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE || IS_CAMEL || IS_RICHMAN) {
     if (S.phase === 'room' || !S.v) return { kind: 'room', hint: '在房間等房主開始（目前 ' + S.seats.filter(s => s.on).length + ' 人）' };
-    return IS_CAMEL ? camelTask() : IS_DICE ? diceTask() : GAME === 'eleven' ? elevenTask() : boomTask();
+    return IS_RICHMAN ? richmanTask() : IS_CAMEL ? camelTask() : IS_DICE ? diceTask() : GAME === 'eleven' ? elevenTask() : boomTask();
   }
   if (IS_BIG2) {
     if (!S.v) return { kind: 'room', hint: '在房間等房主開始' };
@@ -827,6 +985,13 @@ function newTaskInfo() {
 
 /* 新遊戲的動作送出（未確認自動重送：eleven/boom/big2 靠 ply/局面簽名，麻將靠 ack id 去重） */
 function actNew(type, extra) {
+  if (IS_RICHMAN) {
+    /* 房主協定：type 'act' 包 action，aid 去重（重送同一步只做一次），r 是局號 */
+    const m = { r: S.round, aid: myId + '-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36),
+      action: Object.assign({ type }, extra || {}) };
+    S.mine = { type: 'act', m, at: Date.now() };
+    toHost('act', m); return;
+  }
   if (GAME === 'eleven' || GAME === 'boom' || IS_DICE || IS_CAMEL) {
     const m = Object.assign({ r: S.round, ply: S.v ? S.v.ply : 0 }, extra || {});
     S.mine = { type, m, at: Date.now() };
@@ -845,6 +1010,98 @@ function newCommand(cmd, done) {
   const v = S.v, me = S.me;
   const a = cmd.cmd === 'do' ? cmd.action : cmd.cmd;
   const args = cmd.args || [];
+  if (IS_RICHMAN) {
+    if (!v || me < 0) return done(false, '還沒開打或你在觀戰，現在不能行動');
+    const mine = v.players[me];
+    if (mine.bankrupt) return done(false, '你破產了，看大家玩完這一局');
+    if (v.phase === 'over') return done(false, '比賽結束了，等房主再開一局');
+    if (v.turn !== me) return done(false, '現在不是你行動，輪到 ' + nm(v.turn));
+    const tileOf = x => {
+      if (x == null || x === '') return -1;
+      if (/^\d+$/.test(String(x))) { const n = Number(x); return n >= 0 && n < v.tiles.length ? n : -1; }
+      return v.tiles.findIndex(t => t.name === String(x));
+    };
+    const targetOf = x => {
+      if (x == null || x === '') return -1;
+      if (/^\d+$/.test(String(x))) { const n = Number(x); return n >= 0 && n < 4 ? n : -1; }
+      return S.who.findIndex(w => w.name === String(x));
+    };
+    if (a === 'roll') {
+      if (v.phase !== 'roll') return done(false, '已經擲過了，現在是決定階段（買地/蓋房/用卡/結束）');
+      actNew('roll'); return done(true, mine.jail > 0 ? '服刑一回合' : mine.hospital > 0 ? '住院一回合' : '擲骰！');
+    }
+    if (a === 'buy' || a === 'upgrade' || a === 'decline') {
+      if (v.phase !== 'act' || !v.pending) return done(false, '現在沒有買地/蓋房要決定');
+      if (a === 'buy' && v.pending.kind !== 'buy') return done(false, '這格是你的地，要蓋房用 cmd upgrade，不蓋用 cmd decline');
+      if (a === 'upgrade' && v.pending.kind !== 'upgrade') return done(false, '這格是空地，要買用 cmd buy，不買用 cmd decline');
+      const t = v.tiles[v.pending.tile];
+      actNew(a);
+      return done(true, a === 'buy' ? '買下 ' + t.name + '（$' + v.pending.price + '），再 cmd end 結束回合'
+        : a === 'upgrade' ? '在 ' + t.name + ' 蓋一級房（$' + v.pending.cost + '），再 cmd end 結束回合'
+        : '放棄' + (v.pending.kind === 'buy' ? '買 ' + t.name : '在 ' + t.name + ' 蓋房') + '，再 cmd end 結束回合');
+    }
+    if (a === 'end') {
+      if (v.phase !== 'act') return done(false, '還沒擲骰，先 cmd roll');
+      actNew('end'); return done(true, v.extraRolls > 0 ? '結束這步，同點/機會再擲一次' : '結束回合');
+    }
+    if (a === 'bail') {
+      if (v.phase !== 'roll' || !(mine.jail > 0)) return done(false, '你不在監獄，不用保釋');
+      if (mine.cash < RM.BAIL) return done(false, '現金 $' + mine.cash + ' 不夠保釋 $' + RM.BAIL);
+      actNew('bail'); return done(true, '保釋出獄（$' + RM.BAIL + '），現在可以 cmd roll');
+    }
+    if (a === 'pardon' || a === 'card') {
+      let card = a === 'pardon' ? 'pardon' : String(args[0] || cmd.card || '').trim();
+      const zh = {}; Object.keys(RM.CARD_NAMES).forEach(k => { zh[RM.CARD_NAMES[k]] = k; });
+      if (zh[card]) card = zh[card];
+      const rest = a === 'pardon' ? [] : args.slice(1);
+      if (!RM.CARDS.includes(card)) return done(false, '卡片代號：' + RM.CARDS.map(c => c + '（' + RM.CARD_NAMES[c] + '）').join('、') + '。用法 cmd card <卡> [參數]，細節看 RICHMAN.md');
+      if (card === 'free') return done(false, '免費卡付過路費時自動消耗，不能手動用');
+      if (!mine.cards.includes(card)) return done(false, '你沒有' + RM.CARD_NAMES[card] + '，手牌：' + (mine.cards.map(c => RM.CARD_NAMES[c]).join('、') || '（沒牌）'));
+      const extra = { card };
+      if (card === 'dice') {
+        const steps = Number(rest[0] != null ? rest[0] : cmd.steps);
+        if (v.phase !== 'roll' || mine.jail > 0 || mine.hospital > 0) return done(false, '遙控骰子要在擲骰前用（監獄/醫院裡不能用）');
+        if (!(steps >= 2 && steps <= 12 && steps % 1 === 0)) return done(false, '遙控骰子指定步數 2～12：cmd card dice <步數>');
+        extra.steps = steps;
+      } else if (card === 'stay') {
+        if (v.phase !== 'act') return done(false, '停留卡要在移動後用（先擲骰）');
+      } else if (card === 'pardon') {
+        if (!(mine.jail > 0 || mine.hospital > 0)) return done(false, '你不在監獄/醫院，不用免罪卡');
+      } else if (card === 'roadblock' || card === 'demolish' || card === 'deed' || card === 'seal') {
+        const tile = tileOf(rest[0] != null ? rest[0] : cmd.tile);
+        if (tile < 0) return done(false, RM.CARD_NAMES[card] + '要指定格號或地名：cmd card ' + card + ' <格號或地名>（格號看 state task.tiles）');
+        const t = v.tiles[tile];
+        if (card === 'roadblock' && (tile === 0 || v.roadblocks.some(r => r.pos === tile)))
+          return done(false, '路障不可放起點或已有路障的格');
+        if (card !== 'roadblock' && (t.type !== 'land' || t.owner < 0 || t.owner === me))
+          return done(false, RM.CARD_NAMES[card] + '要指定別人的一塊地，' + tile + '.' + t.name + ' 不是');
+        if (card === 'demolish' && t.level <= 0) return done(false, t.name + ' 沒有房子可拆');
+        if (card === 'deed' && t.level !== 0) return done(false, t.name + ' 已有房子，購地卡只能買空地');
+        if (card === 'deed' && mine.cash < t.price) return done(false, '現金 $' + mine.cash + ' 不夠付地價 $' + t.price);
+        if (card === 'seal' && t.sealed > 0) return done(false, t.name + ' 已在查封中');
+        extra.tile = tile;
+      } else if (card === 'turtle' || card === 'steal' || card === 'trap') {
+        const target = targetOf(rest[0] != null ? rest[0] : cmd.target);
+        if (target < 0 || target === me || v.players[target].bankrupt)
+          return done(false, RM.CARD_NAMES[card] + '要指定一位未破產的別人：cmd card ' + card + ' <玩家編號或名字>（編號看 state task.players）');
+        if (card === 'steal' && !v.players[target].cardCount) return done(false, nm(target) + ' 沒有卡可搶');
+        extra.target = target;
+      } else if (card === 'sendgod') {
+        const mode = String(rest[0] || cmd.mode || '');
+        if (mode !== 'send' && mode !== 'invite') return done(false, '送神卡：cmd card sendgod send（送走自己的窮神/衰神）或 cmd card sendgod invite（請一位隨機好神）');
+        if (mode === 'send' && !(mine.god && (mine.god.type === 'poor' || mine.god.type === 'unlucky')))
+          return done(false, '你身上沒有窮神/衰神可送走' + (mine.god ? '（現在是' + RM.GOD_NAMES[mine.god.type] + '）' : ''));
+        extra.mode = mode;
+      }
+      actNew('card', extra);
+      return done(true, '用了' + RM.CARD_NAMES[card] +
+        (extra.steps ? '，走 ' + extra.steps + ' 步' : '') +
+        (extra.tile != null ? '：' + extra.tile + '.' + v.tiles[extra.tile].name : '') +
+        (extra.target != null ? '：對 ' + nm(extra.target) : '') +
+        (extra.mode ? '（' + (extra.mode === 'send' ? '送走壞神' : '請好神') + '）' : ''));
+    }
+    return done(false, '地產大亨指令：roll／buy／decline／upgrade／end／bail／pardon／card <卡> [目標/步數/地塊]，細節看 RICHMAN.md');
+  }
   if (IS_CAMEL) {
     if (!v || v.phase !== 'play' || v.turn !== me) return done(false, '現在不是你行動');
     if (a === 'roll') { actNew('roll'); return done(true, '擲骰！'); }
@@ -988,9 +1245,10 @@ function newCommand(cmd, done) {
 
 /* 新遊戲的房間訊息 */
 function newOnMessage(msg) {
-  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE || IS_CAMEL) {
+  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE || IS_CAMEL || IS_RICHMAN) {
     if (msg.game !== GAME_CODE) return false;
-    if (hearHeir(msg)) { writeState(); return true; }
+    if (hearHeir(msg)) { if (IS_RICHMAN) { delete msg.b; S.bak = null; } writeState(); return true; }
+    if (IS_RICHMAN) { delete msg.b; S.bak = null; } // 整局備份含別人手牌，收到就丟，絕不寫進 state
     if (msg.type === 'closed') closeRoom('房主關閉房間了', '告訴家人房間已關閉，等下一次邀請再進來');
     else if (msg.type === 'full') closeRoom('房間滿了', '告訴家人房間滿了，等有人離開或下一局再重新邀請');
     else if (msg.type === 'again') { S.joined = false; knock(); }
@@ -1211,6 +1469,61 @@ function paceSummary(task) {
           ((task.tiles || []).map(t => '第' + t.pos + '格' + (t.dir > 0 ? '+1' : '-1') + '(' + t.by + ')').join('、') || '無')),
         camels: task.camels, ranking: task.ranking };
     }
+    if (IS_RICHMAN && v && task.players) {
+      const mine = me >= 0 ? v.players[me] : null;
+      const rank = task.players.slice().sort((x, y) => y.total - x.total);
+      const myRank = me >= 0 ? rank.findIndex(p => p.index === me) + 1 : null;
+      const lines = [];
+      if (mine) lines.push('你現金 $' + mine.cash + '、資產 $' + mine.assets + '、總值 $' + (mine.cash + mine.assets) +
+        '（第 ' + myRank + ' 名），剩 ' + task.roundsLeft + ' 回合，結算比總值');
+      const p = task.pending;
+      if (p && p.kind === 'buy') lines.push('買 ' + p.name + '：地價 $' + p.price + '，買後現金 $' + (mine.cash - p.price) +
+        '，過路費 $' + p.rentAfterBuy + '／次，' + p.district.name + '進度 ' + p.district.mine + '→' + (p.district.mine + 1) + '／' + p.district.total +
+        (p.district.mine + 1 === p.district.total ? '（買下就集滿，整區過路費雙倍）' : ''));
+      if (p && p.kind === 'upgrade') lines.push('在 ' + p.name + ' 蓋房：費用 $' + p.cost + '，蓋後現金 $' + (mine.cash - p.cost) +
+        '，過路費 $' + p.rentNow + ' → $' + p.rentAfterBuild + '（多 $' + (p.rentAfterBuild - p.rentNow) + '／次，約被踩 ' +
+        Math.max(1, Math.ceil(p.cost / Math.max(1, p.rentAfterBuild - p.rentNow))) + ' 次回本）' +
+        (mine.god && mine.god.type === 'unlucky' ? '⚠衰神附身：蓋房一半機率失敗且錢照扣' : ''));
+      // 前方風險：雙骰 2～12 步內別人地與神明（公開資訊）
+      let risk = [];
+      if (mine && !mine.bankrupt) {
+        for (let s = 2; s <= 12; s++) {
+          const i = (mine.pos + s) % v.tiles.length, t = v.tiles[i];
+          if (t.type === 'land' && t.owner >= 0 && t.owner !== me && !t.sealed)
+            risk.push({ steps: s, name: t.name, owner: nm(t.owner), rent: RM.rentOf(v, i, me) });
+        }
+        const worst = risk.slice().sort((x, y) => y.rent - x.rent)[0];
+        if (worst) lines.push('前方 2～12 步最貴的別人地：' + worst.steps + ' 步外 ' + worst.name + '（' + worst.owner + '）過路費 $' + worst.rent +
+          (mine.god && mine.god.type === 'wealth' ? '，但財神附身免付' : mine.cards.includes('free') ? '，你有免費卡會自動免付一次' : '') +
+          '；留現金至少能付一次');
+        else lines.push('前方 2～12 步沒有要付租的別人地');
+        const godsAhead = (v.godsOnMap || []).map(g => ({ god: RM.GOD_NAMES[g.type], steps: (g.pos - mine.pos + v.tiles.length) % v.tiles.length }))
+          .filter(g => g.steps >= 2 && g.steps <= 12);
+        if (godsAhead.length) lines.push('前方神明：' + godsAhead.map(g => g.steps + ' 步外' + g.god).join('、') + '（路過就請到，遙控骰子可指定步數）');
+      }
+      if (mine && mine.god) lines.push('你身上：' + RM_GOD_TEXT[mine.god.type] + '（剩 ' + mine.god.left + ' 回合）');
+      task.players.filter(x => x.index !== me && x.god).forEach(x => lines.push(x.name + ' 身上：' + x.god + '（剩 ' + x.godLeft + ' 回合）'));
+      if (!fast) {
+        lines.push('全場總值排名：' + rank.map((x, i) => (i + 1) + '.' + x.name + ' $' + x.total + '（現金$' + x.cash + '）').join('、'));
+        const oppLands = task.tiles.filter(t => t.owner >= 0 && t.owner !== me)
+          .sort((x, y) => (y.rent || 0) - (x.rent || 0)).slice(0, 6);
+        if (oppLands.length) lines.push('別人最貴的地：' + oppLands.map(t => t.pos + '.' + t.name + '（' + t.ownerName + (t.level ? ' ' + t.level + '級' : '') + ' 租$' + t.rent + (t.districtComplete ? ' 集區雙倍' : '') + '）').join('、'));
+        const districts = {};
+        task.tiles.filter(t => t.type === 'land').forEach(t => {
+          const d = districts[t.districtName] = districts[t.districtName] || { total: 0, mine: 0, empty: 0 };
+          d.total++; if (t.owner === me) d.mine++; if (t.owner < 0) d.empty++;
+        });
+        const near = Object.keys(districts).filter(k => districts[k].mine > 0)
+          .map(k => k + ' ' + districts[k].mine + '／' + districts[k].total + '（空地 ' + districts[k].empty + '）');
+        if (near.length) lines.push('你有地的區：' + near.join('、') + '（集滿整區過路費雙倍）');
+        if (task.myCards && task.myCards.length) lines.push('你的卡：' + task.myCards.map(c => c.use).join('；'));
+        if (risk.length) lines.push('前方付租風險全表：' + risk.map(r => r.steps + '步 ' + r.name + ' $' + r.rent).join('、'));
+      } else if (task.myCards && task.myCards.length) {
+        lines.push('手牌：' + task.myCardsText + '（用途看 task.myCards）');
+      }
+      return { pace: PACE, text: head + '\n' + lines.join('\n'),
+        myRank, pending: p, riskAhead: risk };
+    }
     if (GAME === 'sketch' || GAME === 'draw') {
       return { pace: PACE, text: head + (fast
         ? '\n畫圖：簡單線條快速交圖，不追求精緻；猜圖：看圖直接猜，不展開推理。'
@@ -1232,6 +1545,7 @@ function buildAndWriteState() {
           : GAME === 'boom' ? ((S.wins || {})[w.id] || 0)
           : IS_BIG2 && S.v ? S.v.seats[i].money
           : GAME === 'mahjong' && S.v ? S.v.players[i].score
+          : IS_RICHMAN && S.v && S.v.players[i] ? S.v.players[i].cash + S.v.players[i].assets
           : S.v && S.v.score ? S.v.score[i] : 0,
         done: S.v && S.v.done ? !!S.v.done[i] : false })),
       secondsLeft: S.deadline ? Math.max(0, Math.round((S.deadline - Date.now()) / 1000)) : null,
