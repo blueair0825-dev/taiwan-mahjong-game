@@ -4,7 +4,7 @@
      帶 ?v=版號 的靜態檔走快取優先；MQTT 連線、語音中繼（Metered）等 API 永遠不快取。
    - 圖示 PNG 另外內嵌 base64：上傳工具只接受文字檔，PNG 檔若還沒上傳到 GitHub，
      service worker 會直接把內嵌圖示送出去，安裝圖示不缺圖。 */
-var VERSION = '20270102-166';
+var VERSION = '20270102-167';
 var CACHE = 'family-hall-' + VERSION;
 var SHELL = [
   './',
@@ -18,15 +18,12 @@ var SHELL = [
   './style.css?v=' + VERSION,
   './big2.css?v=' + VERSION,
   './engine.js?v=' + VERSION,
-  './tiles-data.js?v=' + VERSION,
   './voice-config.js?v=' + VERSION,
   './sound.js?v=' + VERSION,
   './leaderboard.js?v=' + VERSION,
   './announcer.js?v=' + VERSION,
   './hall.js?v=' + VERSION,
   './voice-map.js?v=' + VERSION,
-  './birds.js?v=' + VERSION,
-  './dogs.js?v=' + VERSION,
   './photos.js?v=' + VERSION,
   './app.js?v=' + VERSION,
   './big2-engine.js?v=' + VERSION,
@@ -34,7 +31,6 @@ var SHELL = [
   './stairs.css?v=' + VERSION,
   './stairs-engine.js?v=' + VERSION,
   './stairs-voice.js?v=' + VERSION,
-  './stairs-cries.js?v=' + VERSION,
   './stairs-board.js?v=' + VERSION,
   './stairs-sync.js?v=' + VERSION,
   './stairs-net.js?v=' + VERSION,
@@ -85,7 +81,6 @@ var SHELL = [
   './boom.css?v=' + VERSION,
   './boom-engine.js?v=' + VERSION,
   './boom-net.js?v=' + VERSION,
-  './boom-art.js?v=' + VERSION,
   './boom-cards.js?v=' + VERSION,
   './boom.js?v=' + VERSION,
   './boom-board.js?v=' + VERSION,
@@ -97,7 +92,6 @@ var SHELL = [
   './avalon.css?v=' + VERSION,
   './avalon-engine.js?v=' + VERSION,
   './avalon-net.js?v=' + VERSION,
-  './avalon-art.js?v=' + VERSION,
   './avalon.js?v=' + VERSION,
   './avalon-board.js?v=' + VERSION,
   './avalon-music.js?v=' + VERSION,
@@ -109,6 +103,22 @@ var SHELL = [
   './bang-net.js?v=' + VERSION,
   './bang.js?v=' + VERSION
 ];
+/* 大又很少變動的圖和聲音：另外存一份，遊戲改版不用重新下載。
+   ?v= 後面是檔案內容的代號，不是遊戲版號；換圖後跑 node tools/asset-versions.js，不要手改。 */
+var ASSET_CACHE = 'catmj-assets-1';
+var ASSETS = [
+  './tiles-data.js?v=a2329e252',
+  './birds.js?v=a57fc5957',
+  './dogs.js?v=a72b2a09e',
+  './stairs-cries.js?v=ae22ee2ee',
+  './boom-art.js?v=a4d5b4e51',
+  './avalon-art.js?v=a811f0c2b'
+];
+var ASSETS_LATER = [ // 進那個遊戲才下載，下載過就留著
+  './camel-assets.js?v=aae6d1c0a',
+  './richman-assets.js?v=acaf3528d'
+];
+function assetUrls() { return ASSETS.concat(ASSETS_LATER).map(function (u) { return new URL(u, self.location.href).href; }); }
 /* 連線元件與字型是固定版號的公開靜態檔，快取起來離線也能開單人；
    真正的 MQTT 連線與語音 API 不經過這裡、永遠不快取。 */
 var CDN_STATIC = [
@@ -1055,6 +1065,10 @@ self.addEventListener('install', function (e) {
           return fetch(url, { mode: 'no-cors' }).then(function (r) { return cache.put(url, r); }).catch(function () {});
         }));
       });
+    }).then(function () { return caches.open(ASSET_CACHE); }).then(function (cache) {
+      return Promise.all(ASSETS.map(function (url) {
+        return cache.match(url).then(function (hit) { return hit || cache.add(url); }).catch(function () {});
+      }));
     }).then(function () { return self.skipWaiting(); })
   );
 });
@@ -1062,8 +1076,13 @@ self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (keys) {
       return Promise.all(keys.map(function (k) {
-        return k === CACHE || k === TALE_CACHE || k === CARD_CACHE || k === SONG_CACHE ? null : caches.delete(k);
+        return k === CACHE || k === TALE_CACHE || k === ASSET_CACHE || k === CARD_CACHE || k === SONG_CACHE ? null : caches.delete(k);
       }));
+    }).then(function () { return caches.open(ASSET_CACHE); }).then(function (c) { // 換過的舊圖清掉
+      var keep = assetUrls();
+      return c.keys().then(function (reqs) {
+        return Promise.all(reqs.map(function (r) { return keep.indexOf(r.url) >= 0 ? null : c.delete(r); }));
+      });
     }).then(function () { return self.clients.claim(); })
   );
 });
@@ -1150,6 +1169,15 @@ self.addEventListener('fetch', function (e) {
         });
       })
     );
+    return;
+  }
+  /* 大又很少變動的圖和聲音：存在自己那一份 */
+  if (assetUrls().indexOf(req.url) >= 0) {
+    e.respondWith(caches.open(ASSET_CACHE).then(function (c) {
+      return c.match(req.url).then(function (hit) {
+        return hit || fetch(req).then(function (r) { if (r.ok) c.put(req.url, r.clone()); return r; });
+      });
+    }));
     return;
   }
   /* 帶版號的靜態檔：快取優先（版號變了網址就變，不會拿到舊的） */

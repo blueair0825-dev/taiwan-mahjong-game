@@ -1062,16 +1062,21 @@ test('背景省電：停音樂並暫停聲音，回來會恢復；語音通話�
 });
 
 test('檔案清單：網頁用到的程式與樣式都在、離線清單有列、版號一致', function () {
-  var html = read('index.html'), sw = read('sw.js'), ver = read('version.txt').trim();
+  var html = read('index.html'), sw = read('sw.js'), ver = read('version.txt').trim(), AV = require('../tools/asset-versions.js');
   eq((sw.match(/VERSION = '([^']+)'/) || [])[1], ver, 'sw.js 版號');
   var re = /(?:src|href)="([\w-]+\.(?:js|css))\?v=([\w-]+)"/g, m, n = 0;
   while ((m = re.exec(html))) {
     n++;
     assert(fs.existsSync(path.join(ROOT, m[1])), m[1] + ' 不存在');
-    eq(m[2], ver, m[1] + ' 版號');
-    assert(sw.indexOf("'./" + m[1] + "?v='") >= 0, 'sw.js 沒列 ' + m[1]);
+    eq(m[2], AV.ASSETS.indexOf(m[1]) >= 0 ? AV.code(m[1]) : ver, m[1] + ' 版號（換過圖要跑 node tools/asset-versions.js）');
+    assert(sw.indexOf("'./" + m[1] + "?v=") >= 0, 'sw.js 沒列 ' + m[1]);
   }
   assert(n >= 8, '網頁引用檔案數不對');
+  AV.ASSETS.forEach(function (f) {
+    var used = 0;
+    AV.USERS.forEach(function (u) { (read(u).match(new RegExp(f.replace('.', '\\.') + '\\?v=[\\w-]+', 'g')) || []).forEach(function (x) { used++; eq(x, f + '?v=' + AV.code(f), u + ' 的 ' + f); }); });
+    assert(used >= 2, f + ' 網頁和離線清單都要有');
+  });
 });
 
 test('聽牌測試局：打南風剛好聽四個洞，144 張不多不少，能一路打完', function () {
@@ -1622,7 +1627,7 @@ SyncP.prototype.then = function (a, b) {
 SyncP.prototype.catch = function (b) { return this.then(null, b); };
 
 function loadLb(state) {
-  var cloud = { online: true, puts: [], store: {} }, saved = {};
+  var cloud = { online: true, puts: [], gets: [], store: {} }, saved = {};
   state.nickname = '主人';
   var win = { MJ: MJ, MJSound: { sfx: function () {}, ensureAudio: function () {} }, addEventListener: function () {} };
   vm.runInNewContext(read('leaderboard.js'), { window: win, Promise: SyncP,
@@ -1634,7 +1639,10 @@ function loadLb(state) {
         var id = url.replace(/^.*\/|\.json$/g, '');
         cloud.puts.push(id); cloud.store[id] = JSON.parse(opts.body);
       }
+      if (!opts || opts.method !== 'PUT') cloud.gets.push(decodeURIComponent(url.replace(/^.*\/matches/, '')));
       var one = /matches\/([^/]+)\.json$/.exec(url), data = one ? cloud.store[one[1]] || null : cloud.store;
+      if (/shallow=true/.test(url)) { data = {}; Object.keys(cloud.store).forEach(function (k) { data[k] = true; }); }
+      else if (/orderBy=/.test(url)) { data = {}; Object.keys(cloud.store).forEach(function (k) { if (k >= 'stairs') data[k] = cloud.store[k]; }); }
       return SyncP.resolve({ ok: true, json: function () { return JSON.parse(JSON.stringify(data)); } });
     },
     setTimeout: function () { return 1; }, clearTimeout: function () {},
@@ -1683,6 +1691,21 @@ test('斷線時先存在手機，連上後自動補送', function () {
   eq(a.cloud.puts, ['mj-m1-h0']);
   a.lb.lbFetch(true);
   eq(a.cloud.puts.length, 1, '補送過就不再送');
+});
+
+test('排行榜更新：第一次拿整份，之後只拿新的；雲端刪掉的跟著刪，下樓梯每次重拿', function () {
+  function m(ts) { return { ts: ts, game: 'big2', type: 'human', players: [1, 2, 3, 4].map(function (r, i) { return { name: '人' + i, human: true, money: 0, points: 0, rank: r }; }) }; }
+  var a = loadLb(lbState()), i;
+  for (i = 0; i < 20; i++) a.cloud.store['b2-' + i] = m(i);
+  a.cloud.store['stairs-x'] = { game: 'stairs', floor: 5 };
+  a.lb.lbFetch(true); eq(a.cloud.gets, ['.json']); eq(a.lb.lbMatches().length, 20);
+  a.cloud.gets.length = 0; a.cloud.store['i2-new'] = m(99); delete a.cloud.store['b2-3']; a.cloud.store['stairs-x'] = { game: 'stairs', floor: 9 };
+  a.lb.lbFetch(true);
+  eq(a.cloud.gets, ['.json?shallow=true', '.json?orderBy="$key"&startAt="stairs"', '/i2-new.json']);
+  eq(Object.keys(a.lb.lbRaw()).sort(), Object.keys(a.cloud.store).sort()); eq(a.lb.lbRaw()['stairs-x'].floor, 9);
+  eq(a.lb.lbMatches().length, 20);
+  a.cloud.gets.length = 0; for (i = 0; i < 30; i++) a.cloud.store['mj-' + i] = m(i);
+  a.lb.lbFetch(true); eq(a.cloud.gets, ['.json?shallow=true', '.json'], '缺太多就整份拿'); eq(a.lb.lbMatches().length, 50);
 });
 
 test('大老二舊紀錄照名次用新積分重算，同分平分，中途離開不重算', function () {
@@ -2049,9 +2072,9 @@ test('離線快取有包含下樓梯的檔案，版號全部一致', function ()
   var rd = function (f) { return fs.readFileSync(path.join(root, f), 'utf8'); };
   var v = rd('version.txt').trim(), sw = rd('sw.js'), html = rd('index.html');
   ['birds.js', 'dogs.js', 'photos.js', 'stairs.css', 'stairs-engine.js', 'stairs-voice.js', 'stairs-board.js', 'stairs-sync.js', 'stairs-net.js', 'stairs.js'].forEach(function (f) {
-    assert(sw.indexOf("'./" + f + "?v='") >= 0, 'sw.js 少了 ' + f);
-    assert(sw.indexOf("'./stairs-cries.js?v='") >= 0, 'sw.js 少了叫聲資料');
-    assert(html.indexOf(f + '?v=' + v) >= 0, 'index.html 少了 ' + f);
+    assert(sw.indexOf("'./" + f + "?v=") >= 0, 'sw.js 少了 ' + f);
+    assert(sw.indexOf("'./stairs-cries.js?v=") >= 0, 'sw.js 少了叫聲資料');
+    assert(html.indexOf(f + '?v=' + (/^(birds|dogs)/.test(f) ? 'a' : v)) >= 0, 'index.html 少了 ' + f);
   });
   assert(sw.indexOf("VERSION = '" + v + "'") >= 0, 'sw.js 版號');
   (html.match(/\?v=\d+-\d+/g) || []).forEach(function (m) { eq(m, '?v=' + v); });
@@ -2194,7 +2217,7 @@ test('電腦：厲害的 6 局裡至少贏「看到就吃」5 局（兩種玩法
 });
 test('暗棋：檔案都有掛上，卡片在麻將棋牌那一類，離線快取有包含', function () {
   var html = read('index.html'), sw = read('sw.js');
-  ['banqi.css', 'banqi-engine.js', 'banqi-net.js', 'banqi.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  ['banqi.css', 'banqi-engine.js', 'banqi-net.js', 'banqi.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); });
   var at = ['data-group="card"', 'btn-enter-big2', 'btn-enter-banqi', 'data-group="pic"'].map(function (x) { return html.indexOf(x); });
   assert(at[0] > 0); eq(at.slice().sort(function (a, b) { return a - b; }), at);
 });
@@ -2294,7 +2317,7 @@ test('傳情畫意：存一局、分數和遊戲裡一樣、壞資料擋掉、�
 });
 test('傳情畫意：檔案都有掛上，離線快取有包含', function () {
   var html = read('index.html'), sw = read('sw.js');
-  ['draw.css', 'draw-words.js', 'draw-engine.js', 'draw-net.js', 'draw.js', 'draw-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  ['draw.css', 'draw-words.js', 'draw-engine.js', 'draw-net.js', 'draw.js', 'draw-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); });
 });
 
 section('超級猜一猜');
@@ -2381,7 +2404,7 @@ test('畫圖遊戲發題：題目快抽完只回收最舊的、連玩多局不�
 });
 test('超級猜一猜：檔案都有掛上，離線快取有包含', function () {
   var html = read('index.html'), sw = read('sw.js');
-  ['sketch.css', 'sketch-words.js', 'sketch-engine.js', 'sketch-net.js', 'sketch.js', 'sketch-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  ['sketch.css', 'sketch-words.js', 'sketch-engine.js', 'sketch-net.js', 'sketch.js', 'sketch-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); });
 });
 
 section('大老二：開場抓位');
@@ -2417,7 +2440,7 @@ test('舊 iPad：old-ipad.css 有跟著最新的樣式重新產生', function ()
 });
 test('舊 iPad：頁面會換樣式、離線快取有收', function () {
   var fs = require('fs'), root = path.join(__dirname, '..'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), v = fs.readFileSync(path.join(root, 'version.txt'), 'utf8').trim();
-  ['old-ipad.css', 'old-ipad.js'].forEach(function (f) { assert(html.indexOf(f + '?v=' + v) > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  ['old-ipad.css', 'old-ipad.js'].forEach(function (f) { assert(html.indexOf(f + '?v=' + v) > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); });
 });
 
 /* ---------- 吹牛骰子 ---------- */
@@ -2446,7 +2469,7 @@ test('吹牛：2～8 人電腦對打都玩得完', function () {
 });
 test('吹牛：新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
-  ['bluff.css', 'bluff-engine.js', 'bluff-net.js', 'bluff.js', 'bluff-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.bl-seat') > 0);
+  ['bluff.css', 'bluff-engine.js', 'bluff-net.js', 'bluff.js', 'bluff-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); }); assert(rd('old-ipad.css').indexOf('.bl-seat') > 0);
 });
 
 /* ---------- 十一點半 ---------- */
@@ -2465,7 +2488,7 @@ test('十一點半：電腦對打都玩得完，牌不重複，籌碼對', funct
 });
 test('十一點半：新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
-  ['eleven.css', 'eleven-engine.js', 'eleven-net.js', 'eleven-peek.js', 'poker-cards.js', 'eleven.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.ev-seat') > 0);
+  ['eleven.css', 'eleven-engine.js', 'eleven-net.js', 'eleven-peek.js', 'poker-cards.js', 'eleven.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); }); assert(rd('old-ipad.css').indexOf('.ev-seat') > 0);
   'shdc'.split('').forEach(function (s) { for (var i = 1; i < 14; i++) ['', 'big-'].forEach(function (b) { assert(fs.existsSync(path.join(__dirname, '..', 'cards', b + s + ('0' + i).slice(-2) + '.webp')), s + i); }); });
 });
 
@@ -2479,7 +2502,7 @@ test('砰砰大作戰：三種難度電腦對打都分得出結果，炸彈和�
 });
 test('砰砰大作戰：新檔都接進網頁、離線清單和舊 iPad，大廳音樂不會跟它的音樂一起響', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
-  ['bang.css', 'bang-engine.js', 'bang-draw.js', 'bang-music.js', 'bang-sync.js', 'bang-net.js', 'bang.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); });
+  ['bang.css', 'bang-engine.js', 'bang-draw.js', 'bang-music.js', 'bang-sync.js', 'bang-net.js', 'bang.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); });
   assert(rd('old-ipad.css').indexOf('#bg-stick') > 0); assert(rd('sound.js').indexOf("state.screen === 'bang'") > 0); assert(rd('app.js').indexOf("'tale', 'bang']") > 0); assert(rd('hall.js').indexOf("state.screen === 'bang' ? 'hall'") > 0);
 });
 
@@ -2577,7 +2600,7 @@ test('臥底猜詞：接近答案進認定，通過/不通過/同票/沒人投�
 });
 test('臥底：新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
-  ['spy.css', 'spy-words.js', 'spy-engine.js', 'spy-net.js', 'spy.js', 'spy-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.sp-seat') > 0);
+  ['spy.css', 'spy-words.js', 'spy-engine.js', 'spy-net.js', 'spy.js', 'spy-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); }); assert(rd('old-ipad.css').indexOf('.sp-seat') > 0);
 });
 
 /* ---------- 爆炸貓 ---------- */
@@ -2622,7 +2645,7 @@ test('爆炸貓：排行榜；新檔都接進網頁、離線清單和舊 iPad', 
   var g = bmGame([['defuse'], []], ['bomb', 'bomb']); BM.draw(g, 0); BM.place(g, 0, 0); BM.draw(g, 1); BM.next(g); var r = BM.record(g, [{ name: 'a', avatar: 'cat' }, { name: 'b', avatar: 'cat' }], 1);
   eq(BM.standings([r, r].map(BM.normRecord)).map(function (x) { return [x.rank, x.name, x.wins, x.games, x.defused]; }), [[1, 'a', 2, 2, 2], [2, 'b', 0, 2, 0]]); eq(BM.record(g, [{ name: 'a' }, { name: 'b', ai: 1 }], 1), null); eq(BM.normRecord({ ts: 1, ps: 5 }), null);
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
-  ['boom.css', 'boom-engine.js', 'boom-net.js', 'boom-art.js', 'boom-cards.js', 'boom.js', 'boom-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.bm-seat') > 0);
+  ['boom.css', 'boom-engine.js', 'boom-net.js', 'boom-art.js', 'boom-cards.js', 'boom.js', 'boom-board.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); }); assert(rd('old-ipad.css').indexOf('.bm-seat') > 0);
 });
 
 /* ---------- 阿瓦隆 ---------- */
@@ -2665,7 +2688,7 @@ test('阿瓦隆：營火配樂很輕，有人講話更小聲，檔案在、會�
 });
 test('阿瓦隆：新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
-  ['avalon.css', 'avalon-engine.js', 'avalon-net.js', 'avalon-art.js', 'avalon.js', 'avalon-board.js', 'avalon-music.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.av-seat') > 0);
+  ['avalon.css', 'avalon-engine.js', 'avalon-net.js', 'avalon-art.js', 'avalon.js', 'avalon-board.js', 'avalon-music.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); }); assert(rd('old-ipad.css').indexOf('.av-seat') > 0);
 });
 /* ---------- 妙語說書人 ---------- */
 var TL = require(path.join(__dirname, '..', 'tale-engine.js'));
@@ -2705,7 +2728,7 @@ test('妙語：錄音分段、檢查', function () {
 test('妙語：168 張圖都在，新檔都接進網頁、離線清單和舊 iPad', function () {
   var rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }, html = rd('index.html'), sw = rd('sw.js');
   for (var i = 1; i <= 168; i++) { var b = fs.readFileSync(path.join(__dirname, '..', 'tale-cards', (i < 10 ? '0' : '') + i + '.jpg')); assert(b[0] === 0xff && b[1] === 0xd8 && b.length > 15000 && b.length < 200000, '圖 ' + i + ' ' + b.length); }
-  ['tale.css', 'tale-engine.js', 'tale-net.js', 'tale-rec.js', 'tale.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v='") > 0, f); }); assert(rd('old-ipad.css').indexOf('.tl-card') > 0); assert(/k === CACHE \|\| k === TALE_CACHE/.test(sw), '改版不用重新下載圖');
+  ['tale.css', 'tale-engine.js', 'tale-net.js', 'tale-rec.js', 'tale.js'].forEach(function (f) { assert(html.indexOf(f + '?v=') > 0 && sw.indexOf("'./" + f + "?v=") > 0, f); }); assert(rd('old-ipad.css').indexOf('.tl-card') > 0); assert(/k === CACHE \|\| k === TALE_CACHE/.test(sw), '改版不用重新下載圖');
   var E = require('../tale-engine.js'), g = E.newGame(8, 90); eq(E.CARDS, 168); var all = g.deck.concat.apply(g.deck, g.hands).sort(function (a, b) { return a - b; }); eq(all.length, 168); all.forEach(function (c, i) { eq(c, i + 1); });
   assert(sw.indexOf('tale-cards\\/\\d{2,3}\\.jpg') > 0, '三位數的圖也要另外存');
 });

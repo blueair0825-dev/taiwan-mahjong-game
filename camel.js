@@ -59,7 +59,7 @@
     if (window.CamelAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'camel-assets.js?v=20270102-166';
+    sc.src = 'camel-assets.js?v=aae6d1c0a';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);

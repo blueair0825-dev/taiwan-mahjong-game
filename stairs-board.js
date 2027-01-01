@@ -6,7 +6,6 @@
   if (!E || !V || !BR || !LB) return;
   function $(id) { return document.getElementById(id); }
   var esc = BR.esc, AVATARS = window.MJ.AVATARS;
-  var VERSION = ((document.currentScript && document.currentScript.src) || '').split('?v=')[1] || '';
 
   /* ---------- 後台設定（全家共用一份） ---------- */
   var CONFIG_ID = 'stairs-config';
@@ -31,7 +30,7 @@
     return E.SPEEDS.hasOwnProperty(s) ? s : 'fast';
   }
   function setSpeed(s) { try { localStorage.setItem(SPEED_KEY, E.normSpeed(s)); } catch (e) {} }
-  function loadCries() { return V.load('stairs-cries.js?v=' + VERSION); }
+  function loadCries() { return V.load('stairs-cries.js?v=ae22ee2ee'); }
   /* 重新拿一次雲端資料；剛好有別的更新在跑就等一下再試 */
   function refresh() {
     return LB.lbFetch(true).then(function (ok) {

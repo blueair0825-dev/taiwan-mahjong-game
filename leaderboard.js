@@ -9,6 +9,7 @@
   var state = null, esc = null, avatarSVG = null, currentName = null;
   function init(s, h) {
     state = s; esc = h.esc; avatarSVG = h.avatarSVG; currentName = h.currentName;
+    lbOpenStore();
   }
 
   /* ---------------- 戰績紀錄（只存在自己裝置 localStorage） ---------------- */
@@ -94,6 +95,53 @@
   var lbQueue = null; // {id:record} 尚未送上雲端的紀錄
   var lbLastFetchAt = 0, lbFetching = false, lbDemoMode = false, lbAutoBoard = false;
   var lbPromoQueue = [], lbPromoTimer = null;
+  /* 紀錄存在手機的 IndexedDB（一筆一格），不放 localStorage：那裡大約 5 MB 就滿，
+     滿了連還沒送出的成績都存不進去。沒有 IndexedDB 的環境照舊放 localStorage。 */
+  var LB_DB = 'catmj-lb', LB_FULL_KEY = 'catmj-lb-full-v1', LB_FULL_MS = 7 * 86400000;
+  var lbDb = null, lbDbUsed = false, lbSure = false, lbList = null; // lbSure：手上有完整的紀錄，才能判斷有沒有升級
+  var lbReady = Promise.resolve();
+  function lbOpenStore() {
+    var idb = null;
+    try { idb = root.indexedDB; } catch (e) {}
+    if (Object.keys(lbLoadCache().matches).length) lbSure = true; // 舊版存的，先拿來用
+    if (!idb || lbDemoMode) return;
+    lbReady = new Promise(function (done) {
+      var timer = setTimeout(done, 3000); // 打不開就不等，改從雲端拿
+      function end() { clearTimeout(timer); done(); }
+      try {
+        var q = idb.open(LB_DB, 1);
+        q.onupgradeneeded = function () { q.result.createObjectStore('m'); };
+        q.onerror = end;
+        q.onsuccess = function () {
+          var db = q.result, st = db.transaction('m').objectStore('m'), ks = st.getAllKeys(), vs = st.getAll();
+          ks.transaction.onerror = ks.transaction.onabort = end;
+          ks.transaction.oncomplete = function () {
+            if (lbDemoMode) { end(); return; }
+            var mine = lbLoadCache().matches, had = Object.keys(mine);
+            ks.result.forEach(function (id, i) { if (!mine[id]) mine[id] = vs.result[i]; });
+            lbDb = db; lbDbUsed = true; lbList = null;
+            db.onversionchange = function () { db.close(); lbDb = null; };
+            if (ks.result.length) lbSure = true;
+            // 舊版那一份確定搬完才刪
+            lbKeep(had, [], function () { try { localStorage.removeItem(LB_CACHE_KEY); } catch (e) {} });
+            end();
+            if (!$('lb-overlay').classList.contains('hidden')) renderLb();
+          };
+        };
+      } catch (e) { end(); }
+    });
+  }
+  /* 把有變的那幾筆存進手機 */
+  function lbKeep(ids, gone, done) {
+    lbList = null;
+    if (!lbDb) { if (!lbDbUsed) lbSaveCache(); return; } // 中途斷掉就不存，下次開會從雲端補
+    try {
+      var t = lbDb.transaction('m', 'readwrite'), st = t.objectStore('m'), m = lbLoadCache().matches;
+      ids.forEach(function (id) { if (m[id]) st.put(m[id], id); });
+      gone.forEach(function (id) { st.delete(id); });
+      if (done) t.oncomplete = done;
+    } catch (e) { lbDb = null; }
+  }
   function lbLoadCache() {
     if (lbCache) return lbCache;
     try {
@@ -114,19 +162,21 @@
     return lbQueue;
   }
   function lbSaveQueue() {
+    lbList = null;
     try { localStorage.setItem(LB_QUEUE_KEY, JSON.stringify(lbLoadQueue())); } catch (e) {}
   }
   function lbMatches() {
+    if (lbList) return lbList; // 紀錄沒變就不用重算
     var merged = {}, cache = lbLoadCache(), queue = lbLoadQueue();
     Object.keys(cache.matches).forEach(function (id) { merged[id] = cache.matches[id]; });
     Object.keys(queue).forEach(function (id) { merged[id] = queue[id]; });
-    return MJ.lbMatchList(merged);
+    return (lbList = MJ.lbMatchList(merged));
   }
-  function lbFetchJSON(url, opts) {
+  function lbFetchJSON(url, opts, ms) {
     var controller = null, timer = null;
     if (window.AbortController) {
       controller = new AbortController();
-      timer = setTimeout(function () { controller.abort(); }, 8000);
+      timer = setTimeout(function () { controller.abort(); }, ms || 8000);
       opts = opts || {}; opts.signal = controller.signal;
     }
     return fetch(url, opts).then(function (res) {
@@ -137,7 +187,7 @@
   }
   function lbPutNow(id, rec) {
     return lbFetchJSON(lbUrlOf(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) })
-      .then(function () { lbLoadCache().matches[id] = rec; lbSaveCache(); return true; });
+      .then(function () { lbLoadCache().matches[id] = rec; lbKeep([id], []); return true; });
   }
   function lbUrlOf(id) { return LB_URL + '/leaderboard/matches/' + encodeURIComponent(id) + '.json'; }
   /* 下樓梯每人只留最高層數：先看雲端是不是已經更高（例如同一人用兩支手機） */
@@ -168,18 +218,64 @@
     });
     return chain.catch(function () { return false; }); // 失敗留著下次補送
   }
+  /* 更新紀錄：先問雲端有哪些編號，只下載手機上沒有的。
+     編號固定的紀錄不會再改；只有下樓梯（stairs 開頭）會蓋掉舊的，每次都重拿。
+     缺太多、或每 7 天，整份重拿一次。 */
+  function lbPull() {
+    var base = LB_URL + '/leaderboard/matches.json', all = lbLoadCache().matches, known = Object.keys(all);
+    function take(data, gone) {
+      var ids = Object.keys(data || {}).filter(function (id) { return !all[id] || JSON.stringify(all[id]) !== JSON.stringify(data[id]); });
+      ids.forEach(function (id) { all[id] = data[id]; });
+      gone.forEach(function (id) { delete all[id]; });
+      lbKeep(ids, gone);
+    }
+    function missingFrom(data) { return known.filter(function (id) { return !data[id]; }); }
+    function whole(data) {
+      data = data && typeof data === 'object' ? data : {};
+      take(data, missingFrom(data));
+      try { localStorage.setItem(LB_FULL_KEY, String(Date.now())); } catch (e) {}
+    }
+    function full() { return lbFetchJSON(base, undefined, 30000).then(whole); }
+    function diff() {
+      return lbFetchJSON(base + '?shallow=true').then(function (keys) {
+        keys = keys && typeof keys === 'object' ? keys : {};
+        var ids = Object.keys(keys);
+        if (ids.some(function (id) { return keys[id] !== true; })) return whole(keys); // 直接給了整份
+        var need = ids.filter(function (id) { return !all[id] && id < 'stairs'; });
+        if (need.length > 300 || need.length * 3 > ids.length) return full();
+        return lbFetchJSON(base + '?orderBy=%22%24key%22&startAt=%22stairs%22').then(function (live) {
+          take(live, missingFrom(keys));
+          return lbGetEach(need, take);
+        });
+      });
+    }
+    var last = 0;
+    try { last = Number(localStorage.getItem(LB_FULL_KEY)) || 0; } catch (e) {}
+    if (!known.length) return full();
+    return Date.now() - last > LB_FULL_MS ? full().catch(diff) : diff();
+  }
+  /* 一筆一筆拿，同時最多 8 筆；拿到的先存，有一筆失敗就停，下次再補 */
+  function lbGetEach(ids, take) {
+    return new Promise(function (ok, fail) {
+      var next = 0, left = ids.length, got = {}, bad = false;
+      if (!left) { ok(); return; }
+      function one() {
+        if (bad || next >= ids.length) return;
+        var id = ids[next++];
+        lbFetchJSON(lbUrlOf(id)).then(function (rec) {
+          if (rec) got[id] = rec;
+          if (!--left) { take(got, []); ok(); } else if (bad) take(got, []); else one();
+        }).catch(function (e) { if (!bad) { bad = true; take(got, []); fail(e); } });
+      }
+      for (var i = 0; i < 8; i++) one();
+    });
+  }
   function lbFetch(force) {
     if (lbDemoMode || lbFetching) return Promise.resolve(false);
     if (!force && Date.now() - lbLastFetchAt < 15000) return Promise.resolve(false);
     lbFetching = true; lbLastFetchAt = Date.now();
-    return lbFlushQueue().then(function () {
-      return lbFetchJSON(LB_URL + '/leaderboard/matches.json');
-    }).then(function (data) {
-      lbFetching = false;
-      var cache = lbLoadCache();
-      cache.matches = (data && typeof data === 'object') ? data : {};
-      cache.fetchedAt = Date.now();
-      lbSaveCache();
+    return lbReady.then(lbFlushQueue).then(lbPull).then(function () {
+      lbFetching = false; lbSure = true;
       lbCheckPromotions();
       if (!$('lb-overlay').classList.contains('hidden')) {
         if (lbAutoBoard && !lbUI.person) lbPickDefaultBoard();
@@ -193,7 +289,7 @@
     var clean = MJ.lbNormalizeMatch(record);
     if (!clean) return false;
     id = String(id).replace(/[^A-Za-z0-9_-]/g, '-');
-    lbLoadCache().matches[id] = clean; lbSaveCache();
+    lbLoadCache().matches[id] = clean; lbKeep([id], []);
     lbLoadQueue()[id] = clean; lbSaveQueue();
     lbCheckPromotions();
     lbFlushQueue();
@@ -240,7 +336,7 @@
   function lbMyName() { return String(currentName('') || state.nickname || '').trim(); }
   function lbCheckPromotions() {
     var myName = lbMyName();
-    if (!myName) return;
+    if (!myName || !lbSure) return;
     var stored;
     try { stored = JSON.parse(localStorage.getItem(LB_TITLES_KEY) || '{}'); }
     catch (e) { stored = {}; }
@@ -693,7 +789,7 @@
   }
   function setDemoMode() { lbDemoMode = true; } // 示範畫面：不碰雲端
   function demoSeed(matches, now, ui) {
-    lbCache = { matches: matches, fetchedAt: now };
+    lbCache = { matches: matches, fetchedAt: now }; lbList = null; lbSure = true;
     lbUI = ui;
     return lbUI;
   }
