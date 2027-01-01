@@ -49,9 +49,9 @@
   }
   function snap() {
     return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, ai: N.ai, level: N.level,
-      round: N.round, rev: N.rev, epoch: N.epoch, wins: N.wins, g: N.g, phase: N.phase, reveal: N.reveal, recorded: N.recorded, animSeq: N.animSeq };
+      round: N.round, gid: N.gid, rev: N.rev, epoch: N.epoch, wins: N.wins, g: N.g, phase: N.phase, reveal: N.reveal, recorded: N.recorded, animSeq: N.animSeq };
   }
-  var KEPT = ['seats', 'who', 'ai', 'level', 'round', 'wins', 'g', 'phase', 'reveal', 'recorded', 'animSeq'];
+  var KEPT = ['seats', 'who', 'ai', 'level', 'round', 'gid', 'wins', 'g', 'phase', 'reveal', 'recorded', 'animSeq'];
   function take(s) {
     out = []; KEPT.forEach(function (k) { N[k] = s[k]; }); N.reveal = cleanReveal(s.reveal); N.rev = s.rev + 5; N.me = playerOf(myId()); auto.take(); N.sent = 0; N.adAt = 0;
     if (busy()) stepped(); else { N.due = 0; dropOff(); changed(); } // 接手時可能正卡在揭曉中途，照 reveal 接著推
@@ -63,7 +63,7 @@
   function reset() {
     clearTimeout(N.stepTimer); clearInterval(N.timer); out = [];
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.ai = 0; N.level = 'normal';
-    N.round = 0; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0;
+    N.round = 0; N.gid = ''; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0;
     N.reveal = freshReveal(); N.recorded = false; N.animSeq = -1; N.stepSeq = 0; N.planKey = ''; N.createdAt = 0; care.reset(); heir.reset(); auto.clear();
   }
   function boss() { return N.mode === 'host' || N.mode === 'solo'; }
@@ -172,7 +172,7 @@
   /* ---------- 房主 ---------- */
   function left() { return N.due ? Math.max(0, N.due - Date.now()) : 0; }
   function pack() {
-    return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, wins: N.wins, ai: N.ai, level: N.level, ms: left(), reveal: N.reveal,
+    return { rev: N.rev, phase: N.phase, round: N.round, gid: N.gid, name: N.roomName, host: N.hostId, wins: N.wins, ai: N.ai, level: N.level, ms: left(), reveal: N.reveal,
       who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, ai: w.ai ? 1 : 0, off: away(i) ? 1 : 0 }; }),
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on, auto: s.auto ? 1 : 0 }; }), g: N.v };
   }
@@ -191,7 +191,7 @@
     dropOff(); if (N.seats.length + N.ai < 2) { changed(); return false; }
     var names = N.seats.map(function (s) { return s.name; });
     N.who = N.seats.map(clean).concat(AIS.filter(function (a) { return names.indexOf(a[0]) < 0; }).slice(0, N.ai).map(function (a, i) { return { id: 'ai-' + i, name: a[0], avatar: BR.normalizeAvatarId(a[1], 'handsome'), ai: 1 }; }));
-    N.me = playerOf(myId()); N.round++; N.g = E.newGame(N.who.length, Math.floor(Math.random() * 1000000000)); N.phase = 'playing';
+    N.me = playerOf(myId()); N.round++; N.gid = Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36); N.g = E.newGame(N.who.length, Math.floor(Math.random() * 1000000000)); N.phase = 'playing';
     N.reveal = freshReveal(); N.recorded = false; N.animSeq = -1; N.seats.forEach(function (s) { s.auto = false; }); // 新的一局都從自己玩開始
     stepped(); BR.syncVoiceScope(); return true;
   }
@@ -356,7 +356,7 @@
   function gotView(v) {
     if (!v || !Array.isArray(v.seats) || !Array.isArray(v.who) || (N.joined && v.rev < N.rev) || (v.phase !== 'room' && !goodGame(v.g, v.who.length))) return false;
     if (!v.seats.some(function (s) { return s && s.id === myId(); })) return false; // 還沒登記好
-    N.joined = true; N.rev = v.rev; N.round = v.round; N.roomName = String(v.name || '').slice(0, 16); N.phase = v.phase === 'playing' || v.phase === 'over' ? v.phase : 'room';
+    N.joined = true; N.rev = v.rev; N.round = v.round; N.gid = String(v.gid || ''); N.roomName = String(v.name || '').slice(0, 16); N.phase = v.phase === 'playing' || v.phase === 'over' ? v.phase : 'room';
     N.seats = v.seats.slice(0, MAX).map(function (s) { return Object.assign(clean(s), { on: !!s.on, auto: !!s.auto }); });
     N.who = v.who.slice(0, MAX).map(function (w) { return Object.assign(clean(w), { ai: w.ai ? 1 : 0, off: !!w.off }); });
     N.me = playerOf(myId()); N.wins = v.wins || {}; N.ai = Math.max(0, Math.min(MAX - 1, Math.floor(v.ai) || 0)); N.level = E.normLevel(v.level);

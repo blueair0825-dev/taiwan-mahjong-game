@@ -5701,6 +5701,7 @@ to{transform:translateX(-50%) scale(1)}
 }
 .cm-cell.cm-hop-cell{border:3px solid #e11d48;background:radial-gradient(ellipse at 50% 72%,rgba(255,255,255,.7),rgba(255,214,110,.4) 75%);box-shadow:0 0 0 3px #fff,0 0 20px rgba(225,29,72,.85)}
 .cm-stack.cm-hopping{animation:cmHop .62s ease-in-out}
+.cm-stack.cm-hop-stack{bottom:42%;z-index:5;filter:drop-shadow(0 10px 8px rgba(90,50,0,.45))}
 @keyframes cmHop{
 0%{margin-bottom:0}
 35%{margin-bottom:34px}

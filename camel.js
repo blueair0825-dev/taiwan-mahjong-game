@@ -31,7 +31,7 @@
     if (window.CamelAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'camel-assets.js?v=20270101-149';
+    sc.src = 'camel-assets.js?v=20270101-150';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -58,11 +58,15 @@
   }
 
   /* ---------- 自己猜的冠軍／墊底（本地記，別人看不到） ---------- */
-  function myGuesses() { var g; try { g = JSON.parse(localStorage.getItem(GUESS + N.round)); } catch (e) {}
+  function guessKey() { return GUESS + (N.gid || ('r' + N.round)); } /* 每局唯一 gid：新局不會讀到上一局的押注（round 每開新房都從 1 開始，不可當 key） */
+  function myGuesses() { var g; try { g = JSON.parse(localStorage.getItem(guessKey())); } catch (e) {}
     g = g || {}; ['champ', 'loser'].forEach(function (k) { if (typeof g[k] === 'string') g[k] = g[k] ? [g[k]] : []; if (!Array.isArray(g[k])) g[k] = []; });
     return g; }
   function saveGuess(kind, camel) { var g = myGuesses(); if (g[kind].indexOf(camel) < 0) g[kind].push(camel);
-    try { localStorage.setItem(GUESS + N.round, JSON.stringify(g)); } catch (e) {} }
+    try { localStorage.setItem(guessKey(), JSON.stringify(g));
+      for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i);
+        if (k && k.indexOf(GUESS) === 0 && k !== guessKey()) localStorage.removeItem(k); } /* 清掉舊局殘留 */
+    } catch (e) {} }
   function myGuessList(kind) {
     var v = N.v, fromView = v ? (v[kind] || []).filter(function (b) { return b.p === N.me && b.camel; }).map(function (b) { return b.camel; }) : [];
     return fromView.length ? fromView : myGuesses()[kind];
@@ -139,16 +143,34 @@
   }
   function anyLegalTile(v) { for (var p = 2; p <= 15; p++) if (legalTile(v, p)) return true; return false; }
   function tileDirOf(t) { return (t.dir === 1 || t.dir === '+1' || t.dir === 'plus' || t.dir === '+') ? 1 : -1; }
+  function hopTotal(ev) { return ev.value + (ev.tile ? 1 : 0); } /* 踩板再多跳一步（+1／−1） */
   function hopStacks(rawStacks) {
-    /* 步進中：把移動整疊（carried）從原格拿起，放到目前跳到的那一格上面 */
-    var ev = S.anim.ev, dir = isCrazy(ev.camel) ? -1 : 1;
-    var pos = Math.max(1, Math.min(16, (ev.from || 1) + dir * S.anim.step));
+    /* 步進中（rawStacks 是移動後最終 stacks）：先把移動整疊（carried）抽出來。
+       中途每一跳浮在該格上方經過（不併進該格的疊，免得看起來疊上去又離開）；
+       最後一跳才照引擎落位併疊：正常落上面、逆行鑽下面、踩板照板方向（+1 上、−1 下）。 */
+    var ev = S.anim.ev, dir = isCrazy(ev.camel) ? -1 : 1, carried = ev.carried || [ev.camel];
+    var step = S.anim.step, total = hopTotal(ev), last = step >= total;
+    var rawPos = last ? ev.to : (ev.from || 1) + dir * step;
+    var pos = Math.max(1, Math.min(16, rawPos));
     var out = {};
     Object.keys(rawStacks || {}).forEach(function (p) {
-      out[p] = (rawStacks[p] || []).filter(function (c) { return (ev.carried || []).indexOf(c) < 0; });
+      out[p] = (rawStacks[p] || []).filter(function (c) { return carried.indexOf(c) < 0; });
     });
-    out[pos] = (out[pos] || []).concat(ev.carried || [ev.camel]);
-    return { stacks: out, pos: pos };
+    var badge = step <= ev.value ? String(step) : (ev.tile.dir > 0 ? '+1' : '−1');
+    if (!last) return { stacks: out, pos: pos, overlay: carried, badge: badge };
+    var onTop = ev.tile ? ev.tile.dir > 0 : !isCrazy(ev.camel);
+    out[pos] = onTop ? (out[pos] || []).concat(carried) : carried.concat(out[pos] || []);
+    return { stacks: out, pos: pos, overlay: null, badge: badge };
+  }
+  function preStacks(finalStacks, ev) {
+    /* 擲骰階段顯示移動前：把 carried 從最終落點抽回原格、疊回原格剩下的駱駝上面 */
+    var carried = ev.carried || [ev.camel], out = {};
+    Object.keys(finalStacks || {}).forEach(function (p) {
+      out[p] = (finalStacks[p] || []).filter(function (c) { return carried.indexOf(c) < 0; });
+    });
+    var from = Math.max(1, Math.min(16, ev.from || 1));
+    out[from] = (out[from] || []).concat(carried);
+    return out;
   }
   function boardHTML(v, rawStacks) {
     var hop = (S.anim && S.anim.phase === 'hop') ? hopStacks(rawStacks) : null;
@@ -169,6 +191,16 @@
         return '<div class="cm-camel cm-' + c + (flip ? ' cm-flip' : '') + '"><img src="' + img(c) + '" alt="">'
           + '<span class="cm-nm">' + BR.esc(cname(c)) + (isCrazy(c) ? '・逆行' : '') + '</span></div>';
       }).join('');
+      var hopHere = hop && hop.pos === n;
+      var overlay = '';
+      if (hopHere && hop.overlay) { /* 中途經過：整疊浮在格子上方，不併進該格的疊 */
+        overlay = '<div class="cm-stack cm-hop-stack cm-s' + Math.min(hop.overlay.length, 7) + ' cm-hopping">'
+          + hop.overlay.map(function (c) {
+              var flip = isCrazy(c) ? !leftward : leftward;
+              return '<div class="cm-camel cm-' + c + (flip ? ' cm-flip' : '') + '"><img src="' + img(c) + '" alt="">'
+                + '<span class="cm-nm">' + BR.esc(cname(c)) + (isCrazy(c) ? '・逆行' : '') + '</span></div>';
+            }).join('') + '</div>';
+      }
       var ranks = stack.filter(function (c) { return rankOf[c]; }).map(function (c) { return rankOf[c]; });
       var rank = '';
       if (ranks.length === 1) rank = '第 ' + ranks[0] + ' 名';
@@ -184,10 +216,10 @@
         + (legal ? ' cm-legal' : '') + '"' + (legal ? ' data-cm="cell" data-pos="' + n + '" role="button" aria-label="把板塊放在第 ' + n + ' 格"' : '') + '>'
         + '<span class="cm-num">' + n + '</span>'
         + (n === 1 ? '<span class="cm-tag">起點</span>' : n === 16 ? '<span class="cm-tag">終點</span>' : '')
-        + (rank ? '<span class="cm-rank">' + rank + '</span>' : '')
+        + (rank && !hopHere ? '<span class="cm-rank">' + rank + '</span>' : '')
         + (n === 16 ? '' : '<span class="cm-dir ' + ([4, 8, 12].indexOf(n) >= 0 ? 'cm-u' : leftward ? 'cm-l' : 'cm-r') + '"></span>')
-        + tile + (hop && hop.pos === n ? '<span class="cm-step-count">' + S.anim.step + '</span>' : '')
-        + '<div class="cm-stack cm-s' + Math.min(cnt, 7) + (hop && hop.pos === n ? ' cm-hopping' : '') + '">' + camels + '</div></div>';
+        + tile + (hopHere ? '<span class="cm-step-count">' + hop.badge + '</span>' : '')
+        + '<div class="cm-stack cm-s' + Math.min(cnt, 7) + (hopHere && !hop.overlay ? ' cm-hopping' : '') + '">' + camels + '</div>' + overlay + '</div>';
     }).join('');
     return '<main class="cm-board">' + SCENE + ROUTE + '<div class="cm-track">' + cells + '</div>'
       + (S.toast && !S.anim ? '<div class="cm-act-toast">' + S.toast + '</div>' : '')
@@ -302,7 +334,7 @@
     return '<section class="cm-sheet">' + head + body + '</section>';
   }
   function appHTML(v) {
-    var stacks = (S.anim && S.anim.phase !== 'sprint' && S.anim.snapshot) ? S.anim.snapshot : v.stacks;
+    var stacks = (S.anim && S.anim.phase === 'roll') ? preStacks(v.stacks, S.anim.ev) : v.stacks;
     var sub = (N.mode === 'solo' ? '自己跟電腦玩' : BR.esc(N.roomName || ''))
       + '・第 ' + v.leg + ' 段賽程';
     return '<div class="cm-app">'
@@ -468,7 +500,7 @@
     clearAnim();
     S.sheet = ''; S.tilePos = 0;
     S.anim = { ev: ev, phase: 'roll', snapshot: S.prevStacks, step: 0 };
-    S.animUntil = Date.now() + 1750 + ev.value * 650 + 950;
+    S.animUntil = Date.now() + 1750 + hopTotal(ev) * 650 + 950;
     diceSound();
     S.animTimers.push(setTimeout(function () {
       if (!S.active || !S.anim) return;
@@ -479,7 +511,7 @@
   function hopStep(k) {
     if (!S.active || !S.anim) return;
     var ev = S.anim.ev;
-    if (k > ev.value) { /* 跳完步數：衝刺特效（不蓋步數，步數已跳完）或結束 */
+    if (k > hopTotal(ev)) { /* 跳完步數（含踩板那一步）：衝刺特效（不蓋步數，步數已跳完）或結束 */
       var sprint = ev.value === 3 || (ev.carried && ev.carried.length > 1);
       if (sprint) {
         S.anim.phase = 'sprint';
@@ -760,7 +792,7 @@
     BR.backToHall();
   }
   function onAvatarChange() { if (S.active && N.mode) NET.updateMe(); }
-  function act(type, extra) { S.sheet = ''; S.tilePos = 0; NET.act(type, extra); draw(true); }
+  function act(type, extra) { S.sheet = ''; S.tilePos = 0; var ok = NET.act(type, extra); draw(true); return ok; }
   function onAction(b) {
     var a = b.dataset.cm, v = b.dataset.v, room = N.mode === 'host';
     if (a === 'avatar') { BR.openAvatarPicker(); return; }
@@ -803,8 +835,7 @@
     else if (a === 'roll') { if (myTurn()) act('roll'); }
     else if (a === 'guess-camel') {
       if (myTurn() && !guessedCamel(S.guessKind, b.dataset.camel)) {
-        saveGuess(S.guessKind, b.dataset.camel);
-        act('guess', { kind: S.guessKind, camel: b.dataset.camel });
+        if (act('guess', { kind: S.guessKind, camel: b.dataset.camel })) saveGuess(S.guessKind, b.dataset.camel);
       }
     }
     else if (a === 'tile-dir') {
