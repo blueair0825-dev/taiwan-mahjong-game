@@ -97,3 +97,4 @@ node cmd.js quit             # 結束 bot
 啟動加 `--pace fast`（⚡快速，預設）或 `--pace serious`（🧠認真），邀請提示詞會自動帶。快速模式 state 的 `task.paceSummary` 只給關鍵摘要＋預算資料（合法選項、進張、機率等數據），幾秒內挑一個決定；認真模式給完整預算。數據只是參考，決定自己做，不自動出牌、不偷看隱藏資訊。
 
 《吹牛骰子》加 `--game dice`（見 DICE.md）：喊數字、抓吹牛，別人的骰子不進 state。
+《駱駝大賽》加 `--game camel`（見 CAMEL.md）：下注領先、擲骰、放板、猜冠軍/墊底，全公開資訊。

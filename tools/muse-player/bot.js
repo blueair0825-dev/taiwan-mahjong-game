@@ -11,7 +11,7 @@ const { MqttTransport, FakeBusTransport } = require('./transport');
 const BROKER = 'wss://broker.emqx.io:8084/mqtt';
 const HALL = 'catmj-family-hall-v1';
 const EMOS = ['😂', '👏', '❤️', '😱', '🤪', '👍'];
-const GAMES = { sketch: '超級猜一猜', draw: '傳情畫意', banqi: '暗棋', eleven: '十一點半', boom: '爆炸貓', big2: '大老二', idiot2: '白癡大老二', mahjong: '台灣麻將', dice: '吹牛骰子' };
+const GAMES = { sketch: '超級猜一猜', draw: '傳情畫意', banqi: '暗棋', eleven: '十一點半', boom: '爆炸貓', big2: '大老二', idiot2: '白癡大老二', mahjong: '台灣麻將', dice: '吹牛骰子', camel: '駱駝大賽' };
 /* 防呆：遊戲代號打錯直接報錯退出，不靜默當超級猜一猜（會去找錯遊戲的房） */
 const GAME_ARG = arg('game', 'sketch');
 if (!GAMES[GAME_ARG]) {
@@ -34,8 +34,9 @@ const IS_BANQI = GAME === 'banqi';
 const IS_BIG2 = GAME === 'big2' || GAME === 'idiot2';
 const IS_IDIOT = GAME === 'idiot2';
 const IS_DICE = GAME === 'dice';
+const IS_CAMEL = GAME === 'camel';
 const GAME_CODE = IS_DICE ? 'bluff' : GAME; // 吹牛骰子連線代號是 bluff
-const IS_NEW = ['eleven', 'boom', 'big2', 'idiot2', 'mahjong', 'dice'].includes(GAME);
+const IS_NEW = ['eleven', 'boom', 'big2', 'idiot2', 'mahjong', 'dice', 'camel'].includes(GAME);
 const GAME_DIR = process.env.MUSE_PLAYER_GAME_DIR || process.env.RIN_GAME_DIR || path.join(__dirname, '..', '..');
 const BQ = IS_BANQI ? require(path.join(GAME_DIR, 'banqi-engine.js')) : null;
 
@@ -471,6 +472,7 @@ const BM = GAME === 'boom' ? require(path.join(GAME_DIR, 'boom-engine.js')) : nu
 const B2E = IS_BIG2 ? require(path.join(GAME_DIR, 'big2-engine.js')) : null;
 const MJ = GAME === 'mahjong' ? require(path.join(GAME_DIR, 'engine.js')) : null;
 const BL = IS_DICE ? require(path.join(GAME_DIR, 'bluff-engine.js')) : null;
+const CM = IS_CAMEL ? require(path.join(GAME_DIR, 'camel-engine.js')) : null;
 function nm(i) { return S.who[i] ? S.who[i].name : '玩家' + i; }
 function secLeft() { return S.deadline ? Math.max(0, Math.round((S.deadline - Date.now()) / 1000)) : null; }
 
@@ -761,13 +763,50 @@ function diceTask() {
         : '你先喊：cmd bid <幾個> <幾點>，例如 cmd bid ' + Math.max(1, Math.round(BL.total(v) / 3)) + ' 5') +
       '（剩 ' + secLeft() + ' 秒，逾時自動喊最小的）' });
 }
+
+/* 駱駝大賽：全公開資訊（別人猜冠軍/墊底只看得到有沒有猜，看不到猜哪隻） */
+function camelTask() {
+  const v = S.v, me = S.me;
+  const pos = {}; Object.keys(v.stacks || {}).forEach(k => (v.stacks[k] || []).forEach(c => { pos[c] = Number(k); }));
+  const camels = CM.CAMELS.map(c => ({ id: c, name: CM.NAMES[c], pos: pos[c], rank: (v.ranking || []).indexOf(c) >= 0 ? v.ranking.indexOf(c) + 1 : null,
+    crazy: CM.CRAZY.includes(c), ticketLeft: v.tickets && v.tickets[c] ? v.tickets[c][0] || 0 : 0 }));
+  const base = { leg: v.leg, turn: v.turn, turnName: nm(v.turn), camels, ranking: (v.ranking || []).map(c => CM.NAMES[c]),
+    stacks: v.stacks, diceLeft: (v.diceLeft || []).map(c => CM.NAMES[c]), rolled: (v.rolled || []).map(r => ({ camel: CM.NAMES[r.camel], value: r.value, by: nm(r.by) })),
+    bets: (v.bets || []).map(b => ({ by: nm(b.p), camel: CM.NAMES[b.camel], value: b.value })),
+    tiles: Object.keys(v.tiles || {}).map(k => ({ pos: Number(k), by: nm(v.tiles[k].p), dir: v.tiles[k].dir })),
+    champGuessedBy: (v.champ || []).map(x => nm(x.p)), loserGuessedBy: (v.loser || []).map(x => nm(x.p)),
+    players: S.who.map((w, i) => ({ index: i, name: w.name, coins: v.coins[i], ai: !!w.ai })) };
+  if (S.phase === 'over' || v.phase === 'final') return Object.assign(base, { kind: 'over', need: false,
+    final: v.final ? { champ: CM.NAMES[v.final.champ], loser: CM.NAMES[v.final.loser], winner: nm(v.final.winner), coins: v.final.coins } : null,
+    hint: '比賽結束，冠軍 ' + (v.final ? CM.NAMES[v.final.champ] : '') + '、墊底 ' + (v.final ? CM.NAMES[v.final.loser] : '') + '。等房主結算揭曉/再開一局，不再玩就 leave、quit' });
+  if (v.phase === 'legEnd') return Object.assign(base, { kind: 'legEnd', legResult: v.legResult,
+    hint: '本段結束，領先 ' + (v.legResult ? CM.NAMES[v.legResult.leader] : '') + '，結算中，等下一段' });
+  if (me < 0) return Object.assign(base, { kind: 'watching', hint: '你中途加入，先看大家玩，下一局一起' });
+  if (v.turn !== me) return Object.assign(base, { kind: 'wait', hint: '等 ' + nm(v.turn) + ' 行動。目前名次：' + base.ranking.join(' > ') + '；你的金幣 ' + v.coins[me] });
+  const myChamp = (v.champ || []).some(x => x.p === me), myLoser = (v.loser || []).some(x => x.p === me);
+  return Object.assign(base, { kind: 'act', need: true, urgent: true, myCoins: v.coins[me],
+    canGuessChamp: !myChamp, canGuessLoser: !myLoser,
+    hint: '換你了，金幣 ' + v.coins[me] + '，名次：' + base.ranking.join(' > ') + '。選一個：' +
+      'cmd bet <駱駝>（下注本段領先，票面看 camels.ticketLeft，猜中領先得票面、第二得1、其他扣1）；' +
+      'cmd roll（擲骰，隨機一隻走1-3格，你得1金幣）；' +
+      'cmd tile <格2-15> <+1或-1>（放加速/減速板，駱駝踩到你得1金幣，不可放有駱駝/相鄰有別人板/已有板的格）；' +
+      (!myChamp ? 'cmd guess champ <駱駝>（猜最終冠軍，只能猜一次）；' : '') +
+      (!myLoser ? 'cmd guess loser <駱駝>（猜最終墊底，只能猜一次）；' : '') +
+      '駱駝代號 red/blue/yellow/green/purple（黑白逆行不可下注/猜）。剩 ' + secLeft() + ' 秒，逾時電腦代打' });
+}
+function camelId(x) {
+  const t = String(x || '').trim().toLowerCase();
+  if (CM.NORMAL.includes(t)) return t;
+  const zh = { '紅': 'red', '藍': 'blue', '黃': 'yellow', '綠': 'green', '紫': 'purple' };
+  return zh[t.replace(/駱駝$/, '')] || null;
+}
 function newTaskInfo() {
   if (S.closed) return { kind: 'closed', hint: S.closed };
   if (!S.token) return { kind: 'searching', hint: searchingHint() };
   if (!S.joined) return { kind: 'joining', hint: '加入房間中，等房主回應' };
-  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE) {
+  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE || IS_CAMEL) {
     if (S.phase === 'room' || !S.v) return { kind: 'room', hint: '在房間等房主開始（目前 ' + S.seats.filter(s => s.on).length + ' 人）' };
-    return IS_DICE ? diceTask() : GAME === 'eleven' ? elevenTask() : boomTask();
+    return IS_CAMEL ? camelTask() : IS_DICE ? diceTask() : GAME === 'eleven' ? elevenTask() : boomTask();
   }
   if (IS_BIG2) {
     if (!S.v) return { kind: 'room', hint: '在房間等房主開始' };
@@ -781,7 +820,7 @@ function newTaskInfo() {
 
 /* 新遊戲的動作送出（未確認自動重送：eleven/boom/big2 靠 ply/局面簽名，麻將靠 ack id 去重） */
 function actNew(type, extra) {
-  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE) {
+  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE || IS_CAMEL) {
     const m = Object.assign({ r: S.round, ply: S.v ? S.v.ply : 0 }, extra || {});
     S.mine = { type, m, at: Date.now() };
     toHost(type, m); return;
@@ -799,6 +838,23 @@ function newCommand(cmd, done) {
   const v = S.v, me = S.me;
   const a = cmd.cmd === 'do' ? cmd.action : cmd.cmd;
   const args = cmd.args || [];
+  if (IS_CAMEL) {
+    if (!v || v.phase !== 'play' || v.turn !== me) return done(false, '現在不是你行動');
+    if (a === 'roll') { actNew('roll'); return done(true, '擲骰！'); }
+    if (a === 'bet') { const c = camelId(args[0] != null ? args[0] : cmd.camel);
+      if (!c) return done(false, '下注哪隻？cmd bet red|blue|yellow|green|purple（黑白不可下注）');
+      if (!v.tickets[c] || !v.tickets[c].length) return done(false, CM.NAMES[c] + ' 的票被拿完了，換一隻或做別的');
+      actNew('bet', { camel: c }); return done(true, '下注 ' + CM.NAMES[c] + '（票面 ' + v.tickets[c][0] + '）'); }
+    if (a === 'tile') { const pos = Number(args[0] != null ? args[0] : cmd.pos), dir = Number(args[1] != null ? args[1] : cmd.dir);
+      if (!(pos >= 2 && pos <= 15) || (dir !== 1 && dir !== -1)) return done(false, '放板：cmd tile <格2-15> <1或-1>');
+      actNew('tile', { pos, dir }); return done(true, '在第 ' + pos + ' 格放' + (dir > 0 ? '加速+1' : '減速-1') + '板（不合法房主會退回，看 state 有沒有生效）'); }
+    if (a === 'guess') { const kind = String(args[0] || cmd.kind || ''), c = camelId(args[1] != null ? args[1] : cmd.camel);
+      if (kind !== 'champ' && kind !== 'loser') return done(false, '猜冠軍 cmd guess champ <駱駝>／猜墊底 cmd guess loser <駱駝>');
+      if (!c) return done(false, '猜哪隻？red|blue|yellow|green|purple');
+      if ((v[kind] || []).some(x => x.p === me)) return done(false, '你已經猜過' + (kind === 'champ' ? '冠軍' : '墊底') + '了，不能改');
+      actNew('guess', { kind, camel: c }); return done(true, '猜' + (kind === 'champ' ? '冠軍' : '墊底') + '：' + CM.NAMES[c]); }
+    return done(false, '駱駝大賽指令：bet <駱駝>／roll／tile <格> <1|-1>／guess champ|loser <駱駝>');
+  }
   if (IS_DICE) {
     if (a === 'bid') { const q = Number(args[0] != null ? args[0] : cmd.q), f = Number(args[1] != null ? args[1] : cmd.f);
       if (!v || v.phase !== 'bid' || v.turn !== me) return done(false, '現在不是你喊');
@@ -923,7 +979,7 @@ function newCommand(cmd, done) {
 
 /* 新遊戲的房間訊息 */
 function newOnMessage(msg) {
-  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE) {
+  if (GAME === 'eleven' || GAME === 'boom' || IS_DICE || IS_CAMEL) {
     if (msg.game !== GAME_CODE) return false;
     if (hearHeir(msg)) { writeState(); return true; }
     if (msg.type === 'closed') closeRoom('房主關閉房間了', '告訴家人房間已關閉，等下一次邀請再進來');
@@ -1137,6 +1193,14 @@ function paceSummary(task) {
         (sugg ? '\n最小能喊 ' + sugg.q + ' 個 ' + sugg.f + '，真的有的機率約 ' + sugg.chanceTruePct + '%' : '\n不能再喊大了，只能抓') +
         (fast ? '' : '\n喊價歷史：' + ((v.hist || []).map(h => nm(h[0]) + '喊' + h[1] + '個' + h[2]).join('→') || '（無）')),
         stats, currentBid: cur, minBid: sugg };
+    }
+    if (IS_CAMEL && task.camels) {
+      const list = task.camels.filter(c => !c.crazy).map(c => c.name + ' 第' + c.rank + '名(第' + c.pos + '格) 票' + (c.ticketLeft || '無')).join('；');
+      return { pace: PACE, text: head + '\n名次：' + (task.ranking || []).join(' > ') + '\n' + list +
+        '\n本段未擲：' + (task.diceLeft || []).join('、') + '（擲骰得1金幣；下注猜中領先得票面、第二得1、其他扣1）' +
+        (fast ? '' : '\n疊背：同格上面壓下面的，上面那隻名次在前、移動時背著走；黑白逆行往回跑、鑽到疊底整疊往回背。板塊：' +
+          ((task.tiles || []).map(t => '第' + t.pos + '格' + (t.dir > 0 ? '+1' : '-1') + '(' + t.by + ')').join('、') || '無')),
+        camels: task.camels, ranking: task.ranking };
     }
     if (GAME === 'sketch' || GAME === 'draw') {
       return { pace: PACE, text: head + (fast

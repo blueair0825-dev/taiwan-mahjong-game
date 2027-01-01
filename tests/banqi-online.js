@@ -95,7 +95,7 @@ function serve() {
     if (u === '/pub') { q.on('data', function (d) { b += d; }).on('end', function () { JSON.parse(b).forEach(function (m) { wire.push(m); }); subs.forEach(function (x) { x.write('data: ' + b + '\n\n'); }); r.end(); }); return; }
     var f = path.join(ROOT, u === '/' ? 'index.html' : u);
     if (u === '/sw.js' || f.indexOf(ROOT) || !fs.existsSync(f)) { r.writeHead(404); r.end(); return; }
-    r.setHeader('content-type', ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' }[path.extname(f)] || 'text/plain') + ';charset=utf-8');
+    r.setHeader('content-type', ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.jpg': 'image/jpeg' }[path.extname(f)] || 'text/plain') + ';charset=utf-8');
     var d = fs.readFileSync(f);
     if (process.env.OLD) d = oldSafari(f, d);
     if (u === '/') d = d.toString().replace(/<script src="https:[^>]*><\/script>/g, '').replace(/<link[^>]*https:[^>]*>/g, '');
