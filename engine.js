@@ -2783,6 +2783,7 @@
           row = rows[p.name] = {
             name: p.name, avatar: p.avatar, points: 0, wins: 0, losses: 0,
             matches: 0, moneyNet: 0, lastTs: 0,
+            small: 0, mid: 0, big: 0, // 大老二、白癡大老二：當過幾次小頭、中頭、大頭
             champHits: 0, loserHits: 0, coinsTotal: 0, coins: 0
           };
           order.push(row);
@@ -2799,6 +2800,10 @@
           if (m.leave) { if (p.points < 0) row.losses += 1; }
           else if (p.rank === 1) row.wins += 1;
           else row.losses += 1;
+        } else if ((m.game === 'big2' || m.game === 'idiot2') && !m.leave) {
+          // 照名次算，不看金額：付 0 元的局也有贏輸
+          if (p.rank === 1) row.wins += 1;
+          else { row.losses += 1; row[p.rank === 2 ? 'big' : p.rank === 3 ? 'mid' : 'small'] += 1; }
         } else if (p.money > 0) row.wins += 1;
         else if (p.money < 0 || (m.leave && p.points < 0)) row.losses += 1;
         row.moneyNet += p.money;
@@ -2835,8 +2840,11 @@
         var row = vs[p.name];
         if (!row) { row = vs[p.name] = { name: p.name, w: 0, l: 0, net: 0, matches: 0 }; vsOrder.push(row); }
         row.matches += 1;
-        if (me.money > p.money) row.w += 1;
-        else if (me.money < p.money) row.l += 1;
+        // 付 0 元的大老二金額都一樣，改比那一局的積分（贏、小頭、中頭、大頭）
+        var diff = me.money - p.money;
+        if (!diff && !m.leave && (m.game === 'big2' || m.game === 'idiot2')) diff = me.points - p.points;
+        if (diff > 0) row.w += 1;
+        else if (diff < 0) row.l += 1;
         // 淨額＝跟他同桌的場次裡自己總共贏/輸多少（四人局金額不是兩兩結算，
         // 這樣標示最直觀：對老婆淨輸 = 跟老婆同桌時總共輸的錢）
         row.net += me.money;

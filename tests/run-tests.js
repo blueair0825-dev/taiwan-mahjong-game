@@ -1657,6 +1657,13 @@ test('大老二舊紀錄照名次用新積分重算，同分平分，中途離�
   eq(p(m([1, 2, 2, 4], [30, -12.5, -12.5, -5])), [15, -5, -5, 5]); eq(p(m([1, 2, 3, 3], [30, -15, -7.5, -7.5])), [15, -10, 2.5, 2.5]);
   eq(p(m([4, 1, 1, 1], [-2, 0, 0, 0], true)), [-2, 0, 0, 0]); eq(p(m([1, 2, 3, 4], [8, -8, 1, 1], false, 'mahjong')), [8, -8, 1, 1]);
 });
+test('大老二排行榜分開算小頭、中頭、大頭；付 0 元的局也算贏輸', function () {
+  function m(ts, ranks, money, leave) { return { ts: ts, game: 'big2', type: 'human', leave: !!leave, players: ranks.map(function (r, i) { return { name: '人' + i, human: true, money: money[i], points: leave ? (i ? 0 : -10) : 0, rank: r }; }) }; }
+  var L = MJ.lbMatchList({ a: m(1, [1, 2, 3, 4], [100, -50, -30, -20]), b: m(2, [1, 2, 3, 4], [0, 0, 0, 0]), c: m(3, [3, 1, 4, 2], [0, 0, 0, 0]), d: m(4, [4, 1, 1, 1], [0, 0, 0, 0], true) }), R = {};
+  MJ.lbStandings(L, 'big2-human').forEach(function (r) { R[r.name] = [r.wins, r.small, r.mid, r.big, r.losses, r.matches]; });
+  eq(['人0', '人1', '人2', '人3'].map(function (n) { return R[n]; }), [[2, 0, 1, 0, 2, 4], [1, 0, 0, 2, 2, 4], [0, 1, 2, 0, 3, 4], [0, 2, 0, 1, 3, 4]]);
+  var v = MJ.lbPersonal(L, '人0', 'big2').vs.filter(function (x) { return x.name === '人1'; })[0]; eq([v.w, v.l], [2, 1]);
+});
 test('大老二、白癡大老二中途離開扣 10 分，不影響麻將', function () {
   ['big2', 'idiot2'].forEach(function (g) { var a = loadLb(lbState()); a.lb.lbSubmitLeave({ id: 'leave-2', game: g, myIndex: 1, players: [{ name: '媽媽' }, { name: '主人', human: true }, { name: '弟弟' }, { name: '妹妹' }] }); eq(a.cloud.store['leave-2'].players.map(function (p) { return p.points; }), [0, -10, 0, 0]); });
 });

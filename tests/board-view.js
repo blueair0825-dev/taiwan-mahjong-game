@@ -28,12 +28,13 @@ function look() {
   rows.forEach(function (w) {
     var q = r(w); if (q.bottom <= list.bottom + 1) seen++;
     var nm = w.querySelector('.lb-name'); if (nm.scrollWidth > nm.clientWidth + 1 && nm.textContent.length < 10 && !/字的名字/.test(nm.textContent)) o.push('名字切到 ' + nm.textContent);
-    var wl = r(w.querySelector('.lb-wl')), g = w.querySelector('.lb-gap'), p = w.querySelector('.lb-pts');
+    var wl = r(w.querySelector('.lb-wl,.lb-line2 .lb-badge')), ct = w.querySelector('.lb-cnt'), g = w.querySelector('.lb-gap'), p = w.querySelector('.lb-pts');
     if (g && (r(g).left < wl.right + 1 || r(g).right > q.right - 3)) o.push('擠在一起 ' + w.textContent);
+    if (ct && (r(ct.lastChild).right > q.right - 6 || !/^贏\d+小\d+中\d+大\d+$/.test(ct.textContent))) o.push('小中大 ' + ct.textContent);
     if (p && (r(p).right > q.right - 2 || wl.right > r(p).left + 1)) o.push('分數擠到 ' + w.textContent);
     [].forEach.call(w.querySelectorAll('span,b'), function (e) { var z = r(e); if (z.width && (z.bottom > q.bottom + 1 || z.top < q.top - 1)) o.push('超出那一列 ' + e.textContent); });
   });
-  return { bad: o.slice(0, 4), rows: rows.length, seen: seen, h: rows[0] && Math.round(r(rows[0]).height), btn: $('.lb-info-btn').textContent };
+  return { bad: o.slice(0, 4), cnt: all('.lb-cnt').length, rows: rows.length, seen: seen, h: rows[0] && Math.round(r(rows[0]).height), btn: $('.lb-info-btn').textContent };
 }
 /* 在網頁裡執行：打開說明來量，再關掉 */
 function info() {
@@ -48,11 +49,11 @@ async function group(mk, gi) {
     await P.size(z[0], z[1]); await sleep(250); var tag = z.join('×') + ' ', bads = [], seen = {}, wrong = [];
     for (var g of GAMES) for (var type of (TITLED.indexOf(g) >= 0 ? ['solo', 'human'] : [''])) {
       await P.ev('document.querySelector("#lb-overlay [data-lb-game=' + g + ']").click()'); if (type) await P.ev('document.querySelector("#lb-overlay [data-lb-type=' + type + ']").click()');
-      var a = await P.ev('(' + look + ')()'); if (!a || a.err || a.bad.length || a.rows !== 9) bads.push([g, type, a]); if (type !== 'human') seen[g] = a && a.seen;
+      var a = await P.ev('(' + look + ')()'); if (!a || a.err || a.bad.length || a.rows !== 9 || a.cnt !== (/big2|idiot2/.test(g) ? 9 : 0)) bads.push([g, type, a]); if (type !== 'human') seen[g] = a && a.seen;
       if (type !== 'human') await P.shot('bd-' + z.join('x') + '-' + g);
       var titled = TITLED.indexOf(g) >= 0, b = await P.ev('(' + info + ')()'); if (type !== 'human' && /^(big2|spy|camel)$/.test(g)) await P.shot('bd-' + z.join('x') + '-' + g + '-info');
       if (!b || b.err || !b.open || b.out || b.side || !b.on || (z[1] > 340 && b.scroll > 1) || b.tiers !== (titled ? 9 : 0) || titled !== /頭銜說明/.test(a.btn) || titled !== /你在這裡/.test(b.me || '')) wrong.push([g, type, b]);
-      if (/big2|idiot2/.test(g) && !/贏 \+15・小頭 \+5・中頭 0・大頭 -10中途離開扣 10 分/.test(b.text)) wrong.push([g, '計分文字', b.text]); if (g === 'mahjong' && !/扣 2 分/.test(b.text)) wrong.push([g, b.text]);
+      if (/big2|idiot2/.test(g) && !/贏 \+15・小頭 \+5・中頭 0・大頭 -10中途離開扣 10 分・點名字看戰績小中大＝當過幾次/.test(b.text)) wrong.push([g, '計分文字', b.text]); if (g === 'mahjong' && !/扣 2 分/.test(b.text)) wrong.push([g, b.text]);
       await P.ev('document.getElementById("lb-info-ok").click()'); if (!await P.ev('document.getElementById("lb-info-overlay").classList.contains("hidden")&&!document.getElementById("lb-overlay").classList.contains("hidden")')) wrong.push([g, '關不掉']);
     }
     ok(!bads.length, tag + '12 款都放得下，沒有切到、蓋到（看得到幾個人：' + GAMES.map(function (g) { return seen[g]; }).join('、') + '）', bads); ok(!wrong.length, tag + '頭銜說明、計分說明正確，關得掉', wrong);

@@ -313,8 +313,9 @@
     if (lbUI.game === 'stairs') return '只比最高層數，每人留最好的一次<br>點頭像可以看那一局的最後畫面';
     if (lbUI.game === 'mahjong')
       return '胡 +(5+台數)・放槍 -(5+台數)・平 +1<br>中途離開扣 2 分・點名字看戰績';
-    return '贏 +15・小頭 +5・中頭 0・大頭 -10<br>中途離開扣 10 分・點名字看戰績';
+    return '贏 +15・小頭 +5・中頭 0・大頭 -10<br>中途離開扣 10 分・點名字看戰績<br>小中大＝當過幾次小頭、中頭、大頭';
   }
+  function lbIsBig2() { return lbUI.game === 'big2' || lbUI.game === 'idiot2'; }
   // 有頭銜的榜：麻將、大老二、白癡大老二、駱駝；其他是比贏幾局、幾分、幾層
   function lbHasTitles() { return ['mahjong', 'big2', 'idiot2', 'camel'].indexOf(lbUI.game) >= 0; }
   function openLbInfo() {
@@ -407,8 +408,10 @@
           '</span>' + (r.name === myName ? '<span class="lb-you">你</span>' : '') +
           '<b class="lb-pt">' + lbPointsText(r.points) + '</b></span>' +
           '<span class="lb-line2">' + lbBadgeHTML(r.points) +
-          '<span class="lb-wl">贏' + r.wins + ' 輸' + r.losses + '</span>' +
+          (lbIsBig2() ? '' : '<span class="lb-wl">贏' + r.wins + ' 輸' + r.losses + '</span>') +
           '<span class="lb-gap">' + (t.nextName ? '差' + Math.ceil(t.toNext) + '升級' : '最高 👑') + '</span></span>' +
+          (lbIsBig2() ? '<span class="lb-cnt"><span class="win">贏<b>' + r.wins + '</b></span><span>小<b>' + r.small +
+            '</b></span><span>中<b>' + r.mid + '</b></span><span>大<b>' + r.big + '</b></span></span>' : '') +
           (lbUI.game === 'camel' ? '<span class="lb-more">猜中冠軍 ' + (r.champHits || 0) +
             ' 次・墊底 ' + (r.loserHits || 0) + ' 次</span>' : '') +
           '</span></button>';
@@ -469,13 +472,14 @@
         var others = r.others.map(function (o) { return o.name; }).join('、');
         var kind = r.type === 'solo'
           ? '單人' + (r.difficulty ? '・' + MJ.aiLevelLabel(r.difficulty) : '') : '真人';
+        var won = r.money > 0 || (!r.money && (r.rank === 1 || !/^(big2|idiot2)$/.test(r.game))); // 付 0 元的大老二看名次
         return '<div class="lb-rec"><span class="d">' + lbDateText(r.ts) + '</span>' +
           '<span class="g">' + MJ.lbGameLabel(r.game) + '</span>' +
           '<span class="w">跟' + esc(others) + '（' + kind + '）</span>' +
-          '<span class="m ' + (r.leave ? 'lb-neg' : r.money >= 0 ? 'lb-pos' : 'lb-neg') + '">' +
+          '<span class="m ' + (r.leave || !won ? 'lb-neg' : 'lb-pos') + '">' +
           (r.leave ? '中途離開'
             : r.game === 'camel' ? '第 ' + r.rank + ' 名・金幣 ' + r.money + ' 枚'
-            : (r.money >= 0 ? '贏 ' : '輸 ') + Math.abs(r.money) + ' 元') +
+            : (won ? '贏 ' : '輸 ') + Math.abs(r.money) + ' 元') +
           '<span class="p">積分 ' + (r.points > 0 ? '+' : '') + lbPointsText(r.points) +
           '</span></span></div>';
       }).join('');
