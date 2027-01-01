@@ -75,7 +75,8 @@
     }
     if (N.lost) foot = BR.lostText(N.lost); else if (N.sent && Date.now() - N.sent < 3000) foot = '送出中…';
     else if (show) foot = '';
-    else if (turn || auto) foot = ''; else foot = (alive ? '' : N.me < 0 ? '👀 觀戰中・' : '你出局了，看得到大家的骰子・') + '等 ' + name(v.turn) + ' ' + (BR.paceThink ? BR.paceThink() : '思考中') + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('bluff/' + N.round + '/' + v.hand + '/' + v.ply + '/' + v.turn) : 0) + ' 秒';
+    else if (turn || auto) foot = ''; else if (NET.off(v.turn) === 2) { foot = name(v.turn) + ' 斷線了，等他回來…'; }
+    else foot = (alive ? '' : N.me < 0 ? '👀 觀戰中・' : '你出局了，看得到大家的骰子・') + '等 ' + name(v.turn) + ' ' + (BR.paceThink ? BR.paceThink() : '思考中') + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('bluff/' + N.round + '/' + v.hand + '/' + v.ply + '/' + v.turn) : 0) + ' 秒';
     $('bl-foot').textContent = foot.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"); $('bl-foot').classList.toggle('hidden', !foot); $('bl-foot').classList.toggle('room-lost', !!N.lost);
     $('bl-next').classList.toggle('hidden', !(show && done && v.phase === 'show' && NET.boss()));
   }

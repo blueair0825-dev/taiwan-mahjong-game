@@ -55,7 +55,7 @@
     if (window.RichmanAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'richman-assets.js?v=20270101-158';
+    sc.src = 'richman-assets.js?v=20270101-159';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -272,7 +272,7 @@
   }
   function playersHTML(v) {
     return '<section class="rm-players">' + v.players.map(function (p, i) {
-      var w = N.who[i] || {}, host = N.mode !== 'solo' && w.id === N.hostId, off = !!NET.off(i);
+      var w = N.who[i] || {}, host = N.mode !== 'solo' && w.id === N.hostId, off = NET.off(i);
       var turn = v.phase !== 'over' && v.turn === i && !p.bankrupt;
       var status = p.bankrupt ? '破產' : p.jail > 0 ? '監獄 ' + p.jail : p.hospital > 0 ? '醫院' : p.turtle ? '烏龜' : '';
       return '<div class="rm-player' + (turn ? ' rm-turn' + (i === N.me ? ' rm-turn-me' : '') : '') + (p.bankrupt ? ' rm-bankrupt' : '') + '" style="border-top:5px solid ' + COLORS[i] + '">'
@@ -288,6 +288,7 @@
     if (N.lost) return BR.lostText ? BR.lostText(N.lost) : '連線中斷，正在重連…';
     if (v.phase === 'over') return '比賽結束';
     if (NET.auto()) return '電腦幫你玩中';
+    if (v.turn !== N.me && NET.off(v.turn) === 2) return pname(v.turn) + ' 斷線了，等他回來…';
     if (N.me >= 0 && v.players[N.me].bankrupt) return '你破產了，觀戰中・等 ' + pname(v.turn) + ' 行動';
     if (myTurn() || (N.me >= 0 && v.turn === N.me && !NET.auto())) return v.phase === 'roll' ? '輪到你擲骰子' : '輪到你行動';
     if (N.me < 0) return '👀 觀戰中・等 ' + pname(v.turn) + ' 行動';

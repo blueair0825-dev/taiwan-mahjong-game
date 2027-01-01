@@ -123,9 +123,9 @@ async function guess(mk) {
     ok(await play(ps, function (x) { return x.every(function (i) { return i.gp === 'guess'; }); }, function () { return spy; }, 30000), tag + '臥底被投出局，進猜詞階段', await infos(ps));
     await all(ps, function (p) { return p.ev('window.__holdGuess=0'); });
   }
-  async function ended(winner, label, subset) {
-    var r = await when(subset || ps, function (x) { return x.phase === 'over' && x.winner === winner; }, 30000);
-    ok(r, tag + label, await infos(ps)); return r;
+  async function ended(winner, label, subset) { // 還在等斷線的人：房主按「不等了」
+    await all(ps, function (p) { return p.ev('window.__m=setInterval(function(){var b=document.querySelector("#wait-box .wait-more");if(b&&b.offsetHeight)b.click()},150)'); }); var r = await when(subset || ps, function (x) { return x.phase === 'over' && x.winner === winner; }, 30000);
+    await all(ps, function (p) { return p.ev('clearInterval(window.__m)'); }); ok(r, tag + label, await infos(ps)); return r;
   }
   // 1 猜中完全一致，翻盤
   await fresh(false); await caught();
@@ -153,13 +153,13 @@ async function guess(mk) {
   await ps[civ[2]].ev('__T.net(true)'); await ps[civ[3]].ev('__T.net(true)'); await when(ps, function (x) { return x.phase === 'over'; });
   // 4 臥底斷線回來接續猜
   await fresh(true); await caught(); await ps[spy].ev('__T.net(false)');
-  var hp4 = await hostPhone(); ok(await until(async function () { var x = await hp4.i(); return x.wait === 1 && /等他回來/.test(x.mid); }, 15000), tag + '臥底斷線，暫停等他回來', await hp4.i());
+  var hp4 = await hostPhone(); ok(await until(async function () { var x = await hp4.i(); return /等他回來/.test(x.mid); }, 15000), tag + '臥底斷線，暫停等他回來', await hp4.i());
   await ps[(spy + 1) % 5].shot('spy-wait'); await ps[spy].ev('__T.net(true)');
-  ok(await until(async function () { return (await hp4.i()).wait === 0 && (await ps[spy].i()).gp === 'guess'; }, 15000), tag + '臥底回來，接續猜詞');
+  ok(await until(async function () { return !/等他回來/.test((await hp4.i()).mid) && (await ps[spy].i()).gp === 'guess'; }, 15000), tag + '臥底回來，接續猜詞');
   await ps[spy].do('guess(' + JSON.stringify(peopleWord) + ')'); await ended('spy', '臥底回來猜中翻盤');
   // 5 臥底斷線不回來，算猜錯
   await fresh(true); await caught(); await ps[spy].ev('__T.net(false)');
-  await ended('people', '臥底斷線不回來，算猜錯平民贏', ps.filter(function (_, i) { return i !== spy; })); await ps[spy].ev('__T.net(true)'); await when(ps, function (x) { return x.phase === 'over'; });
+  await ended('people', '臥底斷線不回來，房主按不等了，算猜錯平民贏', ps.filter(function (_, i) { return i !== spy; })); await ps[spy].ev('__T.net(true)'); await when(ps, function (x) { return x.phase === 'over'; });
   // 6 房主在猜詞時斷線，換房主接續
   await fresh(true); await caught(); var hp6 = await hostPhone(), rest6 = ps.filter(function (p) { return p !== hp6; }); await hp6.ev('__T.net(false)');
   ok(await until(async function () { var x = await infos(rest6); return x.every(function (i) { return i.gp === 'guess'; }) && (await all(rest6, function (p) { return p.ev('SpyNet.isHost()'); })).filter(Boolean).length === 1; }, 30000), tag + '房主猜詞時斷線，換房主同階段接續', await infos(ps));
@@ -179,7 +179,8 @@ async function guess(mk) {
   ok(await until(async function () { return (await infos(rest)).every(function (i) { return i.gp === 'judge' && i.guess.judgeDone[voter] === 1; }) && (await all(rest, function (p) { return p.ev('SpyNet.isHost()'); })).filter(Boolean).length === 1; }, 30000), tag + '房主認定時斷線，換房主接續、已投的票保留', await infos(ps));
   await rest[0].shot('host-takeover-judge');
   for (var i of civ) if (i !== voter && i !== hostIdx) await ps[i].do('judge(1)');
-  ok(await until(async function () { return (await infos(rest)).every(function (x) { return x.phase === 'over' && x.winner === 'spy'; }); }, 20000), tag + '換房主後認定通過，臥底翻盤');
+  await all(rest, function (p) { return p.ev('window.__m=setInterval(function(){var b=document.querySelector("#wait-box .wait-more");if(b&&b.offsetHeight)b.click()},150)'); });
+  ok(await until(async function () { return (await infos(rest)).every(function (x) { return x.phase === 'over' && x.winner === 'spy'; }); }, 20000), tag + '換房主後認定通過，臥底翻盤'); await all(rest, function (p) { return p.ev('clearInterval(window.__m)'); });
   await ps[hostIdx].ev('__T.net(true)'); await when(ps, function (x) { return x.phase === 'over'; });
   // 8 猜詞超時
   await fresh(false); await caught(); await ended('people', '猜詞 60 秒超時，平民贏');
@@ -190,8 +191,8 @@ async function trouble(mk) {
   await room(five); await begin(five); await X.do('press("rooms")'); await until(function () { return X.do('press("join")'); }); ok(await when([X], function (x) { return x.phase === 'playing' && x.me === -1 && /觀戰/.test(x.foot) && !x.word && !x.card; }), tag + '中途進來先觀戰，看不到詞', await X.i()); await X.shot('watch');
   h = await B.i(); await B.reload(); await B.do('press("rooms")'); await until(function () { return B.do('press("join")'); }); ok(await when([B], function (x) { return x.phase === 'playing' && x.word === h.word && x.me === 1; }), tag + '客人重新整理，詞一樣', await B.i());
   h = await A.i(); await A.reload(); ok(await A.do('press("resume")'), tag + '房主重新整理後可以回房間'); ok(await when(five, function (x) { return x.phase === 'playing' && x.word; }) && (await A.i()).word === h.word, tag + '房主回來，大家接著玩');
-  await C.ev('__T.net(false)'); ok(await until(async function () { return /不在/.test(await A.ev('document.getElementById("sp-seats").innerText')); }, 6000), tag + '有人斷線，畫面寫不在'); var spy = await A.ev('SpyNet.state.g.spy'), hit = process.env.HITSPY ? spy : spy === 0 ? 1 : 0, four = five.filter(function (p) { return p !== C; });
-  ok(await play(four, function (is) { return is.every(function (x) { return x.gp === 'show'; }); }, function () { return hit; }, 25000), tag + '斷線的人自動跳過，不會卡住'); await C.ev('__T.net(true)'); ok(await until(async function () { return !/不在/.test(await A.ev('document.getElementById("sp-seats").innerText')) && (await C.i()).ply === (await A.i()).ply; }, 8000), tag + '連回來就能繼續玩');
+  await C.ev('__T.net(false)'); ok(await until(async function () { return /斷線/.test(await A.ev('document.getElementById("sp-seats").innerText')); }, 6000), tag + '有人斷線，畫面寫斷線'); await A.ev('window.__m=setInterval(function(){var b=document.querySelector("#wait-box .wait-more");if(b&&b.offsetHeight)b.click()},150)');  var spy = await A.ev('SpyNet.state.g.spy'), hit = process.env.HITSPY ? spy : spy === 0 ? 1 : 0, four = five.filter(function (p) { return p !== C; });
+  ok(await play(four, function (is) { return is.every(function (x) { return x.gp === 'show'; }); }, function () { return hit; }, 25000), tag + '房主按不等了，跳過他，不會卡住'); await A.ev('clearInterval(window.__m)'); await C.ev('__T.net(true)'); ok(await until(async function () { return !/不在|斷線/.test(await A.ev('document.getElementById("sp-seats").innerText')) && (await C.i()).ply === (await A.i()).ply; }, 8000), tag + '連回來就能繼續玩');
   await A.ev('__T.net(false)'); ok(await until(async function () { return /房主斷線/.test((await C.i()).foot); }, 6000), tag + '房主斷線，客人看得到提示'); await A.ev('__T.net(true)'); ok(await until(async function () { return !/房主斷線/.test((await C.i()).foot); }, 6000), tag + '房主回來就恢復');
   if ((await A.i()).phase === 'playing') { await A.do('click("sp-menu")'); await A.shot('menu'); await A.do('press("help")'); await A.shot('help'); await A.do('press("menu")'); await A.do('press("stop")'); await A.do('press("stop")'); ok(await when(ps, function (x) { return x.phase === 'room' && /的房間/.test(x.panel); }), tag + '房主結束這局，大家回到房間', await infos(ps)); }
   ok(await until(async function () { return (await A.i()).seats.length === 6; }), tag + '房主回來後，大家自動回到房間'); ok(await begin(ps) && (await X.i()).me >= 0, tag + '觀戰的人下一局就能玩', (await infos(ps)).map(function (x) { return [x.phase, x.page, x.me, x.seats]; })); await play(ps, function (is) { return is[0].gp === 'talk' && is[0].order[is[0].at] !== is[0].me; }); i = await A.i(); ok(await A.do('click("sp-skip")') && (await A.i()).ply > i.ply, tag + '講的人忘了按，房主可以換下一位');

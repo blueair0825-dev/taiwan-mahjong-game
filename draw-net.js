@@ -12,21 +12,26 @@
   /* 斷線照顧（app.js 的 roomCare）：房主自己斷線或手機睡著時倒數先停，回來接著倒數，至少給 REST 秒 */
   var REST = 8000, care = BR.roomCare(N, { sync: function () { toHost('sync'); },
     lost: function (who) { if (N.mode === 'host' && playing()) { if (who) rest(Date.now()); else again(); } else if (who && N.mode === 'guest' && playing()) rest(Date.now()); /* 等房主的時候，自己的倒數也停住 */ N.onChange(); },
-    away: function (s) { if (playing()) BR.toast(s.name + ' 斷線了'); }, woke: function (last) { if (N.mode === 'host' && playing()) { rest(last); again(); } } });
+    away: function (s) { if (playing()) pause.away(s, playerOf(s.id) >= 0 ? '，只差他的時候會停下來等' : ''); }, woke: function (last) { if (N.mode === 'host' && playing()) { rest(last); again(); } } });
   function rest(at) { if (N.deadline) N.hold = Math.max(1, N.deadline - at); N.deadline = 0; }
   function again() { var l = N.deadline ? N.deadline - Date.now() : N.hold; N.hold = 0; N.deadline = l ? Date.now() + Math.max(REST, l) : 0; changed(); tick(); }
   /* 換房主（app.js 的 roomHeir，各遊戲共用） */
-  var heir = BR.roomHeir(N, { game: 'draw', care: care, snap: snap, take: take, down: down, sync: function () { toHost('sync'); }, leave: function () { N.onChange('leave'); } });
-  var KEPT = ['seats', 'who', 'round', 'time', 'phase', 'g'];
+  var heir = BR.roomHeir(N, { game: 'draw', care: care, snap: snap, take: take, down: down, sync: function () { toHost('sync'); }, leave: function () { N.onChange('leave'); }, hold: function () { return pause.box(); } });
+  /* 斷線就停住等他（app.js 的 roomPause，共用）：大家照做自己的，只剩斷線的人才停 */
+  var pause = BR.roomPause(N, { text: '跳過他', due: function () { return N.deadline; }, go: function () { changed(); tick(); }, step: function () {
+    var g = N.g; if (!g || !(N.phase === 'pick' || N.phase === 'play') || rolling()) return null;
+    return { key: [N.round, N.phase, g.step].join('/'), full: E.seconds(N.time, N.phase, g.step) * 1000, ids: N.who.filter(function (_, i) { return !E.done(g, i); }).map(function (w) { return w.id; }) };
+  } });
+  var KEPT = ['seats', 'who', 'round', 'time', 'phase', 'g', 'pause'];
   function snap() {
     return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, round: N.round, rev: N.rev, epoch: N.epoch, time: N.time, total: N.total,
-      phase: N.phase, g: N.g && Object.assign({}, N.g, { pages: null }), ver: N.g && vers(N.g), left: N.deadline ? N.deadline - Date.now() : N.hold };
+      phase: N.phase, g: N.g && Object.assign({}, N.g, { pages: null }), ver: N.g && vers(N.g), pause: N.pause, left: N.deadline ? N.deadline - Date.now() : N.hold };
   }
   function take(s) {
     var l = N.deadline ? N.deadline - Date.now() : N.hold, mine = N.mine, have = N.pages;
     KEPT.forEach(function (k) { N[k] = s[k]; }); N.total = s.total || {}; N.rev = s.rev + 5; N.me = playerOf(myId()); N.mine = null; N.out = []; N.emoBox = []; N.hold = 0; N.sentRev = 0;
     if (!rolling()) N.dice = null;
-    forget(); drop(LAST);
+    pause.carry(l); forget(); drop(LAST);
     if (N.g) N.g.pages = book.take(s.ver, have);
     if (N.phase !== 'pick' && N.phase !== 'play') N.deadline = 0; else if (!E.seconds(N.time, N.phase, N.g.step)) N.deadline = 0; else if (l > 0) N.deadline = Date.now() + Math.max(20000, l); else setClock();
     if (!playing()) N.seats = N.seats.filter(function (x) { return x.on; });
@@ -44,7 +49,7 @@
   function reset() {
     clearTimeout(N.sendTimer); clearTimeout(N.outTimer); clearTimeout(N.emoTimer); book.stop(); clearInterval(N.timer);
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.dice = null; N.rollEnd = 0; N.round = 0; N.rev = 0; N.time = 'normal';
-    N.total = {}; N.g = null; N.v = null; N.pages = {}; N.lack = {}; N.deadline = 0; N.lastHost = 0; N.joined = false; N.hold = 0; care.reset(); heir.reset(); N.mine = null; N.out = []; N.emoBox = [];
+    N.total = {}; N.g = null; N.v = null; N.pages = {}; N.lack = {}; N.deadline = 0; N.lastHost = 0; N.joined = false; N.hold = 0; care.reset(); heir.reset(); pause.reset(); N.mine = null; N.out = []; N.emoBox = [];
     N.sendTimer = N.outTimer = N.emoTimer = 0; N.sentAt = 0; N.sentRev = 0; N.pageAt = 0;
   }
   function read(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
@@ -184,7 +189,7 @@
   function view() {
     var g = N.g, d = [];
     if (g) for (var i = 0; i < g.n; i++) d.push(E.done(g, i) ? 1 : 0);
-    return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, time: N.time, total: N.total, who: N.who, left: left(), dice: rolling() ? N.dice : null, roll: rolling() ? N.rollEnd - Date.now() : 0,
+    return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, stop: pause.held(), time: N.time, total: N.total, who: N.who, left: left(), dice: rolling() ? N.dice : null, roll: rolling() ? N.rollEnd - Date.now() : 0,
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on }; }),
       g: g && { n: g.n, step: g.step, steps: g.steps, choices: g.choices, picks: g.picks, pos: g.pos, done: d, score: E.scores(g), now: g.phase === 'show' ? E.judge(g, g.pos[0], g.pos[1] - 1) : null,
         ver: vers(g) } };
@@ -225,23 +230,26 @@
     var words = E.deal(N.seats.length, window.DrawWords, book.used());
     book.remember(words);
     var r = E.roll(N.seats.length); // 每一局都重新抓位；累計分數記在人身上，不受影響
-    forget(); N.out = []; N.who = r.order.map(function (i) { return clean(N.seats[i]); }); N.dice = r.dice; N.rollEnd = Date.now() + ROLL; N.me = playerOf(myId()); N.round++;
+    pause.start(); forget(); N.out = []; N.who = r.order.map(function (i) { return clean(N.seats[i]); }); N.dice = r.dice; N.rollEnd = Date.now() + ROLL; N.me = playerOf(myId()); N.round++;
     N.g = E.newGame(N.who.length, N.time, words); N.phase = 'pick'; setClock();
     changed(); publishAd(); BR.syncVoiceScope(); return true;
   }
-  /* 離開的人馬上跳過；斷線的等到時間到；還在線上的再多等 10 秒讓他的圖送到 */
+  /* 離開的馬上跳過；房主說不等了的，等別人都好了就跳過；時間到了，在線上的再多等 10 秒讓他的圖送到；只剩斷線的人就停住等他（不限時也一樣） */
   function tick() {
-    var g = N.g, now = Date.now(), n = 0;
+    var g = N.g, now = Date.now(), n = 0, busy;
     if (N.mode !== 'host' || (N.phase !== 'pick' && N.phase !== 'play') || care.wait()) return;
+    busy = pause.left().length; // 還有別人在做：「不等了」的人先留著，他趕回來還能交
     for (var i = 0; i < g.n; i++) {
       if (E.done(g, i)) continue;
-      var s = seatOf(N.who[i].id), over = N.deadline && now >= N.deadline;
-      if (!s || (over && (!s.on || now >= N.deadline + (N.phase === 'pick' ? 2000 : GRACE)))) {
+      var id = N.who[i].id, over = N.deadline && now >= N.deadline;
+      if (!seatOf(id) || (!busy && pause.off(id) === 1) || (over && online(i) && !pause.quiet(id) && (now >= N.deadline + (N.phase === 'pick' ? 2000 : GRACE)))) {
         E.skip(g, i); n++; if (N.phase === 'play') keep(E.bookOf(g.n, g.step, i), g.step);
       }
     }
     if (E.advance(g)) { N.phase = g.phase; setClock(); n++; }
-    if (n) { changed(); tick(); }
+    if (n) { changed(); tick(); return; }
+    if (pause.stuck(N.deadline)) { if (N.deadline) { N.deadline = 0; changed(); } }
+    else if (!N.deadline && pause.step() && pause.step().full) { N.deadline = now + (pause.pick() || pause.step().full); changed(); } // 停過又有人在做：要有倒數
   }
   function keep(b, s) { var p = N.g.pages[b][s]; if (p) write(PAGE + b + '-' + s, p); else drop(PAGE + b + '-' + s); }
   function hostDo(id, type, m) {
@@ -262,7 +270,7 @@
   function hurry() {
     if (rolling()) { skipRoll(); return; }
     if (N.mode !== 'host' || (N.phase !== 'pick' && N.phase !== 'play')) return;
-    N.deadline = Date.now(); changed(); tick();
+    pause.skip(true); N.deadline = Date.now(); changed(); tick();
   }
   /* 這一頁還沒評分的人（第幾個玩家）。畫的、猜的不能投；斷線、離開的不等，免得卡住 */
   function unvoted() {
@@ -280,12 +288,14 @@
   }
   function setTime(t) { if (N.mode === 'host' && !playing()) { N.time = E.normTime(t); changed(); } }
 
+  /* 斷線的人回來了：接著數他剩下的時間 */
+  function returned() { var t = pause.pick(); if (t) { N.deadline = Math.max(N.deadline, Date.now() + t); changed(); } tick(); }
   function hostMessage(m) {
     if (heir.hostHear(m)) return;
     var id = String(m.id || ''), s = seatOf(id);
     if (!id || id === myId() || id === 'all') return;
     if (m.type === 'join') {
-      var info = clean(m), fresh = !s || !s.on;
+      var info = clean(m), fresh = !s || !s.on, came = !!s && pause.heard(s, true);
       if (s) { rename(info); s.on = true; s.seen = Date.now(); }
       else {
         if (N.seats.length >= E.MAX) { toGuest(id, 'full'); return; }
@@ -293,16 +303,16 @@
         if (playerOf(id) >= 0) rename(info);
         BR.toast(info.name + ' 進來了' + (playing() && playerOf(id) < 0 ? '，下一局一起玩' : '')); BR.sfx('chat');
       }
-      changed(); if (fresh) { publishAd(); book.again(); } return;
+      changed(); if (came) returned(); if (fresh) { publishAd(); book.again(); } return;
     }
     if (!s) { if (m.type === 'ping') toGuest(id, 'again', {}, 0); return; }
-    s.seen = Date.now();
+    var came = m.type !== 'bye' && pause.heard(s); s.seen = Date.now();
     var back = !s.on; s.on = true;
     if (m.type === 'bye') {
       N.seats = N.seats.filter(function (x) { return x !== s; });
       BR.toast(s.name + ' 離開了'); changed(); tick(); return;
     }
-    if (back) book.again();
+    if (back) book.again(); if (came) returned();
     if (m.type === 'page') { book.found(m); return; }
     if (m.type === 'ping') {
       if (Array.isArray(m.need) && N.g) m.need.slice(0, 8).forEach(function (x) {
@@ -361,7 +371,7 @@
     if (v.round !== N.round) { N.pages = {}; N.lack = {}; N.mine = null; if (phase !== 'room') book.remember(v.g.choices); }
     N.joined = true; N.rev = v.rev; N.round = v.round; N.roomName = String(v.name || '').slice(0, 16); N.phase = phase; N.time = E.normTime(v.time); N.total = v.total && typeof v.total === 'object' ? v.total : {};
     N.seats = v.seats.slice(0, E.MAX).map(function (s) { return Object.assign(clean(s), { on: !!s.on }); });
-    N.who = v.who.slice(0, E.MAX).map(clean); N.me = playerOf(myId()); N.v = phase === 'room' ? null : v.g; clock(v.left);
+    N.who = v.who.slice(0, E.MAX).map(clean); N.me = playerOf(myId()); N.v = phase === 'room' ? null : v.g; pause.read(v.stop); clock(v.left);
     N.dice = phase === 'pick' && v.roll > 0 && E.goodDice(v.dice, N.who.length) ? v.dice : null; N.rollEnd = N.dice ? Date.now() + Math.min(ROLL, v.roll) : 0;
     if (N.mine && N.v) book.own(E.bookOf(N.v.n, N.mine.m.step, N.me), N.mine.m.step, N.mine.m); // 自己也留一份，換房主時才不會不見
     if (N.mine && (phase !== 'play' || N.mine.m.step !== N.v.step || N.v.done[N.me])) N.mine = null;

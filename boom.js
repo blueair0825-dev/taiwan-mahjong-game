@@ -51,6 +51,7 @@
     if (v.phase === 'give') return v.give.p === N.me ? '選一張牌給 ' + name(v.give.to) : '等 ' + name(v.give.p) + ' 選一張牌<br>給 ' + you(v.give.to);
     if (v.phase === 'bomb') return you(v.turn) + '摸到<b class="no">爆炸貓！</b><br>' + (v.turn === N.me ? '還好你有「拆除」' : '有「拆除」，正在偷放炸彈');
     if (v.phase === 'boom') return you(v.turn) + '摸到<b class="no">爆炸貓！</b>'; if (v.phase === 'over') return name(v.winner) + ' 贏了！';
+    if (NET.off(v.turn) === 2) return name(v.turn) + ' 斷線了<br>等他回來…';
     return v.turn === N.me ? '輪到你了' + (v.left > 1 ? '，要玩 ' + v.left + ' 回合' : '') : '等 ' + name(v.turn) + ' ' + (BR.paceThink ? BR.paceThink() : '思考中') + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('boom/' + N.round + '/' + v.ply + '/' + v.turn) : 0) + ' 秒' + (v.left > 1 ? '<br>他要玩 ' + v.left + ' 回合' : '');
   }
   function line(l) {

@@ -271,10 +271,10 @@ async function drop(mk) {
   var bSeat = (await B.i()).me;
   await B.ev('__T.net(false)');
   ok(await until(async function () { var i = await A.i(); var s = i.seats.filter(function (x) { return x.name === '斷線客人'; })[0]; return s && !s.on; }, 12000),
-     tag + '房主看到客人斷線', (await A.i()).seats);
+     tag + '房主看到客人斷線', (await A.i()).seats); await A.ev('window.__m=setInterval(function(){var b=document.querySelector("#wait-box .wait-more");if(b&&b.offsetHeight)b.click()},150)'); 
   var ply = (await A.i()).ply;
   ok(await play([A], function (is) { return is[0].ply >= ply + 3 || is[0].phase === 'over'; }, 90000),
-     tag + '斷線者電腦代打、牌局不卡住（ply ' + ply + '→' + (await A.i()).ply + '）');
+     tag + '房主按不等了，電腦代打、牌局不卡住（ply ' + ply + '→' + (await A.i()).ply + '）'); await A.ev('clearInterval(window.__m)'); 
   await B.ev('__T.net(true)');
   ok(await until(async function () { var is = await infos([A, B]); return is[1].joined && is[1].me === bSeat && Math.abs(is[0].ply - is[1].ply) <= 1; }, 15000),
      tag + '重連拿回原位置並同步', await infos([A, B]));
@@ -298,10 +298,10 @@ async function heir(mk) {
   await A.ev('__T.net(false)');
   ok(await until(async function () { var i = await B.i(); return i.host && i.joined && i.phase === 'playing'; }, 40000),
      tag + '房主斷線後客人接手當房主', await B.i());
-  var bi = await B.i();
+  var bi = await B.i(); await B.ev('window.__m=setInterval(function(){var b=document.querySelector("#wait-box .wait-more");if(b&&b.offsetHeight)b.click()},150)'); 
   ok(bi.ply >= before.ply && bi.tiles === 26 && bi.me === before.me, tag + '接手後局面保留（ply ' + before.ply + '→' + bi.ply + '）');
   ok(await play([B], function (is) { return is[0].ply > bi.ply + 1 || is[0].phase === 'over'; }, 90000),
-     tag + '新房主主持下牌局繼續（舊房主位置代打）');
+     tag + '新房主按不等了，牌局繼續（舊房主位置代打）'); await B.ev('clearInterval(window.__m)'); 
   await A.ev('__T.net(true)');
   ok(await until(async function () { var i = await A.i(); return i.joined && !i.host && i.me >= 0 && i.phase === 'playing'; }, 20000),
      tag + '舊房主回來變一般玩家拿回位置', await A.i());

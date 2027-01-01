@@ -28,10 +28,10 @@
     return v.phase === 'vote' && !teller() ? (x.own ? 'own' : x.pick ? 'voted' : 'vote') : '';
   }
   function sentence() { // 上面那塊牌子：小字、大字
-    var v = N.v, st = name(v.st), me = teller(), off = NET.off(v.st), wait = N.who.filter(function (_, i) { return !v.done[i] && !NET.off(i); }).length, need = E.need(v.n), h = mine();
+    var v = N.v, st = name(v.st), me = teller(), off = NET.off(v.st), wait = N.who.filter(function (_, i) { return !v.done[i] && NET.off(i) !== 1; }).length, need = E.need(v.n), h = mine();
     if (v.phase === 'tell') {
       if (me) return ['輪到你說故事', '先選一張圖']; var t = v.skip >= 0 ? (v.skip === N.me ? '時間到，這次先跳過你' : name(v.skip) + ' 這次先跳過') : '這輪的說書人';
-      return [t, off ? st + ' 不在，等一下換人' : N.talk === 1 ? '🎤 ' + st + ' 正在說，仔細聽！' : N.talk === 2 ? st + ' 說完了，快好了' : st + ' 在想提示'];
+      return [t, off === 2 ? st + ' 斷線了，等他回來' : off ? st + ' 不在，等一下換人' : N.talk === 1 ? '🎤 ' + st + ' 正在說，仔細聽！' : N.talk === 2 ? st + ' 說完了，快好了' : st + ' 在想提示'];
     }
     if (v.phase === 'play') return [me ? '你說完提示了' : st + ' 說完提示了', N.me < 0 ? '大家正在挑圖' : me ? '等大家出圖（還有 ' + wait + ' 人）' : v.done[N.me] ? '出好了，還有 ' + wait + ' 人在挑' : need > 1 ? '挑 2 張最像的圖' + (h && h.out.length ? '，還差 1 張' : '') : '挑一張最像的圖'];
     if (v.phase === 'vote') return [N.me < 0 || me ? '大家正在投票' : '點圖放大再投，不能投自己的', me ? '等大家投票（還有 ' + wait + ' 人）' : N.me >= 0 && v.done[N.me] ? '投好了，還有 ' + wait + ' 人（可以改）' : '猜猜哪張是' + st + (N.me >= 0 ? '的？' : '的')];
@@ -47,7 +47,7 @@
     var box = $('tale'); box.dataset.mode = v.phase; box.dataset.n = v.n > 6 ? 'many' : 'few'; $('tl-round').textContent = '第 ' + v.round + ' 輪';
     $('tl-who').innerHTML = N.who.map(function (w, i) {
       var g = shown && v.gain[i] ? '<em>+' + v.gain[i] + '</em>' : (v.phase === 'play' || v.phase === 'vote') && i !== v.st && v.done[i] ? '<em>✓</em>' : '';
-      return '<div class="tl-p' + (i === v.st ? ' st' : '') + (i === N.me ? ' me' : '') + (NET.off(i) ? ' off' : '') + '">' + king(BR.avatarSVG(w.avatar, 30, w.name), w.id) + '<b>' + name(i) + '</b><small>' + (NET.off(i) ? '不在' : v.score[i] + '分') + '</small>' + (i === v.st ? '<u>說</u>' : '') + g + '</div>';
+      return '<div class="tl-p' + (i === v.st ? ' st' : '') + (i === N.me ? ' me' : '') + (NET.off(i) ? ' off' : '') + '">' + king(BR.avatarSVG(w.avatar, 30, w.name), w.id) + '<b>' + name(i) + '</b><small>' + (NET.off(i) === 2 ? '斷線' : NET.off(i) ? '不在' : v.score[i] + '分') + '</small>' + (i === v.st ? '<u>說</u>' : '') + g + '</div>';
     }).join('');
     var t = sentence(); $('tl-clue').innerHTML = '<small>' + t[0] + '</small><b>' + t[1] + '</b>'; $('tl-clue').classList.toggle('mine', myTell()); cards(); foot(); zoom(); clock();
   }

@@ -25,11 +25,12 @@
       if (v.phase === 'talk' && sp === N.me) BR.sfx('turn-mine'); else if (v.phase === 'vote') BR.sfx('st-ten'); else if (v.phase === 'show') BR.sfx(s.spy ? 'b2-win' : 'b2-lose'); else if ((v.phase === 'guess' && isSpy()) || (v.phase === 'judge' && canJudge())) BR.sfx('turn-mine');
     }
     $('spy').dataset.mode = v.phase; $('spy').dataset.n = v.n > 6 ? 'many' : 'few';
+    var off = function (i) { return NET.off(i) === 2 ? '斷線' : NET.off(i) ? '不在' : ''; }; // 斷線＝還在等他
     $('sp-seats').innerHTML = N.who.map(function (w, i) {
-      var at = v.order.indexOf(i), small = !v.alive[i] ? (s && s.out === i ? (s.spy ? '是臥底！' : '不是臥底') : '出局') : NET.off(i) ? '不在' :
+      var at = v.order.indexOf(i), small = !v.alive[i] ? (s && s.out === i ? (s.spy ? '是臥底！' : '不是臥底') : '出局') : off(i) ? off(i) :
         v.phase === 'talk' ? (i === sp ? '🎤 正在講' : at < 0 ? '等一下' : at < v.at ? '講過了' : '第 ' + (at + 1) + ' 個講') : v.phase === 'vote' ? (v.done[i] ? '投好了' : '想一下…') : s && s.votes[i] >= 0 ? '投給 ' + name(s.votes[i]) : '沒投';
-      if (v.phase === 'guess') small = i === spyOut() ? (NET.off(i) ? '斷線了' : '猜詞中') : NET.off(i) ? '不在' : '等臥底猜詞';
-      else if (v.phase === 'judge') small = i === spyOut() ? '是臥底！' : NET.off(i) ? '不在' : v.guess.judgeDone[i] ? '認定投好了' : '認定中…';
+      if (v.phase === 'guess') small = i === spyOut() ? (off(i) || '猜詞中') : off(i) || '等臥底猜詞';
+      else if (v.phase === 'judge') small = i === spyOut() ? '是臥底！' : off(i) ? off(i) : v.guess.judgeDone[i] ? '認定投好了' : '認定中…';
       else if (s && !v.alive[i] && s.votes[i] >= 0 && s.out !== i) small = '出局';
       var ok = vote && i !== N.me && v.cands.indexOf(i) >= 0, cls = 'sp-seat' + (i === N.me ? ' me' : '') + (i === sp ? ' turn' : '') + (!v.alive[i] && !(s && s.out === i) ? ' dead' : '') + (s && s.out === i ? ' out' : '') + (ok ? ' can' : '') + (ok && S.pick === i ? ' pick' : '') + (w.name.length > 4 ? ' long' : '');
       return '<button type="button" class="' + cls + '" data-seat="' + i + '"' + (ok ? ' aria-pressed="' + (S.pick === i) + '"' : ' disabled') + '>' + BR.hostAvatar(BR.avatarSVG(w.avatar, 38, w.name), w.id === N.hostId) + '<span><b>' + name(i) + '</b><small>' + small + '</small></span>' + (s && s.count[i] ? '<em>' + s.count[i] + ' 票</em>' : '') + '</button>';
@@ -40,7 +41,7 @@
     else if (v.phase === 'vote') h = '<p class="big">' + (v.again ? '重投一次：誰是臥底？' : '誰是臥底？') + '</p><p>' + (vote ? '點一個人，再按投票' : !alive() ? '等大家投票' : N.myVote != null ? '你投給 ' + name(N.myVote) + '，等其他人' : v.done[N.me] ? '投好了，等其他人' : '這次由其他人投') + '</p>';
     else if (v.phase === 'guess') {
       if (isSpy()) h = '<p class="big">你是臥底！最後機會</p><p>猜大家的詞，60 秒、只能送出一次</p><input id="sp-guess" type="text" maxlength="16" placeholder="打大家的詞" aria-label="猜大家的詞" autocomplete="off"><p class="sp-tip">你的詞是「' + BR.esc(N.word || '') + '」，不要猜自己的詞</p>';
-      else h = '<p class="big">' + name(spyOut()) + ' 是臥底！</p><p>' + (N.wait ? '臥底斷線了，等他回來猜詞…' : '臥底猜詞中，大家先不要出聲、不要給提示') + '</p><p class="sp-tip">猜中大家的詞，臥底就翻盤贏了</p>';
+      else h = '<p class="big">' + name(spyOut()) + ' 是臥底！</p><p>' + (NET.off(spyOut()) === 2 ? '臥底斷線了，等他回來猜詞…' : '臥底猜詞中，大家先不要出聲、不要給提示') + '</p><p class="sp-tip">猜中大家的詞，臥底就翻盤贏了</p>';
     }
     else if (v.phase === 'judge') {
       var mj = myJudge(), done = N.me >= 0 && v.guess.judgeDone[N.me];
@@ -87,7 +88,7 @@
   function help(back) {
     S.page = 'help';
     showPanel('<h2>玩法說明</h2><div class="st-help sp-help"><p>大家的詞都一樣，只有<b>一個人（臥底）</b>拿到很像的另一個詞。<b>沒有人知道自己是不是臥底。</b></p><p><b>1. 輪流講一句</b>形容自己的詞，不能把詞講出來，講完按「我講完了」。</p>' +
-      '<p><b>2. 投票</b>，最高票出局。同票的人再講一句，重投一次；還是同票就沒人出局。</p><p><b>3. 臥底猜詞：</b>臥底被抓到還沒結束！他有 60 秒打字猜大家的詞，只能猜一次，大家先不要出聲。猜中臥底翻盤得 3 分；答案接近就由平民投票認定（60 秒，算對的人多就算猜中）；猜錯其他人每人 1 分。</p><p><b>4. 輸贏：</b>剩 3 個人（4 人玩是剩 2 個）臥底還在，臥底得 3 分。</p><p>講話 60 秒、投票 45 秒，時間到就跳過。出局的人先不要講出自己的詞。</p></div><button class="btn btn-pink" data-sp="' + back + '">知道了</button>');
+      '<p><b>2. 投票</b>，最高票出局。同票的人再講一句，重投一次；還是同票就沒人出局。</p><p><b>3. 臥底猜詞：</b>臥底被抓到還沒結束！他有 60 秒打字猜大家的詞，只能猜一次，大家先不要出聲。猜中臥底翻盤得 3 分；答案接近就由平民投票認定（60 秒，算對的人多就算猜中）；猜錯其他人每人 1 分。</p><p><b>4. 輸贏：</b>剩 3 個人（4 人玩是剩 2 個）臥底還在，臥底得 3 分。</p><p>講話 60 秒、投票 45 秒，時間到就跳過。有人斷線會停下來等他，房主可以按「不等了」跳過。出局的人先不要講出自己的詞。</p></div><button class="btn btn-pink" data-sp="' + back + '">知道了</button>');
   }
   function menu() {
     if (N.phase !== 'playing') return; S.page = 'menu';

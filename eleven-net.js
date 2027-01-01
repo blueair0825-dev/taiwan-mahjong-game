@@ -13,24 +13,33 @@
   /* 斷線照顧（app.js 的 roomCare，各遊戲共用）：房主自己斷線或手機睡著時倒數先停，回來重新給這一步的時間 */
   var care = BR.roomCare(N, { sync: function () { toHost('sync', {}, 0); },
     lost: function (who) { if (N.mode === 'host' && N.phase === 'playing') { if (who) rest(); else { again(); return; } } N.onChange(); },
-    away: function (s) { s.gone = Date.now(); if (N.phase === 'playing') BR.toast(s.name + ' 斷線了，電腦先代打'); }, woke: function () { if (N.mode === 'host' && N.phase === 'playing') again(); } });
+    away: function (s) { s.gone = Date.now(); if (N.phase === 'playing') pause.away(s, playerOf(s.id) >= 0 ? '，輪到他會停下來等' : ''); }, woke: function () { if (N.mode === 'host' && N.phase === 'playing') again(); } });
   function rest() { clearTimeout(N.stepTimer); N.due = 0; }
   function again() { rest(); plan(true); changed(); }
   /* 換房主（app.js 的 roomHeir，各遊戲共用）：這裡只管備份什麼、接手後從哪裡繼續 */
-  var heir = BR.roomHeir(N, { game: 'eleven', care: care, snap: snap, take: take, down: down, sync: function () { toHost('sync', {}, 0); }, leave: function () { N.onChange('leave'); } });
-  function snap() { return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, ai: N.ai, round: N.round, rev: N.rev, epoch: N.epoch, bank: N.bank, lap: N.lap, rank: N.rank, ready: N.ready, g: N.g, phase: N.phase }; }
-  var KEPT = ['seats', 'who', 'ai', 'round', 'bank', 'lap', 'rank', 'g', 'phase'];
+  var heir = BR.roomHeir(N, { game: 'eleven', care: care, snap: snap, take: take, down: down, sync: function () { toHost('sync', {}, 0); }, leave: function () { N.onChange('leave'); }, hold: function () { return pause.box(); } });
+  /* 斷線就停住等他（app.js 的 roomPause，共用）：押注時大家照押，只剩他才停；補牌時輪到他才停 */
+  var pause = BR.roomPause(N, { text: '電腦幫他玩', due: function () { return N.due; }, go: function () { plan(true); changed(); },
+    step: function () {
+      var g = N.g; if (N.phase !== 'playing' || !g || (g.phase !== 'bet' && g.phase !== 'play')) return null;
+      if (g.phase === 'bet') return { key: N.round + '/bet', full: TURN, ids: N.who.filter(function (w, i) { return !w.ai && ((i !== g.dealer && !g.bets[i]) || g.money[i] < E.BETS[0]); }).map(function (w) { return w.id; }) };
+      return { key: N.round + '/' + g.ply, full: g.pend ? PEEK : TURN, ids: N.who[g.turn] ? [N.who[g.turn].id] : [] };
+    } });
+  function off(i) { var w = N.who[i]; return !w || w.ai ? 0 : boss() ? pause.off(w.id) : +w.off || 0; } // 0 在、1 電腦幫他玩、2 斷線了等他
+  function snap() { return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who, ai: N.ai, round: N.round, rev: N.rev, epoch: N.epoch, bank: N.bank, lap: N.lap, rank: N.rank, ready: N.ready, g: N.g, phase: N.phase, pause: N.pause }; }
+  var KEPT = ['seats', 'who', 'ai', 'round', 'bank', 'lap', 'rank', 'g', 'phase', 'pause'];
   function take(s) {
+    var l = N.due ? N.due - N.lastHost : 0;
     out = []; KEPT.forEach(function (k) { N[k] = s[k]; }); N.ready = s.ready || []; N.rev = s.rev + 5; N.me = playerOf(myId()); N.got = null; N.sent = 0; N.go = false; N.adAt = 0; rest();
     N.seats.forEach(function (x) { if (!x.on) x.gone = Date.now(); }); // 每支手機的時鐘不一樣，從現在重新算他離開多久
-    if (N.phase === 'playing') { plan(true); changed(); deal(); } else { dropOff(); changed(); }
+    pause.carry(l); if (N.phase === 'playing') { plan(true); changed(); deal(); } else { dropOff(); changed(); }
   }
   function down() { rest(); out = []; N.g = null; N.mine = null; N.got = null; N.sent = 0; N.rev = 0; forget(ROOM); N.onChange(); knock(N.token, 0); }
   reset();
   function reset() {
     clearTimeout(N.stepTimer); clearInterval(N.timer); out = [];
     N.mode = null; N.phase = ''; N.token = null; N.roomName = ''; N.hostId = ''; N.seats = []; N.who = []; N.me = -1; N.ai = 0;
-    N.round = 0; N.rev = 0; N.bank = {}; N.lap = 0; N.rank = false; N.ready = []; N.g = null; N.v = null; N.mine = null; N.got = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0; N.games = 0; N.wins = 0; care.reset(); heir.reset();
+    N.round = 0; N.rev = 0; N.bank = {}; N.lap = 0; N.rank = false; N.ready = []; N.g = null; N.v = null; N.mine = null; N.got = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0; N.games = 0; N.wins = 0; care.reset(); heir.reset(); pause.reset();
   }
   function boss() { return N.mode === 'host' || N.mode === 'solo'; }
   function myId() { return BR.state.clientId; }
@@ -38,8 +47,7 @@
   function myInfo() { return clean({ id: myId(), name: BR.state.nickname, avatar: BR.state.avatarId }); }
   function seatOf(id) { return N.seats.filter(function (s) { return s.id === id; })[0]; }
   function playerOf(id) { for (var i = 0; i < N.who.length; i++) if (N.who[i].id === id) return i; return -1; }
-  function away(i) { var w = N.who[i], s; if (!w || w.ai) return false; s = seatOf(w.id); return !s || !s.on; } // 真人不在：電腦先代打
-  function auto(i) { return !!N.who[i].ai || away(i); }
+  function auto(i) { return !!N.who[i].ai || off(i) === 1; } // 電腦，或真人走了、房主說不等了
   function toHost(type, extra, qos) { return BR.mqttPublish(BR.topicToHost(), heir.stamp(Object.assign({ game: 'eleven', type: type, id: myId() }, extra)), qos); }
   /* 房主送出的排隊送；「大家的畫面」只留最新一份 */
   function send(id, type, extra, qos) {
@@ -144,8 +152,8 @@
   /* ---------- 房主 ---------- */
   function left() { return N.due ? Math.max(0, N.due - Date.now()) : 0; }
   function pack() {
-    return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, ai: N.ai, ms: left(), rank: N.rank ? 1 : 0, ready: N.ready,
-      who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, ai: w.ai ? 1 : 0, off: away(i) ? 1 : 0, a: (N.bank[w.id] || {}).a || 0 }; }),
+    return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, stop: pause.held(), ai: N.ai, ms: left(), rank: N.rank ? 1 : 0, ready: N.ready,
+      who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, ai: w.ai ? 1 : 0, off: off(i), a: (N.bank[w.id] || {}).a || 0 }; }),
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on }; }), g: N.v };
   }
   function changed() {
@@ -168,7 +176,7 @@
   function start() { // 開一桌：抓位置，籌碼從頭算（單人接著上次的）
     if (!boss() || N.phase === 'playing') return false;
     dropOff(); if (N.seats.length + N.ai < 2) { changed(); return false; }
-    N.who = mix(N.seats.map(clean).concat(aiSeats(N.ai))); if (N.mode !== 'solo') N.bank = {};
+    pause.start(); N.who = mix(N.seats.map(clean).concat(aiSeats(N.ai))); if (N.mode !== 'solo') N.bank = {};
     N.dealer = Math.floor(Math.random() * N.who.length); N.lap = 0; N.phase = 'playing'; newRound(true); BR.syncVoiceScope(); return true;
   }
   /* 下一局：換下一個人當莊。中途進來的補位置（滿了就換掉一個電腦），離開的人拿掉 */
@@ -206,11 +214,16 @@
     clearTimeout(N.stepTimer); if (!boss() || N.phase !== 'playing' || N.lost) return;
     var g = N.g, ply = g.ply, round = N.round, p = g.turn, alone = N.mode === 'solo', ms, run;
     function wait(t) { if (fresh || !N.due) N.due = Date.now() + t; return left(); }
-    if (g.phase === 'bet') { if (alone) { N.due = 0; return; } ms = wait(N.who.every(function (w, i) { return auto(i); }) ? 1500 : TURN) + 600; run = betAll; }
+    function timed(t, go) { pause.clock(fresh, t); ms = left() + 600; run = function () { if (pause.expire()) N.stepTimer = setTimeout(function () { if (N.g === g && g.ply === ply && N.round === round && N.phase === 'playing') { plan(); changed(); } }, 1000); else go(); }; }
+    if (g.phase === 'bet') {
+      if (alone) { N.due = 0; return; } if (pause.stuck(fresh ? 0 : N.due)) { N.due = 0; return; } // 只剩斷線的人還沒押：停住等他
+      if (pause.left().length) timed(TURN, betAll); else { N.due = 0; ms = 1500; run = betAll; } // 剩下的都電腦代押：不用等
+    }
     else if (g.phase === 'over') { if (alone) { N.due = 0; return; } ms = wait(overMs()); run = function () { newRound(); }; }
     else if (auto(p)) { N.due = 0; ms = g.pend ? 1400 : (g.hands[p].length > 1 || E.isDealer(g) ? 2300 : 1300); run = function () { aiTurn(p); }; }
     else if (alone) { N.due = 0; return; } // 自己跟電腦玩：慢慢想
-    else { ms = wait(g.pend ? PEEK : TURN) + 600; run = function () { if (g.pend) E.open(g, p); else E.stand(g, p); stepped(); }; }
+    else if (pause.stuck(fresh ? 0 : N.due)) { N.due = 0; return; } // 輪到的人斷線：停住等他
+    else timed(g.pend ? PEEK : TURN, function () { if (g.pend) E.open(g, p); else E.stand(g, p); stepped(); });
     N.stepTimer = setTimeout(function () { if (N.g === g && g.ply === ply && N.round === round && N.phase === 'playing' && !care.wait()) run(); }, ms);
   }
   function overMs() { return 12000 + N.who.length * 600 + (N.rank ? 5000 : 0); } // 前面幾秒在一家一家算輸贏
@@ -226,38 +239,37 @@
     var i = playerOf(id), g = N.g; if (N.phase !== 'playing' || i < 0 || !g || m.r !== N.round) return false;
     if (type === 'ready') {
       if (g.phase !== 'over') return false; if (N.ready.indexOf(id) < 0) N.ready.push(id);
-      if (N.who.every(function (w, k) { return auto(k) || N.ready.indexOf(w.id) >= 0; })) newRound(); else changed(); return true;
+      if (N.who.every(function (w, k) { return w.ai || off(k) || N.ready.indexOf(w.id) >= 0; })) newRound(); else changed(); return true;
     }
-    if (type === 'refill') { if (!fill(i)) return false; if (E.betsDone(g)) stepped(); else changed(); return true; }
+    if (type === 'refill') { if (!fill(i)) return false; if (E.betsDone(g)) stepped(); else { plan(); changed(); } return true; }
     if (type === 'go') { if (N.mode !== 'solo' || g.phase !== 'bet') return false; N.go = true; stepped(); return true; } // 單人當莊：按了才發牌
-    if (type === 'bet') { if (!E.bet(g, i, m.b)) return false; if (E.betsDone(g)) stepped(); else changed(); return true; }
+    if (type === 'bet') { if (!E.bet(g, i, m.b)) return false; if (E.betsDone(g)) stepped(); else { plan(); changed(); } return true; }
     if (m.ply !== g.ply || !(type === 'hit' ? E.hit(g, i) : type === 'open' ? E.open(g, i) : type === 'stand' && E.stand(g, i))) return false;
     stepped(); return true;
   }
   function hostMessage(m) {
     if (heir.hostHear(m)) return;
-    var id = String(m.id || ''), s = seatOf(id); if (!id || id === myId()) return;
+    var id = String(m.id || ''), s = seatOf(id), came = false; if (!id || id === myId()) return;
     if (m.type === 'join') {
       var info = clean(m);
-      if (s) { rename(info); s.on = true; s.seen = Date.now(); }
+      if (s) { came = pause.heard(s, true); rename(info); s.on = true; s.seen = Date.now(); }
       else {
         if (N.seats.length >= MAX) { send(id, 'full'); return; }
         s = Object.assign(info, { on: true, seen: Date.now() }); N.seats.push(s); N.ai = Math.min(N.ai, MAX - N.seats.length);
         BR.toast(info.name + ' 進來了' + (N.phase === 'playing' && playerOf(id) < 0 ? '，下一局開始玩' : '')); BR.sfx('chat');
       }
-      changed(); dealTo(s); back(id); return;
+      if (came) plan(); changed(); dealTo(s); return;
     }
     if (!s) { if (m.type === 'ping' || m.type === 'sync') send(id, 'again', {}, 0); return; }
-    s.seen = Date.now(); var was = s.on; s.on = true;
+    came = m.type !== 'bye' && pause.heard(s); var was = s.on; s.seen = Date.now(); s.on = true;
     if (m.type === 'bye') {
       N.seats = N.seats.filter(function (x) { return x !== s; });
       BR.toast(s.name + ' 離開了' + (N.phase === 'playing' && playerOf(id) >= 0 ? '，這局電腦代打' : '')); if (N.phase === 'playing') plan(); changed(); return;
     }
-    if (!was) { changed(); dealTo(s); back(id); }
+    if (came) { plan(); changed(); } if (!was) { if (!came) changed(); dealTo(s); }
     if (m.type === 'sync') { send(id, 'view', full); dealTo(s); }
     else if (m.type !== 'ping' && !hostDo(id, m.type, m)) { send(id, 'view', full); dealTo(s); }
   }
-  function back(id) { if (N.phase === 'playing' && N.g.phase === 'play' && playerOf(id) === N.g.turn) { N.due = 0; plan(true); changed(); } } // 輪到的人回來了：重新給他時間
 
   /* ---------- 客人 ---------- */
   function guestMessage(m) {
@@ -289,9 +301,9 @@
     if (!v.seats.some(function (s) { return s && s.id === myId(); })) return false; // 還沒登記好
     N.joined = true; N.rev = v.rev; N.round = v.round; N.roomName = String(v.name || '').slice(0, 16); N.phase = v.phase === 'playing' ? 'playing' : 'room';
     N.seats = v.seats.slice(0, MAX).map(function (s) { return Object.assign(clean(s), { on: !!s.on }); });
-    N.who = v.who.slice(0, MAX).map(function (w) { return Object.assign(clean(w), { ai: w.ai ? 1 : 0, off: !!w.off, a: whole(w.a, 0) }); });
+    N.who = v.who.slice(0, MAX).map(function (w) { return Object.assign(clean(w), { ai: w.ai ? 1 : 0, off: +w.off || 0, a: whole(w.a, 0) }); });
     N.me = playerOf(myId()); N.ai = Math.max(0, Math.min(5, Math.floor(v.ai) || 0)); N.rank = !!v.rank; N.ready = Array.isArray(v.ready) ? v.ready.slice(0, MAX).map(String) : []; N.due = v.ms > 0 ? Date.now() + Math.min(60000, v.ms) : 0;
-    N.v = N.phase === 'room' ? null : v.g; N.sent = 0; fit(); BR.syncVoiceScope(); N.onChange(); return true;
+    N.v = N.phase === 'room' ? null : v.g; N.sent = 0; pause.read(v.stop); fit(); BR.syncVoiceScope(); N.onChange(); return true;
   }
   /* 我要做的事：房主直接做，客人送給房主。沒送出去回傳 false */
   function act(type, extra) {
@@ -314,7 +326,7 @@
 
   window.ElevenNet = { state: N, rooms: rooms, onRoom: onRoom, create: create, solo: solo, join: join, leave: leave, start: start, stop: stop, setRoom: setRoom, updateMe: updateMe,
     act: act, saved: saved, resume: resume, purse: purse, forget: function () { forget(ROOM); }, left: left, boss: boss,
-    off: function (i) { return boss() ? away(i) : !!(N.who[i] && N.who[i].off); }, again: function (i) { var w = N.who[i]; return boss() ? (N.bank[w.id] || {}).a || 0 : w.a || 0; },
+    off: off, again: function (i) { var w = N.who[i]; return boss() ? (N.bank[w.id] || {}).a || 0 : w.a || 0; },
     isHost: function () { return N.mode === 'host'; },
     onMessage: function (topic, m) {
       if (N.mode === 'host' && topic === BR.topicToHost()) hostMessage(m);

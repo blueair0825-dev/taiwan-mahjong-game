@@ -59,7 +59,7 @@
     if (window.CamelAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'camel-assets.js?v=20270101-158';
+    sc.src = 'camel-assets.js?v=20270101-159';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -367,7 +367,7 @@
     var n = N.who.length;
     return '<section class="cm-players" style="grid-template-columns:repeat(' + n + ',minmax(0,1fr))">'
       + N.who.map(function (w, i) {
-          var host = N.mode !== 'solo' && w.id === N.hostId, off = !!NET.off(i);
+          var host = N.mode !== 'solo' && w.id === N.hostId, off = NET.off(i);
           var turn = v.phase === 'play' && v.turn === i;
           return '<div class="cm-player' + (turn ? ' cm-turn' : '') + (turn && i === N.me ? ' cm-me-turn' : '') + '">'
             + BR.hostAvatar(BR.avatarSVG(w.avatar, 30, w.name), host, off)
@@ -381,6 +381,7 @@
     if (v.phase === 'legEnd') return '本段結算';
     if (v.phase === 'final') return '比賽結束';
     if (myTurn()) return '輪到你行動';
+    if (NET.off(v.turn) === 2) return pname(v.turn) + ' 斷線了，等他回來…';
     if (N.me < 0) return '👀 觀戰中・等 ' + pname(v.turn) + ' 行動';
     return '等 ' + pname(v.turn) + ' ' + (BR.paceThink ? BR.paceThink() : '思考中')
       + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('camel/' + N.round + '/' + v.leg + '/' + v.ply + '/' + v.turn) : 0) + ' 秒';
@@ -490,7 +491,7 @@
     function ackState(i) {
       var w = N.who[i] || {};
       if (w.ai) return '🤖 電腦自動確認';
-      if (NET.off(i)) return '🤖 斷線代打確認';
+      if (NET.off(i)) return NET.off(i) === 2 ? '斷線，自動確認' : '🤖 電腦代打確認';
       return acks[i] ? '✅ 已確認' : '⏳ 還沒確認';
     }
     var rank = r.ranking || v.ranking || [];

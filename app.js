@@ -10018,11 +10018,11 @@
   /* 房主不見時：還有誰在、輪到誰接、框裡寫什麼。roomHeir 和麻將共用。
      tick(x)：quiet 房主多久沒聲音；seats 房裡的人 { id, name, on }；order 接手順序（人的編號）；host 房主 { id, name }；say() 告訴大家我還在；leave() 按了離開。
      傳回 true：時間到，換我接 */
+  /* 兩個人各寫一行，三個人以上接在一起，框才放得下 */
+  function offText(l) { return l.length < 3 ? l.map(function (n) { return n + ' 斷線了'; }).join('\n') : l.slice(0, 3).map(function (n) { var a = Array.from(n); return a.length > 5 ? a.slice(0, 4).join('') + '…' : n; }).join('、') + (l.length > 3 ? ' 等 ' + l.length + ' 人' : '') + ' 斷線了'; }
   function heirWatch() {
     var here = {}, saidAt = 0, lostAt = 0, FRESH = 7000;
     function fresh(id, now) { return now - (here[id] || 0) < FRESH; }
-    /* 兩個人各寫一行，三個人以上接在一起，框才放得下 */
-    function offText(l) { return l.length < 3 ? l.map(function (n) { return n + ' 斷線了'; }).join('\n') : l.slice(0, 3).map(function (n) { var a = Array.from(n); return a.length > 5 ? a.slice(0, 4).join('') + '…' : n; }).join('、') + (l.length > 3 ? ' 等 ' + l.length + ' 人' : '') + ' 斷線了'; }
     return {
       hear: function (id) { here[id] = Date.now(); }, fresh: fresh,
       calm: function () { lostAt = 0; }, clear: function () { here = {}; saidAt = lostAt = 0; },
@@ -10089,6 +10089,69 @@
       hear: function (s, on) { if (N.phase !== 'playing' || !!s.auto === !!on) return false; put(s, on); toast(s.name + (on ? ' 開啟代打' : ' 取消代打，自己玩了')); return true; }, // 房主收到；false＝本來就是了，回他畫面就好
       seen: function () { var s = me(); if (N.phase !== 'playing' || !s) { wish.clear(); return; } var on = wish.seen(!!s.auto); if (on !== !!s.auto) show(on); }, // 客人收到畫面
       take: function () { var w = wish.take(), s = me(); if (w !== null && s) s.auto = w; } }; // 換我當房主
+  }
+  /* 有人斷線就停住倒數等他，回來接著數；房主可以按「不等了」。各遊戲共用。
+     輪流的遊戲：輪到他才停。大家一起做的（投票、出圖、畫圖…）：其他人照做，只剩斷線的人還沒做完才停。自己開代打、自己離開的人不等。
+     o.step()：現在這一步 { key 哪一步（換一步就不一樣）, ids 還沒做完的人, full 這一步原本多少時間（0＝不限時） }；不用等人的時候傳 null
+     o.due()：倒數到幾點，沒在倒數給 0。o.text：按鈕寫「不等了，」後面的字。o.go()：按了之後，遊戲重新排下一步並送畫面
+     N.pause { key, left, late }＝每個斷線的人在這一步還剩多少時間（遊戲要放進備份，換房主才接得下去）；N.seats[].skip＝房主按過「不等了」，他回來就取消 */
+  function roomPause(N, o) {
+    var MIN = 10000, GAP = 5000; // 回來至少給 10 秒；超過 5 秒沒聲音就當作可能斷線（每 2 秒報一次平安）
+    function seat(id) { return N.seats.filter(function (s) { return s.id === id; })[0]; }
+    function waiting(id) { var s = seat(id); return !!s && !s.on && !s.auto && !s.skip; }
+    function gone(id) { var s = seat(id); return !s || !!s.auto || (!s.on && !!s.skip); }
+    function quiet(id) { var s = seat(id); return !!s && id !== state.clientId && s.on && !s.auto && Date.now() - s.seen > GAP; }
+    function book(st) { if (!N.pause || N.pause.key !== st.key) N.pause = { key: st.key, left: {}, used: {} }; return N.pause.left; }
+    /* 記下他還剩多少：從最後一次聽到他算起，斷線還沒發現的那段不算他的 */
+    function note(id, st, due) { var l = book(st), s = seat(id); if (!(id in l)) l[id] = due && s ? Math.max(0, Math.min(st.full, due - s.seen)) : st.full; }
+    /* 現在停下來在等誰；還有在線上的人沒做完就不用停 */
+    function held() {
+      var st = N.mode === 'host' ? o.step() : null, off = st ? st.ids.filter(waiting) : [];
+      if (!off.length || (N.pause && N.pause.key === st.key && N.pause.late)) return off; // late：時間到了，在線上的人不再等
+      return st.ids.some(function (id) { return !waiting(id) && !gone(id); }) ? [] : off;
+    }
+    function pick() { // 剛回來的人該給多少時間；沒有就 0
+      var st = o.step(), t = 0, l; if (!st || !N.pause || N.pause.key !== st.key) return 0; l = N.pause.left;
+      Object.keys(l).forEach(function (id) { var s = seat(id); if (!s || !s.on) return; if (!s.auto && st.full && st.ids.indexOf(id) >= 0) t = Math.max(t, MIN, l[id]); delete l[id]; }); return t;
+    }
+    return {
+      held: held, pick: pick, step: o.step,
+      reset: function () { N.pause = null; N.held = []; },
+      start: function () { N.pause = null; N.seats.forEach(function (s) { s.skip = false; }); }, // 新的一局：大家都重新等
+      /* 給大家看的：0 在線上、1 不等他了（離開、代打、按過不等了）、2 斷線了在等他 */
+      off: function (id) { return gone(id) ? 1 : seat(id).on ? 0 : 2; },
+      away: function (s, text) { toast(s.name + ' 斷線了' + (s.auto ? '，電腦代打中' : text || '')); },
+      /* 排下一步之前先問：true＝只剩斷線的人，倒數停住 */
+      stuck: function (due) { var st = o.step(); if (st) st.ids.filter(waiting).forEach(function (id) { note(id, st, due); }); return held().length > 0; },
+      /* 還有要等的人沒做完嗎（離開的、不等了的不算） */
+      left: function () { var st = o.step(); return st ? st.ids.filter(function (id) { return !gone(id); }) : []; },
+      /* 沒停住：設好倒數，有人剛回來就補足他的時間 */
+      clock: function (fresh, full) { var t = pick(), now = Date.now(), st = o.step(); if (st && N.pause && N.pause.key === st.key && N.pause.late) N.due = now; else if (t) N.due = Math.max(fresh ? 0 : N.due, now + t); else if (fresh || !N.due) N.due = now + full; },
+      /* 時間到要幫大家決定之前先問：true＝先不要，有人可能斷線了（等確定），或有人斷線了（停住等他） */
+      expire: function () {
+        var st = o.step(), off; if (!st) return false; if (st.ids.some(quiet)) return true; off = st.ids.filter(waiting); if (!off.length) return false;
+        off.forEach(function (id) { note(id, st, o.due()); }); N.pause.late = true; return true;
+      },
+      quiet: quiet,
+      /* 房主聽到他的消息，要在改 s.seen、s.on 之前問。again＝他重新整理進來。傳回 true：他回來了，要重新排這一步 */
+      heard: function (s, again) {
+        var st = o.step(), off = !s.on || !!s.skip || !!again, back = off || Date.now() - s.seen > GAP; s.skip = false;
+        if (!back || !st || st.ids.indexOf(s.id) < 0) return back;
+        book(st); if (!off && N.pause.used[s.id]) return false; // 訊號差、一直斷一小下：每一步只補一次時間，不然永遠數不完
+        N.pause.used[s.id] = 1; note(s.id, st, o.due()); N.pause.late = false; return true;
+      },
+      /* 剛接手當房主：舊房主不見時這一步還剩多少 */
+      carry: function (ms) { var st = o.step(); if (st) st.ids.filter(waiting).forEach(function (id) { var l = book(st); if (!(id in l)) l[id] = ms > 0 ? Math.min(st.full, ms) : st.full; }); },
+      skip: function (all) { var st = all && o.step(), l = st ? st.ids.filter(waiting) : held(); l.forEach(function (id) { seat(id).skip = true; }); return l.length; },
+      read: function (l) { N.held = Array.isArray(l) ? l.slice(0, 16).map(String) : []; }, // 客人收到畫面：房主說在等誰
+      /* 框裡寫的；沒在等就是 null。只有房主有「不等了」 */
+      box: function () {
+        var host = N.mode === 'host', l = (host ? held() : N.held || []).filter(function (id) { return id !== state.clientId; }).map(function (id) { return N.who.filter(function (w) { return w.id === id; })[0]; }).filter(Boolean).map(function (w) { return w.name; });
+        if (!l.length) return null; thinkSecs('pause'); // 他回來後「已等幾秒」重新算
+        return { title: l.length > 1 ? offText(l) + '\n等他們回來…' : l[0] + ' 斷線了，等他回來…',
+          more: host ? { text: '不等了，' + (l.length > 1 ? o.text.replace('他', '他們') : o.text), go: function () { if ((N.mode === 'host') && this.skip()) o.go(); }.bind(this) } : null };
+      }
+    };
   }
   function roomHeir(N, o) {
     var timer = null, bak = null, saidAt = 0, watch = heirWatch();
@@ -10283,11 +10346,11 @@
   }
   Object.assign(window.__stairsBridge, {
     /* 頭像正下方的小牌子，不蓋到頭像（全部連線遊戲共用）：房主寫「房主」；off＝電腦代打中，頭像變暗、寫「代打」；都不是就是原本的頭像 */
-    hostAvatar: function (svg, yes, off) { return yes || off ? '<span class="host-av' + (off ? ' off-av' : '') + (yes && off ? ' two-av' : '') + '">' + svg + (yes ? '<mark class="host-tag">房主</mark>' : '') + (off ? '<mark class="host-tag off-tag">代打</mark>' : '') + '</span>' : svg; },
+    hostAvatar: function (svg, yes, off) { return yes || off ? '<span class="host-av' + (off ? ' off-av' : '') + (yes && off ? ' two-av' : '') + '">' + svg + (yes ? '<mark class="host-tag">房主</mark>' : '') + (off ? '<mark class="host-tag off-tag">' + (off === 2 ? '斷線' : '代打') + '</mark>' : '') + '</span>' : svg; },
     /* 選單用：房主是誰（可能只是在觀戰，座位上看不到牌子）、還有沒有別的真人在 */
     hostLine: function (N) { var s = N.seats.filter(function (x) { return x.id === N.hostId; })[0]; return N.mode === 'solo' ? '' : '<p>房主：' + (N.mode === 'host' ? '我' : s ? esc(s.name) : '') + '</p>'; },
     hasOthers: function (N) { return N.seats.filter(function (s) { return s.on; }).length > 1; },
-    roomCare: roomCare, roomHeir: roomHeir, roomAuto: roomAuto, roomPages: roomPages, liveCare: liveCare, LIVE_END: LIVE_END,
+    roomCare: roomCare, roomHeir: roomHeir, roomAuto: roomAuto, roomPause: roomPause, roomPages: roomPages, liveCare: liveCare, LIVE_END: LIVE_END,
     lostText: function (who) { return who === 'me' ? '你的連線斷了，正在重連…' : who === 'all' ? '聯絡不到大家，正在重連…' : '房主斷線了，請他打開遊戲'; },
     awakeHint: function () { return awake.failed ? '<p class="room-awake">這支手機會自己關螢幕，你是房主，請先把「自動鎖定」改成「永不」</p>' : ''; },
     linked: function () { return !!(state.mqtt && state.mqtt.connected); },

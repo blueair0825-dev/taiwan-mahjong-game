@@ -121,6 +121,7 @@
       k = E.kind(v.hands[me]); n = E.kind(v.hands[d]);
       return r.times < 0 ? (k === 'bust' ? '你爆掉了' : n === 'five' ? '莊家過五關' : E.points(v.hands[me]) === E.points(v.hands[d]) ? '同點，莊家贏' : '莊家比較大') + '，輸 ' + -r.chips : (k ? KIND[k] : n === 'bust' ? '莊家爆掉，' : '你比較大，') + '贏 ' + r.chips + (r.times > 1 ? '（' + r.times + ' 倍）' : '');
     }
+    if (v.turn !== me && NET.off(v.turn) === 2) return N.who[v.turn].name.slice(0, 7) + ' 斷線了，等他回來…';
     if (v.turn !== me) return (me < 0 ? '👀 觀戰・' : '') + '等' + (v.turn === d ? '莊家' : '') + (v.turn === d && me === d ? '你' : N.who[v.turn].name.slice(0, 7)) + (v.pend >= 0 ? '咪牌…' : (BR.paceThink ? BR.paceThink() : '思考中') + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('eleven/' + N.round + '/' + v.ply + '/' + v.turn) : 0) + ' 秒');
     if (v.pend >= 0 || PK.busy()) return '慢慢咪，看看是什麼牌';
     n = E.safe(cards(me)); return (me === d ? '你當莊，' : '') + (n ? '再拿 ' + n + ' 點以上會爆' : '再拿什麼都不會爆');
@@ -171,7 +172,7 @@
   function help(back) {
     showPanel('<h2>玩法說明</h2><div class="st-help"><p>點數越接近 <b>11 點半</b>越好，超過就爆掉。A 算 1 點，2～10 照牌面，J、Q、K 算半點。</p><p><b>輪流當莊：</b>每局換下一個人。莊家不用押注，最後才補牌，跟每個人各比一次。</p>' +
       '<p><b>同點算莊家贏。</b>你先爆掉就輸，莊家後來爆掉也一樣。</p><p><b>剛好 11 點半：贏 2 倍</b><br><b>五張沒爆（過五關）：直接贏 3 倍</b></p><p>可以一直補牌，補到你按「停牌」為止。補牌時用手指慢慢掀，點一下就直接翻開。</p>' +
-      '<p>籌碼輸光可以再領 1000。多人玩時每一步限時 30 秒，斷線會由電腦代打。</p></div><button class="btn btn-pink" data-evp="' + back + '">知道了</button>');
+      '<p>籌碼輸光可以再領 1000。多人玩時每一步限時 30 秒，有人斷線會停下來等他，房主可以按「不等了」讓電腦代打。</p></div><button class="btn btn-pink" data-evp="' + back + '">知道了</button>');
   }
   function menu() {
     if (N.phase !== 'playing') return; S.page = 'menu'; S.boss = N.hostId; var net = !solo();

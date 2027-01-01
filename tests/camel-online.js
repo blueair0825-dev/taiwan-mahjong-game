@@ -109,9 +109,9 @@ async function trouble(mk) {
   await until(async function () { return (await infos(ps)).every(function (x) { return x.phase === 'playing'; }); });
   await play(ps, async function (is) { return is[0].ply >= 3; }, 60000);
   await B.ev('__T.net(false)');
-  ok(await until(async function () { return /代打/.test((await A.i()).root); }, 8000), tag + '客人斷線畫面寫代打', (await A.i()).root);
+  ok(await until(async function () { return /斷線/.test((await A.i()).root); }, 8000), tag + '客人斷線畫面寫斷線', (await A.i()).root); await A.ev('window.__m=setInterval(function(){var b=document.querySelector("#wait-box .wait-more");if(b&&b.offsetHeight)b.click()},150)'); 
   var ply = (await A.i()).ply;
-  ok(await play([A, C], async function (is) { return is[0].ply >= ply + 3 || is[0].phase === 'over'; }, 90000), tag + '斷線者電腦代打不卡住');
+  ok(await play([A, C], async function (is) { return is[0].ply >= ply + 3 || is[0].phase === 'over'; }, 90000), tag + '房主按不等了，電腦代打不卡住'); await A.ev('clearInterval(window.__m)'); 
   await B.ev('__T.net(true)');
   ok(await until(async function () { var is = await infos(ps); return is[1].joined && is[1].ply === is[0].ply; }, 10000), tag + '斷線重連同步', await infos(ps));
   /* 房主離開換房主 */
