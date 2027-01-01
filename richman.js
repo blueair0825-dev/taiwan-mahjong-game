@@ -55,7 +55,7 @@
     if (window.RichmanAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'richman-assets.js?v=20270101-157';
+    sc.src = 'richman-assets.js?v=20270101-158';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -253,9 +253,7 @@
       + (hasAsset(mapKey) ? '<img class="rm-mapimg" src="' + asset(mapKey) + '" alt="台北地圖" draggable="false">' : '<div class="rm-mapfallback">台北市</div>')
       + route + tiles + movingPawnHTML(v) + '</div>'
       + '<div class="rm-mapctl"><button type="button" data-rm="map-me">回到我</button>'
-      + '<button type="button" data-rm="map-all">全圖</button>'
-      + '<button type="button" data-rm="map-in" aria-label="放大">＋</button>'
-      + '<button type="button" data-rm="map-out" aria-label="縮小">−</button></div>'
+      + '<button type="button" data-rm="map-all">全圖</button></div>'
       + '<div class="rm-minimap" data-rm="map-all" role="button" aria-label="小地圖，點按看全圖">'
       + (hasAsset(mapKey) ? '<img src="' + asset(mapKey) + '" alt="">' : '')
       + '<span class="rm-miniview" id="rm-miniview"></span></div>'
@@ -733,7 +731,8 @@
     S.map.ty = scaled <= w.clientHeight ? (w.clientHeight - scaled) / 2
       : Math.max(w.clientHeight - scaled, Math.min(0, S.map.ty));
     m.style.width = size + 'px'; m.style.height = size + 'px';
-    m.style.transition = smooth ? '' : 'none';
+    if (S.drag) w.classList.add('rm-dragging'); // 手勢中重繪也不播縮放動畫，跟手不黏
+    m.style.transition = smooth && !S.drag ? '' : 'none';
     if (smooth) void m.offsetWidth;
     m.style.transform = 'translate(' + S.map.tx + 'px,' + S.map.ty + 'px) scale(' + scale + ')';
     if (N.v) {
@@ -772,14 +771,14 @@
     if (zoom) S.map.scale = zoom;
     centerOnTile(tileCoords(v)[tileIdx]);
   }
-  function zoomBy(f, cx, cy) {
+  function zoomBy(f, cx, cy, smooth) {
     var w = wrapEl(); if (!w) return;
     if (!S.map.scale) S.map.scale = coverScale(w);
     var old = S.map.scale, next = Math.max(fitScale(w), Math.min(3.2, old * f));
     cx = cx === undefined ? w.clientWidth / 2 : cx; cy = cy === undefined ? w.clientHeight / 2 : cy;
     S.map.tx = cx - (cx - S.map.tx) * next / old;
     S.map.ty = cy - (cy - S.map.ty) * next / old;
-    S.map.scale = next; applyMap(true);
+    S.map.scale = next; applyMap(smooth !== false);
   }
   /* ---------- 畫面主繪 ---------- */
   function voiceHome() { var bar = $('voice-bar-richman'), home = $('rm-voice-home'); if (bar && home) home.appendChild(bar); }
@@ -1101,8 +1100,6 @@
       draw(true); centerOn(targetPos, Math.max(S.map.scale, 1.7));
     }
     else if (a === 'map-all') { var wEl = wrapEl(); S.map = { scale: wEl ? fitScale(wEl) : 1, tx: 0, ty: 0, follow: false }; applyMap(true); }
-    else if (a === 'map-in') zoomBy(1.3);
-    else if (a === 'map-out') zoomBy(1 / 1.3);
     else if (a === 'reveal-next') { S.revealStep++; if (N.v && N.v.standings && S.revealStep >= N.v.standings.length) sfx('victory'); draw(true); }
     else if (a === 'reveal-all') { S.revealStep = 99; sfx('victory'); draw(true); }
     else if (a === 'chat') {
@@ -1141,41 +1138,61 @@
       var tile = e.target.closest && e.target.closest('[data-info]'); // 點格看詳情（不用 data-rm，拖地圖才不會被擋）
       if (tile && N.v) { S.tileInfo = Number(tile.dataset.info); S.sheet = 'tile-info'; draw(true); }
     });
-    /* 地圖滑動＋雙指縮放（pointer 統一處理觸控與滑鼠） */
+    /* 地圖操作定版：按住拖曳平移＋兩指縮放（pointer 統一處理觸控與滑鼠）。
+       手勢基準在手指數變化時重設：雙指以中點錨定的地圖點跟著中點走（縮放同時可平移），
+       放開一指剩單指拖曳不跳位；手勢中不播 transition，跟手即時。 */
     if (root) {
       var pointers = {};
+      var gestureBase = function () {
+        var w = wrapEl(), ids = Object.keys(pointers); if (!w || !ids.length) return;
+        if (!S.map.scale) applyMap();
+        var rect = w.getBoundingClientRect(), pts = ids.map(function (id) { return pointers[id]; });
+        var mid = { x: pts.reduce(function (s, p) { return s + p.x; }, 0) / pts.length - rect.left,
+                    y: pts.reduce(function (s, p) { return s + p.y; }, 0) / pts.length - rect.top };
+        var size = w.clientWidth;
+        S.drag = { moved: !!(S.drag && S.drag.moved), tx: S.map.tx, ty: S.map.ty, scale: S.map.scale,
+          pts: pts.map(function (p) { return { x: p.x, y: p.y }; }), mid: mid,
+          dist: pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0,
+          /* 中點底下的地圖座標（0..1），縮放時錨住它跟著中點走 */
+          ax: (mid.x - S.map.tx) / (size * S.map.scale), ay: (mid.y - S.map.ty) / (size * S.map.scale) };
+      };
       root.addEventListener('pointerdown', function (e) {
         var w = e.target.closest && e.target.closest('#rm-mapwrap');
         if (!w || e.target.closest('[data-rm]')) return;
+        if (Object.keys(pointers).length >= 2) return; // 第三指不參與，避免基準亂跳
         pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-        var ids = Object.keys(pointers);
-        S.drag = { moved: false, tx: S.map.tx, ty: S.map.ty, scale: S.map.scale,
-          sx: e.clientX, sy: e.clientY,
-          pinch: ids.length === 2 ? Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y) : 0 };
+        try { w.setPointerCapture(e.pointerId); } catch (err) {} // 手指滑出框外也收得到 move/up
+        gestureBase();
+        w.classList.add('rm-dragging');
       });
       root.addEventListener('pointermove', function (e) {
         if (!pointers[e.pointerId] || !S.drag) return;
         pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
         var ids = Object.keys(pointers), w = wrapEl(); if (!w) return;
-        if (ids.length === 2 && S.drag.pinch) {
-          var d = Math.hypot(pointers[ids[0]].x - pointers[ids[1]].x, pointers[ids[0]].y - pointers[ids[1]].y);
-          var rect = w.getBoundingClientRect();
-          var cx = (pointers[ids[0]].x + pointers[ids[1]].x) / 2 - rect.left;
-          var cy = (pointers[ids[0]].y + pointers[ids[1]].y) / 2 - rect.top;
-          S.map.tx = S.drag.tx; S.map.ty = S.drag.ty; S.map.scale = S.drag.scale;
-          zoomBy(d / S.drag.pinch, cx, cy);
-          S.drag.moved = true;
+        var rect = w.getBoundingClientRect(), size = w.clientWidth, d = S.drag;
+        if (ids.length === 2 && d.dist > 0) {
+          var a = pointers[ids[0]], b = pointers[ids[1]];
+          var dist = Math.hypot(a.x - b.x, a.y - b.y);
+          var midX = (a.x + b.x) / 2 - rect.left, midY = (a.y + b.y) / 2 - rect.top;
+          var next = Math.max(fitScale(w), Math.min(3.2, d.scale * dist / d.dist));
+          S.map.scale = next;
+          S.map.tx = midX - d.ax * size * next;
+          S.map.ty = midY - d.ay * size * next;
+          S.map.follow = false; d.moved = true;
+          applyMap(false);
         } else if (ids.length === 1) {
-          var dx = e.clientX - S.drag.sx, dy = e.clientY - S.drag.sy;
-          if (Math.hypot(dx, dy) > 6) S.drag.moved = true;
-          if (S.drag.moved) { w.classList.add('rm-dragging'); S.map.tx = S.drag.tx + dx; S.map.ty = S.drag.ty + dy; S.map.follow = false; applyMap(); }
+          var dx = e.clientX - d.pts[0].x, dy = e.clientY - d.pts[0].y;
+          if (Math.hypot(dx, dy) > 6) d.moved = true;
+          if (d.moved) { S.map.tx = d.tx + dx; S.map.ty = d.ty + dy; S.map.follow = false; applyMap(false); }
         }
         if (S.drag.moved && e.cancelable) e.preventDefault();
       });
       var endDrag = function (e) {
+        if (!pointers[e.pointerId]) return;
         delete pointers[e.pointerId];
         if (S.drag && S.drag.moved) S.suppressClick = Date.now();
-        if (!Object.keys(pointers).length) { S.drag = null; var ww = wrapEl(); if (ww) ww.classList.remove('rm-dragging'); }
+        if (Object.keys(pointers).length) gestureBase(); // 剩一指：以目前位置重設基準，繼續拖不跳
+        else { S.drag = null; var ww = wrapEl(); if (ww) ww.classList.remove('rm-dragging'); }
       };
       root.addEventListener('pointerup', endDrag);
       root.addEventListener('pointercancel', endDrag);

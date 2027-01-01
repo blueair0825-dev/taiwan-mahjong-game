@@ -6004,6 +6004,8 @@ to{opacity:1}
 /* richman.css */
 #richman{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;color:#2b1d0e;--rm-ink:#2b1d0e;--rm-cream:#fff6df;--rm-gold:#f2b63c;--rm-gold2:#d98a16;--rm-teal:#0e6b5c;-webkit-user-select:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #richman.hidden,#richman .hidden{display:none!important}
+#rm-panel{z-index:60}
+#rm-panel .st-card{width:min(400px,100%);max-height:calc(calc(var(--dvh,1vh)*100) - 24px);overflow-y:auto}
 #richman .rm-app,#richman .rm-app *,#richman .rm-final,#richman .rm-final *{box-sizing:border-box}
 #rm-root{flex:1;min-height:0;display:flex;flex-direction:column}
 .rm-app{flex:1;min-height:0;width:100%;max-width:560px;margin:0 auto;--mt:0;--mr:1;--mb:0;--ml:1;padding:8px;display:grid;gap:7px;grid-template-rows:auto auto minmax(0,1fr) auto auto auto;grid-template-columns:minmax(0,1fr);position:relative;background:linear-gradient(180deg,#14532d,#0a3520);border-radius:14px;overflow:hidden}

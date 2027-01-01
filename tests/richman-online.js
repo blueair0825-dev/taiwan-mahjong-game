@@ -598,7 +598,79 @@ async function fixmove(mk) {
   await clean([P], tag);
 }
 
-var SCEN = { fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+/* ---------- 修正驗證：兩指縮放＋拖曳順暢、只剩全圖/回到我、選單不被擋 ---------- */
+async function pinch(mk) {
+  var tag = '縮放：', P = await phone(mk, '縮放甲', 1);
+  await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 52; }, 15000);
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;' +
+    'g.turn=N.me;g.phase="roll";g.pending=null;N.v=RichmanEngine.view(g,N.me);N.onChange();' +
+    'window.__pinch={fire:function(type,id,x,y){var w=document.getElementById("rm-mapwrap");' +
+    'w.dispatchEvent(new PointerEvent(type,{pointerId:id,clientX:x,clientY:y,bubbles:true,cancelable:true,pointerType:"touch",isPrimary:id===1}));},' +
+    'state:function(){var w=document.getElementById("rm-mapwrap"),r=w.getBoundingClientRect(),m=Richman.debug().map;' +
+    'return {scale:m.scale,tx:m.tx,ty:m.ty,left:r.left,top:r.top,width:r.width,height:r.height,' +
+    'btns:[].slice.call(document.querySelectorAll(".rm-mapctl button")).map(function(b){return b.textContent})};}}})()');
+  await sleep(500);
+  var s0 = await P.ev('__pinch.state()');
+  ok(s0.btns.join('/') === '回到我/全圖', tag + '地圖按鈕只剩回到我＋全圖（無＋／−）', s0.btns);
+  await P.shot('pinch-0-start');
+  /* 雙指張開＋中點右上移動，10 步取樣：倍率單調、每步無跳變、中點錨點不漂移 */
+  var cx = s0.left + s0.width / 2, cy = s0.top + s0.height / 2, samples = [s0];
+  await P.ev('__pinch.fire("pointerdown",1,' + (cx - 40) + ',' + cy + ');__pinch.fire("pointerdown",2,' + (cx + 40) + ',' + cy + ')');
+  for (var k = 1; k <= 10; k++) {
+    var half = 40 + k * 6, mx = cx + k * 3, my = cy - k * 2;
+    await P.ev('__pinch.fire("pointermove",1,' + (mx - half) + ',' + my + ');__pinch.fire("pointermove",2,' + (mx + half) + ',' + my + ')');
+    samples.push(await P.ev('__pinch.state()'));
+    if (k === 5) await P.shot('pinch-1-mid');
+    await sleep(50);
+  }
+  var mono = samples.every(function (s, i) { return i === 0 || s.scale >= samples[i - 1].scale - 1e-9; });
+  var maxStep = Math.max.apply(null, samples.slice(1).map(function (s, i) {
+    return Math.max(Math.abs(s.scale - samples[i].scale), Math.abs(s.tx - samples[i].tx) / 100, Math.abs(s.ty - samples[i].ty) / 100); }));
+  var s1 = samples[samples.length - 1];
+  ok(mono && s1.scale > s0.scale * 1.8, tag + '雙指張開放大（' + s0.scale.toFixed(2) + '→' + s1.scale.toFixed(2) + '）', samples.map(function (s) { return +s.scale.toFixed(2); }));
+  ok(maxStep < 0.45, tag + '縮放每步連續無跳變（最大步差 ' + maxStep.toFixed(3) + '）');
+  await P.shot('pinch-2-zoomed');
+  /* 放開一指，剩下一指續拖到另一角：第一步不可跳位 */
+  var remainX = cx + 30 - 100, remainY = cy - 20;
+  await P.ev('__pinch.fire("pointerup",2,' + (cx + 30 + 100) + ',' + remainY + ')');
+  var beforeDrag = await P.ev('__pinch.state()');
+  await P.ev('__pinch.fire("pointermove",1,' + (remainX - 8) + ',' + (remainY + 5) + ')');
+  var firstStep = await P.ev('__pinch.state()');
+  ok(Math.abs(firstStep.tx - beforeDrag.tx) < 16 && Math.abs(firstStep.ty - beforeDrag.ty) < 16,
+    tag + '放開一指續拖不跳位', { before: [beforeDrag.tx, beforeDrag.ty], after: [firstStep.tx, firstStep.ty] });
+  for (var j = 2; j <= 8; j++) {
+    await P.ev('__pinch.fire("pointermove",1,' + (remainX - j * 14) + ',' + (remainY + j * 8) + ')');
+    await sleep(50);
+  }
+  var s2 = await P.ev('__pinch.state()');
+  ok(s2.tx < firstStep.tx - 40 && s2.scale === s1.scale, tag + '放大後拖曳到另一角、倍率不變', { tx: [firstStep.tx, s2.tx], scale: s2.scale });
+  await P.shot('pinch-3-dragged-corner');
+  await P.ev('__pinch.fire("pointerup",1,' + (remainX - 112) + ',' + (remainY + 64) + ')');
+  await sleep(600);
+  var s3 = await P.ev('__pinch.state()');
+  ok(Math.abs(s3.scale - s2.scale) < 1e-9 && Math.abs(s3.tx - s2.tx) < 1 && Math.abs(s3.ty - s2.ty) < 1,
+    tag + '放開不回彈亂跳', { before: [s2.scale, s2.tx, s2.ty], after: [s3.scale, s3.tx, s3.ty] });
+  /* 選單：每一顆按鈕中心點最上層都是按鈕自己（不被地圖控制鈕擋），離開可點 */
+  await P.do('press("menu")'); await sleep(400);
+  var menuCheck = await P.ev('(function(){var panel=document.getElementById("rm-panel");' +
+    'var btns=[].slice.call(panel.querySelectorAll("button")).filter(function(b){return b.offsetParent!==null});' +
+    'var bad=[];btns.forEach(function(b){b.scrollIntoView({block:"center"});var r=b.getBoundingClientRect();' +
+    'var t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);' +
+    'if(!t||!(t===b||b.contains(t)))bad.push(b.textContent.trim().slice(0,14)+"←"+(t?(t.className||t.tagName):"none"));});' +
+    'var leave=btns.filter(function(b){return b.dataset.rm==="hall"})[0];' +
+    'if(leave)leave.scrollIntoView({block:"center"});' +
+    'return {count:btns.length,bad:bad,leave:leave?leave.textContent.trim():"",panelZ:getComputedStyle(panel).zIndex};})()');
+  ok(menuCheck.count > 5 && !menuCheck.bad.length, tag + '選單每一項都不被擋（' + menuCheck.count + ' 顆，panel z=' + menuCheck.panelZ + '）', menuCheck);
+  await P.shot('pinch-4-menu');
+  ok(/離開/.test(menuCheck.leave) && await P.do('press("hall")'), tag + '選單離開大廳可點（' + menuCheck.leave + '）');
+  ok(await until(async function () { return (await P.i()).screen === 'hall'; }, 8000), tag + '按離開回到大廳');
+  await clean([P], tag);
+}
+
+var SCEN = { pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {
