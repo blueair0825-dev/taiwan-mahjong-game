@@ -41,7 +41,7 @@
   function pref() {
     var p; try { p = JSON.parse(localStorage.getItem(PREF)); } catch (e) {} p = p || {};
     var pc = Math.max(2, Math.min(4, Math.floor(p.playerCount) || 4));
-    var custom = !!p.startCashCustom; // 手動改過初始資金：切人數保留；沒改過預設跟人數變（2人3萬/3人6萬/4人9萬）
+    var custom = !!p.startCashCustom; // 手動改過初始資金：切人數保留；沒改過預設跟人數變（2人1.5萬/3人3萬/4人4.5萬）
     var diceCustom = !!p.diceCustom; // 骰子同理：預設 2人1顆、3/4人2顆，手動選過保留
     var roundsCustom = !!p.roundsCustom; // 回合同理：預設 2人30/3人60/4人90，手動輸入或不限回合保留（舊版 15/30 沒記 custom，一律回新預設）
     return { playerCount: pc,
@@ -75,7 +75,7 @@
   function money(n) { return '$' + Number(n || 0).toLocaleString('en-US'); }
   function shortMoney(n) { n = Number(n || 0); return n >= 10000 ? '$' + (Math.round(n / 1000) / 10) + '萬' : money(n); }
   function roundsText(rounds) { return rounds === 0 ? '不限回合' : rounds + ' 回合'; }
-  function roundProgress(v) { return v.rounds === 0 ? '第 ' + v.round + ' 回合・不限回合' : '第 ' + Math.min(v.round, v.rounds) + '／' + v.rounds + ' 回合'; }
+  function roundProgress(v) { return (v.rounds === 0 ? '第 ' + v.round + ' 回合・不限回合' : '第 ' + Math.min(v.round, v.rounds) + '／' + v.rounds + ' 回合') + '・物價指數 ' + (E.priceIndexPct ? E.priceIndexPct(v) : 100); }
   function pname(i) { return i === N.me ? '我' : BR.esc((N.who[i] || {}).name || ''); }
   function pnameFull(i) { var w = N.who[i] || {}; return BR.esc(w.name || '') + (i === N.me ? '（你）' : ''); }
   function myTurn() {
@@ -261,7 +261,7 @@
       var here = posOf.map(function (pos, seat) { return pos === i ? seat : -1; }).filter(function (x) { return x >= 0; });
       var shortName = { '大安森林公園': '大安公園', '中正紀念堂': '紀念堂', '淡水河畔': '淡水河' }[t.name] || t.name;
       var label = t.type === 'land'
-        ? '<b>' + BR.esc(shortName) + '</b><span class="rm-lab-sub">' + (owner >= 0 ? BUILD_NAME[t.level] : money(t.price)) + '</span>'
+        ? '<b>' + BR.esc(shortName) + '</b><span class="rm-lab-sub">' + (owner >= 0 ? BUILD_NAME[t.level] : money(E.priceOf ? E.priceOf(N.v, t) : t.price)) + '</span>'
         : '<b>' + BR.esc(shortName) + '</b>';
       /* 全圖時土地標籤收起，改地主色點＋等級小點（空地無主不標）；特殊格保留短名 */
       var dot = t.type === 'land' && owner >= 0
@@ -392,7 +392,7 @@
       return '<section class="rm-pending"><b>停在「' + BR.esc(t.name) + '」</b>'
         + '<span>地價 ' + money(t.price) + '・你有現金 ' + money(me.cash) + '・' + BR.esc(t.districtName)
         + '（你已買 ' + bp.mine + '/' + bp.total + '，集滿過路費加倍）</span>'
-        + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="buy-build"' + (me.cash >= t.price + (v.pending.buildCost || 0) ? '' : ' disabled') + '>買地＋蓋一級 ' + money(t.price + (v.pending.buildCost || 0)) + '</button>'
+        + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="buy-build"' + (me.cash >= (v.pending.price || t.price) + (v.pending.buildCost || 0) ? '' : ' disabled') + '>買地＋蓋一級 ' + money((v.pending.price || t.price) + (v.pending.buildCost || 0)) + '</button>'
         + '<button type="button" class="rm-bigbtn rm-buy" data-rm="buy">只買地 ' + money(t.price) + '</button>'
         + '<button type="button" class="rm-bigbtn" data-rm="decline">不買</button></div></section>';
     }
@@ -454,7 +454,7 @@
       var t = v.tiles[i];
       if (card === 'roadblock') return i > 0 && !v.roadblocks.some(function (r) { return r.pos === i; });
       if (card === 'demolish') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && t.level > 0;
-      if (card === 'deed') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && t.level === 0 && v.players[N.me].cash >= t.price;
+      if (card === 'deed') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && t.level === 0 && v.players[N.me].cash >= (E.priceOf ? E.priceOf(v, t) : t.price);
       if (card === 'seal') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && t.sealed === 0;
       return false;
     });
@@ -473,7 +473,7 @@
     if (t.owner === N.me) return '「' + t.name + '」是你自己的地，點別人的地';
     if (card === 'demolish' && t.level <= 0) return '「' + t.name + '」是空地、沒房子可拆，點有房子的地';
     if (card === 'deed' && t.level > 0) return '「' + t.name + '」已經蓋房了，只能強買空地';
-    if (card === 'deed' && me.cash < t.price) return '現金不夠買「' + t.name + '」（要 ' + money(t.price) + '），點便宜一點的空地';
+    if (card === 'deed' && me.cash < (E.priceOf ? E.priceOf(N.v, t) : t.price)) return '現金不夠買「' + t.name + '」（要 ' + money(E.priceOf ? E.priceOf(N.v, t) : t.price) + '），點便宜一點的空地';
     if (card === 'seal' && t.sealed > 0) return '「' + t.name + '」已經查封中，點其他地';
     return '這格不能選，點亮起來的格子';
   }
@@ -524,14 +524,14 @@
           + prog.mine + '/' + prog.total
           + (prog.complete ? '・已集滿，過路費加倍中' : '・集滿這一區過路費加倍') + '</span>';
         body = '<div class="rm-asset-row"><b>' + BR.esc(t.name) + '</b>'
-          + '<span>' + BR.esc(t.districtName) + '・地價 ' + money(t.price) + '</span>'
+          + '<span>' + BR.esc(t.districtName) + '・地價 ' + money(E.priceOf ? E.priceOf(v, t) : t.price) + '（物價指數 ' + (E.priceIndexPct ? E.priceIndexPct(v) : 100) + '）</span>'
           + '<small>' + (t.owner >= 0
               ? '地主：' + BR.esc(v.players[t.owner].name) + (t.owner === N.me ? '（你）' : '')
                 + '<br>房子：' + (t.level > 0 ? '第 ' + t.level + ' 級・' + BUILD_NAME[t.level] : '空地（還沒蓋房）')
                 + '<br>走過去過路費：' + (t.sealed ? '查封中（' + t.sealed + ' 回合不收租）' : money(rent))
                 + (E.districtComplete(v, t) ? '（集滿一區，雙倍）' : '')
-                + (t.level < 4 ? '<br>再蓋一級（' + BUILD_NAME[t.level + 1] + '）約 ' + money(E.buildCostOf ? E.buildCostOf(t) : 0) : '<br>已是旅館，最高級')
-              : '地主：還沒有人買<br>房子：空地<br>停下來可以買，地價 ' + money(t.price)) + progText + '</small></div>';
+                + (t.level < 4 ? '<br>再蓋一級（' + BUILD_NAME[t.level + 1] + '）約 ' + money(E.buildCostOf ? E.buildCostOf(t, v) : 0) : '<br>已是旅館，最高級')
+              : '地主：還沒有人買<br>房子：空地<br>停下來可以買，地價 ' + money(E.priceOf ? E.priceOf(v, t) : t.price)) + progText + '</small></div>';
       }
     } else if (S.sheet === 'cards') {
       /* 手牌逐張顯示（不合併同種）：有 5 張就看得到 5 張 */
@@ -654,6 +654,7 @@
       case 'cantAfford': return who + '錢不夠，買不起「' + (v && v.tiles[ev.tile] ? v.tiles[ev.tile].name : '') + '」';
       case 'extraRoll': return who + '可以再擲一次！';
       case 'threeDoubles': return who + '連擲三次同點，進監獄！';
+      case 'inflation': return '物價上漲！指數變 ' + ev.index + '，過路費、地價、蓋房費都漲一成';
       case 'over': return '比賽結束！';
       default: return '';
     }
@@ -709,6 +710,7 @@
       case 'sellHouse': case 'sellLand': icon = '🏠'; title = '賣產籌錢'; break;
       case 'extraRoll': icon = '🎲'; title = '再擲一次'; ms = 1400; break;
       case 'land': icon = '📍'; title = '停在「' + ev.name + '」'; ms = 1200; break;
+      case 'inflation': icon = '📈'; title = '物價上漲'; ms = 2200; break;
       case 'over': icon = '🏆'; title = '比賽結束'; ms = 2000; break;
       default: return null;
     }
@@ -1021,8 +1023,8 @@
   }
   function help(back) {
     showPanel('<h2>玩法說明</h2><div class="st-help rm-help">'
-      + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 16 格／3 人 24 格／4 人 32 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人初始資金預設 2 人 $30,000／3 人 $60,000／4 人 $90,000，開房時可以自己改（$5,000～$200,000）。回合數開房自己輸入，預設 2 人 30／3 人 60／4 人 90 回合（可改 5～300），回合到以現金＋資產排名；也可以選不限回合，一直玩到只剩一人沒破產才結算。</p>'
-      + '<p>🎲 <b>擲骰子</b>走路（開房選 1 顆或 2 顆，預設 2 人 1 顆、3／4 人 2 顆；2 顆同點再擲一次、連三次同點進監獄），經過起點領 $2,000 再抽一張卡，停在機會格也會先抽一張卡再抽機會事件。停在空地可以買，停在自己的地可以蓋房（透天厝→小店→大樓→旅館），停在別人的地付過路費。集滿同一區的地，過路費雙倍。</p>'
+      + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 16 格／3 人 24 格／4 人 32 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人初始資金預設 2 人 $15,000／3 人 $30,000／4 人 $45,000，開房時可以自己改（$5,000～$200,000）。回合數開房自己輸入，預設 2 人 30／3 人 60／4 人 90 回合（可改 5～300），回合到以現金＋資產排名；也可以選不限回合，一直玩到只剩一人沒破產才結算。</p>'
+      + '<p>🎲 <b>擲骰子</b>走路（開房選 1 顆或 2 顆，預設 2 人 1 顆、3／4 人 2 顆；2 顆同點再擲一次、連三次同點進監獄），經過起點領 $2,000 再抽一張卡，停在機會格也會先抽一張卡再抽機會事件。停在空地可以買，停在自己的地可以蓋房（透天厝→小店→大樓→旅館），停在別人的地付過路費（空地約地價一成半，房級越高越貴）。集滿同一區的地，過路費雙倍。<b>物價指數每 10 回合漲一成</b>（畫面上方看得到），過路費、地價、蓋房費跟著漲，漲價時會跳公告。</p>'
       + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、送神、陷害。自己回合、擲骰前後都能用；選目標直接點地圖上亮起來的格子或棋子。</p>'
       + '<p>✨ <b>神明</b>在地圖上，停在同一格才附身 5 回合（經過不附身）：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
       + '<p>🚔 警察局進監獄 2 回合（不能保釋、一定要做滿，只有免罪卡能提早出來）；醫院只由命運事件觸發，住院 1 回合，免罪卡可提早出院。特殊格只有起點、機會、命運、銀行、警察局，其他都是可買可蓋房的土地。錢不夠會自動領存款、賣房賣地，還是付不出就破產，地產歸銀行。</p>'

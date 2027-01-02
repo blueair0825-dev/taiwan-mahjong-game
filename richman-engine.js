@@ -4,7 +4,7 @@
 
    API：
      RichmanEngine.newGame(opts)
-       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:回合數（手動輸入 5–300，0＝不限回合玩到只剩一人未破產；預設 2人30/3人60/4人90）, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人3萬/3人6萬/4人9萬，範圍 $5,000–$200,000）,
+       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:回合數（手動輸入 5–300，0＝不限回合玩到只剩一人未破產；預設 2人30/3人60/4人90）, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人1.5萬/3人3萬/4人4.5萬，範圍 $5,000–$200,000）,
                 seed, aiLevel:補位電腦難度(預設2) }
        玩家數 2-4＝總座位數並決定地圖大小；呼叫端先補電腦到所選人數（張飛/關公/劉備/趙雲），引擎不再另外補人。
        開局抓位：g.order 是隨機行動順序（座位 index 陣列），g.turn 是目前行動座位。
@@ -46,9 +46,9 @@
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.RichmanEngine = make(); })(this, function () {
   'use strict';
   var TILE_COUNTS = { 2: 16, 3: 24, 4: 32 };
-  var START_CASH_BY_COUNT = { 2: 30000, 3: 60000, 4: 90000 }; // 初始資金預設依人數（使用者定版）
+  var START_CASH_BY_COUNT = { 2: 15000, 3: 30000, 4: 45000 }; // 初始資金預設依人數（經濟調整：調低讓過路費有壓力，輸入框可改）
   var START_CASH_MIN = 5000, START_CASH_MAX = 200000;
-  function defaultStartCash(playerCount) { return START_CASH_BY_COUNT[playerCount] || 90000; }
+  function defaultStartCash(playerCount) { return START_CASH_BY_COUNT[playerCount] || 45000; }
   function normStartCash(v, playerCount) { // 空值/壞值回該人數預設；有值取整數並夾在合理範圍
     if (v === undefined || v === null || v === '' || !isFinite(Number(v))) return defaultStartCash(playerCount);
     return Math.max(START_CASH_MIN, Math.min(START_CASH_MAX, Math.floor(Number(v))));
@@ -78,7 +78,7 @@
     deed: '購地卡', seal: '查封卡', free: '免費卡', equalize: '均富卡', steal: '搶奪卡',
     pardon: '免罪卡', sendgod: '送神卡', trap: '陷害卡'
   };
-  var RENT_MULT = [1, 2.5, 5, 7.5, 10]; // 空地/透天厝/小店/大樓/旅館：空地約地價1成，101旅館 3200*0.1*10=3200
+  var RENT_MULT = [1.5, 4, 7.5, 11, 15]; // 空地/透天厝/小店/大樓/旅館：空地約地價1.5成（經濟調整調高），101旅館 3200*0.1*15=4800（再乘物價指數）
   var LAND_NAMES = ['西門町', '北門', '大稻埕', '寧夏夜市', '中山站', '雙連', '民權西路', '圓山', '士林夜市', '劍潭',
     '芝山', '天母', '石牌', '北投溫泉', '關渡', '淡水河畔', '竹圍', '紅樹林', '內湖', '大直',
     '松山機場', '南京東路', '小巨蛋', '忠孝復興', '大安森林公園', '永康街', '中正紀念堂', '植物園', '公館', '景美',
@@ -139,7 +139,10 @@
   }
 
   /* ---------- 金額/資產 ---------- */
-  function buildCostOf(tile) { return Math.max(500, Math.min(1500, round10(tile.price * 0.45))); }
+  function priceIndex(g) { return Math.pow(1.1, Math.floor((((g && g.round) || 1) - 1) / 10)); } // 物價指數：每10回合漲一成（複利），第1-10回合1.0、11-20回合1.1…
+  function priceIndexPct(g) { return Math.round(priceIndex(g) * 100); }
+  function priceOf(g, tile) { return round10(tile.price * priceIndex(g)); } // 目前地價（含物價）
+  function buildCostOf(tile, g) { var idx = priceIndex(g); return Math.max(round10(500 * idx), Math.min(round10(1500 * idx), round10(tile.price * idx * 0.45))); }
   function districtComplete(g, tile) {
     if (tile.type !== 'land' || tile.owner < 0) return false;
     return g.tiles.every(function (t) { return t.type !== 'land' || t.district !== tile.district || t.owner === tile.owner; });
@@ -153,7 +156,7 @@
   function rentOf(g, tileIdx, payerSeat) { // 不含財神/免費卡/查封（那些在結算時判斷）；含集區加倍與窮神雙倍
     var t = g.tiles[tileIdx];
     if (!t || t.type !== 'land' || t.owner < 0) return 0;
-    var rent = t.price * 0.1 * RENT_MULT[t.level];
+    var rent = priceOf(g, t) * 0.1 * RENT_MULT[t.level];
     if (districtComplete(g, t)) rent *= 2;
     if (payerSeat !== undefined && payerSeat !== null && g.players[payerSeat] && godType(g, payerSeat) === 'poor') rent *= 2;
     return round10(rent);
@@ -161,7 +164,7 @@
   function assetsOf(g, seat) {
     var sum = 0;
     g.tiles.forEach(function (t) {
-      if (t.type === 'land' && t.owner === seat) sum += t.price + t.buildCosts.reduce(function (a, b) { return a + b; }, 0);
+      if (t.type === 'land' && t.owner === seat) sum += priceOf(g, t) + t.buildCosts.reduce(function (a, b) { return a + b; }, 0);
     });
     return sum;
   }
@@ -193,7 +196,7 @@
       addCash(g, seat, got, events, 'sellHouse'); return true;
     }
     var y = mine.sort(function (a, b) { return a.t.price - b.t.price; })[0];
-    var got2 = Math.floor(y.t.price / 2);
+    var got2 = Math.floor(priceOf(g, y.t) / 2);
     emit(g, events, { type: 'sellLand', seat: seat, tile: y.i, name: y.t.name, amount: got2 });
     y.t.owner = -1; y.t.sealed = 0;
     addCash(g, seat, got2, events, 'sellLand'); return true;
@@ -357,7 +360,8 @@
       g.turnIdx++;
       if (g.turnIdx >= g.order.length) {
         g.turnIdx = 0; g.round++;
-        if (g.rounds > 0 && g.round > g.rounds) { finish(g, events, 'rounds'); return; } // rounds=0 不限回合，只剩一人未破產才結算（checkOver）
+        if (g.rounds > 0 && g.round > g.rounds) { finish(g, events, 'rounds'); return; }
+        if ((g.round - 1) % 10 === 0) emit(g, events, { type: 'inflation', round: g.round, index: priceIndexPct(g) }); // 每10回合物價漲一成公告 // rounds=0 不限回合，只剩一人未破產才結算（checkOver）
       }
       var seat = g.order[g.turnIdx];
       if (!g.players[seat].bankrupt) { g.ply++; startTurn(g, seat, events); return; }
@@ -530,15 +534,15 @@
       if (opts && opts.fromStay) passStart(g, seat, events);
     } else if (t.type === 'land') {
       if (t.owner === -1) {
-        if (p.cash >= t.price) { var bc = buildCostOf(t); if (godType(g, seat) === 'fortune') bc = round10(bc / 2); g.pending = { kind: 'buy', tile: idx, price: t.price, buildCost: bc }; }
-        else emit(g, events, { type: 'cantAfford', seat: seat, tile: idx, price: t.price });
+        if (p.cash >= priceOf(g, t)) { var bc = buildCostOf(t, g); if (godType(g, seat) === 'fortune') bc = round10(bc / 2); g.pending = { kind: 'buy', tile: idx, price: priceOf(g, t), buildCost: bc }; }
+        else emit(g, events, { type: 'cantAfford', seat: seat, tile: idx, price: priceOf(g, t) });
       } else {
         if (godType(g, seat) === 'land' && t.level < 4) { // 土地公：有地主的地自動免費蓋一級
           t.level++; t.buildCosts.push(0);
           emit(g, events, { type: 'build', seat: seat, tile: idx, name: t.name, level: t.level, cost: 0, reason: 'landGod', owner: t.owner });
         }
         if (t.owner === seat) {
-          var cost = buildCostOf(t); if (godType(g, seat) === 'fortune') cost = round10(cost / 2);
+          var cost = buildCostOf(t, g); if (godType(g, seat) === 'fortune') cost = round10(cost / 2);
           if (t.level < 4 && p.cash >= cost) g.pending = { kind: 'upgrade', tile: idx, cost: cost };
           else if (t.level < 4) emit(g, events, { type: 'cantAfford', seat: seat, tile: idx, price: cost });
         } else if (!g.players[t.owner].bankrupt) {
@@ -626,7 +630,7 @@
       if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat || t.level <= 0) return 'badTile';
     } else if (card === 'deed') {
       if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat || t.level !== 0) return 'badTile';
-      if (p.cash < t.price) return 'cantAfford';
+      if (p.cash < priceOf(g, t)) return 'cantAfford';
     } else if (card === 'seal') {
       if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat || t.sealed > 0) return 'badTile';
     } else if (card === 'sendgod') {
@@ -644,9 +648,9 @@
     else if (card === 'demolish') { t.level--; t.buildCosts.pop(); emit(g, events, { type: 'demolish', seat: seat, tile: tile, name: t.name, level: t.level, owner: t.owner }); }
     else if (card === 'deed') {
       var oldOwner = t.owner;
-      pay(g, seat, oldOwner, t.price, events, 'deed');
+      pay(g, seat, oldOwner, priceOf(g, t), events, 'deed');
       t.owner = seat;
-      emit(g, events, { type: 'deed', seat: seat, tile: tile, name: t.name, from: oldOwner, price: t.price });
+      emit(g, events, { type: 'deed', seat: seat, tile: tile, name: t.name, from: oldOwner, price: priceOf(g, t) });
     } else if (card === 'seal') { t.sealed = 3; emit(g, events, { type: 'seal', seat: seat, tile: tile, name: t.name, owner: t.owner, sealed: 3 }); }
     else if (card === 'equalize') {
       var alive = aliveSeats(g), total = alive.reduce(function (s, i) { return s + g.players[i].cash; }, 0);
@@ -707,11 +711,11 @@
       if (g.pending && g.pending.kind === 'bankRepay') g.pending = null;
     } else if (act.type === 'buy') {
       if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'buy') return err('noPending');
-      var t = g.tiles[g.pending.tile], bcost = act.build ? (g.pending.buildCost || buildCostOf(t)) : 0;
-      if (p.cash < t.price + bcost) return err('cantAfford');
-      pay(g, seat, null, t.price, events, 'buy');
+      var t = g.tiles[g.pending.tile], bcost = act.build ? (g.pending.buildCost || buildCostOf(t, g)) : 0, buyPrice = g.pending.price || priceOf(g, t);
+      if (p.cash < buyPrice + bcost) return err('cantAfford');
+      pay(g, seat, null, buyPrice, events, 'buy');
       t.owner = seat;
-      emit(g, events, { type: 'buy', seat: seat, tile: g.pending.tile, name: t.name, price: t.price, district: t.district, build: !!act.build });
+      emit(g, events, { type: 'buy', seat: seat, tile: g.pending.tile, name: t.name, price: buyPrice, district: t.district, build: !!act.build });
       if (act.build) { // 買地順便蓋一級：福神半價已含在 pending.buildCost，衰神一半失敗錢照扣
         pay(g, seat, null, bcost, events, 'build');
         if (godType(g, seat) === 'unlucky' && rand(g) < 0.5) {
@@ -823,7 +827,7 @@
         .sort(function (a, b) { return totalOf(g, b) - totalOf(g, a); })[0];
       if (has('deed')) {
         var deedCand = g.tiles.map(function (t, i) { return { t: t, i: i }; }).filter(function (x) {
-          if (x.t.type !== 'land' || x.t.owner < 0 || x.t.owner === seat || x.t.level !== 0 || p.cash < x.t.price + reserve) return false;
+          if (x.t.type !== 'land' || x.t.owner < 0 || x.t.owner === seat || x.t.level !== 0 || p.cash < priceOf(g, x.t) + reserve) return false;
           var dg = districtGain(x.t); return dg.mine + 1 === dg.total; // 只強買集滿區的最後一塊
         })[0];
         if (deedCand) return { type: 'card', card: 'deed', tile: deedCand.i };
@@ -861,11 +865,11 @@
       if (g.pending && g.pending.kind === 'buy') {
         var t = g.tiles[g.pending.tile], dg = districtGain(t);
         var want = level === 1 ? rnd() < 0.6
-          : p.cash - t.price >= reserve || dg.mine + 1 === dg.total || (level === 3 && dg.mine >= 2 && p.cash - t.price >= 500);
-        if (!want || p.cash < t.price) return { type: 'decline' };
+          : p.cash - priceOf(g, t) >= reserve || dg.mine + 1 === dg.total || (level === 3 && dg.mine >= 2 && p.cash - priceOf(g, t) >= 500);
+        if (!want || p.cash < priceOf(g, t)) return { type: 'decline' };
         var bc2 = g.pending.buildCost || buildCostOf(t);
-        var buildWant = godType(g, seat) !== 'unlucky' && (level === 1 ? rnd() < 0.4 : p.cash - t.price - bc2 >= reserve);
-        return { type: 'buy', build: !!(buildWant && p.cash >= t.price + bc2) };
+        var buildWant = godType(g, seat) !== 'unlucky' && (level === 1 ? rnd() < 0.4 : p.cash - priceOf(g, t) - bc2 >= reserve);
+        return { type: 'buy', build: !!(buildWant && p.cash >= priceOf(g, t) + bc2) };
       }
       if (g.pending && g.pending.kind === 'upgrade') {
         var cost = g.pending.cost;
@@ -894,7 +898,7 @@
         var pos = (p.pos + steps) % g.tiles.length, tile = g.tiles[pos], score = 0;
         if (g.godsOnMap.some(function (x) { return x.pos === pos && GOOD_GODS.indexOf(x.type) >= 0; })) score += 5;
         if (g.godsOnMap.some(function (x) { return x.pos === pos && GOOD_GODS.indexOf(x.type) < 0; })) score -= 5;
-        if (tile.type === 'land' && tile.owner === -1 && p.cash >= tile.price) { var dg2 = districtGain(tile); score += 2 + dg2.mine + (dg2.mine + 1 === dg2.total ? 4 : 0); }
+        if (tile.type === 'land' && tile.owner === -1 && p.cash >= priceOf(g, tile)) { var dg2 = districtGain(tile); score += 2 + dg2.mine + (dg2.mine + 1 === dg2.total ? 4 : 0); }
         else if (tile.type === 'land' && tile.owner === seat && tile.level < 4) score += 1.5;
         else if (tile.type === 'land' && tile.owner >= 0) score -= rentOf(g, pos, seat) / 300;
         else if (tile.type === 'police') score -= 4;
@@ -975,7 +979,7 @@
     HAND_MAX: HAND_MAX, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
     CARDS: CARDS, CARD_NAMES: CARD_NAMES, RENT_MULT: RENT_MULT, CHANCE: CHANCE, FATE: FATE,
     normLevel: normLevel, rand: rand, buildTiles: buildTiles, buildCostOf: buildCostOf,
-    districtComplete: districtComplete, districtProgress: districtProgress, rentOf: rentOf, assetsOf: assetsOf, totalOf: totalOf,
+    districtComplete: districtComplete, districtProgress: districtProgress, rentOf: rentOf, priceIndex: priceIndex, priceIndexPct: priceIndexPct, priceOf: priceOf, assetsOf: assetsOf, totalOf: totalOf,
     newGame: newGame, apply: apply, view: view, legalActions: legalActions,
     think: think, auto: auto, record: record, normRecord: normRecord, standings: standings
   };

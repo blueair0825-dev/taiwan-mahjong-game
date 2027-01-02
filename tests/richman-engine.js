@@ -86,9 +86,9 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   });
   var g2 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }], seed: 3 });
   ok(g2.players.length === 2, '2 人開局只有 2 個座位、不補滿 4 人');
-  ok(g2.players.every(function (p) { return p.cash === 30000 && p.cards.length === 1; }), '2人起始 $30,000、每人 1 張卡');
+  ok(g2.players.every(function (p) { return p.cash === 15000 && p.cards.length === 1; }), '2人起始 $15,000、每人 1 張卡');
   // 初始資金：預設依人數、可自訂、防呆夾範圍/空值回預設
-  [[2, 30000], [3, 60000], [4, 90000]].forEach(function (cfg) {
+  [[2, 15000], [3, 30000], [4, 45000]].forEach(function (cfg) {
     var ps = []; for (var i = 0; i < cfg[0]; i++) ps.push({ name: 'P' + i, ai: 2 });
     var gg = E.newGame({ players: ps, rounds: 15, seed: 3 });
     ok(gg.startCash === cfg[1] && gg.players.every(function (p) { return p.cash === cfg[1]; }), cfg[0] + '人預設初始資金 $' + cfg[1]);
@@ -96,7 +96,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   var gCustom = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 15, seed: 3, startCash: 45000 });
   ok(gCustom.startCash === 45000 && gCustom.players[0].cash === 45000, '自訂初始資金 $45,000 生效');
   eq([E.normStartCash('', 2), E.normStartCash(null, 3), E.normStartCash('abc', 4), E.normStartCash(100, 2), E.normStartCash(999999, 4), E.normStartCash(12345.9, 2)],
-     [30000, 60000, 90000, 5000, 200000, 12345], '初始資金防呆：空值回預設、夾 $5,000–$200,000、取整數');
+     [15000, 30000, 45000, 5000, 200000, 12345], '初始資金防呆：空值回預設、夾 $5,000–$200,000、取整數');
   // 骰子顆數：預設依人數、可自選、1顆無同點再擲
   eq([E.defaultDiceCount(2), E.defaultDiceCount(3), E.defaultDiceCount(4), E.normDiceCount(1, 4), E.normDiceCount(2, 2), E.normDiceCount(9, 2), E.normDiceCount(undefined, 3)],
      [1, 2, 2, 1, 2, 1, 2], '骰子預設 2人1顆、3/4人2顆，壞值回預設');
@@ -104,6 +104,21 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   ok(gDice1.diceCount === 1, '2人開局預設 1 顆骰子');
   var gDice2 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 15, seed: 7, diceCount: 2 });
   ok(gDice2.diceCount === 2, '2人可自選 2 顆骰子');
+  // 物價指數：每10回合漲一成，地價/蓋房/過路費跟著漲，公告事件
+  var gInf = E.newGame({ players: [{ name: '甲', ai: 2 }, { name: '乙', ai: 2 }], rounds: 0, seed: 5 });
+  var landI = gInf.tiles.findIndex(function (t) { return t.type === 'land'; });
+  gInf.tiles[landI].owner = 1;
+  eq([1, 10, 11, 20, 21, 31].map(function (r) { gInf.round = r; return E.priceIndexPct(gInf); }), [100, 100, 110, 110, 121, 133], '物價指數第1-10回合100、11回合110、21回合121、31回合133');
+  gInf.round = 1; var rent1 = E.rentOf(gInf, landI, 0), price1 = E.priceOf(gInf, gInf.tiles[landI]), build1 = E.buildCostOf(gInf.tiles[landI], gInf);
+  gInf.round = 11;
+  ok(E.priceOf(gInf, gInf.tiles[landI]) > price1 && E.buildCostOf(gInf.tiles[landI], gInf) > build1 && E.rentOf(gInf, landI, 0) > rent1, '第11回合物價110：地價/蓋房費/過路費都漲');
+  var gInf2 = E.newGame({ players: [{ name: '甲', ai: 2 }, { name: '乙', ai: 2 }], rounds: 0, seed: 9 });
+  var sawInflation = false, guardI = 0;
+  while (gInf2.round < 12 && gInf2.phase !== 'over' && guardI++ < 500) {
+    var rI = E.apply(gInf2, gInf2.turn, E.think(gInf2, gInf2.turn, 2));
+    if (rI.events && rI.events.some(function (e) { return e.type === 'inflation' && e.index === 110; })) sawInflation = true;
+  }
+  ok(sawInflation, '跨到第11回合發 inflation 公告事件（指數110）');
   var diceOk = true, noExtra = true;
   for (var ds = 0; ds < 60; ds++) {
     var gd1 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 15, seed: ds });
@@ -155,7 +170,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   ok(conserved(g), '買地後錢守恆');
   // 別人停到付過路費
   var rent = E.rentOf(g, li, 1);
-  ok(rent === Math.round(t.price * 0.1 / 10) * 10, '空地過路費約地價1成（' + rent + '）');
+  ok(rent === Math.round(t.price * 0.15 / 10) * 10, '空地過路費約地價1.5成（' + rent + '）');
   var c0 = g.players[0].cash, c1 = g.players[1].cash;
   moveTo(g, 1, li);
   ok(g.players[1].cash === c1 - rent && g.players[0].cash === c0 + rent, '過路費自動付給地主');
@@ -176,7 +191,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   t.level = 4;
   var idx101 = tileIdx(g, function (x) { return x.name === '信義101'; });
   g.tiles[idx101].owner = 1; g.tiles[idx101].level = 4;
-  ok(E.rentOf(g, idx101, 0) === 3200, '101旅館過路費 3200');
+  ok(E.rentOf(g, idx101, 0) === 4800, '101旅館過路費 4800（物價100）');
   // decline / 不合法行動不改狀態
   var g2 = setup(); moveTo(g2, 0, landIdx(g2, 1));
   ok(E.apply(g2, 0, { type: 'decline' }).ok && g2.tiles[landIdx(g2, 1)].owner === -1, 'decline 不買');
@@ -536,7 +551,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   E.apply(g4, 3, { type: 'end' });
   ok(g4.phase === 'over' && g4.standings.length === 4, '回合數到結算');
   var row1 = g4.standings.filter(function (r) { return r.seat === 1; })[0];
-  ok(row1.assets === g4.tiles[li4].price + 700 && row1.total === 5000 + row1.assets, '結算資產=地價+建築成本');
+  ok(row1.assets === E.priceOf(g4, g4.tiles[li4]) + 700 && row1.total === 5000 + row1.assets, '結算資產=地價+建築成本');
   ok(g4.standings[0].total >= g4.standings[1].total && g4.winner === g4.standings[0].seat, '排名依總資產、winner 第一名');
   // 回合數手動輸入：預設依人數、手動值夾 5–300、0＝不限
   ok(E.defaultRounds(2) === 30 && E.defaultRounds(3) === 60 && E.defaultRounds(4) === 90, '回合預設 2人30/3人60/4人90');
