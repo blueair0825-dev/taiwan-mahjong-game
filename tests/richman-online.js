@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 地產大亨實際操作測試：Chrome 模擬手機按畫面按鈕玩。
-   用法：node tests/richman-online.js [all|pickdice|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
+   用法：node tests/richman-online.js [all|flash|rounds|pickdice|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
    CHROME=... SHOTS=資料夾 存截圖。連線本機假 MQTT（仿 camel-online，require banqi-online 共用），時間加速。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, total = 0, until = T.until, sleep = T.sleep;
@@ -141,7 +141,8 @@ async function leaveGame(P) { /* 選單 → 離開（連線中要按兩次確認
 async function solo(mk) {
   var tag = 'solo：', P = await phone(mk, '單人甲', 20), wrong = [];
   ok(await P.do('press("setup")'), tag + '進設定');
-  await P.do('press("pref-players",2)'); await P.do('press("pref-rounds",15)');
+  await P.do('press("pref-players",2)');
+  await P.ev('(function(){var i=document.querySelector("[data-rm-rounds]");i.value="5";i.dispatchEvent(new Event("change",{bubbles:true}))})()'); await sleep(200);
   ok(await P.do('press("solo")'), tag + '開始');
   ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 16; }), tag + '開局 16 格', await P.i());
   await until(async function () { var i = await P.i(); return i.turn === i.me && !i.anim; }, 30000);
@@ -445,7 +446,7 @@ async function shots(mk) {
   /* 擺滿載局面：多家有地有房、神明附身、路障查封、卡片齊（真流程已在其他情境跑） */
   await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);Richman.debug().anim=null;Richman.debug().animTimers.forEach(clearTimeout);Richman.debug().toast=null;' +
     'g.turn=N.me;g.phase="roll";g.pending=null;g.round=8;g.ply=31;' +
-    'var cash=[8600,12400,3900,15200],pos=[7,19,33,45];' +
+    'var cash=[8600,12400,3900,15200],pos=[7,19,25,29];' +
     'g.players.forEach(function(p,i){p.cash=cash[i];p.pos=pos[i];p.jail=0;p.hospital=0;p.bankrupt=false;p.assets=4200+i*1800});' +
     'g.players[N.me].cards=["dice","roadblock","steal","sendgod","trap"];' +
     'g.players[N.me].god={type:"wealth",left:4};g.players[(N.me+1)%4].god={type:"poor",left:2};' +
@@ -1090,7 +1091,153 @@ async function pickdice(mk) {
 }
 
 
-var SCEN = { pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+async function rounds(mk) {
+  var tag = '回合數：', P = await phone(mk, '回合甲', 20);
+  var rVal = function () { return P.ev('(function(){var i=document.querySelector("[data-rm-rounds]");return i?{v:i.value,dis:i.disabled}:null})()'); };
+  var setRounds = function (v) { return P.ev('(function(){var i=document.querySelector("[data-rm-rounds]");if(!i)return false;i.value=' + JSON.stringify(v) + ';i.dispatchEvent(new Event("change",{bubbles:true}));return true})()'); };
+  await P.do('press("setup")');
+  await P.do('press("pref-players",2)');
+  ok((await rVal()).v === '30', tag + '2 人預設 30 回合', await rVal());
+  await P.shot('rounds-setup-2p');
+  await P.do('press("pref-players",3)');
+  ok((await rVal()).v === '60', tag + '切 3 人預設 60', await rVal());
+  await P.do('press("pref-players",4)');
+  ok((await rVal()).v === '90', tag + '切 4 人預設 90', await rVal());
+  await setRounds('45'); await sleep(200);
+  ok((await rVal()).v === '45', tag + '手動輸入 45', await rVal());
+  await P.do('press("pref-players",2)');
+  ok((await rVal()).v === '45', tag + '手動改過切人數保留 45', await rVal());
+  await setRounds('999'); await sleep(200);
+  ok((await rVal()).v === '300', tag + '超過上限夾到 300', await rVal());
+  await setRounds(''); await sleep(200);
+  ok((await rVal()).v === '30', tag + '清空回 2 人預設 30', await rVal());
+  await P.do('press("pref-rounds-unlimited")'); await sleep(200);
+  var un = await rVal();
+  var unBtn = await P.ev('(function(){var b=document.querySelector("[data-rm=\\"pref-rounds-unlimited\\"]");return b?b.getAttribute("aria-pressed"):null})()');
+  ok(un.dis && unBtn === 'true', tag + '不限回合：輸入框停用＋按鈕亮起', { un: un, unBtn: unBtn });
+  await P.shot('rounds-setup-unlimited');
+  await P.do('press("solo")');
+  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.rounds === 0; }, 15000),
+     tag + '單人不限回合開局 rounds=0', await P.i());
+  await until(async function () { return !(await P.i()).anim; }, 30000); await sleep(300);
+  var rootText = await P.ev('(function(){return document.getElementById("rm-root").innerText.replace(/\\s+/g," ")})()');
+  ok(/不限回合/.test(rootText), tag + '遊戲畫面顯示不限回合', rootText.slice(0, 200));
+  await P.shot('rounds-game-unlimited');
+  await clean([P], tag);
+  await leaveGame(P);
+  /* 連線：房主改回合數（不限），房間列表與客人等待房都照房主設定，開局同步 */
+  var A = await phone(mk, '房主甲', 20), B = await phone(mk, '客人乙', 20);
+  await createRoom(A, 2, 0);
+  var hostRounds = await A.ev('(function(){var i=document.querySelector("[data-rm-rounds=\\"room\\"]");return i?i.value:null})()');
+  ok(hostRounds === '30', tag + '房主 2 人房預設 30 回合', hostRounds);
+  await A.do('press("room-rounds-unlimited")'); await sleep(300);
+  ok(await A.ev('RichmanNet.state.rounds') === 0, tag + '房主選不限回合');
+  await A.shot('rounds-room-host');
+  await B.do('press("rooms")'); await sleep(600);
+  var listText = await B.ev('(function(){var p=document.getElementById("rm-panel");return p?p.innerText.replace(/\\s+/g," "):""})()');
+  ok(/不限回合/.test(listText), tag + '房間列表顯示不限回合', listText.slice(0, 300));
+  await B.shot('rounds-room-list');
+  ok(await joinRoom(B, '房主甲'), tag + '客人加入房間');
+  ok(await until(async function () { return await B.ev('RichmanNet.state.joined && RichmanNet.state.rounds===0'); }, 15000),
+     tag + '客人等待房收到房主不限回合');
+  var waitText = await B.ev('(function(){var p=document.getElementById("rm-panel");return p?p.innerText.replace(/\\s+/g," "):""})()');
+  ok(/不限回合/.test(waitText), tag + '客人等待房畫面顯示不限回合', waitText.slice(0, 300));
+  await A.do('press("net-start")');
+  ok(await until(async function () {
+    var is = await infos([A, B]);
+    return is.every(function (x) { return x.phase === 'playing' && x.rounds === 0; });
+  }, 15000), tag + '連線開局兩邊不限回合');
+  await clean([A, B], tag);
+  await leaveGame(B); await leaveGame(A);
+}
+
+/* 棋子閃現：擲骰/事件卡期間棋子停原地，逐格走才到目的地；連續取樣證明目的地不先出現 */
+var FLASH_REC = '(function(seat){window.__flash=[];clearInterval(window.__flashT);window.__flashT=setInterval(function(){' +
+  'var mv=document.getElementById("rm-moving-pawn");var pw=document.querySelector(".rm-pawn[data-seat=\'"+seat+"\']:not(.rm-pawn-moving)");' +
+  'var tile=pw&&pw.closest("[data-info]")?Number(pw.closest("[data-info]").dataset.info):null;' +
+  'var S=Richman.debug();window.__flash.push({tile:tile,moving:!!mv&&Number(mv.dataset.seat)===seat,' +
+  'dice:!!S.diceShown,card:!!S.evCard,queue:S.animQueue.length});},50);return true})';
+function flashCheck(samples, from, dest) {
+  if (!Array.isArray(samples)) return { n: -1, raw: samples };
+  var firstMoving = samples.findIndex(function (s) { return s.moving; });
+  var before = firstMoving < 0 ? samples : samples.slice(0, firstMoving);
+  return { n: samples.length, firstMoving: firstMoving,
+    destBeforeMove: before.some(function (s) { return s.tile === dest; }),
+    fromBeforeMove: before.some(function (s) { return s.tile === from; }),
+    sawDiceOrCard: before.some(function (s) { return s.dice || s.card; }) };
+}
+async function flash(mk) {
+  var tag = '閃現：', P = await phone(mk, '閃現甲', 1); // 真實時間
+  await P.do('press("setup")'); await P.do('press("pref-players",2)'); await P.do('press("solo")');
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 16; }, 15000);
+  await until(async function () { return !(await P.i()).anim; }, 30000);
+  var setup = function (seatExpr, pos) {
+    return P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+      'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);' +
+      'g.players.forEach(function(p){p.cash=20000;p.jail=0;p.hospital=0;p.bankrupt=false;p.god=null});' +
+      'g.godsOnMap=[];g.roadblocks=[];g.pending=null;g.phase="roll";' +
+      'var seat=' + seatExpr + ';g.turn=seat;g.turnIdx=g.order.indexOf(seat);g.players[seat].pos=' + pos + ';g.players[seat].cards=["dice"];' +
+      'N.v=RichmanEngine.view(g,N.me);N.onChange();return seat})()');
+  };
+  /* 真人擲骰（找種子讓步數>=4）：骰子動畫期間棋子必須停在起點格 */
+  var me = await setup('N.me', 2);
+  await P.ev('(' + FLASH_REC + ')(' + me + ')');
+  var steps = await P.ev('(function(){var N=RichmanNet.state,g=N.g;' +
+    'for(var sd=1;sd<500;sd++){var c=JSON.parse(JSON.stringify(g));c.seed=sd;' +
+    'var r=RichmanEngine.apply(c,N.me,{type:"roll"});var mv=r.events.filter(function(e){return e.type==="move"})[0];' +
+    'if(mv&&mv.path.length>=4&&!c.pending){g.seed=sd;return mv.path.length}}return 0})()');
+  ok(steps >= 4, tag + '真人擲骰步數 ' + steps);
+  await P.ev('RichmanNet.act({type:"roll"})');
+  await sleep(700); await P.shot('flash-1-dice-pawn-at-origin');
+  await until(async function () { return !(await P.i()).anim; }, 20000); await sleep(300);
+  var s1 = await P.ev('(function(){clearInterval(window.__flashT);return window.__flash})()');
+  var dest1 = (2 + steps) % 16, c1 = flashCheck(s1, 2, dest1);
+  ok(c1.fromBeforeMove && c1.sawDiceOrCard && !c1.destBeforeMove && c1.firstMoving > 0,
+     tag + '真人擲骰期間棋子停原地、目的地不先出現', c1);
+  /* 電腦移動（遙控骰子事件卡期間同理） */
+  var ai = await setup('(N.me+1)%2', 5);
+  await P.ev('(' + FLASH_REC + ')(' + ai + ')');
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;RichmanEngine.apply(g,' + ai + ',{type:"card",card:"dice",steps:6});' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(700); await P.shot('flash-2-ai-card-pawn-at-origin');
+  await until(async function () { return !(await P.i()).anim; }, 20000); await sleep(300);
+  var s2 = await P.ev('(function(){clearInterval(window.__flashT);return window.__flash})()');
+  var c2 = flashCheck(s2, 5, 11);
+  ok(c2.fromBeforeMove && !c2.destBeforeMove && c2.firstMoving > 0,
+     tag + '電腦移動前棋子停原地、目的地不先出現', c2);
+  await clean([P], tag);
+  await leaveGame(P);
+  /* 連線客人＋觀戰者看房主移動 */
+  var A = await phone(mk, '閃現房主', 1), B = await phone(mk, '閃現客人', 1), C = await phone(mk, '閃現觀戰', 1);
+  await createRoom(A, 4, 0);
+  await joinRoom(B, '閃現房主');
+  await until(async function () { return (await infos([A, B])).every(function (x) { return x.joined && x.seats.length === 2; }); });
+  await A.do('press("net-start")');
+  await until(async function () { return (await infos([A, B])).every(function (x) { return x.phase === 'playing'; }); });
+  await until(async function () { return !(await A.i()).anim; }, 30000);
+  ok(await joinRoom(C, '閃現房主'), tag + '觀戰者進房');
+  ok(await until(async function () { var i = await C.i(); return i.joined && i.me === -1 && i.phase === 'playing'; }), tag + '觀戰身分');
+  var aSeat = (await A.i()).me;
+  await A.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'g.players.forEach(function(p){p.cash=20000;p.jail=0;p.hospital=0;p.bankrupt=false;p.god=null});' +
+    'g.godsOnMap=[];g.roadblocks=[];g.pending=null;g.phase="roll";g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);' +
+    'g.players[N.me].pos=3;g.players[N.me].cards=["dice"];N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(800);
+  await B.ev('(' + FLASH_REC + ')(' + aSeat + ')');
+  await C.ev('(' + FLASH_REC + ')(' + aSeat + ')');
+  await A.ev('RichmanNet.act({type:"card",card:"dice",steps:7})');
+  await sleep(800); await B.shot('flash-3-guest-view'); await C.shot('flash-4-spectator-view');
+  await until(async function () { return !(await B.i()).anim && !(await C.i()).anim; }, 30000); await sleep(300);
+  var sB = await B.ev('(function(){clearInterval(window.__flashT);return window.__flash})()');
+  var sC = await C.ev('(function(){clearInterval(window.__flashT);return window.__flash})()');
+  var cB = flashCheck(sB, 3, 10), cC = flashCheck(sC, 3, 10);
+  ok(cB.fromBeforeMove && !cB.destBeforeMove && cB.firstMoving > 0, tag + '連線客人畫面無閃現', cB);
+  ok(cC.fromBeforeMove && !cC.destBeforeMove && cC.firstMoving > 0, tag + '觀戰者畫面無閃現', cC);
+  await clean([A, B, C], tag);
+  await leaveGame(C); await leaveGame(B); await leaveGame(A);
+}
+
+var SCEN = { flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {

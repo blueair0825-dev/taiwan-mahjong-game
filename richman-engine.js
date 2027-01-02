@@ -4,7 +4,7 @@
 
    API：
      RichmanEngine.newGame(opts)
-       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:15|30, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人3萬/3人6萬/4人9萬，範圍 $5,000–$200,000）,
+       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:回合數（手動輸入 5–300，0＝不限回合玩到只剩一人未破產；預設 2人30/3人60/4人90）, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人3萬/3人6萬/4人9萬，範圍 $5,000–$200,000）,
                 seed, aiLevel:補位電腦難度(預設2) }
        玩家數 2-4＝總座位數並決定地圖大小；呼叫端先補電腦到所選人數（張飛/關公/劉備/趙雲），引擎不再另外補人。
        開局抓位：g.order 是隨機行動順序（座位 index 陣列），g.turn 是目前行動座位。
@@ -52,6 +52,14 @@
   function normStartCash(v, playerCount) { // 空值/壞值回該人數預設；有值取整數並夾在合理範圍
     if (v === undefined || v === null || v === '' || !isFinite(Number(v))) return defaultStartCash(playerCount);
     return Math.max(START_CASH_MIN, Math.min(START_CASH_MAX, Math.floor(Number(v))));
+  }
+  var ROUNDS_BY_COUNT = { 2: 30, 3: 60, 4: 90 }; // 回合數預設依人數（使用者定版）
+  var ROUNDS_MIN = 5, ROUNDS_MAX = 300;
+  function defaultRounds(playerCount) { return ROUNDS_BY_COUNT[playerCount] || 90; }
+  function normRounds(v, playerCount) { // 0＝不限回合；空值/壞值回該人數預設；有值取整數夾 5–300
+    if (v === undefined || v === null || v === '' || !isFinite(Number(v))) return defaultRounds(playerCount);
+    if (Number(v) === 0) return 0;
+    return Math.max(ROUNDS_MIN, Math.min(ROUNDS_MAX, Math.floor(Number(v))));
   }
   var SALARY = 2000, HOSPITAL_FEE = 500, HAND_MAX = 5;
   function defaultDiceCount(playerCount) { return playerCount <= 2 ? 1 : 2; } // 2人小圖預設1顆，3/4人2顆
@@ -291,7 +299,7 @@
 
     var g = {
       game: 'richman', playerCount: playerCount, n: playerCount, startCash: startCash, diceCount: normDiceCount(opts.diceCount, playerCount),
-      rounds: Number(opts.rounds) >= 30 ? 30 : 15,
+      rounds: normRounds(opts.rounds, playerCount),
       turnSecs: [0, 30, 60].indexOf(Number(opts.turnSecs)) >= 0 ? Number(opts.turnSecs) : 0,
       players: players, tiles: buildTiles(playerCount),
       order: players.map(function (_, i) { return i; }), turnIdx: 0, turn: 0, round: 1, ply: 0,
@@ -349,7 +357,7 @@
       g.turnIdx++;
       if (g.turnIdx >= g.order.length) {
         g.turnIdx = 0; g.round++;
-        if (g.round > g.rounds) { finish(g, events, 'rounds'); return; }
+        if (g.rounds > 0 && g.round > g.rounds) { finish(g, events, 'rounds'); return; } // rounds=0 不限回合，只剩一人未破產才結算（checkOver）
       }
       var seat = g.order[g.turnIdx];
       if (!g.players[seat].bankrupt) { g.ply++; startTurn(g, seat, events); return; }
@@ -927,7 +935,7 @@
     }).filter(function (x) { return !x.ai; });
     if (!ps.length) return null;
     ps.forEach(function (x) { delete x.ai; });
-    return { game: 'richman', type: humans >= 2 ? 'human' : 'solo', ts: ts || 0, rounds: g.rounds, startCash: normStartCash(g.startCash, g.playerCount), ps: ps };
+    return { game: 'richman', type: humans >= 2 ? 'human' : 'solo', ts: ts || 0, rounds: g.rounds, unlimited: g.rounds === 0 ? 1 : 0, startCash: normStartCash(g.startCash, g.playerCount), ps: ps };
   }
   function num(v, max) { return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0; }
   function normRecord(r) {
@@ -938,7 +946,7 @@
         : null;
     }).filter(Boolean);
     if (!ps.length) return null;
-    return { game: 'richman', type: r.type === 'human' ? 'human' : 'solo', ts: r.ts, rounds: Number(r.rounds) >= 30 ? 30 : 15, startCash: num(r.startCash, START_CASH_MAX), ps: ps };
+    return { game: 'richman', type: r.type === 'human' ? 'human' : 'solo', ts: r.ts, rounds: (Number(r.rounds) === 0 || r.unlimited) ? 0 : normRounds(r.rounds, 4), unlimited: (Number(r.rounds) === 0 || r.unlimited) ? 1 : 0, startCash: num(r.startCash, START_CASH_MAX), ps: ps };
   }
   function standings(list, type) {
     var by = Object.create(null);
@@ -963,7 +971,7 @@
 
   return {
     TILE_COUNTS: TILE_COUNTS, START_CASH_BY_COUNT: START_CASH_BY_COUNT, START_CASH_MIN: START_CASH_MIN, START_CASH_MAX: START_CASH_MAX,
-    defaultStartCash: defaultStartCash, normStartCash: normStartCash, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, SALARY: SALARY, HOSPITAL_FEE: HOSPITAL_FEE,
+    defaultStartCash: defaultStartCash, normStartCash: normStartCash, ROUNDS_BY_COUNT: ROUNDS_BY_COUNT, ROUNDS_MIN: ROUNDS_MIN, ROUNDS_MAX: ROUNDS_MAX, defaultRounds: defaultRounds, normRounds: normRounds, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, SALARY: SALARY, HOSPITAL_FEE: HOSPITAL_FEE,
     HAND_MAX: HAND_MAX, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
     CARDS: CARDS, CARD_NAMES: CARD_NAMES, RENT_MULT: RENT_MULT, CHANCE: CHANCE, FATE: FATE,
     normLevel: normLevel, rand: rand, buildTiles: buildTiles, buildCostOf: buildCostOf,

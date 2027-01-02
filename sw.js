@@ -4,7 +4,7 @@
      帶 ?v=版號 的靜態檔走快取優先；MQTT 連線、語音中繼（Metered）等 API 永遠不快取。
    - 圖示 PNG 另外內嵌 base64：上傳工具只接受文字檔，PNG 檔若還沒上傳到 GitHub，
      service worker 會直接把內嵌圖示送出去，安裝圖示不缺圖。 */
-var VERSION = '20270102-169';
+var VERSION = '20270102-170';
 var CACHE = 'family-hall-' + VERSION;
 var SHELL = [
   './',
@@ -116,7 +116,7 @@ var ASSETS = [
 ];
 var ASSETS_LATER = [ // 進那個遊戲才下載，下載過就留著
   './camel-assets.js?v=aae6d1c0a',
-  './richman-assets.js?v=ab4111488'
+  './richman-assets.js?v=a56bb2ae0'
 ];
 function assetUrls() { return ASSETS.concat(ASSETS_LATER).map(function (u) { return new URL(u, self.location.href).href; }); }
 /* 連線元件與字型是固定版號的公開靜態檔，快取起來離線也能開單人；

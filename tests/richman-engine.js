@@ -538,6 +538,30 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   var row1 = g4.standings.filter(function (r) { return r.seat === 1; })[0];
   ok(row1.assets === g4.tiles[li4].price + 700 && row1.total === 5000 + row1.assets, '結算資產=地價+建築成本');
   ok(g4.standings[0].total >= g4.standings[1].total && g4.winner === g4.standings[0].seat, '排名依總資產、winner 第一名');
+  // 回合數手動輸入：預設依人數、手動值夾 5–300、0＝不限
+  ok(E.defaultRounds(2) === 30 && E.defaultRounds(3) === 60 && E.defaultRounds(4) === 90, '回合預設 2人30/3人60/4人90');
+  ok(E.normRounds(undefined, 2) === 30 && E.normRounds('', 3) === 60 && E.normRounds('abc', 4) === 90, '回合空值/壞值回人數預設');
+  ok(E.normRounds(45, 2) === 45 && E.normRounds(1, 2) === 5 && E.normRounds(999, 2) === 300 && E.normRounds(0, 2) === 0, '回合手動值夾 5–300、0＝不限');
+  var gr2 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], seed: 5 });
+  ok(gr2.rounds === 30, '2 人沒給回合數預設 30');
+  var gr4 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }, { name: '丙', ai: 2 }, { name: '丁', ai: 2 }], seed: 5 });
+  ok(gr4.rounds === 90, '4 人沒給回合數預設 90');
+  var grC = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 45, seed: 5 });
+  ok(grC.rounds === 45, '手動輸入 45 回合照用');
+  // 不限回合：超過舊上限不結算，只剩一人未破產才結算
+  var gu = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 0, seed: 5 });
+  ok(gu.rounds === 0, '不限回合 rounds=0');
+  gu.round = 500; gu.order = [0, 1]; gu.turnIdx = 1; gu.turn = 1; gu.phase = 'act';
+  E.apply(gu, 1, { type: 'end' });
+  ok(gu.phase !== 'over' && gu.round === 501, '不限回合第 500 回合結束不結算');
+  gu.players[1].bankrupt = true; gu.turn = 0; gu.phase = 'act';
+  E.apply(gu, 0, { type: 'end' });
+  ok(gu.phase === 'over' && gu.winner === 0, '不限回合只剩一人未破產結算');
+  var recU = E.record(gu, null, 123);
+  ok(recU && recU.rounds === 0 && recU.unlimited === 1, '排行榜記錄不限回合標記');
+  ok(E.normRecord(recU).rounds === 0 && E.normRecord(recU).unlimited === 1, 'normRecord 保留不限標記');
+  var rec45 = E.normRecord({ ts: 1, rounds: 45, ps: [{ n: '甲', a: '', w: 1, rank: 1, total: 1, cash: 1 }] });
+  ok(rec45.rounds === 45 && rec45.unlimited === 0, 'normRecord 手動回合數照留');
 })();
 
 /* ---------- view 遮蔽 ---------- */
