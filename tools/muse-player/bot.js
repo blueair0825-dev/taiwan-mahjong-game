@@ -843,12 +843,12 @@ const RM_CARD_USE = {
   equalize: '均富卡：全場未破產的人現金平均（cmd card equalize）',
   steal: '搶奪卡：隨機搶別人一張卡（cmd card steal <玩家編號或名字>）',
   pardon: '免罪卡：立刻出監獄/醫院（cmd pardon 或 cmd card pardon）',
-  sendgod: '請神送神卡：送走自己的窮神/衰神，或請一位隨機好神（只限本局勾選會出現的好神，cmd card sendgod send／cmd card sendgod invite）',
+  sendgod: '請神送神卡：送走自己的窮神/衰神，或請指定好神（cmd card sendgod send／cmd card sendgod invite wealth|fortune|land，省略=隨機一位可請的；在地圖上/已附身/冷卻/沒勾選的請不到）',
   trap: '陷害卡：指定一人進監獄（cmd card trap <玩家編號或名字>）'
 };
 function rmTileText(v, i) {
   const t = v.tiles[i];
-  if (t.type !== 'land') return i + '.' + t.name;
+  if (t.type !== 'land') return i + '.' + t.name + (t.type === 'start' && RM.salaryOf ? '（經過或停下領 $' + RM.salaryOf(v) + '＝初始資金15%，財神雙倍、窮神不領）' : '');
   return i + '.' + t.name + '（' + t.districtName + '，地價' + t.price +
     (t.owner < 0 ? '，空地' : '，' + nm(t.owner) + '的' + (t.level ? ' ' + t.level + '級房' : '') + ' 過路費' + RM.rentOf(v, i, S.me >= 0 ? S.me : null) + (t.owner !== S.me && S.me >= 0 && v.players[S.me] && v.players[S.me].pos === i && RM.deedPriceOf ? ' 購地卡總價' + RM.deedPriceOf(v, t).total + '（你站這格，cmd card deed 可買）' : '')) +
     (t.sealed > 0 ? '，查封中剩' + t.sealed + '回合' : '') + '）';
@@ -933,6 +933,7 @@ function richmanTask() {
   }
   const base = { ply: v.ply, gameRound: v.round, roundsTotal: v.rounds, roundsLeft: v.rounds === 0 ? null : Math.max(0, v.rounds - v.round + 1),
     priceMult: RM.normPriceMult ? RM.normPriceMult(v.priceMult) : 1, priceIndex: RM.priceIndexPct ? RM.priceIndexPct(v) : 100,
+    startCash: v.startCash, salary: RM.salaryOf ? RM.salaryOf(v) : v.salary,
     godsEnabled: (RM.normGodsEnabled ? RM.normGodsEnabled(v.godsEnabled) : RM.GODS).map(t => RM.GOD_NAMES[t]), diceCount: v.diceCount,
     playerCount: v.playerCount, myColor: mine ? mine.color : null, turn: v.turn, turnName: nm(v.turn), enginePhase: v.phase, dice: v.dice, doubles: v.doubles, extraRolls: v.extraRolls,
     players, tiles, boardText: tiles.map((t, i) => rmTileText(v, i)).join('\n'),
@@ -963,7 +964,7 @@ function richmanTask() {
     hint: head + '換你了，你在 ' + mine.pos + '.' + base.myPosName + '。' +
       (mine.jail > 0 ? '你在監獄（剩 ' + mine.jail + ' 回合）：cmd roll 服刑（不能保釋），或用免罪卡出來再擲。'
         : mine.hospital > 0 ? '你在醫院：cmd roll 住院一回合，或免罪卡出來再擲。'
-        : '擲骰前進（' + (v.diceCount === 1 ? '1 顆' : '2 顆同點再擲，連三次同點進監獄') + '；過起點領 $2000 並抽卡）。') + tail });
+        : '擲骰前進（' + (v.diceCount === 1 ? '1 顆' : '2 顆同點再擲，連三次同點進監獄') + '；過起點領 $' + base.salary + '（初始資金15%）並抽卡）。') + tail });
   // act
   return Object.assign(base, { kind: pending ? 'decide' : 'act', need: true, urgent: true,
     hint: head + '換你決定，你停在 ' + mine.pos + '.' + base.myPosName +
@@ -1113,10 +1114,24 @@ function newCommand(cmd, done) {
         extra.target = target;
       } else if (card === 'sendgod') {
         const mode = String(rest[0] || cmd.mode || '');
-        if (mode !== 'send' && mode !== 'invite') return done(false, '請神送神卡：cmd card sendgod send（送走自己的窮神/衰神）或 cmd card sendgod invite（請一位隨機好神）');
+        if (mode !== 'send' && mode !== 'invite') return done(false, '請神送神卡：cmd card sendgod send（送走自己的窮神/衰神）或 cmd card sendgod invite [wealth|fortune|land]（請指定好神，省略=隨機一位可請的）');
         if (mode === 'send' && !(mine.god && (mine.god.type === 'poor' || mine.god.type === 'unlucky')))
           return done(false, '你身上沒有窮神/衰神可送走' + (mine.god ? '（現在是' + RM.GOD_NAMES[mine.god.type] + '）' : ''));
         extra.mode = mode;
+        if (mode === 'invite') {
+          const godName = String(rest[1] || cmd.god || '');
+          const godMap = { wealth: 'wealth', fortune: 'fortune', land: 'land', '財神': 'wealth', '福神': 'fortune', '土地公': 'land' };
+          const opts = RM.sendgodOptions ? RM.sendgodOptions(v, me).invite : [];
+          if (godName) {
+            const gt = godMap[godName];
+            if (!gt) return done(false, '請哪位好神？wealth 財神／fortune 福神／land 土地公');
+            const o = opts.filter(x => x.type === gt)[0];
+            if (o && !o.ok) return done(false, RM.GOD_NAMES[gt] + '請不到：' + o.reason);
+            extra.god = gt;
+          } else if (opts.length && !opts.some(x => x.ok)) {
+            return done(false, '現在沒有好神請得到：' + opts.map(x => x.name + '（' + x.reason + '）').join('、'));
+          }
+        }
       }
       actNew('card', extra);
       return done(true, '用了' + RM.CARD_NAMES[card] +

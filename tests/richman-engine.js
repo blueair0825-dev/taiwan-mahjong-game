@@ -229,7 +229,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   give(g, 0, 'dice');
   var c = g.players[0].cash, cards = g.players[0].cards.length;
   E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 }); // 經過起點停第1格
-  ok(g.players[0].cash === c + 2000, '過起點 +$2,000');
+  ok(g.players[0].cash === c + 2250, '過起點領初始資金15%（15000→$2,250）');
   ok(g.players[0].cards.length === cards, '過起點抽1張（用掉遙控骰子後張數不變）');
   g.players[0].cards = ['free', 'free', 'free', 'free', 'free'];
   g.players[0].pos = g.tiles.length - 2;
@@ -256,7 +256,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   ok(g.players[0].cash === c, '財神過路費全免');
   g.players[0].pos = g.tiles.length - 1; g.phase = 'roll'; g.pending = null; give(g, 0, 'dice');
   E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 });
-  ok(g.players[0].cash === c + 4000, '財神過起點雙倍 $4,000');
+  ok(g.players[0].cash === c + 4500, '財神過起點雙倍 $4,500');
   // 窮神：過路費雙倍＋過起點沒獎金
   var g2 = setup(), li2 = landIdx(g2, 2);
   g2.tiles[li2].owner = 1;
@@ -918,6 +918,26 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   ok(r.ok && g.players[0].god.type==='land','請神送神卡只請勾選的好神');
   g=setup(); g.godsEnabled=[]; g.phase='act'; give(g,0,'sendgod');
   ok(!E.apply(g,0,{type:'card',card:'sendgod',mode:'invite'}).ok && g.players[0].cards.indexOf('sendgod')>=0,'神明全不選：請神送神卡請不到神不扣卡');
+  // 請神送神卡點了沒反應修復：逐情境選項與原因、指定請神
+  g=setup(); g.phase='act'; E.GODS.forEach(function(t){g.godCooldown[t]=0}); g.godsOnMap=[]; give(g,0,'sendgod');
+  var sgo=E.sendgodOptions(g,0);
+  ok(!sgo.canSend && sgo.invite.every(function(o){return o.ok}),'請神選項：沒神時三位好神都可請');
+  r=E.apply(g,0,{type:'card',card:'sendgod',mode:'invite',god:'land'});
+  ok(r.ok && g.players[0].god.type==='land','請神選項：指定請土地公就來土地公');
+  g=setup(); g.phase='act'; g.players[0].god={type:'wealth',left:3}; E.GODS.forEach(function(t){g.godCooldown[t]=0}); g.godsOnMap=[]; give(g,0,'sendgod');
+  sgo=E.sendgodOptions(g,0);
+  ok(!sgo.canSend && sgo.invite.filter(function(o){return o.type==='wealth'})[0].reason==='已經在你身上' && sgo.invite.filter(function(o){return o.type==='fortune'})[0].ok,'請神選項：好神在身講原因、別位可請換掉');
+  r=E.apply(g,0,{type:'card',card:'sendgod',mode:'invite',god:'fortune'});
+  ok(r.ok && g.players[0].god.type==='fortune' && g.godCooldown.wealth===3,'請神選項：請福神換掉財神、財神冷卻');
+  g=setup(); g.phase='act'; g.players[0].god={type:'unlucky',left:2}; give(g,0,'sendgod');
+  ok(E.sendgodOptions(g,0).canSend,'請神選項：衰神在身可送走');
+  g=setup(); g.phase='act'; g.godsOnMap=[{type:'wealth',pos:3}]; g.players[1].god={type:'fortune',left:4}; E.GODS.forEach(function(t){g.godCooldown[t]=0}); g.godCooldown.land=2; give(g,0,'sendgod');
+  sgo=E.sendgodOptions(g,0);
+  ok(sgo.invite.every(function(o){return !o.ok}) && /地圖上/.test(sgo.invite[0].reason) && /附身/.test(sgo.invite[1].reason) && /冷卻/.test(sgo.invite[2].reason),'請神選項：全請不到逐位講原因（地圖/附身/冷卻）');
+  ok(!E.apply(g,0,{type:'card',card:'sendgod',mode:'invite'}).ok && g.players[0].cards.indexOf('sendgod')>=0,'請神選項：全請不到引擎拒絕不扣卡');
+  ok(!E.apply(g,0,{type:'card',card:'sendgod',mode:'invite',god:'wealth'}).ok && g.players[0].cards.indexOf('sendgod')>=0,'請神選項：指定請地圖上的財神拒絕不扣卡');
+  g=setup(); g.phase='act'; g.godsEnabled=['poor']; give(g,0,'sendgod');
+  ok(E.sendgodOptions(g,0).invite.every(function(o){return !o.ok && /沒勾選/.test(o.reason)}),'請神選項：好神全沒勾選講原因');
   // 機會福神/命運窮神沒勾不抽：多種子掃描不出現
   var seenBad=0;
   for(var seed=1;seed<=60;seed++){
@@ -1366,6 +1386,56 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   g = twoP(); give(g, 0, 'stay');
   act = E.think(g, 0, 2);
   ok(!(act.type === 'card' && act.card === 'stay'), '停留新版：電腦一般情況不用停留');
+})();
+
+/* ---------- 每圈金額＝初始資金15% ---------- */
+(function () {
+  // 預設依人數：2人15000→2250、3人30000→4500、4人45000→6750
+  [[2, 2250], [3, 4500], [4, 6750]].forEach(function (cfg) {
+    var players = []; for (var i = 0; i < cfg[0]; i++) players.push({ name: 'P' + i, ai: 0 });
+    var g = E.newGame({ players: players, seed: 9, godsEnabled: [] });
+    ok(E.salaryOf(g) === cfg[1] && E.view(g, 0).salary === cfg[1], '每圈15%：' + cfg[0] + '人預設領 $' + cfg[1] + '（view.salary 同步）');
+  });
+  // 自訂初始資金＋四捨五入到十位
+  [[5000, 750], [12345, 1850], [200000, 30000]].forEach(function (cfg) {
+    var g = E.newGame({ players: [{ name: '甲' }, { name: '乙' }], seed: 9, startCash: cfg[0], godsEnabled: [] });
+    ok(E.salaryOf(g) === cfg[1], '每圈15%：初始 $' + cfg[0] + ' 領 $' + cfg[1] + '（四捨五入到十位）');
+  });
+  // 舊存檔缺 startCash：照人數預設
+  var gold = E.newGame({ players: [{ name: '甲' }, { name: '乙' }, { name: '丙' }], seed: 9, godsEnabled: [] });
+  delete gold.startCash;
+  ok(E.salaryOf(gold) === 4500, '每圈15%：舊存檔缺初始資金照3人預設領 $4,500');
+  function twoP(startCash) {
+    var g = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }], seed: 777, startCash: startCash, godsEnabled: [] });
+    g.order = [0, 1]; g.turnIdx = 0; g.turn = 0; g.phase = 'roll'; g.round = 1;
+    g.players.forEach(function (p) { p.pos = 0; p.cards = []; p.god = null; p.jail = 0; p.hospital = 0; p.turtle = 0; });
+    g.godsOnMap = []; g.roadblocks = []; g.pending = null; g.log = [];
+    return g;
+  }
+  // 經過起點：領15%、事件帶實際金額與 base、抽卡
+  var g = twoP(15000); g.players[0].pos = 15; give(g, 0, 'dice');
+  var c0 = g.players[0].cash;
+  var r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 }); // 15→0(領)→1
+  var ev = r.events.filter(function (e) { return e.type === 'passStart'; })[0];
+  ok(r.ok && g.players[0].cash === c0 + 2250 && ev && ev.amount === 2250 && ev.base === 2250, '每圈15%：經過起點實領 $2,250、事件金額正確');
+  // 剛好停在起點：只領一次、不重複
+  g = twoP(15000); g.players[0].pos = 14; give(g, 0, 'dice'); c0 = g.players[0].cash;
+  r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 }); // 14→15→0 停起點
+  ok(r.ok && g.players[0].pos === 0 && g.players[0].cash === c0 + 2250
+    && r.events.filter(function (e) { return e.type === 'passStart'; }).length === 1, '每圈15%：停在起點只領一次 $2,250');
+  // 財神雙倍、窮神不領（事件 amount 0、god 標明）
+  g = twoP(30000); g.players[0].pos = 15; g.players[0].god = { type: 'wealth', left: 5 }; give(g, 0, 'dice'); c0 = g.players[0].cash;
+  r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 });
+  ev = r.events.filter(function (e) { return e.type === 'passStart'; })[0];
+  ok(g.players[0].cash === c0 + 9000 && ev.amount === 9000 && ev.base === 4500 && ev.god === 'wealth', '每圈15%：財神雙倍（初始3萬→領 $9,000）');
+  g = twoP(30000); g.players[0].pos = 15; g.players[0].god = { type: 'poor', left: 5 }; give(g, 0, 'dice'); c0 = g.players[0].cash;
+  r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 });
+  ev = r.events.filter(function (e) { return e.type === 'passStart'; })[0];
+  ok(g.players[0].cash === c0 && ev.amount === 0 && ev.base === 4500 && ev.god === 'poor', '每圈15%：窮神不領（事件 amount=0）');
+  // 自訂初始資金實領（四捨五入）
+  g = twoP(12345); g.players[0].pos = 15; give(g, 0, 'dice'); c0 = g.players[0].cash;
+  E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 });
+  ok(g.players[0].cash === c0 + 1850, '每圈15%：自訂初始 $12,345 實領 $1,850');
 })();
 
 console.log('\n通過 ' + pass + '，失敗 ' + fail);

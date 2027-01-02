@@ -4,7 +4,7 @@
 
    API：
      RichmanEngine.newGame(opts)
-       opts = { players:[{name,avatar,ai:0|1|2|3,bot,color:代表色id（2人選色、撞色自動錯開）}], rounds:回合數（手動輸入 5–300，0＝不限回合玩到只剩一人未破產；預設 2人30/3人60/4人90）, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人1.5萬/3人3萬/4人4.5萬，範圍 $5,000–$200,000）, priceMult:物價起始倍數1|2|3（指數100/200/300起、每10回合漲一成）, godsEnabled:會出現的神明陣列（省略=五位全開、[]=全不開）,
+       opts = { players:[{name,avatar,ai:0|1|2|3,bot,color:代表色id（2人選色、撞色自動錯開）}], rounds:回合數（手動輸入 5–300，0＝不限回合玩到只剩一人未破產；預設 2人30/3人60/4人90）, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人1.5萬/3人3萬/4人4.5萬，範圍 $5,000–$200,000；經過/停起點領初始資金15%、四捨五入到十位，財神雙倍、窮神不領）, priceMult:物價起始倍數1|2|3（指數100/200/300起、每10回合漲一成）, godsEnabled:會出現的神明陣列（省略=五位全開、[]=全不開）,
                 seed, aiLevel:補位電腦難度(預設2) }
        玩家數 2-4＝總座位數並決定地圖大小；呼叫端先補電腦到所選人數（張飛/關公/劉備/趙雲），引擎不再另外補人。
        開局抓位：g.order 是隨機行動順序（座位 index 陣列），g.turn 是目前行動座位。
@@ -32,7 +32,7 @@
      {type:'card', card:'equalize'}                 全場未破產現金平均
      {type:'card', card:'steal', target}            隨機搶別人一張卡
      {type:'card', card:'pardon'}                   免罪出監獄/醫院
-     {type:'card', card:'sendgod', mode:'send'|'invite'} 送走自己窮/衰神，或請一位隨機好神
+     {type:'card', card:'sendgod', mode:'send'} 送走自己窮/衰神；{mode:'invite', god:'wealth'|'fortune'|'land'} 請指定好神（省略 god=隨機一位可請的）
      {type:'card', card:'trap', target}             指定一人進監獄
      （free 免費卡不可手動用：3/4人付過路費自動消耗；2人移動後跳出問要不要用）
      2人開局隨機站位（各自隨機一格不重複、站位不觸發格子效果，UI 亂跑動畫停定公告後第一回合）；3/4人全員起點。
@@ -64,7 +64,7 @@
     if (Number(v) === 0) return 0;
     return Math.max(ROUNDS_MIN, Math.min(ROUNDS_MAX, Math.floor(Number(v))));
   }
-  var SALARY = 2000, HOSPITAL_FEE = 500, HAND_MAX = 5;
+  var SALARY_RATE = 0.15, HOSPITAL_FEE = 500, HAND_MAX = 5; // 每圈金額＝初始資金15%（使用者定版）
   function defaultDiceCount(playerCount) { return playerCount <= 2 ? 1 : 2; } // 2人小圖預設1顆，3/4人2顆
   function normDiceCount(v, playerCount) { return Number(v) === 1 || Number(v) === 2 ? Number(v) : defaultDiceCount(playerCount); }
   function diceStepsRange(g) { var dc = normDiceCount(g && g.diceCount, g && g.playerCount); return dc === 1 ? { min: 1, max: 6 } : { min: 2, max: 12 }; } // 遙控骰子步數跟房間骰子顆數走
@@ -157,6 +157,7 @@
   }
 
   /* ---------- 金額/資產 ---------- */
+  function salaryOf(g) { return round10(normStartCash(g && g.startCash, g && g.playerCount) * SALARY_RATE); } // 每圈領初始資金15%，四捨五入到十位（舊存檔缺 startCash 照人數預設）
   function priceIndex(g) { return normPriceMult(g && g.priceMult) * Math.pow(1.1, Math.floor((((g && g.round) || 1) - 1) / 10)); } // 物價指數：起始倍數×每10回合漲一成複利（1倍第1-10回合1.0、11-20回合1.1…；2倍從2.0起）
   function priceIndexPct(g) { return Math.round(priceIndex(g) * 100); }
   function priceOf(g, tile) { return round10(tile.price * priceIndex(g)); } // 目前地價（含物價）
@@ -198,7 +199,7 @@
 
   function emit(g, events, ev) {
     ev.seq = (g.log.length ? g.log[g.log.length - 1].seq : 0) + 1;
-    g.log.push(ev); if (g.log.length > 500) g.log.splice(0, g.log.length - 500);
+    g.log.push(ev); if (g.log.length > 2000) g.log.splice(0, g.log.length - 2000); // 歷程記錄用，存檔一起存
     if (events) events.push(ev);
     return ev;
   }
@@ -263,6 +264,24 @@
     if (g.godsOnMap.some(function (x) { return x.type === type; })) return false;
     if (g.players.some(function (p) { return p.god && p.god.type === type; })) return false;
     return !(g.godCooldown[type] > 0);
+  }
+  function godUnavailableReason(g, type) { // 請不到要講清原因（畫面逐位顯示，不靜默）
+    if (!godEnabled(g, type)) return '本局沒勾選，不會出現';
+    if (g.players.some(function (p) { return p.god && p.god.type === type; })) return '已經附身在玩家身上';
+    if (g.godsOnMap.some(function (x) { return x.type === type; })) return '在地圖上，停在同一格請';
+    if (g.godCooldown[type] > 0) return '剛離開，冷卻中（剩 ' + g.godCooldown[type] + ' 回合）';
+    return '';
+  }
+  function sendgodOptions(g, seat) { // 請神送神卡選項：送走壞神／逐位好神可請或原因
+    var p = g.players[seat];
+    return {
+      current: p.god ? p.god.type : null,
+      canSend: !!(p.god && (p.god.type === 'poor' || p.god.type === 'unlucky')),
+      invite: GOOD_GODS.map(function (t) {
+        var reason = (p.god && p.god.type === t) ? '已經在你身上' : godUnavailableReason(g, t);
+        return { type: t, name: GOD_NAMES[t], ok: !reason, reason: reason };
+      })
+    };
   }
   function spawnGod(g, events) {
     if (g.godsOnMap.length >= 2) return;
@@ -413,8 +432,9 @@
   /* ---------- 移動與落點 ---------- */
   function passStart(g, seat, events) {
     var god = godType(g, seat);
-    var amount = god === 'wealth' ? SALARY * 2 : god === 'poor' ? 0 : SALARY;
-    emit(g, events, { type: 'passStart', seat: seat, amount: amount });
+    var base = salaryOf(g);
+    var amount = god === 'wealth' ? base * 2 : god === 'poor' ? 0 : base; // 財神雙倍、窮神不領
+    emit(g, events, { type: 'passStart', seat: seat, amount: amount, base: base, god: god });
     if (amount) addCash(g, seat, amount, events, 'salary');
     var dep = g.playerCount === 2 ? 0 : (g.players[seat].deposit || 0); // 2人無銀行：無存款利息
     if (dep > 0) { var interest = round10(dep * 0.1); if (interest > 0) {
@@ -565,7 +585,7 @@
     var p = g.players[seat], idx = p.pos, t = g.tiles[idx];
     emit(g, events, { type: 'land', seat: seat, tile: idx, tileType: t.type, name: t.name });
     if (t.type === 'start') {
-      /* 停在起點不另外領薪（經過才領，movePlayer 處理） */
+      /* 停在起點不另外領第二次（移動踏上起點時 passStart 已領，movePlayer 處理） */
     } else if (t.type === 'land') {
       if (t.owner === -1) {
         if (p.cash >= priceOf(g, t)) { var bc = buildCostOf(t, g); if (godType(g, seat) === 'fortune') bc = round10(bc / 2); g.pending = { kind: 'buy', tile: idx, price: priceOf(g, t), buildCost: bc }; }
@@ -681,7 +701,10 @@
     } else if (card === 'sendgod') {
       var mode = act.mode || act.param;
       if (mode === 'send') { if (!(p.god && (p.god.type === 'poor' || p.god.type === 'unlucky'))) return 'noBadGod'; }
-      else if (mode === 'invite') { if (!GOOD_GODS.some(function (x) { return godAvailable(g, x) || (p.god && p.god.type === x); })) return 'noGodAvailable'; }
+      else if (mode === 'invite') {
+        if (act.god !== undefined && act.god !== null) { if (GOOD_GODS.indexOf(act.god) < 0 || !godAvailable(g, act.god) || (p.god && p.god.type === act.god)) return 'noGodAvailable'; }
+        else if (!GOOD_GODS.some(function (x) { return godAvailable(g, x) && !(p.god && p.god.type === x); })) return 'noGodAvailable';
+      }
       else return 'badMode';
     }
     p.cards.splice(p.cards.indexOf(card), 1);
@@ -719,7 +742,8 @@
       var mode2 = act.mode || act.param;
       if (mode2 === 'send') releaseGod(g, seat, events, 'sendgod');
       else {
-        var pool = GOOD_GODS.filter(function (x) { return godAvailable(g, x) || (p.god && p.god.type === x); });
+        var pool = (act.god && GOOD_GODS.indexOf(act.god) >= 0) ? [act.god]
+          : GOOD_GODS.filter(function (x) { return godAvailable(g, x) && !(p.god && p.god.type === x); });
         possess(g, seat, pick(g, pool), events, 'sendgod');
       }
     } else if (card === 'trap') sendJail(g, act.target, events, 'trap', seat);
@@ -884,6 +908,7 @@
     var v = clone(g);
     delete v.seed;
     v.me = (me === undefined ? -1 : me);
+    v.salary = salaryOf(g); // 每圈金額（初始資金15%），起點格標籤/說明顯示實際金額用
     v.players.forEach(function (p) { p.cardCount = p.cards.length; }); // 卡片全公開：點對手看得到他有哪些卡（使用者定版）
     v.legal = legalActions(g, me);
     return v;
@@ -1080,7 +1105,7 @@
 
   return {
     TILE_COUNTS: TILE_COUNTS, START_CASH_BY_COUNT: START_CASH_BY_COUNT, START_CASH_MIN: START_CASH_MIN, START_CASH_MAX: START_CASH_MAX,
-    defaultStartCash: defaultStartCash, normStartCash: normStartCash, ROUNDS_BY_COUNT: ROUNDS_BY_COUNT, ROUNDS_MIN: ROUNDS_MIN, ROUNDS_MAX: ROUNDS_MAX, defaultRounds: defaultRounds, normRounds: normRounds, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, diceStepsRange: diceStepsRange, normPriceMult: normPriceMult, normGodsEnabled: normGodsEnabled, godEnabled: godEnabled, SALARY: SALARY, HOSPITAL_FEE: HOSPITAL_FEE,
+    defaultStartCash: defaultStartCash, normStartCash: normStartCash, ROUNDS_BY_COUNT: ROUNDS_BY_COUNT, ROUNDS_MIN: ROUNDS_MIN, ROUNDS_MAX: ROUNDS_MAX, defaultRounds: defaultRounds, normRounds: normRounds, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, diceStepsRange: diceStepsRange, normPriceMult: normPriceMult, normGodsEnabled: normGodsEnabled, godEnabled: godEnabled, godAvailable: godAvailable, godUnavailableReason: godUnavailableReason, sendgodOptions: sendgodOptions, SALARY_RATE: SALARY_RATE, salaryOf: salaryOf, HOSPITAL_FEE: HOSPITAL_FEE,
     HAND_MAX: HAND_MAX, PLAYER_COLORS: PLAYER_COLORS, normColor: normColor, colorOf: colorOf, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
     CARDS: CARDS, CARD_NAMES: CARD_NAMES, RENT_MULT: RENT_MULT, CHANCE: CHANCE, FATE: FATE,
     normLevel: normLevel, rand: rand, buildTiles: buildTiles, buildCostOf: buildCostOf,

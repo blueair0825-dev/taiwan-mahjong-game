@@ -1383,7 +1383,46 @@ async function twoplayer(mk) {
   await leaveGame(P);
 }
 
-var SCEN = { twoplayer: twoplayer, layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+/* ---------- 存檔5格＋歷程（地圖中間按鈕組） ---------- */
+async function saves(mk) {
+  var tag = 'saves：', P = await phone(mk, '存檔甲', 20);
+  await P.ev('localStorage.removeItem("catmj-richman-saves")');
+  await P.do('press("setup")'); await P.do('press("pref-players",2)'); await P.do('press("solo")');
+  ok(await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 16; }), tag + '2人單人開局');
+  await until(async function () { return !(await P.i()).anim; }, 30000);
+  ok(await P.do('has("history")'), tag + '歷程按鈕在地圖中間按鈕組');
+  await P.shot('saves-1-fab-history');
+  await P.do('press("history")'); await sleep(400);
+  var hist = await P.ev('(function(){var h=document.querySelector(".rm-history");return {rows:h?h.children.length:0,text:h?h.innerText.slice(0,300):"",panel:(document.getElementById("rm-panel")||{}).innerText||""}})()');
+  ok(hist.rows > 0 && /最新在最上面/.test(hist.panel), tag + '歷程清單打開、最新在上', hist);
+  await P.shot('saves-2-history');
+  await P.do('press("close")'); await sleep(300);
+  await P.do('press("menu")'); await sleep(300);
+  ok(await P.do('press("saves")'), tag + '選單進存檔');
+  await sleep(300);
+  var panel1 = (await P.i()).panel;
+  ok(/存檔 1/.test(panel1) && /存檔 5/.test(panel1) && /最多/.test(panel1), tag + '5格都看得到', panel1.slice(0, 200));
+  await P.shot('saves-3-slots-empty');
+  await P.do('press("save-slot",0)'); await sleep(400);
+  var after = await P.ev('RichmanNet.saveSlots()');
+  ok(after[0] && after[0].playerCount === 2, tag + '存入第1格', after);
+  await P.shot('saves-4-saved');
+  await P.do('press("save-slot",0)'); await sleep(300);
+  ok(/覆蓋存檔 1/.test((await P.i()).panel), tag + '覆蓋先確認');
+  await P.do('press("save-cancel")'); await sleep(200);
+  await P.do('press("delete-slot",0)'); await sleep(300);
+  ok(/刪除存檔 1/.test((await P.i()).panel), tag + '刪除先確認');
+  await P.do('press("save-cancel")'); await sleep(200);
+  await P.do('press("load-slot",0)'); await sleep(300);
+  ok(/讀取存檔 1/.test((await P.i()).panel), tag + '讀檔先確認');
+  await P.do('press("save-confirm",0)'); await sleep(600);
+  var i2 = await P.i();
+  ok(i2.phase === 'playing' && i2.tiles === 16, tag + '讀檔回到遊戲', i2);
+  await clean([P], tag);
+  await leaveGame(P);
+}
+
+var SCEN = { twoplayer: twoplayer, layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, saves: saves, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {

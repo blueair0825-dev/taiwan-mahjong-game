@@ -17,7 +17,7 @@
   'use strict';
   var E = window.RichmanEngine, BR = window.__richmanBridge;
   if (!E || !BR) return;
-  var ROOM = 'catmj-richman-room', SOLO = 'catmj-richman-solo', KEEP = 15 * 60000, SEND = 130, MAXSEATS = 16;
+  var ROOM = 'catmj-richman-room', SOLO = 'catmj-richman-solo', SAVES = 'catmj-richman-saves', SAVE_MAX = 5, KEEP = 15 * 60000, SEND = 130, MAXSEATS = 16;
   var BODIES = ['suit', 'hoodie', 'dress', 'sport'];
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onOver: function () {} }, out = [], outTimer = null;
   /* 斷線照顧（app.js 的 roomCare，各遊戲共用）：房主自己斷線或手機睡著時倒數先停，回來重新給這一步的時間 */
@@ -192,12 +192,75 @@
   }
   function resume(isSolo) {
     var s = saved(isSolo); if (!s) return false;
+    return restoreSnap(s, isSolo);
+  }
+  function restoreSnap(s, isSolo) {
     var body = N.myBody, col2 = N.myColor; enter(isSolo ? 'solo' : 'host', s.token, s.roomName); N.myBody = body; N.myColor = col2;
     N.hostId = myId(); N.joined = true; N.epoch = s.epoch || 0;
     KEPT.forEach(function (k) { N[k] = s[k]; }); fixCfg();
     N.rev = s.rev + 5; N.me = playerOf(myId());
     N.seats.forEach(function (x) { var me = x.id === myId(); x.seen = me ? Date.now() : 0; x.on = me; if (me) x.auto = false; }); // 回來就是自己玩；別人等 care 確認
     stepped(); if (!isSolo) BR.syncVoiceScope(); return true;
+  }
+  /* ---------- 存檔／讀檔（單人跟電腦玩，最多 5 格，存這台手機） ----------
+     連線局不存：整局狀態在房主裁判手上、還有換房主/斷線代打，存下來讀回去會跟其他真人脫節；
+     連線中斷照舊用「回到剛剛的連線房間」15 分鐘續玩。單人自動續玩（SOLO）照舊，5 格是手動存的。 */
+  function validSnap(s) {
+    return !!s && s.id === myId() && Array.isArray(s.who) && Array.isArray(s.seats) &&
+      goodGame(s.g, s.who.length) && s.phase === 'playing' && s.g.phase !== 'over';
+  }
+  function readSlots() {
+    var a = null; try { a = JSON.parse(localStorage.getItem(SAVES)); } catch (e) {}
+    if (!Array.isArray(a)) a = [];
+    var out = [];
+    for (var i = 0; i < SAVE_MAX; i++) out.push(validSnap(a[i] && a[i].snap) ? a[i] : null);
+    return out;
+  }
+  function writeSlots(a) {
+    try { localStorage.setItem(SAVES, JSON.stringify(a)); return true; } catch (e) { return false; }
+  }
+  function slotSummary(entry, i) {
+    if (!entry) return null;
+    var s = entry.snap, g = s.g, seat = -1;
+    s.who.forEach(function (w, k) { if (w.id === s.id) seat = k; });
+    var me = seat >= 0 ? g.players[seat] : null;
+    return { slot: i, savedAt: entry.savedAt || s.ts || 0, playerCount: s.playerCount || s.who.length,
+      round: g.round, rounds: g.rounds, priceIndex: E.priceIndexPct(g), priceMult: s.priceMult,
+      cash: me ? me.cash : 0, total: seat >= 0 ? E.totalOf(g, seat) : 0, color: me ? me.color : '',
+      names: s.who.map(function (w) { return w.name; }), turnName: s.who[g.turn] ? s.who[g.turn].name : '' };
+  }
+  function saveSlots() { return readSlots().map(slotSummary); }
+  function canSave() { return N.mode === 'solo' && N.phase === 'playing' && !!N.g && N.g.phase !== 'over'; }
+  function saveSlot(i, overwrite) {
+    i = Math.floor(i);
+    if (!(i >= 0 && i < SAVE_MAX)) return { ok: false, error: 'badSlot' };
+    if (N.mode !== 'solo') return { ok: false, error: 'online' }; // 連線局不存（見上）
+    if (!canSave()) return { ok: false, error: 'notPlaying' };
+    var a = readSlots();
+    if (a[i] && !overwrite) return { ok: false, error: 'exists' };
+    var snapCopy = JSON.parse(JSON.stringify(snap())); // 完整狀態：玩家/土地/卡片/神明/回合/設定/代表色全在 snap+g 裡
+    a[i] = { savedAt: Date.now(), snap: snapCopy };
+    if (!writeSlots(a)) return { ok: false, error: 'storage' };
+    return { ok: true, summary: slotSummary(a[i], i) };
+  }
+  function loadSlot(i) {
+    i = Math.floor(i);
+    if (!(i >= 0 && i < SAVE_MAX)) return { ok: false, error: 'badSlot' };
+    if (N.mode === 'host' || N.mode === 'guest') return { ok: false, error: 'online' }; // 連線中不讀檔，避免把整桌丟下
+    var entry = readSlots()[i];
+    if (!entry) return { ok: false, error: 'empty' };
+    var s = JSON.parse(JSON.stringify(entry.snap)); // 讀檔不動存檔本身，之後玩的進度只進自動續玩
+    if (!restoreSnap(s, true)) return { ok: false, error: 'bad' };
+    return { ok: true, summary: slotSummary(entry, i) };
+  }
+  function deleteSlot(i) {
+    i = Math.floor(i);
+    if (!(i >= 0 && i < SAVE_MAX)) return { ok: false, error: 'badSlot' };
+    var a = readSlots();
+    if (!a[i]) return { ok: false, error: 'empty' };
+    a[i] = null;
+    if (!writeSlots(a)) return { ok: false, error: 'storage' };
+    return { ok: true };
   }
   function updateMe() { if (N.mode === 'guest') toHost('join', myInfo()); else if (boss()) { rename(myInfo()); changed(); } }
   function rename(info) {
@@ -235,7 +298,7 @@
   function left() { return N.due ? Math.max(0, N.due - Date.now()) : 0; }
   function pack(me) {
     var v = null;
-    if (N.g && N.phase !== 'room') { v = E.view(N.g, me); if (v.log.length > 40) v.log = v.log.slice(-40); }
+    if (N.g && N.phase !== 'room') { v = E.view(N.g, me); if (v.log.length > 600) v.log = v.log.slice(-600); } // 歷程記錄（選單）要看得到電腦做了什麼
     return { rev: N.rev, phase: N.phase, round: N.round, gid: N.gid, name: N.roomName, host: N.hostId, stop: pause.held(), wins: N.wins,
       playerCount: N.playerCount, rounds: N.rounds, roundsCustom: N.roundsCustom, turnSecs: N.turnSecs, level: N.level, startCash: N.startCash, diceCount: N.diceCount, priceMult: N.priceMult, godsEnabled: N.godsEnabled, ms: left(), animMs: N.animMs,
       who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, body: w.body, color: (N.g && N.g.players[i] && N.g.players[i].color) || w.color || '', ai: w.ai ? 1 : 0, bot: w.bot ? 1 : 0, takeover: w.takeover ? 1 : 0, off: off(i) }; }),
@@ -292,16 +355,16 @@
   }
   /* 一步的動畫時間：擲骰揭曉＋逐格跳＋大字提示，客人畫面不跳步、倒數含動畫 */
   function animOf(events) {
-    // 與 richman.js 事件佇列同節奏：骰子 1150 + 逐格 400/格 + 事件卡約 1700/張
+    // 與 richman.js 事件佇列同節奏（加速版）：骰子 750 + 逐格 280/格 + 事件卡約 1200/張
     if (!events || !events.length) return 0;
     var ms = 0, cards = 0;
     events.forEach(function (ev) {
-      if (ev.type === 'dice') ms += 1150;
-      else if (ev.type === 'move') ms += 240 + (ev.path ? ev.path.length : 0) * 400;
+      if (ev.type === 'dice') ms += 750;
+      else if (ev.type === 'move') ms += 160 + (ev.path ? ev.path.length : 0) * 280;
       else if (ev.type === 'start' && ev.positions && N.playerCount === 2) ms += 4600; // 2人開局亂跑動畫2.6秒＋站位公告卡，AI/倒數等播完
       else if (['gain', 'pay', 'turn', 'start', 'extraRollStart', 'bankPass', 'land'].indexOf(ev.type) < 0) cards++;
     });
-    ms += cards * 1700;
+    ms += cards * 1200;
     return Math.min(16000, Math.max(700, ms));
   }
   function finish() { // 進 over 那一刻：wins＋戰績只做這一次（recorded 跟著備份走）
@@ -315,7 +378,7 @@
   function stepped(events) {
     if (!N.g) return;
     N.stepSeq++; N.animMs = animOf(events);
-    if (N.g.log.length > 160) N.g.log.splice(0, N.g.log.length - 120);
+    if (N.g.log.length > 1600) N.g.log.splice(0, N.g.log.length - 1400); // 歷程記錄保留，存檔一起存
     if (N.g.phase === 'over') { N.phase = 'over'; finish(); return; }
     N.due = 0; plan(true); changed();
   }
@@ -324,7 +387,7 @@
     var g = N.g, seq = N.stepSeq, p = g.turn, key, delay, run, grace = 0;
     if (N.who[p] && (N.who[p].ai || away(p))) {
       key = 'ai:' + g.ply + ':' + p + ':' + g.phase + ':' + (g.pending ? g.pending.kind : '');
-      delay = N.animMs + 1000 + Math.random() * 700; // 動畫播完再想，大字提示看得清
+      delay = N.animMs + 350 + Math.random() * 250; // 電腦思考停頓縮短（原1000~1700），動畫播完稍停就動
       run = function () { aiTurn(p); };
     } else if (pause.stuck(fresh ? 0 : N.due)) { N.due = 0; N.planKey = 'wait:' + g.ply + ':' + p; return; // 輪到的人斷線：停住等他（不限時也一樣）
     } else if (N.mode === 'solo' || !N.turnSecs) { pause.pick(); N.due = 0; N.planKey = 'human:' + g.ply + ':' + p; return; } // 自己慢慢想／不限時
@@ -486,6 +549,7 @@
     spectate: join, takeover: takeover, canTakeover: canTakeover, leave: leave, start: start, stop: stop,
     setRoom: setRoom, setBody: setBody, setColor: setColor, updateMe: updateMe,
     act: act, saved: saved, resume: resume, forget: function () { forget(ROOM); }, left: left, boss: boss,
+    saveSlots: saveSlots, canSave: canSave, saveSlot: saveSlot, loadSlot: loadSlot, deleteSlot: deleteSlot, SAVE_MAX: SAVE_MAX,
     auto: auto.mine, setAuto: auto.set, canAuto: canAuto,
     off: off, // 0 在、1 電腦幫他玩、2 斷線了等他
     isHost: function () { return N.mode === 'host'; },
