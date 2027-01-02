@@ -16,7 +16,7 @@
   var BUILD_NAME = ['空地', '透天厝', '小店', '大樓', '旅館'];
   var CARD_DESC = {
     dice: '自己選步數代替擲骰（1顆1～6步、2顆2～12步）', roadblock: '在任一格放路障，任何人走到就停下（包含自己）',
-    turtle: '指定一人（可含自己）下次只能走 1 步', stay: '原地再觸發腳下這格一次（2人行動前用）',
+    turtle: '指定一人（可含自己）連續 3 回合每回合只能走 1 步', stay: '原地再觸發腳下這格一次（2人行動前用）',
     demolish: '拆別人一塊地的一級房子', deed: '強買別人一塊地，有房子連房子一起買（地價＋建築價值）',
     seal: '查封別人一塊地 3 回合，不收租', free: '付過路費時免付一次（2人會跳出問）',
     equalize: '全場現金平均分配', steal: '隨機搶別人一張卡',
@@ -370,7 +370,7 @@
     return '<section class="rm-players rm-players-' + v.players.length + '" style="grid-template-columns:repeat(' + v.players.length + ',minmax(0,1fr))">' + v.players.map(function (p, i) {
       var w = N.who[i] || {}, host = N.mode !== 'solo' && w.id === N.hostId, off = NET.off(i);
       var turn = v.phase !== 'over' && v.turn === i && !p.bankrupt;
-      var status = p.bankrupt ? '破產' : p.jail > 0 ? '監獄' + p.jail : p.hospital > 0 ? '醫院' : p.turtle ? '烏龜' : '';
+      var status = p.bankrupt ? '破產' : p.jail > 0 ? '監獄' + p.jail : p.hospital > 0 ? '醫院' : p.turtle ? '烏龜剩' + (p.turtle === true ? 1 : p.turtle) + '回合' : '';
       var pickable = !!S.pick && S.pick.kind === 'player';
       var pickOk = pickable && validPlayers(S.pick.card).indexOf(i) >= 0;
       return '<div class="rm-player' + (turn ? ' rm-turn' + (i === N.me ? ' rm-turn-me' : '') : '') + (p.bankrupt ? ' rm-bankrupt' : '')
@@ -647,7 +647,7 @@
       else {
         var lands2 = v.tiles.filter(function (t) { return t.type === 'land' && t.owner === pi; });
         var maxLv = lands2.reduce(function (a, t) { return Math.max(a, t.level); }, 0);
-        var st2 = pp.bankrupt ? '・已破產' : pp.jail > 0 ? '・監獄剩 ' + pp.jail + ' 回合' : pp.hospital > 0 ? '・住院中' : pp.turtle ? '・中烏龜' : '';
+        var st2 = pp.bankrupt ? '・已破產' : pp.jail > 0 ? '・監獄剩 ' + pp.jail + ' 回合' : pp.hospital > 0 ? '・住院中' : pp.turtle ? '・中烏龜剩 ' + (pp.turtle === true ? 1 : pp.turtle) + ' 回合' : '';
         body = '<div class="rm-asset-row"><b style="color:' + pColor(v,pi).hex + '">' + pnameFull(pi) + st2 + '</b>'
           + '<span>現金 ' + money(pp.cash) + (N.v.playerCount !== 2 && (pp.deposit || 0) ? '・存款 ' + money(pp.deposit) : '') + (N.v.playerCount !== 2 && (pp.loan || 0) ? '・貸款扣 ' + money(pp.loan) : '') + '・總資產 ' + money(totalOf(pp)) + '</span>'
           + '<span>土地 ' + lands2.length + ' 塊' + (lands2.length ? '・房子最高 ' + maxLv + ' 級' : '')
@@ -805,8 +805,8 @@
       case 'bankrupt': return '💸 ' + who + '破產了！地產歸銀行';
       case 'roadblock': return who + '放了路障';
       case 'roadblockHit': return who + (ev.owner === ev.seat ? '被自己放的路障擋下，停下來了！' : '撞到路障，停下來了！');
-      case 'turtle': return who + '對 ' + pname(ev.target) + ' 用了烏龜卡';
-      case 'turtleMove': return '烏龜卡生效，' + who + '只能走 1 步';
+      case 'turtle': return who + '對 ' + pname(ev.target) + ' 用了烏龜卡，連續 3 回合只能走 1 步';
+      case 'turtleMove': return '烏龜卡生效，' + who + '這回合只能走 1 步' + (ev.left > 0 ? '（還剩 ' + ev.left + ' 回合）' : '（烏龜結束）');
       case 'demolish': return '「' + ev.name + '」被拆到' + BUILD_NAME[ev.level];
       case 'deed': return who + '強買了「' + ev.name + '」' + (ev.level ? '（含' + BUILD_NAME[ev.level] + '）' : '') + '，付 ' + pname(ev.from) + ' ' + money(ev.price) + (ev.buildingPrice ? '（地價 ' + money(ev.landPrice) + '＋房子 ' + money(ev.buildingPrice) + '）' : '');
       case 'seal': return '「' + ev.name + '」被查封 3 回合';

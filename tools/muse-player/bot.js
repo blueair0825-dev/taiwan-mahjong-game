@@ -834,7 +834,7 @@ const RM_GOD_TEXT = {
 const RM_CARD_USE = {
   dice: '遙控骰子：代替擲骰，自己指定步數（1顆骰房間1～6步、2顆2～12步，cmd card dice <步數>，擲骰前用）',
   roadblock: '路障：指定一格放路障，任何人前進踩到就停在那格，包含自己（cmd card roadblock <格號或地名>，不可放起點）',
-  turtle: '烏龜卡：指定一人（可含自己）下次移動只能走 1 步（cmd card turtle <玩家編號或名字>）',
+  turtle: '烏龜卡：指定一人（可含自己）連續 3 個自己回合每回合只能走 1 步（cmd card turtle <玩家編號或名字>）',
   stay: '停留卡：原地再觸發腳下格一次（cmd card stay，移動後用）',
   demolish: '拆屋卡：拆別人一塊有房的地一級（cmd card demolish <格號或地名>）',
   deed: '購地卡：強買別人一塊地，有房子連房子一起買，總價＝地價＋建築價值（cmd card deed <格號或地名>，總價看 state task.tiles）',
@@ -893,7 +893,7 @@ function richmanTask() {
   const players = v.players.map((p, i) => ({ index: i, name: nm(i), ai: !!(S.who[i] && S.who[i].ai), bot: !!(S.who[i] && S.who[i].bot),
     cash: p.cash, assets: p.assets, total: p.cash + p.assets, color: p.color || null, pos: p.pos, posName: v.tiles[p.pos] ? v.tiles[p.pos].name : '',
     god: p.god ? RM.GOD_NAMES[p.god.type] : null, godLeft: p.god ? p.god.left : 0,
-    jail: p.jail, hospital: p.hospital, turtle: !!p.turtle, bankrupt: !!p.bankrupt, cardCount: p.cardCount,
+    jail: p.jail, hospital: p.hospital, turtle: p.turtle === true ? 1 : (p.turtle | 0), bankrupt: !!p.bankrupt, cardCount: p.cardCount,
     cards: Array.isArray(p.cards) ? p.cards.map(c => ({ card: c, name: RM.CARD_NAMES[c] })) : [],
     lands: v.tiles.filter(t => t.type === 'land' && t.owner === i).length }));
   const tiles = v.tiles.map((t, i) => ({ pos: i, name: t.name, type: t.type, district: t.district, districtName: t.districtName,

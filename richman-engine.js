@@ -24,7 +24,7 @@
      {type:'pardon'}                     用免罪卡出監獄/醫院（等同 card pardon）
      {type:'card', card:'dice', steps}              遙控骰子代替擲骰（phase:'roll'；1顆骰1..6步、2顆2..12步）
      {type:'card', card:'roadblock', pos}           在指定格放路障（不可放起點/已有路障格）
-     {type:'card', card:'turtle', target}           指定一人（可含自己）下次移動只能走 1 步
+     {type:'card', card:'turtle', target}           指定一人（可含自己）連續 3 個自己回合每回合只能走 1 步（監獄/醫院跳過回合不扣、同回合再擲/停留後擲骰也只走1步不重複扣）
      {type:'card', card:'stay'}                     原地再觸發腳下格一次（phase:'act'）
      {type:'card', card:'demolish', tile}           拆別人一塊有房地一級
      {type:'card', card:'deed', tile}               強買別人一塊地（含房子，付地價＋建築價值給原地主，房子保留）
@@ -193,6 +193,7 @@
   function refreshAssets(g) { g.players.forEach(function (p, i) { p.assets = assetsOf(g, i); }); }
   function totalOf(g, seat) { var p = g.players[seat]; return p.cash + assetsOf(g, seat) + (p.deposit || 0) - (p.loan || 0); }
   function godType(g, seat) { var p = g.players[seat]; return p && p.god ? p.god.type : null; }
+  function turtleLeft(p) { return p.turtle === true ? 1 : (p.turtle | 0); } // 舊存檔布林相容；數字=剩餘自己回合
   function aliveSeats(g) { return g.players.map(function (p, i) { return i; }).filter(function (i) { return !g.players[i].bankrupt; }); }
 
   function emit(g, events, ev) {
@@ -226,7 +227,7 @@
   function bankrupt(g, seat, events) {
     var p = g.players[seat];
     if (p.bankrupt) return;
-    p.bankrupt = true; p.cards = []; p.jail = 0; p.hospital = 0; p.turtle = false;
+    p.bankrupt = true; p.cards = []; p.jail = 0; p.hospital = 0; p.turtle = 0;
     if (p.god) { g.godCooldown[p.god.type] = 3; p.god = null; }
     g.tiles.forEach(function (t) { if (t.owner === seat) { t.owner = -1; t.level = 0; t.sealed = 0; t.buildCosts = []; } });
     g.roadblocks = g.roadblocks.filter(function (r) { return r.owner !== seat; });
@@ -323,7 +324,7 @@
       return {
         name: String((p && p.name) || '玩家').slice(0, 20), avatar: String((p && p.avatar) || 'handsome'), color: color,
         ai: normLevel(p && p.ai) && p && p.ai ? normLevel(p.ai) : 0, bot: !!(p && p.bot),
-        cash: startCash, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0
+        cash: startCash, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: 0, bankrupt: false, assets: 0, deposit: 0, loan: 0
       };
     });
     /* 總座位＝playerCount：2 人就是 2 個座位，不再補滿 4 人（電腦由呼叫端補到所選人數） */
@@ -379,7 +380,7 @@
 
   /* ---------- 回合推進 ---------- */
   function startTurn(g, seat, events) {
-    g.turn = seat; g.phase = 'roll'; g.dice = null; g.doubles = 0; g.extraRolls = 0; g.pending = null; g.confinedNow = false;
+    g.turn = seat; g.turtleCounted = false; g.phase = 'roll'; g.dice = null; g.doubles = 0; g.extraRolls = 0; g.pending = null; g.confinedNow = false;
     emit(g, events, { type: 'turn', seat: seat, round: g.round, jail: g.players[seat].jail, hospital: g.players[seat].hospital });
     if (godType(g, seat) === 'fortune') drawCard(g, seat, events, 'fortune');
   }
@@ -628,7 +629,7 @@
         g.extraRolls++;
       }
     }
-    if (p.turtle) { p.turtle = false; steps = 1; emit(g, events, { type: 'turtleMove', seat: seat }); }
+    if (turtleLeft(p) > 0) { steps = 1; if (!g.turtleCounted) { p.turtle = turtleLeft(p) - 1; g.turtleCounted = true; } emit(g, events, { type: 'turtleMove', seat: seat, left: turtleLeft(p) }); } // 每自己回合扣1；同回合再擲不重複扣、監獄醫院沒移動不扣
     g.phase = 'act'; g.pending = null;
     movePlayer(g, seat, steps, events, {});
     if (p.jail > 0 || p.hospital > 0) g.extraRolls = 0;
@@ -648,7 +649,7 @@
     var t = (tile !== undefined && tile !== null) ? g.tiles[tile] : null;
     // 先全部驗證，過了才扣卡（失敗不改狀態）
     if (card === 'dice') {
-      if (g.phase !== 'roll' || p.jail > 0 || p.hospital > 0 || p.turtle) return 'badPhase';
+      if (g.phase !== 'roll' || p.jail > 0 || p.hospital > 0 || turtleLeft(p) > 0) return 'badPhase';
       var steps = act.steps !== undefined ? act.steps : act.param, range = diceStepsRange(g);
       if (!(steps % 1 === 0 && steps >= range.min && steps <= range.max)) return 'badSteps';
     } else if (card === 'stay') {
@@ -660,7 +661,7 @@
       if (g.roadblocks.some(function (r) { return r.pos === tile; })) return 'roadblockExists';
     } else if (card === 'turtle') {
       if (!validTarget(g, seat, act.target, true)) return 'badTarget'; // 烏龜可對自己用
-      if (g.players[act.target].turtle) return 'alreadyTurtle';
+      if (turtleLeft(g.players[act.target]) > 0) return 'alreadyTurtle';
     } else if (card === 'trap') {
       if (!validTarget(g, seat, act.target)) return 'badTarget';
       if (g.players[act.target].jail > 0) return 'alreadyJail';
@@ -685,7 +686,7 @@
     emit(g, events, { type: 'cardUse', seat: seat, card: card, target: act.target !== undefined ? act.target : null, tile: tile !== undefined ? tile : null });
     if (card === 'dice') doRoll(g, seat, events, act.steps !== undefined ? act.steps : act.param);
     else if (card === 'roadblock') { g.roadblocks.push({ pos: tile, owner: seat }); emit(g, events, { type: 'roadblock', seat: seat, pos: tile }); }
-    else if (card === 'turtle') { g.players[act.target].turtle = true; emit(g, events, { type: 'turtle', seat: seat, target: act.target }); }
+    else if (card === 'turtle') { g.players[act.target].turtle = 3; emit(g, events, { type: 'turtle', seat: seat, target: act.target, left: 3 }); }
     else if (card === 'stay') { g.pending = null; resolveTile(g, seat, events, 0, { fromStay: true }); if (g.playerCount === 2) { if (!g.pending && !g.confinedNow) g.phase = 'roll'; else { g.preRollPending = true; g.phase = 'act'; } } }
     else if (card === 'demolish') { t.level--; t.buildCosts.pop(); emit(g, events, { type: 'demolish', seat: seat, tile: tile, name: t.name, level: t.level, owner: t.owner }); }
     else if (card === 'deed') {
@@ -921,7 +922,7 @@
       }
       if (has('steal') && p.cards.length < HAND_MAX && leader !== undefined && g.players[leader].cards.length >= 2 && rnd() < 0.5)
         return { type: 'card', card: 'steal', target: leader };
-      if (level === 3 && has('turtle') && leader !== undefined && g.players[leader].jail === 0 && !g.players[leader].turtle && rnd() < 0.4)
+      if (level === 3 && has('turtle') && leader !== undefined && g.players[leader].jail === 0 && turtleLeft(g.players[leader]) === 0 && rnd() < 0.4)
         return { type: 'card', card: 'turtle', target: leader };
       if (has('sendgod') && !p.god && GOOD_GODS.some(function (x) { return godAvailable(g, x); }) && rnd() < 0.5) return { type: 'card', card: 'sendgod', mode: 'invite' };
       return null;
@@ -983,7 +984,7 @@
         else if (tile.type === 'police') score -= 4;
         else if (tile.type === 'bank' || tile.type === 'chance') score += 1;
         else if (tile.type === 'fate') score -= 1;
-        if (p.turtle) score = 0;
+        if (turtleLeft(p) > 0) score = 0;
         if (!best || score > best.score) best = { steps: steps, score: score };
       }
       if (best && best.score >= (level === 3 ? 3 : 5)) return { type: 'card', card: 'dice', steps: best.steps };

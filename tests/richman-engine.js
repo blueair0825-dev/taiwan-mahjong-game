@@ -366,7 +366,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   E.apply(g2, 0, { type: 'card', card: 'turtle', target: 1 });
   g2.turn = 1; g2.phase = 'roll'; g2.players[1].pos = 10;
   E.apply(g2, 1, { type: 'roll' });
-  ok(g2.players[1].pos === 11 && !g2.players[1].turtle, '烏龜卡下次移動只能走1步');
+  ok(g2.players[1].pos === 11 && g2.players[1].turtle === 2, '烏龜卡第一回合走1步、還剩2回合');
   // stay
   var g3 = setup(), bankIdx = tileIdx(g3, function (t) { return t.type === 'bank'; });
   moveTo(g3, 0, bankIdx);
@@ -790,7 +790,7 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   eq(E.diceStepsRange({ diceCount: 1, playerCount: 2 }), { min: 1, max: 6 }, '稽核遙控：diceStepsRange 1顆');
   eq(E.diceStepsRange({ diceCount: 2, playerCount: 4 }), { min: 2, max: 12 }, '稽核遙控：diceStepsRange 2顆');
   // 烏龜生效中不能浪費遙控骰子
-  g = setup(); g.players[0].turtle = true; give(g, 0, 'dice');
+  g = setup(); g.players[0].turtle = 3; give(g, 0, 'dice');
   ok(!E.apply(g, 0, { type: 'card', card: 'dice', steps: 3 }).ok, '稽核遙控：烏龜生效中不可用');
 
   // 2) 購地卡：有房地可買（地價＋建築價值）、空地可買、現金不足拒絕
@@ -827,11 +827,11 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   // 3) 烏龜可對自己用，下回合走1步；重複中烏龜拒絕
   g = setup(); give(g, 0, 'turtle');
   r = E.apply(g, 0, { type: 'card', card: 'turtle', target: 0 });
-  ok(r.ok && g.players[0].turtle, '稽核烏龜：可對自己用');
+  ok(r.ok && g.players[0].turtle === 3, '稽核烏龜：可對自己用、剩3回合');
   give(g, 0, 'turtle');
   ok(!E.apply(g, 0, { type: 'card', card: 'turtle', target: 0 }).ok, '稽核烏龜：已中烏龜不可重複用');
   E.apply(g, 0, { type: 'roll' });
-  ok(g.players[0].pos === 1 && !g.players[0].turtle, '稽核烏龜：自己下次移動只走1步');
+  ok(g.players[0].pos === 1 && g.players[0].turtle === 2, '稽核烏龜：自己第一回合走1步、還剩2回合');
 
   // 其餘逐張：路障/停留/拆屋/查封/免費/均富/搶奪/免罪/送神/陷害
   g = setup(); g.phase = 'act'; give(g, 0, 'roadblock');
@@ -1053,6 +1053,87 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
     ok(gg.players.every(function(p){return p.pos===0;}), n + '人回歸：全員起點站位');
   });
 })();
+
+/* ---------- 持續效果回合數稽核：烏龜3/查封3/神明5/監獄2/醫院1 ---------- */
+(function () {
+  function settle(g) { var guard = 0; while (g.pending && guard++ < 5) E.apply(g, g.turn, { type: 'decline' }); }
+  function twoP() {
+    var g = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }], seed: 777, godsEnabled: [] });
+    g.order = [0, 1]; g.turnIdx = 0; g.turn = 0; g.phase = 'roll'; g.round = 1; g.turtleCounted = false;
+    g.players.forEach(function (p) { p.pos = 0; p.cards = []; p.cash = 15000; });
+    g.godsOnMap = []; g.roadblocks = [];
+    return g;
+  }
+  // 烏龜對自己：連續3個自己回合各走1步，第4回合正常（遙控骰子驗證步數）
+  var g = twoP(); give(g, 0, 'turtle');
+  ok(E.apply(g, 0, { type: 'card', card: 'turtle', target: 0 }).ok && g.players[0].turtle === 3, '烏龜3：對自己剩3回合');
+  give(g, 0, 'dice');
+  ok(!E.apply(g, 0, { type: 'card', card: 'dice', steps: 6 }).ok, '烏龜3：期間遙控骰子禁用');
+  for (var k = 1; k <= 3; k++) {
+    var before = g.players[0].pos;
+    E.apply(g, 0, { type: 'roll' }); settle(g);
+    ok(g.players[0].pos === (before + 1) % 16 && g.players[0].turtle === 3 - k, '烏龜3：第' + k + '回合走1步、剩' + (3 - k));
+    if (g.turn === 1) { E.apply(g, 1, { type: 'roll' }); settle(g); } // 對手回合不扣
+    ok(g.players[0].turtle === 3 - k, '烏龜3：對手回合不扣（第' + k + '輪後）');
+  }
+  g.players[0].pos = 0; g.players[0].cards = ['dice'];
+  E.apply(g, 0, { type: 'card', card: 'dice', steps: 6 }); settle(g);
+  ok(g.players[0].pos === 6, '烏龜3：第4回合恢復正常步數');
+  // 烏龜對別人＋監獄回合不扣
+  g = twoP(); give(g, 0, 'turtle'); E.apply(g, 0, { type: 'card', card: 'turtle', target: 1 });
+  E.apply(g, 0, { type: 'roll' }); settle(g);
+  g.players[1].jail = 1; var pos1 = g.players[1].pos;
+  E.apply(g, 1, { type: 'roll' }); settle(g); // 服刑跳過
+  ok(g.players[1].pos === pos1 && g.players[1].turtle === 3, '烏龜3：監獄跳過回合不扣');
+  E.apply(g, 0, { type: 'roll' }); settle(g);
+  E.apply(g, 1, { type: 'roll' }); settle(g);
+  ok(g.players[1].pos === (pos1 + 1) % 16 && g.players[1].turtle === 2, '烏龜3：出獄後第一回合走1步');
+  // 停留卡不扣烏龜（2人行動前用，之後擲骰才扣）
+  g = twoP(); g.players[0].turtle = 3; g.players[0].pos = landIdx(g, 0); give(g, 0, 'stay');
+  E.apply(g, 0, { type: 'card', card: 'stay' }); settle(g);
+  ok(g.players[0].turtle === 3 && g.turn === 0 && g.phase === 'roll', '烏龜3：停留卡不扣、仍可擲骰');
+  // 同點再擲同回合也只走1步、不重複扣（4人2顆）
+  g = setup(); g.players[0].turtle = 3; g.players[0].pos = 0;
+  forceDice(g, 0, 3, 3); settle(g);
+  ok(g.players[0].pos === 1 && g.players[0].turtle === 2, '烏龜3：同點第一擲走1步扣1');
+  E.apply(g, 0, { type: 'end' }); // extraRoll 回到 roll
+  forceDice(g, 0, 4, 2); settle(g);
+  ok(g.players[0].pos === 2 && g.players[0].turtle === 2, '烏龜3：同回合再擲也走1步、不重複扣');
+  // 查封3：地主結束自己回合扣1，扣滿3次才解除
+  g = setup(); var li = landIdx(g, 2); g.tiles[li].owner = 1; g.tiles[li].level = 1; g.tiles[li].buildCosts = [500];
+  give(g, 0, 'seal'); E.apply(g, 0, { type: 'card', card: 'seal', tile: li });
+  ok(g.tiles[li].sealed === 3, '查封3：封3回合');
+  [2, 1, 0].forEach(function (left, i) {
+    g.turn = 1; g.turnIdx = 1; g.phase = 'act'; g.pending = null;
+    E.apply(g, 1, { type: 'end' });
+    ok(g.tiles[li].sealed === left, '查封3：地主第' + (i + 1) + '回合結束剩' + left);
+  });
+  // 神明5：附身當回合算第1回合，結束自己回合扣1，扣滿5次離開
+  g = setup(); g.players[0].god = { type: 'wealth', left: 5 };
+  for (var gi = 1; gi <= 5; gi++) {
+    g.turn = 0; g.turnIdx = 0; g.phase = 'act'; g.pending = null;
+    E.apply(g, 0, { type: 'end' });
+    ok(gi < 5 ? (g.players[0].god && g.players[0].god.left === 5 - gi) : !g.players[0].god, '神明5：第' + gi + '回合結束' + (gi < 5 ? '剩' + (5 - gi) : '離開'));
+  }
+  // 監獄2：跳過2個自己回合，第3回合可移動
+  g = twoP(); g.players[0].jail = 2; g.players[0].pos = 4;
+  E.apply(g, 0, { type: 'roll' }); settle(g);
+  ok(g.players[0].pos === 4 && g.players[0].jail === 1, '監獄2：第1回合服刑剩1');
+  E.apply(g, 1, { type: 'roll' }); settle(g);
+  E.apply(g, 0, { type: 'roll' }); settle(g);
+  ok(g.players[0].pos === 4 && g.players[0].jail === 0, '監獄2：第2回合服刑完');
+  E.apply(g, 1, { type: 'roll' }); settle(g);
+  g.players[0].cards = ['dice']; E.apply(g, 0, { type: 'card', card: 'dice', steps: 3 }); settle(g);
+  ok(g.players[0].pos === 7, '監獄2：第3回合可移動');
+  // 醫院1：跳過1回合，下一回合可移動
+  g = twoP(); g.players[0].hospital = 1; g.players[0].pos = 4;
+  E.apply(g, 0, { type: 'roll' }); settle(g);
+  ok(g.players[0].pos === 4 && g.players[0].hospital === 0, '醫院1：跳過1回合出院');
+  E.apply(g, 1, { type: 'roll' }); settle(g);
+  g.players[0].cards = ['dice']; E.apply(g, 0, { type: 'card', card: 'dice', steps: 3 }); settle(g);
+  ok(g.players[0].pos === 7, '醫院1：下一回合可移動');
+})();
+
 
 console.log('\n通過 ' + pass + '，失敗 ' + fail);
 if (fail) { console.log('失敗項目：\n- ' + failures.join('\n- ')); process.exit(1); }
