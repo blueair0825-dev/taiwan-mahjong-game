@@ -64,12 +64,15 @@
     if (Number(v) === 0) return 0;
     return Math.max(ROUNDS_MIN, Math.min(ROUNDS_MAX, Math.floor(Number(v))));
   }
-  var SALARY_RATE = 0.15, HOSPITAL_FEE = 500, HAND_MAX = 5; // 每圈金額＝初始資金15%（使用者定版）
+  var SALARY_RATE = 0.15, HOSPITAL_FEE = 500, HAND_MAX = 10; // 每圈金額＝初始資金15%（使用者定版）
   function defaultDiceCount(playerCount) { return playerCount <= 2 ? 1 : 2; } // 2人小圖預設1顆，3/4人2顆
   function normDiceCount(v, playerCount) { return Number(v) === 1 || Number(v) === 2 ? Number(v) : defaultDiceCount(playerCount); }
   function diceStepsRange(g) { var dc = normDiceCount(g && g.diceCount, g && g.playerCount); return dc === 1 ? { min: 1, max: 6 } : { min: 2, max: 12 }; } // 遙控骰子步數跟房間骰子顆數走
   function normPriceMult(v) { return [1,2,3].indexOf(Number(v)) >= 0 ? Number(v) : 1; } // 物價起始倍數：1倍=指數100起、2倍200、3倍300
   function normBankEnabled(v, playerCount) { return playerCount > 2 && v === true; } // 銀行開房選：2人恆無；3/4人預設無銀行（示意圖定版），明確選有才開
+  function normShopEnabled(v) { return v !== false; } // 卡片商店開房選：全人數可選，預設開（使用者定版）
+  function normAiShopEnabled(v) { return v !== false; } // 電腦進商店獨立開關：預設開（照難度：簡單不買賣、厲害會買賣）；關掉全部電腦不買賣
+  function shopOn(g) { return !!(g && (g.shopEnabled === true || (g.shopEnabled === undefined && g.tiles && g.tiles.some(function (t) { return t.type === 'shop'; })))); } // 舊存檔沒欄位但地圖有商店格：照舊有商店
   function bankOn(g) { return !!(g && (g.bankEnabled === true || (g.bankEnabled === undefined && g.playerCount > 2 && g.tiles && g.tiles.some(function (t) { return t.type === 'bank'; })))); } // 舊存檔沒欄位但地圖有銀行格：照舊有銀行
   var LOAN_AMOUNT = 3000, LOAN_DUE = 3300; // 貸款本金與應還（本金+10%）
   var AI_IDENTITIES = [
@@ -92,11 +95,13 @@
     return GODS.filter(function (t) { return v.indexOf(t) >= 0; });
   }
   function godEnabled(g, type) { return normGodsEnabled(g && g.godsEnabled).indexOf(type) >= 0; }
-  var CARDS = ['dice', 'roadblock', 'turtle', 'stay', 'demolish', 'deed', 'seal', 'free', 'equalize', 'steal', 'pardon', 'sendgod', 'trap'];
+  var CARDS = ['dice', 'roadblock', 'turtle', 'stay', 'demolish', 'deed', 'seal', 'free', 'equalize', 'steal', 'pardon', 'sendgod', 'trap', 'missile'];
+  function normStartCards(v) { if (!Array.isArray(v)) return null; return v.filter(function (c) { return CARDS.indexOf(c) >= 0; }).slice(0, HAND_MAX); } // 開局自選卡：種類+張數展開成陣列，上限10；null=沒自選（隨機1張），[]＝自選0張不發
+  var CARD_PRICES = { dice: 1500, roadblock: 1000, turtle: 1500, stay: 1000, demolish: 2000, deed: 3000, seal: 1500, free: 1500, equalize: 2500, steal: 1500, pardon: 1000, sendgod: 2000, trap: 2000, missile: 4000 }; // 商店買價（乘5倍定版），賣出半價，價格跟物價指數漲
   var CARD_NAMES = {
     dice: '遙控骰子', roadblock: '路障', turtle: '烏龜卡', stay: '停留卡', demolish: '拆屋卡',
     deed: '購地卡', seal: '查封卡', free: '免費卡', equalize: '均富卡', steal: '搶奪卡',
-    pardon: '免罪卡', sendgod: '請神送神卡', trap: '陷害卡'
+    pardon: '免罪卡', sendgod: '請神送神卡', trap: '陷害卡', missile: '飛彈卡'
   };
   var RENT_MULT = [1.5, 4, 7.5, 11, 15]; // 空地/透天厝/小店/大樓/旅館：空地約地價1.5成（經濟調整調高），101旅館 3200*0.1*15=4800（再乘物價指數）
   var LAND_NAMES = ['西門町', '北門', '大稻埕', '寧夏夜市', '中山站', '雙連', '民權西路', '圓山', '士林夜市', '劍潭',
@@ -105,11 +110,11 @@
     '木柵', '動物園', '貓空', '象山', '市政府', '松山文創', '饒河夜市', '南港', '信義101'];
   // 特殊格（不含起點）：機會只一格、命運只一格。土地：2人12、3人有銀行19/無20、4人有銀行27/無28。
   var SPECIAL_AT = {
-    2: { 2: 'chance', 6: 'fate', 12: 'police' },
-    3: { 2: 'chance', 8: 'fate', 10: 'bank', 18: 'police' },
-    4: { 2: 'chance', 8: 'fate', 11: 'bank', 26: 'police' }
+    2: { 2: 'chance', 6: 'fate', 9: 'shop', 12: 'police' },
+    3: { 2: 'chance', 8: 'fate', 10: 'bank', 14: 'shop', 18: 'police' },
+    4: { 2: 'chance', 8: 'fate', 11: 'bank', 18: 'shop', 26: 'police' }
   };
-  var SPECIAL_NAMES = { start: '起點', chance: '機會', fate: '命運', police: '警察局', bank: '銀行' };
+  var SPECIAL_NAMES = { start: '起點', chance: '機會', fate: '命運', police: '警察局', bank: '銀行', shop: '卡片商店' };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function round10(v) { return Math.round(v / 10) * 10; }
@@ -131,9 +136,9 @@
   function pick(g, arr) { return arr[randInt(g, arr.length)]; }
 
   /* ---------- 地圖 ---------- */
-  function buildTiles(playerCount, bankEnabled) {
+  function buildTiles(playerCount, bankEnabled, shopEnabled) {
     var total = TILE_COUNTS[playerCount], specialAt = {};
-    Object.keys(SPECIAL_AT[playerCount]).forEach(function (k) { if (SPECIAL_AT[playerCount][k] !== 'bank' || normBankEnabled(bankEnabled, playerCount)) specialAt[k] = SPECIAL_AT[playerCount][k]; }); // 無銀行：銀行格變土地
+    Object.keys(SPECIAL_AT[playerCount]).forEach(function (k) { var ty = SPECIAL_AT[playerCount][k]; if ((ty !== 'bank' || normBankEnabled(bankEnabled, playerCount)) && (ty !== 'shop' || normShopEnabled(shopEnabled))) specialAt[k] = ty; }); // 無銀行/無商店：該格變土地
     var landCount = total - 1 - Object.keys(specialAt).length;
     // 地名均勻取樣（101 永遠最後一塊、最貴）；地價隨順序 800→3200
     var names = [];
@@ -163,6 +168,8 @@
   function priceIndex(g) { return normPriceMult(g && g.priceMult) * Math.pow(1.1, Math.floor((((g && g.round) || 1) - 1) / 10)); } // 物價指數：起始倍數×每10回合漲一成複利（1倍第1-10回合1.0、11-20回合1.1…；2倍從2.0起）
   function priceIndexPct(g) { return Math.round(priceIndex(g) * 100); }
   function priceOf(g, tile) { return round10(tile.price * priceIndex(g)); } // 目前地價（含物價）
+  function cardPriceOf(g, card) { return CARD_PRICES[card] ? round10(CARD_PRICES[card] * priceIndex(g)) : 0; } // 商店買價跟物價漲
+  function cardSellPriceOf(g, card) { return Math.floor(cardPriceOf(g, card) / 2); } // 賣出半價
   function buildCostOf(tile, g) { var idx = priceIndex(g); return Math.max(round10(500 * idx), Math.min(round10(1500 * idx), round10(tile.price * idx * 0.45))); }
   function deedPriceOf(g, tile) { // 購地卡總價：地價（物價後）＋建築價值（每級目前蓋房費累計，物價後）；空地建築價值 0
     var land = priceOf(g, tile), per = buildCostOf(tile, g), building = per * (tile.level || 0);
@@ -352,9 +359,9 @@
 
     var g = {
       game: 'richman', playerCount: playerCount, n: playerCount, startCash: startCash, diceCount: normDiceCount(opts.diceCount, playerCount),
-      rounds: normRounds(opts.rounds, playerCount), priceMult: normPriceMult(opts.priceMult), godsEnabled: normGodsEnabled(opts.godsEnabled), bankEnabled: normBankEnabled(opts.bankEnabled, playerCount),
+      rounds: normRounds(opts.rounds, playerCount), priceMult: normPriceMult(opts.priceMult), godsEnabled: normGodsEnabled(opts.godsEnabled), bankEnabled: normBankEnabled(opts.bankEnabled, playerCount), shopEnabled: normShopEnabled(opts.shopEnabled), aiShopEnabled: normAiShopEnabled(opts.aiShopEnabled), startCards: opts.startCardsEnabled === false ? null : normStartCards(opts.startCards),
       turnSecs: [0, 30, 60].indexOf(Number(opts.turnSecs)) >= 0 ? Number(opts.turnSecs) : 0,
-      players: players, tiles: buildTiles(playerCount, opts.bankEnabled),
+      players: players, tiles: buildTiles(playerCount, opts.bankEnabled, opts.shopEnabled),
       order: players.map(function (_, i) { return i; }), turnIdx: 0, turn: 0, round: 1, ply: 0,
       phase: 'roll', dice: null, doubles: 0, extraRolls: 0, pending: null,
       godsOnMap: [], godCooldown: {}, roadblocks: [], log: [], bankFlow: 0,
@@ -370,9 +377,10 @@
     }
     g.startPositions = g.players.map(function (p) { return p.pos; });
     var events = [];
-    players.forEach(function (p, seat) { drawCard(g, seat, events, 'start'); });
+    if (g.startCards) players.forEach(function (p, seat) { p.cards = g.startCards.slice(); if (p.cards.length) emit(g, events, { type: 'cardDraw', seat: seat, count: p.cards.length, reason: 'startCards' }); }); // 自選：每人同份（含電腦）
+    else players.forEach(function (p, seat) { drawCard(g, seat, events, 'start'); }); // 沒自選：原玩法隨機1張
     spawnGod(g, events); spawnGod(g, events);
-    emit(g, events, { type: 'start', order: g.order.slice(), positions: g.startPositions.slice(), tiles: g.tiles.length, rounds: g.rounds, startCash: startCash, diceCount: g.diceCount, priceMult: g.priceMult, godsEnabled: g.godsEnabled.slice(), bankEnabled: g.bankEnabled });
+    emit(g, events, { type: 'start', order: g.order.slice(), positions: g.startPositions.slice(), tiles: g.tiles.length, rounds: g.rounds, startCash: startCash, diceCount: g.diceCount, priceMult: g.priceMult, godsEnabled: g.godsEnabled.slice(), bankEnabled: g.bankEnabled, shopEnabled: g.shopEnabled, aiShopEnabled: g.aiShopEnabled, startCards: g.startCards ? g.startCards.slice() : null });
     refreshAssets(g);
     return g;
   }
@@ -527,7 +535,7 @@
   }
   function sendHospital(g, seat, events, reason) {
     var p = g.players[seat];
-    p.hospital = 1; g.extraRolls = 0; if (seat === g.turn) g.confinedNow = true;
+    p.hospital = 1; p.jail = 0; g.extraRolls = 0; if (seat === g.turn) g.confinedNow = true;
     emit(g, events, { type: 'hospital', seat: seat, reason: reason || '', fee: HOSPITAL_FEE });
   }
 
@@ -619,7 +627,9 @@
     }
     else if (t.type === 'fate') { if (depth < 5) drawFate(g, seat, events, depth); }
     else if (t.type === 'police') sendJail(g, seat, events, 'police');
-    else if (t.type === 'bank') {
+    else if (t.type === 'shop') {
+      g.pending = { kind: 'shop', tile: idx, acts: 0 }; // 停留才買賣；買賣多次後按離開結束回合
+    } else if (t.type === 'bank') {
       if ((p.loan || 0) > 0) g.pending = { kind: 'bankRepay', tile: idx, due: p.loan };
       else g.pending = { kind: 'bankLoan', tile: idx, amount: LOAN_AMOUNT, due: LOAN_DUE };
     }
@@ -697,6 +707,8 @@
       if (p.cash < deedPriceOf(g, t).total) return 'cantAfford';
     } else if (card === 'seal') {
       if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat || t.sealed > 0) return 'badTile';
+    } else if (card === 'missile') {
+      if (!(tile % 1 === 0 && tile >= 0 && tile < g.tiles.length)) return 'badTile'; // 打任一格（含自己站的格）
     } else if (card === 'sendgod') {
       var mode = act.mode || act.param;
       if (mode === 'send') { if (!(p.god && (p.god.type === 'poor' || p.god.type === 'unlucky'))) return 'noBadGod'; }
@@ -746,6 +758,14 @@
         possess(g, seat, pick(g, pool), events, 'sendgod');
       }
     } else if (card === 'trap') sendJail(g, act.target, events, 'trap', seat);
+    else if (card === 'missile') { // 飛彈打一格：格上的人送醫院1回合、建築夷為平地（土地保留歸原主變空地）
+      var victims = g.players.map(function (q, i) { return i; }).filter(function (i) { return !g.players[i].bankrupt && g.players[i].pos === tile; });
+      var lvlBefore = t.level || 0;
+      if (t.type === 'land') { t.level = 0; t.buildCosts = []; t.sealed = 0; }
+      g.roadblocks = g.roadblocks.filter(function (r) { return r.pos !== tile; });
+      emit(g, events, { type: 'missile', seat: seat, tile: tile, name: t.name, levelBefore: lvlBefore, victims: victims });
+      victims.forEach(function (i) { sendHospital(g, i, events, 'missile'); });
+    }
     return null;
   }
 
@@ -797,6 +817,22 @@
       pay(g, seat, null, due, events, 'loanRepay');
       emit(g, events, { type: 'bankRepay', seat: seat, amount: due });
       if (g.pending && g.pending.kind === 'bankRepay') g.pending = null;
+    } else if (act.type === 'shopBuy' || act.type === 'shopSell') { // 商店買賣：停商店 pending 期間可多次，離開（decline）才結束
+      if (!shopOn(g)) return err('noShop');
+      if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'shop') return err('noPending');
+      if (CARDS.indexOf(act.card) < 0) return err('badCard');
+      if (act.type === 'shopBuy') {
+        var bp3 = cardPriceOf(g, act.card);
+        if (p.cards.length >= HAND_MAX) return err('handFull');
+        if (p.cash < bp3) return err('cantAfford');
+        pay(g, seat, null, bp3, events, 'shopBuy'); p.cards.push(act.card); g.pending.acts = (g.pending.acts || 0) + 1;
+        emit(g, events, { type: 'shopBuy', seat: seat, card: act.card, amount: bp3, cash: p.cash, count: p.cards.length });
+      } else {
+        var si = p.cards.indexOf(act.card); if (si < 0) return err('noCard');
+        var sp = cardSellPriceOf(g, act.card); p.cards.splice(si, 1); g.pending.acts = (g.pending.acts || 0) + 1;
+        emit(g, events, { type: 'shopSell', seat: seat, card: act.card, amount: sp, count: p.cards.length });
+        addCash(g, seat, sp, events, 'shopSell');
+      }
     } else if (act.type === 'buy') {
       if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'buy') return err('noPending');
       var t = g.tiles[g.pending.tile], bcost = act.build ? (g.pending.buildCost || buildCostOf(t, g)) : 0, buyPrice = g.pending.price || priceOf(g, t);
@@ -874,7 +910,7 @@
       } else endOwnTurn(g, seat, events);
     } else return err('badAction');
 
-    if (['roll', 'card', 'pardon', 'buy', 'upgrade', 'decline', 'freeCard', 'bankLoan', 'bankRepay', 'bankPass'].indexOf(act.type) >= 0)
+    if (['roll', 'card', 'pardon', 'buy', 'upgrade', 'decline', 'freeCard', 'bankLoan', 'bankRepay', 'bankPass', 'shopBuy', 'shopSell'].indexOf(act.type) >= 0)
       maybeAutoEnd(g, seat, events);
     refreshAssets(g);
     if (!checkOver(g, events) && g.players[g.turn].bankrupt && g.phase !== 'over') {
@@ -950,6 +986,10 @@
         })[0];
         if (deedCand) return { type: 'card', card: 'deed', tile: deedCand.i };
       }
+      if (has('missile') && level >= 2) { var mBest = g.tiles.map(function (t, i) { return { t: t, i: i, rent: rentOf(g, i, seat) }; })
+          .filter(function (x) { return x.t.type === 'land' && x.t.owner >= 0 && x.t.owner !== seat && x.t.level >= (level === 3 ? 3 : 4); })
+          .sort(function (a, b) { return b.rent - a.rent; })[0];
+        if (mBest) return { type: 'card', card: 'missile', tile: mBest.i }; }
       if (level === 3 && has('trap') && leader !== undefined && g.players[leader].jail === 0 &&
           totalOf(g, leader) > totalOf(g, seat) + 3000)
         return { type: 'card', card: 'trap', target: leader };
@@ -982,6 +1022,20 @@
         return (g.pending.rent >= 300 || p.cash < g.pending.rent + reserve) ? { type: 'freeCard' } : { type: 'decline' };
       if (g.pending && g.pending.kind === 'pardonUse')
         return level > 1 ? { type: 'pardon' } : { type: 'decline' };
+      if (g.pending && g.pending.kind === 'shop') { // 簡單電腦不買賣；普通只賣重複卡；厲害會買需要的、賣爛卡（最多2筆防無限買）
+        if (g.aiShopEnabled === false || level === 1 || (g.pending.acts || 0) >= 2) return { type: 'decline' }; // 電腦進商店開關關掉：全部電腦不買賣直接離開
+        var dupS = p.cards.filter(function (c, i) { return p.cards.indexOf(c) !== i && c !== 'missile' && c !== 'deed'; })[0];
+        if (level === 3 && p.cards.length < HAND_MAX) {
+          var wantCards = ['missile', 'deed', 'trap', 'demolish', 'equalize', 'sendgod'];
+          for (var wi = 0; wi < wantCards.length; wi++) {
+            var wc = wantCards[wi];
+            if (p.cards.indexOf(wc) < 0 && p.cash >= cardPriceOf(g, wc) + reserve + 2000) return { type: 'shopBuy', card: wc };
+          }
+        }
+        if (dupS && (level === 3 || p.cash < 3000)) return { type: 'shopSell', card: dupS };
+        if (level === 3 && p.cash < 2000) { var lowS = ['stay', 'roadblock', 'pardon'].filter(function (c) { return p.cards.indexOf(c) >= 0; })[0]; if (lowS) return { type: 'shopSell', card: lowS }; }
+        return { type: 'decline' };
+      }
       if (g.pending && g.pending.kind === 'bankPass') {
         if (p.cash >= 6000) return { type: 'bankPass', op: 'deposit', amount: 1000 };
         if (p.cash < 2000 && (p.deposit || 0) > 0) return { type: 'bankPass', op: 'withdraw', amount: Math.min(1000, p.deposit) };
@@ -1067,7 +1121,7 @@
     }).filter(function (x) { return !x.ai; });
     if (!ps.length) return null;
     ps.forEach(function (x) { delete x.ai; });
-    return { game: 'richman', type: humans >= 2 ? 'human' : 'solo', ts: ts || 0, rounds: g.rounds, unlimited: g.rounds === 0 ? 1 : 0, startCash: normStartCash(g.startCash, g.playerCount), priceMult: normPriceMult(g.priceMult), godsEnabled: normGodsEnabled(g.godsEnabled), bankEnabled: bankOn(g) ? 1 : 0, playerCount: g.playerCount, ps: ps };
+    return { game: 'richman', type: humans >= 2 ? 'human' : 'solo', ts: ts || 0, rounds: g.rounds, unlimited: g.rounds === 0 ? 1 : 0, startCash: normStartCash(g.startCash, g.playerCount), priceMult: normPriceMult(g.priceMult), godsEnabled: normGodsEnabled(g.godsEnabled), bankEnabled: bankOn(g) ? 1 : 0, shopEnabled: shopOn(g) ? 1 : 0, aiShopEnabled: g.aiShopEnabled === false ? 0 : 1, startCards: g.startCards ? g.startCards.slice() : null, playerCount: g.playerCount, ps: ps };
   }
   function num(v, max) { return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0; }
   function normRecord(r) {
@@ -1078,7 +1132,7 @@
         : null;
     }).filter(Boolean);
     if (!ps.length) return null;
-    return { game: 'richman', type: r.type === 'human' ? 'human' : 'solo', ts: r.ts, rounds: (Number(r.rounds) === 0 || r.unlimited) ? 0 : normRounds(r.rounds, 4), unlimited: (Number(r.rounds) === 0 || r.unlimited) ? 1 : 0, startCash: num(r.startCash, START_CASH_MAX), priceMult: normPriceMult(r.priceMult), godsEnabled: normGodsEnabled(r.godsEnabled), bankEnabled: r.bankEnabled ? 1 : 0, playerCount: Math.max(2, Math.min(4, Math.floor(r.playerCount) || 4)), ps: ps };
+    return { game: 'richman', type: r.type === 'human' ? 'human' : 'solo', ts: r.ts, rounds: (Number(r.rounds) === 0 || r.unlimited) ? 0 : normRounds(r.rounds, 4), unlimited: (Number(r.rounds) === 0 || r.unlimited) ? 1 : 0, startCash: num(r.startCash, START_CASH_MAX), priceMult: normPriceMult(r.priceMult), godsEnabled: normGodsEnabled(r.godsEnabled), bankEnabled: r.bankEnabled ? 1 : 0, shopEnabled: r.shopEnabled === undefined ? 1 : (r.shopEnabled ? 1 : 0), aiShopEnabled: r.aiShopEnabled === undefined ? 1 : (r.aiShopEnabled ? 1 : 0), startCards: normStartCards(r.startCards), playerCount: Math.max(2, Math.min(4, Math.floor(r.playerCount) || 4)), ps: ps };
   }
   function standings(list, type) {
     var by = Object.create(null);
@@ -1103,7 +1157,7 @@
 
   return {
     TILE_COUNTS: TILE_COUNTS, START_CASH_BY_COUNT: START_CASH_BY_COUNT, START_CASH_MIN: START_CASH_MIN, START_CASH_MAX: START_CASH_MAX,
-    defaultStartCash: defaultStartCash, normStartCash: normStartCash, ROUNDS_BY_COUNT: ROUNDS_BY_COUNT, ROUNDS_MIN: ROUNDS_MIN, ROUNDS_MAX: ROUNDS_MAX, defaultRounds: defaultRounds, normRounds: normRounds, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, diceStepsRange: diceStepsRange, normPriceMult: normPriceMult, normBankEnabled: normBankEnabled, bankOn: bankOn, normGodsEnabled: normGodsEnabled, godEnabled: godEnabled, godAvailable: godAvailable, godUnavailableReason: godUnavailableReason, sendgodOptions: sendgodOptions, SALARY_RATE: SALARY_RATE, salaryOf: salaryOf, HOSPITAL_FEE: HOSPITAL_FEE,
+    defaultStartCash: defaultStartCash, normStartCash: normStartCash, ROUNDS_BY_COUNT: ROUNDS_BY_COUNT, ROUNDS_MIN: ROUNDS_MIN, ROUNDS_MAX: ROUNDS_MAX, defaultRounds: defaultRounds, normRounds: normRounds, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, diceStepsRange: diceStepsRange, normPriceMult: normPriceMult, normBankEnabled: normBankEnabled, bankOn: bankOn, normShopEnabled: normShopEnabled, shopOn: shopOn, normAiShopEnabled: normAiShopEnabled, normStartCards: normStartCards, CARD_PRICES: CARD_PRICES, cardPriceOf: cardPriceOf, cardSellPriceOf: cardSellPriceOf, normGodsEnabled: normGodsEnabled, godEnabled: godEnabled, godAvailable: godAvailable, godUnavailableReason: godUnavailableReason, sendgodOptions: sendgodOptions, SALARY_RATE: SALARY_RATE, salaryOf: salaryOf, HOSPITAL_FEE: HOSPITAL_FEE,
     HAND_MAX: HAND_MAX, PLAYER_COLORS: PLAYER_COLORS, normColor: normColor, colorOf: colorOf, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
     CARDS: CARDS, CARD_NAMES: CARD_NAMES, RENT_MULT: RENT_MULT, CHANCE: CHANCE, FATE: FATE,
     normLevel: normLevel, rand: rand, buildTiles: buildTiles, buildCostOf: buildCostOf,

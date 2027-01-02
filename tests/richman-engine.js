@@ -58,7 +58,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
 
 /* ---------- 地圖 ---------- */
 (function () {
-  [[2, 16, 12], [3, 24, 20], [4, 32, 28]].forEach(function (cfg) {
+  [[2, 16, 11], [3, 24, 19], [4, 32, 27]].forEach(function (cfg) {
     var players = []; for (var i = 0; i < cfg[0]; i++) players.push({ name: 'P' + i, ai: 0 });
     var g = E.newGame({ players: players, rounds: 15, seed: 7 });
     var count = {}; g.tiles.forEach(function (t) { count[t.type] = (count[t.type] || 0) + 1; });
@@ -70,9 +70,9 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
     ok(!count.bank && count.chance === 1 && count.fate === 1, cfg[0] + '人預設無銀行、機會一格、命運一格');
     ok(!count.card && !count.crash && !count.tax, cfg[0] + '人地圖沒有卡片/車禍/稅務格（全改土地）');
     var specialPos = g.tiles.map(function (t, i) { return t.type === 'land' ? null : i + ':' + t.type; }).filter(Boolean);
-    eq(specialPos, { 2: ['0:start', '2:chance', '6:fate', '12:police'],
-      3: ['0:start', '2:chance', '8:fate', '18:police'],
-      4: ['0:start', '2:chance', '8:fate', '26:police'] }[cfg[0]],
+    eq(specialPos, { 2: ['0:start', '2:chance', '6:fate', '9:shop', '12:police'],
+      3: ['0:start', '2:chance', '8:fate', '14:shop', '18:police'],
+      4: ['0:start', '2:chance', '8:fate', '18:shop', '26:police'] }[cfg[0]],
       cfg[0] + '人特殊格：機會一格、預設無銀行');
     var lands = g.tiles.filter(function (t) { return t.type === 'land'; });
     var names = lands.map(function (t) { return t.name; });
@@ -158,7 +158,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   var orders = {};
   for (var s = 0; s < 100; s++) orders[E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }, { name: '丙', ai: 0 }, { name: '丁', ai: 0 }], seed: s }).order.join(',')] = 1;
   ok(Object.keys(orders).length > 10, '抓位順序隨機（100 種子 ' + Object.keys(orders).length + ' 種）');
-  ok(E.CHANCE.length === 12 && E.FATE.length === 12 && E.CARDS.length === 13, '機會12/命運12/卡片13');
+  ok(E.CHANCE.length === 12 && E.FATE.length === 12 && E.CARDS.length === 14, '機會12/命運12/卡片14（含飛彈）');
 })();
 
 /* ---------- 買地/蓋房/過路費/集區 ---------- */
@@ -231,10 +231,10 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 }); // 經過起點停第1格
   ok(g.players[0].cash === c + 2250, '過起點領初始資金15%（15000→$2,250）');
   ok(g.players[0].cards.length === cards, '過起點抽1張（用掉遙控骰子後張數不變）');
-  g.players[0].cards = ['free', 'free', 'free', 'free', 'free'];
+  g.players[0].cards = Array(10).fill('free');
   g.players[0].pos = g.tiles.length - 2;
   forceDice(g, 0, 1, 2); // 經過起點
-  ok(g.players[0].cards.length === 5, '滿手5張過起點不抽');
+  ok(g.players[0].cards.length === 10, '滿手10張過起點不抽');
 
   var g2 = setup();
   forceDice(g2, 0, 2, 2); // 停機會格，不觸發銀行暫停
@@ -482,9 +482,9 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   ok(g.players[0].cash === c + 2000, '機會：發票 +2000');
   ok(g.players[0].cards.length === handBefore + 1 && chanceRes.events.some(function (e) { return e.type === 'cardDraw' && e.reason === 'chanceTile'; }),
     '停機會格先抽1張卡再抽機會事件');
-  var gFull = setup(); gFull.players[0].cards = ['free', 'free', 'free', 'free', 'free'];
+  var gFull = setup(); gFull.players[0].cards = Array(10).fill('free');
   var fullRes = forceEvent(gFull, 0, chanceIdx, 'chance', 'invoice');
-  ok(gFull.players[0].cards.length === 5 && fullRes.events.some(function (e) { return e.type === 'cardFull'; }), '滿手5張停機會格不超抽');
+  ok(gFull.players[0].cards.length === 10 && fullRes.events.some(function (e) { return e.type === 'cardFull'; }), '滿手10張停機會格不超抽');
   var g2 = setup();
   forceEvent(g2, 0, chanceIdx, 'chance', 'go101');
   ok(g2.tiles[g2.players[0].pos].name === '信義101', '機會：前進到101格');
@@ -734,7 +734,7 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
     if (!r.ok) return { err: '行動不合法 ' + JSON.stringify(act) + ' -> ' + r.error + ' phase=' + g.phase + ' pending=' + JSON.stringify(g.pending) };
     if (g.players.some(function (p) { return p.cash < 0 || p.cash % 1 !== 0; })) return { err: '現金負數/非整數' };
     if (!conserved(g)) return { err: '錢不守恆 sum=' + cashSum(g) + ' bankFlow=' + g.bankFlow };
-    if (g.players.some(function (p) { return p.cards.length > 5; })) return { err: '手牌超過5' };
+    if (g.players.some(function (p) { return p.cards.length > 10; })) return { err: '手牌超過10' };
     if (g.godsOnMap.length > 2) return { err: '地圖神明超過2位' };
   }
   if (!g.standings || g.winner !== g.standings[0].seat) return { err: '結算 winner 不對' };
@@ -808,7 +808,7 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   g = setup(); li = landIdx(g, 0); g.tiles[li].owner = 1; g.tiles[li].level = 0; g.players[0].cash = 10; g.phase = 'roll'; g.players[0].pos = li; give(g, 0, 'deed');
   ok(!E.apply(g, 0, { type: 'card', card: 'deed', tile: li }).ok && g.players[0].cards.indexOf('deed') >= 0, '購地：現金不足拒絕且不扣卡');
   // 物價指數後：地價與建築價值都乘指數
-  g = setup(); g.round = 11; li = landIdx(g, 10); g.tiles[li].owner = 1; g.tiles[li].level = 4; g.tiles[li].buildCosts = [500, 500, 500, 500];
+  g = setup(); g.round = 11; li = landIdx(g, 9); g.tiles[li].owner = 1; g.tiles[li].level = 4; g.tiles[li].buildCosts = [500, 500, 500, 500];
   dq = E.deedPriceOf(g, g.tiles[li]);
   ok(dq.land === E.priceOf(g, g.tiles[li]) && dq.building === 4 * E.buildCostOf(g.tiles[li], g) && dq.total > g.tiles[li].price, '購地：物價121時地價建築都漲');
   g.phase = 'roll'; g.players[0].pos = li; give(g, 0, 'deed'); g.players[0].cash = dq.total;
@@ -873,7 +873,7 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
 
   g = setup(); g.phase = 'roll'; g.players[1].cards = ['trap']; give(g, 0, 'steal');
   ok(E.apply(g, 0, { type: 'card', card: 'steal', target: 1 }).ok && g.players[0].cards.indexOf('trap') >= 0, '稽核搶奪：搶到卡');
-  g = setup(); g.phase = 'roll'; g.players[0].cards = ['steal', 'trap', 'trap', 'trap', 'trap']; g.players[1].cards = ['trap'];
+  g = setup(); g.phase = 'roll'; g.players[0].cards = ['steal'].concat(Array(9).fill('trap')); g.players[1].cards = ['trap'];
   ok(!E.apply(g, 0, { type: 'card', card: 'steal', target: 1 }).ok, '稽核搶奪：手牌滿不可搶（不超上限）');
   g = setup(); g.phase = 'roll'; give(g, 0, 'steal');
   ok(!E.apply(g, 0, { type: 'card', card: 'steal', target: 1 }).ok, '稽核搶奪：對方沒卡拒絕');
@@ -1052,7 +1052,7 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
     var gg = E.newGame({ players: Array.from({length:n},function(_,i){return {name:'P'+i};}), seed: 3, godsEnabled: [] });
     ok(!gg.bankEnabled && !gg.tiles.some(function (t) { return t.type === 'bank'; }), n + '人預設無銀行：銀行格變土地、土地 ' + (n===3?20:28) + ' 塊');
     var gb = E.newGame({ players: Array.from({length:n},function(_,i){return {name:'P'+i};}), seed: 3, godsEnabled: [], bankEnabled: true });
-    ok(gb.bankEnabled && gb.tiles.filter(function(t){return t.type==='bank';}).length===1 && gb.tiles.filter(function(t){return t.type==='land';}).length===(n===3?19:27), n + '人選有銀行：銀行一格、土地 ' + (n===3?19:27) + ' 塊');
+    ok(gb.bankEnabled && gb.tiles.filter(function(t){return t.type==='bank';}).length===1 && gb.tiles.filter(function(t){return t.type==='land';}).length===(n===3?18:26), n + '人選有銀行+商店：銀行一格、土地 ' + (n===3?18:26) + ' 塊');
     ok(E.apply(gg, gg.turn, { type: 'bankLoan' }).error === 'noBank', n + '人無銀行：貸款拒絕');
   });
   ok(E.normBankEnabled(true, 2) === false && E.normBankEnabled(true, 3) === true && E.normBankEnabled(undefined, 4) === false, '銀行開關正規化：2人恆無、3/4預設無');
@@ -1235,13 +1235,13 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 }); // 用掉1張剩4，過起點抽回5
   ok(g.players[0].cards.length === 5, '抽卡稽核：用卡後過起點補抽到5');
   // 丟棄：行動前可丟、不耗回合、滿手丟掉能再抽
-  g = twoP(); g.players[0].cards = ['stay', 'stay', 'free', 'pardon', 'trap']; g.players[0].pos = 15;
+  g = twoP(); g.players[0].cards = ['stay','stay'].concat(Array(8).fill('free')); g.players[0].pos = 15;
   r = E.apply(g, 0, { type: 'discard', card: 'stay' });
-  ok(r.ok && g.players[0].cards.length === 4 && g.turn === 0 && g.phase === 'roll', '丟棄：行動前丟一張、不耗回合仍可擲骰');
+  ok(r.ok && g.players[0].cards.length === 9 && g.turn === 0 && g.phase === 'roll', '丟棄：行動前丟一張、不耗回合仍可擲骰');
   ok(r.events.some(function (e) { return e.type === 'cardDiscard' && e.seat === 0 && e.card === 'stay'; }), '丟棄：事件 cardDiscard 對象正確');
   ok(E.legalActions(g, 0).indexOf('discard') >= 0, '丟棄：legalActions 有 discard');
   r = E.apply(g, 0, { type: 'discard', card: 'dice' });
-  ok(!r.ok && g.players[0].cards.length === 4, '丟棄：沒這張卡拒絕不改狀態');
+  ok(!r.ok && g.players[0].cards.length === 9, '丟棄：沒這張卡拒絕不改狀態');
   // 丟掉後過起點能抽新卡（遙控骰子走2步過起點）
   g.players[0].cards = ['dice', 'free', 'pardon', 'trap'];
   r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 });
@@ -1251,7 +1251,7 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   E.apply(g, 0, { type: 'card', card: 'dice', steps: 1 });
   if (g.pending && g.turn === 0) { r = E.apply(g, 0, { type: 'discard', card: 'stay' }); ok(!r.ok, '丟棄：移動後待決定時不可丟'); }
   // 電腦滿手重複卡：think 丟棄
-  g = twoP(); g.players[0].cards = ['stay', 'stay', 'free', 'pardon', 'trap'];
+  g = twoP(); g.players[0].cards = ['stay','stay'].concat(Array(8).fill('free'));
   var ai = E.think(g, 0, 2);
   ok(ai.type === 'discard' && ai.card === 'stay', '丟棄：電腦滿手丟重複卡');
   // 福神：回合開始抽卡給福神本人（別人回合結束觸發）
@@ -1488,6 +1488,71 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   ok(E.salaryOf(g)===(n===3?4500:6750), n+'人檢查：每圈初始資金15%');
 });
 
+
+/* ---------- 卡片商店＋飛彈卡＋手牌上限10 ---------- */
+(function () {
+  [2,3,4].forEach(function (n) {
+    var players=[]; for(var i=0;i<n;i++) players.push({name:'P'+i,ai:0});
+    var g=E.newGame({players:players,seed:11});
+    ok(g.shopEnabled && g.tiles.filter(function(t){return t.type==='shop';}).length===1, n+'人商店：預設開、商店格一格');
+    var gOff=E.newGame({players:players,seed:11,shopEnabled:false});
+    ok(!gOff.shopEnabled && !gOff.tiles.some(function(t){return t.type==='shop';}), n+'人商店：選無商店該格變土地');
+  });
+  var g=setup(), shopIdx=tileIdx(g,function(t){return t.type==='shop';});
+  g.players[0].pos=shopIdx; g.phase='act'; g.pending={kind:'shop',tile:shopIdx,acts:0}; g.players[0].cards=[]; g.players[0].cash=10000;
+  var r=E.apply(g,0,{type:'shopBuy',card:'missile'});
+  ok(r.ok && g.players[0].cash===6000 && g.players[0].cards.indexOf('missile')>=0 && g.pending.kind==='shop', '商店：買飛彈4000、買完還在商店可續買賣');
+  r=E.apply(g,0,{type:'shopSell',card:'missile'});
+  ok(r.ok && g.players[0].cash===8000 && !g.players[0].cards.length, '商店：賣出半價2000');
+  g.round=11; ok(E.cardPriceOf(g,'missile')===4400 && E.cardSellPriceOf(g,'missile')===2200, '商店：價格跟物價指數漲（110→飛彈4400/賣2200）');
+  g.round=1; g.players[0].cards=Array(10).fill('free');
+  ok(!E.apply(g,0,{type:'shopBuy',card:'trap'}).ok, '商店：手牌滿10張不能買');
+  g.players[0].cards=[]; g.players[0].cash=100;
+  ok(!E.apply(g,0,{type:'shopBuy',card:'trap'}).ok && g.players[0].cash===100, '商店：現金不足拒絕不扣錢');
+  ok(E.apply(g,0,{type:'decline'}).ok && g.turn===1, '商店：離開商店自動換人');
+  // 電腦：簡單不買賣、厲害會買
+  g=setup(); shopIdx=tileIdx(g,function(t){return t.type==='shop';}); g.players[0].pos=shopIdx; g.phase='act'; g.pending={kind:'shop',tile:shopIdx,acts:0}; g.players[0].cards=[]; g.players[0].cash=20000;
+  ok(E.think(g,0,1).type==='decline', '商店：簡單電腦不買賣直接離開');
+  var hardAct=E.think(g,0,3);
+  ok(hardAct.type==='shopBuy' && hardAct.card==='missile', '商店：厲害電腦會買飛彈卡');
+  // 飛彈：人送醫院、建築夷平、土地保留
+  g=setup(); var li=landIdx(g,3); g.tiles[li].owner=1; g.tiles[li].level=4; g.tiles[li].buildCosts=[500,500,500,500]; g.tiles[li].sealed=2;
+  g.players[1].pos=li; g.players[0].cards=['missile']; g.phase='roll';
+  r=E.apply(g,0,{type:'card',card:'missile',tile:li});
+  ok(r.ok && g.tiles[li].level===0 && g.tiles[li].owner===1 && g.players[1].hospital===1, '飛彈：建築夷為平地、土地保留、人送醫院1回合');
+  ok(r.events.some(function(e){return e.type==='missile' && e.levelBefore===4 && e.victims.indexOf(1)>=0;}), '飛彈：事件帶原房級與受害者');
+  ok(!E.apply(g,0,{type:'card',card:'missile',tile:li}).ok, '飛彈：沒卡不能再打');
+  g=setup(); g.players[0].cards=['missile','missile']; g.phase='roll';
+  ok(!E.apply(g,0,{type:'card',card:'missile',tile:99}).ok && g.players[0].cards.length===2, '飛彈：格號不合法拒絕不扣卡');
+  ok(E.apply(g,0,{type:'card',card:'missile',tile:g.players[0].pos}).ok && g.players[0].hospital===1, '飛彈：打自己站的格自己也住院');
+  ok(E.HAND_MAX===10, '手牌上限10張');
+})();
+
+/* ---------- 電腦商店開關＋開局自選卡 ---------- */
+(function () {
+  function shopGame(aiShop) {
+    var g=E.newGame({players:[{name:'甲',ai:3},{name:'乙',ai:3}],seed:5,aiShopEnabled:aiShop,startCards:[]});
+    var si=tileIdx(g,function(t){return t.type==='shop';});
+    g.turn=0; g.phase='act'; g.players[0].pos=si; g.players[0].cash=20000; g.players[0].cards=['stay','stay'];
+    g.pending={kind:'shop',tile:si,acts:0}; return g;
+  }
+  ok(shopGame(undefined).aiShopEnabled===true, '電腦商店：預設開');
+  ok(E.think(shopGame(true),0,1).type==='decline', '電腦商店開：簡單不買賣');
+  ok(E.think(shopGame(true),0,3).type==='shopBuy', '電腦商店開：厲害會買');
+  [1,2,3].forEach(function(lv){ ok(E.think(shopGame(false),0,lv).type==='decline', '電腦商店關：難度'+lv+'全部不買賣直接離開'); });
+  var g=E.newGame({players:[{name:'甲'},{name:'乙',ai:2},{name:'丙',ai:3}],seed:9,startCards:['missile','trap','trap','free']});
+  ok(g.players.every(function(p){return p.cards.join()==='missile,trap,trap,free';}), '開局自選：每人同份種類+張數（含電腦）');
+  g=E.newGame({players:[{name:'甲'},{name:'乙'}],seed:9,startCards:Array(15).fill('trap').concat(['bad'])});
+  ok(g.players.every(function(p){return p.cards.length===10;}), '開局自選：超過10張截到上限10');
+  g=E.newGame({players:[{name:'甲'},{name:'乙'}],seed:9,startCards:['bad','missile']});
+  ok(g.players[0].cards.join()==='missile', '開局自選：壞卡種濾掉');
+  g=E.newGame({players:[{name:'甲'},{name:'乙'}],seed:9,startCards:[]});
+  ok(g.players.every(function(p){return p.cards.length===0;}), '開局自選0張：不發卡');
+  g=E.newGame({players:[{name:'甲'},{name:'乙'}],seed:9});
+  ok(g.startCards===null && g.players.every(function(p){return p.cards.length===1;}), '沒自選：原玩法隨機1張');
+  g=E.newGame({players:[{name:'甲'},{name:'乙'}],seed:9,startCardsEnabled:false,startCards:['missile']});
+  ok(g.players.every(function(p){return p.cards.length===1 && p.cards[0]!=='missile' || p.cards.length===1;}) && g.startCards===null, '自選關閉：忽略選卡回隨機1張');
+})();
 
 console.log('\n通過 ' + pass + '，失敗 ' + fail);
 if (fail) { console.log('失敗項目：\n- ' + failures.join('\n- ')); process.exit(1); }

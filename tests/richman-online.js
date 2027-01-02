@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 地產大亨實際操作測試：Chrome 模擬手機按畫面按鈕玩。
-   用法：node tests/richman-online.js [all|prefcount|threefour|twoplayer|layout|flash|rounds|pickdice|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
+   用法：node tests/richman-online.js [all|cardfx|prefcount|threefour|twoplayer|layout|flash|rounds|pickdice|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
    CHROME=... SHOTS=資料夾 存截圖。連線本機假 MQTT（仿 camel-online，require banqi-online 共用），時間加速。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, total = 0, until = T.until, sleep = T.sleep;
@@ -19,7 +19,7 @@ function helper() {
         winner: v.winner, standings: v.standings ? v.standings.map(function (r) { return r.name + ':' + r.total; }) : null,
         who: n.who.map(function (w) { return { name: w.name, ai: w.ai || 0, off: !!w.off, takeover: !!w.takeover }; }),
         seats: n.seats.map(function (s) { return { name: s.name, on: !!s.on, spec: !!s.spec, auto: !!s.auto }; }),
-        joined: n.joined, host: RichmanNet.isHost(), roomName: n.roomName, anim: !!(Richman.debug().anim || Richman.debug().police || Richman.debug().diceShown || Richman.debug().evCard || Richman.debug().animQueue.length),
+        joined: n.joined, host: RichmanNet.isHost(), roomName: n.roomName, anim: !!(Richman.debug().anim || Richman.debug().police || Richman.debug().diceShown || Richman.debug().evCard || Richman.debug().cardFx || Richman.debug().animQueue.length),
         jail: v.players ? v.players.map(function (p) { return p.jail; }) : [],
         police: Richman.debug().police ? { phase: Richman.debug().police.phase, seat: Richman.debug().police.seat, x: Math.round(Richman.debug().police.x) } : null,
         car: (function () { var e = document.getElementById('rm-police-car'); if (!e) return null; var r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), cls: e.className }; })(),
@@ -1534,7 +1534,55 @@ async function threefour(mk) {
 }
 
 
-var SCEN = { prefcount: prefcount, threefour: threefour, twoplayer: twoplayer, layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, saves: saves, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+/* ---------- 卡片特效一次版＋回到原圖 ---------- */
+async function cardfx(mk) {
+  var tag = '卡片特效：', P = await phone(mk, '特效甲', 20);
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  await P.do('press("setup")'); await P.do('press("pref-players",2)'); await P.do('press("solo")');
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 16; }, 15000);
+  await until(async function () { return !(await P.i()).anim; }, 30000);
+  var target = await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.cardFx=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.sheet="";S.pick=null;S.opening=null;' +
+    'g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);g.phase="roll";g.pending=null;g.round=5;' +
+    'var lands=g.tiles.map(function(t,i){return t.type==="land"?i:-1}).filter(function(i){return i>=0});' +
+    'lands.forEach(function(idx,k){var t=g.tiles[idx];t.owner=k%3===0?1-N.me:-1;t.level=k%3===0?3:0;t.sealed=0;t.buildCosts=[];for(var j=0;j<t.level;j++)t.buildCosts.push(500)});' +
+    'g.players[N.me].cards=["demolish","equalize","turtle"];g.players[N.me].cash=12000;g.players[1-N.me].cash=8000;g.players[1-N.me].cards=["free"];' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange();return lands[0]})()');
+  await sleep(500);
+  var reset0 = await P.ev('(function(){var b=document.querySelector("[data-rm=\"map-all\"]");var w=document.querySelector(".rm-mapwrap").getBoundingClientRect();var r=b.getBoundingClientRect();return {text:b.innerText,topRight:r.right>w.right-90&&r.top<w.top+60}})()');
+  ok(/回到原圖/.test(reset0.text) && reset0.topRight, tag + '回到原圖按鈕在地圖右上', reset0);
+  await P.do('press("cards")'); await sleep(300);
+  await P.do('press("card","demolish")'); await sleep(300);
+  await P.ev('document.querySelector("[data-pick-tile=\"' + target + '\"]").click()');
+  var big = await until(async function () { return await P.ev('(function(){var e=document.querySelector(".rm-cardfx-big");return e?{text:e.innerText,evcard:!!document.querySelector(".rm-evcard"),fx:Richman.debug().cardFx&&Richman.debug().cardFx.phase}:null})()'); }, 8000);
+  ok(big && /拆屋卡/.test(big.text) && !big.evcard && big.fx === 'big', tag + '中央大卡一次、不重複跳事件卡', big);
+  await P.shot('cardfx-1-big');
+  var eff = await until(async function () { return await P.ev('(function(){var S=Richman.debug();var e=document.querySelector(".rm-cardfx-tile");return S.cardFx&&S.cardFx.phase==="effect"&&e?{scale:S.map.scale,cls:e.className,text:e.innerText}:null})()'); }, 15000);
+  ok(eff && eff.scale > 1.8 && /demolish/.test(eff.cls), tag + '鏡頭拉近目標格＋格上拆房動畫', eff);
+  await P.shot('cardfx-2-zoom-demolish');
+  var back = await until(async function () { return await P.ev('(function(){var S=Richman.debug();return !S.cardFx&&S.map.scale===1&&S.map.tx===0&&S.map.ty===0?{scale:S.map.scale}:null})()'); }, 15000);
+  ok(!!back, tag + '特效完回到原圖滿屏', back);
+  await P.shot('cardfx-3-back');
+  /* 拖歪後一鍵回正 */
+  await P.ev('(function(){var S=Richman.debug();S.map={scale:2.4,tx:-160,ty:-220,follow:false};N=RichmanNet.state;N.onChange()})()');
+  await sleep(400); await P.do('press("map-all")'); await sleep(500);
+  ok(await P.ev('(function(){var m=Richman.debug().map;return m.scale===1&&m.tx===0&&m.ty===0})()'), tag + '拖歪縮放後回到原圖一鍵回正');
+  /* 無指定目標：均富大卡後點一下跳過 */
+  await until(async function () { return !(await P.i()).anim; }, 15000);
+  await P.do('press("cards")'); await sleep(300);
+  await P.do('press("card","equalize")'); await sleep(300);
+  await P.do('press("card-confirm")');
+  var big2 = await until(async function () { return await P.ev('!!document.querySelector(".rm-cardfx-big")'); }, 8000);
+  ok(big2, tag + '均富卡中央大卡');
+  await P.ev('document.querySelector(".rm-cardfx-big").click()');
+  var skipped = await until(async function () { return await P.ev('!Richman.debug().cardFx'); }, 5000);
+  ok(skipped, tag + '點畫面跳過特效');
+  await clean([P], tag);
+  await leaveGame(P);
+}
+
+
+var SCEN = { cardfx: cardfx, prefcount: prefcount, threefour: threefour, twoplayer: twoplayer, layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, saves: saves, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {

@@ -114,16 +114,19 @@ var PREF = global.Richman.pref, SETP = global.Richman.setPref;
 ok(!!PREF && !!SETP, '分人數設定：pref/setPref 在');
 SETP({ playerCount: 2 });
 SETP({ rounds: 11, roundsCustom: true, diceCount: 2, diceCustom: true, startCash: 21000, startCashCustom: true,
-  priceMult: 3, godsEnabled: ['wealth'], color: 'pink', level: 3, turnSecs: 30 });
+  priceMult: 3, godsEnabled: ['wealth'], color: 'pink', level: 3, turnSecs: 30, shopEnabled: false, aiShopEnabled: false, startCardsEnabled: true, startCards: ['missile','trap','trap'] });
 SETP({ playerCount: 3 });
 var p3def = PREF();
+ok(p3def.shopEnabled && p3def.aiShopEnabled && !p3def.startCardsEnabled && p3def.startCards.length===0, '分人數設定：3人商店/電腦商店/開局卡用預設不帶入2人', p3def);
 ok(p3def.playerCount === 3 && p3def.rounds === 60 && p3def.diceCount === 2 && p3def.startCash === 30000 && p3def.priceMult === 1 && !p3def.bankEnabled && p3def.color === 'red',
   '分人數設定：切3人不帶入2人設定（用3人預設）', p3def);
 SETP({ rounds: 0, roundsCustom: true, diceCount: 1, diceCustom: true, startCash: 33000, startCashCustom: true,
-  priceMult: 2, godsEnabled: [], bankEnabled: true, color: 'blue', level: 1, turnSecs: 0 });
+  priceMult: 2, godsEnabled: [], bankEnabled: true, color: 'blue', level: 1, turnSecs: 0, shopEnabled: true, aiShopEnabled: true, startCardsEnabled: true, startCards: ['free'] });
 SETP({ playerCount: 4 });
 SETP({ rounds: 44, roundsCustom: true, startCash: 44000, startCashCustom: true, bankEnabled: false, color: 'green', level: 2, turnSecs: 60 });
 var p2 = PREF(2), p3 = PREF(3), p4 = PREF(4);
+ok(!p2.shopEnabled && !p2.aiShopEnabled && p2.startCardsEnabled && p2.startCards.join()==='missile,trap,trap', '分人數設定：2人商店關/電腦不進/開局自選卡保留', p2);
+ok(p3.aiShopEnabled && p3.startCards.join()==='free', '分人數設定：3人電腦進商店/開局卡分開記', p3);
 ok(p2.rounds === 11 && p2.diceCount === 2 && p2.startCash === 21000 && p2.priceMult === 3 && p2.godsEnabled.join() === 'wealth' && p2.color === 'pink' && p2.level === 3 && p2.turnSecs === 30 && !p2.bankEnabled,
   '分人數設定：2人上次設定完整保留', p2);
 ok(p3.rounds === 0 && p3.diceCount === 1 && p3.startCash === 33000 && p3.priceMult === 2 && p3.godsEnabled.length === 0 && p3.bankEnabled && p3.color === 'blue' && p3.level === 1 && p3.turnSecs === 0,
@@ -141,6 +144,8 @@ ok(PREF().playerCount === 3 && PREF().rounds === 33 && PREF().color === 'orange'
 ok(PREF(2).rounds === 30 && PREF(2).color === 'red' && PREF(4).rounds === 90, '分人數設定：舊單份不污染其他人數');
 
 
+ok((netSrc.match(/aiShopEnabled/g)||[]).length>=9 && (netSrc.match(/startCards/g)||[]).length>=9, '客人跟房主：電腦商店開關+開局自選卡進房間廣告/pack/備份/客人接收');
+ok(jsSrc.indexOf('電腦進不進商店')>=0 && jsSrc.indexOf('開局帶哪些卡片')>=0 && jsSrc.indexOf('startcard-plus')>=0, '設定介面：電腦商店開關+開局卡加減張數在');
 console.log('\n通過 ' + pass + '，失敗 ' + fail);
 if (fail) { console.log('失敗項目：\n- ' + failures.join('\n- ')); process.exit(1); }
 process.exit(0);

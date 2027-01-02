@@ -844,7 +844,8 @@ const RM_CARD_USE = {
   steal: '搶奪卡：隨機搶別人一張卡（cmd card steal <玩家編號或名字>）',
   pardon: '免罪卡：立刻出監獄/醫院（cmd pardon 或 cmd card pardon）',
   sendgod: '請神送神卡：送走自己的窮神/衰神，或請指定好神（cmd card sendgod send／cmd card sendgod invite wealth|fortune|land，省略=隨機一位可請的；在地圖上/已附身/冷卻/沒勾選的請不到）',
-  trap: '陷害卡：指定一人進監獄（cmd card trap <玩家編號或名字>）'
+  trap: '陷害卡：指定一人進監獄（cmd card trap <玩家編號或名字>）',
+  missile: '飛彈卡：打任一格，格上的人送醫院1回合、建築夷為平地（cmd card missile <格號或地名>）'
 };
 function rmTileText(v, i) {
   const t = v.tiles[i];
@@ -881,9 +882,12 @@ function rmEventText(e) {
     serveHospital: () => who + ' 住院一回合（醫藥費 $' + e.fee + '）',
     bail: () => who + ' 保釋出獄', pardon: () => who + ' 用免罪卡出來了',
     cardUse: () => who + ' 用了' + RM.CARD_NAMES[e.card],
-    cardDraw: () => who + ' 抽了一張卡（' + ({start:'開局',passStart:'經過起點',chanceTile:'停在機會格',chance:'機會事件',fortune:'福神附身'}[e.reason]||'抽卡') + '）',
+    cardDraw: () => who + ' 抽了一張卡（' + ({start:'開局',startCards:'開局自選卡',passStart:'經過起點',chanceTile:'停在機會格',chance:'機會事件',fortune:'福神附身'}[e.reason]||'抽卡') + '）',
     cardFull: () => who + ' 手牌滿了抽不到卡（' + ({passStart:'經過起點',chanceTile:'停在機會格',chance:'機會事件',fortune:'福神附身'}[e.reason]||'抽卡') + '）',
     cardDiscard: () => who + ' 丟棄了' + RM.CARD_NAMES[e.card],
+    shopBuy: () => who + ' 在商店買了' + RM.CARD_NAMES[e.card] + ' $' + e.amount,
+    shopSell: () => who + ' 在商店賣了' + RM.CARD_NAMES[e.card] + ' $' + e.amount,
+    missile: () => who + ' 飛彈打中 ' + e.name + ((e.victims||[]).length ? '，' + e.victims.map(i=>nm(i)).join('、') + ' 送醫院' : ''),
     bankrupt: () => who + ' 破產了', tax: () => who + ' 繳稅 $' + e.amount,
     chance: () => who + ' 踩到機會', fate: () => who + ' 踩到命運',
     roadblockHit: () => who + ' 踩到路障停下', threeDoubles: () => who + ' 連三次同點進監獄',
@@ -926,6 +930,7 @@ function richmanTask() {
       if (pending && pending.kind === 'upgrade') legalCmds.push('cmd upgrade（蓋一級房 $' + pending.cost + '）', 'cmd decline（不蓋）');
       if (pending && pending.kind === 'freeCard') legalCmds.push('cmd free（用免費卡免付過路費 $' + pending.rent + '）', 'cmd decline（不用，照付）');
       if (pending && pending.kind === 'pardonUse') legalCmds.push('cmd pardon（用免罪卡出來）', 'cmd decline（不用，照關/住院）');
+      if (pending && pending.kind === 'shop') legalCmds.push('cmd shopbuy <卡>（商店買卡，價格看 task.shopPrices）', 'cmd shopsell <卡>（賣卡半價）', 'cmd decline（離開商店）');
     }
     if (v.phase === 'roll')
       myCards.filter(c => c.card !== 'free').forEach(c => legalCmds.push('cmd card ' + c.card + '（' + c.name + '）'));
@@ -934,7 +939,7 @@ function richmanTask() {
     priceMult: RM.normPriceMult ? RM.normPriceMult(v.priceMult) : 1, priceIndex: RM.priceIndexPct ? RM.priceIndexPct(v) : 100,
     startCash: v.startCash, salary: RM.salaryOf ? RM.salaryOf(v) : v.salary,
     godsEnabled: (RM.normGodsEnabled ? RM.normGodsEnabled(v.godsEnabled) : RM.GODS).map(t => RM.GOD_NAMES[t]), diceCount: v.diceCount,
-    playerCount: v.playerCount, bankEnabled: !!v.bankEnabled, myColor: mine ? mine.color : null, turn: v.turn, turnName: nm(v.turn), enginePhase: v.phase, dice: v.dice, doubles: v.doubles, extraRolls: v.extraRolls,
+    playerCount: v.playerCount, bankEnabled: !!v.bankEnabled, shopEnabled: v.shopEnabled !== false, aiShopEnabled: v.aiShopEnabled !== false, startCards: v.startCards || null, handMax: RM.HAND_MAX, shopPrices: RM.CARDS.map(c => ({ card: c, name: RM.CARD_NAMES[c], buy: RM.cardPriceOf(v, c), sell: RM.cardSellPriceOf(v, c) })), myColor: mine ? mine.color : null, turn: v.turn, turnName: nm(v.turn), enginePhase: v.phase, dice: v.dice, doubles: v.doubles, extraRolls: v.extraRolls,
     players, tiles, boardText: tiles.map((t, i) => rmTileText(v, i)).join('\n'),
     godsOnMap: (v.godsOnMap || []).map(g => ({ god: RM.GOD_NAMES[g.type], pos: g.pos, posName: v.tiles[g.pos] ? v.tiles[g.pos].name : '' })),
     roadblocks: (v.roadblocks || []).map(r => ({ pos: r.pos, by: nm(r.owner) })),
@@ -974,6 +979,7 @@ function richmanTask() {
           '，過路費 $' + pending.rentNow + ' → $' + pending.rentAfterBuild + '。cmd upgrade 或 cmd decline' + '，決定後自動換人不用 end。'
         : pending && pending.kind === 'freeCard' ? '觸發免費卡：cmd free 免付過路費 $' + pending.rent + '，或 cmd decline 照付。'
         : pending && pending.kind === 'pardonUse' ? '觸發免罪卡：cmd pardon 立刻出來，或 cmd decline 照關/住院。'
+        : pending && pending.kind === 'shop' ? '你停在卡片商店：cmd shopbuy <卡> 買卡、cmd shopsell <卡> 賣卡（半價，價格看 task.shopPrices，手牌上限 ' + RM.HAND_MAX + '），買賣完 cmd decline 離開商店自動換人。'
         : '移動結算完會自動換人，不用 end、不能再用卡。') + tail });
 }
 function newTaskInfo() {
@@ -1042,6 +1048,21 @@ function newCommand(cmd, done) {
       actNew('roll'); return done(true, mine.jail > 0 ? '服刑一回合' : mine.hospital > 0 ? '住院一回合' : '擲骰！');
     }
     if (a === 'free') { if (!v.pending || v.pending.kind !== 'freeCard') return done(false, '現在沒有免費卡觸發詢問'); actNew('freeCard'); return done(true, '用免費卡免付過路費，自動換人'); }
+    if (a === 'shopbuy' || a === 'shopsell') {
+      if (!v.pending || v.pending.kind !== 'shop') return done(false, '現在不在卡片商店（停在商店格才能買賣）');
+      let card = String(args[0] || cmd.card || '').trim();
+      const zh3 = {}; Object.keys(RM.CARD_NAMES).forEach(k => { zh3[RM.CARD_NAMES[k]] = k; });
+      if (zh3[card]) card = zh3[card];
+      if (!RM.CARDS.includes(card)) return done(false, '用法：cmd ' + a + ' <卡>，卡片代號：' + RM.CARDS.join('、'));
+      if (a === 'shopbuy') {
+        if (mine.cards.length >= RM.HAND_MAX) return done(false, '手牌滿了（上限 ' + RM.HAND_MAX + ' 張）');
+        const price = RM.cardPriceOf(v, card);
+        if (mine.cash < price) return done(false, '現金 $' + mine.cash + ' 不夠買' + RM.CARD_NAMES[card] + ' $' + price);
+        actNew('shopBuy', { card }); return done(true, '買了' + RM.CARD_NAMES[card] + ' $' + price + '，還可繼續買賣，離開用 cmd decline');
+      }
+      if (!mine.cards.includes(card)) return done(false, '你沒有' + RM.CARD_NAMES[card]);
+      actNew('shopSell', { card }); return done(true, '賣了' + RM.CARD_NAMES[card] + ' $' + RM.cardSellPriceOf(v, card) + '，還可繼續買賣，離開用 cmd decline');
+    }
     if (a === 'buy' || a === 'upgrade' || a === 'decline') {
       if (v.phase !== 'act' || !v.pending) return done(false, '現在沒有買地/蓋房要決定');
       if (a === 'buy' && v.pending.kind !== 'buy') return done(false, '這格是你的地，要蓋房用 cmd upgrade，不蓋用 cmd decline');
@@ -1094,13 +1115,13 @@ function newCommand(cmd, done) {
         const dq = RM.deedPriceOf ? RM.deedPriceOf(v, t) : { land: t.price, building: 0, total: t.price };
         if (mine.cash < dq.total) return done(false, '現金 $' + mine.cash + ' 不夠買腳下 ' + t.name + '：地價 $' + dq.land + (dq.building ? '＋房子 $' + dq.building : '') + '＝$' + dq.total + '，還差 $' + (dq.total - mine.cash));
         extra.tile = mine.pos;
-      } else if (card === 'roadblock' || card === 'demolish' || card === 'seal') {
+      } else if (card === 'roadblock' || card === 'demolish' || card === 'seal' || card === 'missile') {
         const tile = tileOf(rest[0] != null ? rest[0] : cmd.tile);
         if (tile < 0) return done(false, RM.CARD_NAMES[card] + '要指定格號或地名：cmd card ' + card + ' <格號或地名>（格號看 state task.tiles）');
         const t = v.tiles[tile];
         if (card === 'roadblock' && (tile === 0 || v.roadblocks.some(r => r.pos === tile)))
           return done(false, '路障不可放起點或已有路障的格');
-        if (card !== 'roadblock' && (t.type !== 'land' || t.owner < 0 || t.owner === me))
+        if (card !== 'roadblock' && card !== 'missile' && (t.type !== 'land' || t.owner < 0 || t.owner === me))
           return done(false, RM.CARD_NAMES[card] + '要指定別人的一塊地，' + tile + '.' + t.name + ' 不是');
         if (card === 'demolish' && t.level <= 0) return done(false, t.name + ' 沒有房子可拆');
         if (card === 'seal' && t.sealed > 0) return done(false, t.name + ' 已在查封中');
