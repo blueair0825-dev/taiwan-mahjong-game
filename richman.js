@@ -36,18 +36,21 @@
   };
   var S = { active: false, page: '', panel: false, sheet: '', cardSel: '', lastSeq: null, round: null,
     anim: null, police: null, animTimers: [], animQueue: [], diceShown: null, evCard: null, toast: null, toastTimer: null, roomSig: '', bgm: null, sfxCache: {},
-    map: { scale: 0, tx: 0, ty: 0, follow: false }, drag: null, suppressClick: 0, revealStep: 0, lbType: '', tileInfo: -1 };
+    map: { scale: 0, tx: 0, ty: 0, follow: false }, drag: null, suppressClick: 0, revealStep: 0, lbType: '', tileInfo: -1, pick: null }; // pick={card,kind:'tile'|'player'} 地圖選目標模式
   function $(id) { return document.getElementById(id); }
   function pref() {
     var p; try { p = JSON.parse(localStorage.getItem(PREF)); } catch (e) {} p = p || {};
     var pc = Math.max(2, Math.min(4, Math.floor(p.playerCount) || 4));
     var custom = !!p.startCashCustom; // 手動改過初始資金：切人數保留；沒改過預設跟人數變（2人3萬/3人6萬/4人9萬）
+    var diceCustom = !!p.diceCustom; // 骰子同理：預設 2人1顆、3/4人2顆，手動選過保留
     return { playerCount: pc,
       rounds: Number(p.rounds) >= 30 ? 30 : 15,
       turnSecs: [0, 30, 60].indexOf(Number(p.turnSecs)) >= 0 ? Number(p.turnSecs) : 60,
       level: LV[p.level] ? Number(p.level) : 2, body: BODIES[p.body] ? p.body : 'suit',
       startCashCustom: custom,
-      startCash: custom ? E.normStartCash(p.startCash, pc) : E.defaultStartCash(pc) };
+      startCash: custom ? E.normStartCash(p.startCash, pc) : E.defaultStartCash(pc),
+      diceCustom: diceCustom,
+      diceCount: diceCustom ? E.normDiceCount(p.diceCount, pc) : E.defaultDiceCount(pc) };
   }
   function setPref(o) { try { localStorage.setItem(PREF, JSON.stringify(Object.assign(pref(), o))); } catch (e) {} }
   var BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
@@ -61,7 +64,7 @@
     if (window.RichmanAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'richman-assets.js?v=a57557462';
+    sc.src = 'richman-assets.js?v=ab4111488';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -181,7 +184,7 @@
     if (p.bankrupt) return '';
     var off = sameCount > 1 ? [[-9, -4], [9, -4], [-9, 8], [9, 8]][posIdx] || [0, 0] : [0, 0];
     var captured = S.police && S.police.seat === i && S.police.phase === 'grab';
-    return '<div class="rm-pawn' + (v.turn === i && v.phase !== 'over' ? ' rm-pawn-turn' : '') + (captured ? ' rm-pawn-captured' : '') + '" data-seat="' + i + '"'
+    return '<div class="rm-pawn' + (v.turn === i && v.phase !== 'over' ? ' rm-pawn-turn' : '') + (captured ? ' rm-pawn-captured' : '') + (S.pick && S.pick.kind === 'player' && validPlayers(S.pick.card).indexOf(i) >= 0 ? ' rm-pawn-pick' : '') + '" data-seat="' + i + '"'
       + ' style="transform:translate(calc(-50% + ' + off[0] + 'px),calc(-92% + ' + off[1] + 'px))">'
       + pawnInner(v, i) + '</div>';
   }
@@ -254,12 +257,12 @@
       var bimg = '';
       if (t.type === 'land' && owner >= 0 && t.level > 0) bimg = '<img class="rm-build rm-build-' + t.level + '" src="' + asset(BUILD_IMG[t.level]) + '" alt="">';
       else if (t.type === 'police') bimg = '<img class="rm-build" src="' + asset('b_prison') + '" alt="">';
-      else if (t.type === 'crash') bimg = '<img class="rm-build" src="' + asset('b_hospital') + '" alt="">';
       else if (t.type === 'bank') bimg = '<img class="rm-build" src="' + asset('b_bank') + '" alt="">';
-      var valid = S.sheet === 'card-tile' && validTiles(S.cardSel).indexOf(i) >= 0;
-      return '<div class="rm-tile rm-tile-' + t.type + (owner >= 0 ? ' rm-owned' : '') + (valid ? ' rm-valid' : '')
+      var valid = !!S.pick && ((S.pick.kind === 'tile' && validTiles(S.pick.card).indexOf(i) >= 0)
+        || (S.pick.kind === 'player' && here.some(function (seat) { return validPlayers(S.pick.card).indexOf(seat) >= 0; })));
+      return '<div class="rm-tile rm-tile-' + t.type + (owner >= 0 ? ' rm-owned' : '') + (valid ? ' rm-valid' : '') + (S.pick && !valid ? ' rm-pick-dim' : '')
         + (here.length ? ' rm-here' : '') + (god ? ' rm-godhere' : '') + '"'
-        + (valid ? ' data-rm="tile" data-pos="' + i + '" role="button" aria-label="選' + BR.esc(t.name) + '"'
+        + (S.pick ? ' data-pick-tile="' + i + '" role="button" aria-label="選' + BR.esc(t.name) + '"'
                  : ' data-info="' + i + '" role="button" aria-label="看' + BR.esc(t.name) + '詳情"')
         + ' style="left:' + (c.x * 100) + '%;top:' + (c.y * 100) + '%;width:' + Math.max(6.5, c.w * 100) + '%'
         + (owner >= 0 ? ';border-color:' + COLORS[owner] + ';box-shadow:0 0 0 2px ' + COLORS[owner] : '') + '">'
@@ -294,6 +297,9 @@
       + '<div class="rm-minimap" data-rm="map-all" role="button" aria-label="小地圖，點按看全圖">'
       + (hasAsset(mapKey) ? '<img src="' + asset(mapKey) + '" alt="">' : '')
       + '<span class="rm-miniview" id="rm-miniview"></span></div>'
+      + (S.pick ? '<div class="rm-pickbar"><b>' + E.CARD_NAMES[S.pick.card] + '：'
+          + (S.pick.kind === 'tile' ? '點地圖上亮起來的格子' : '點亮起來的棋子，或點上方玩家') + '</b>'
+          + '<button type="button" data-rm="pick-cancel">取消</button></div>' : '')
       + policeHTML(v)
       + (S.diceShown ? diceHTML(S.diceShown.dice, S.diceShown.seat) : '')
       + evCardHTML()
@@ -302,18 +308,24 @@
   }
   function diceHTML(dice, seat) {
     var pips = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+    var sum = dice.reduce(function (a, d) { return a + d; }, 0);
     return '<div class="rm-dicewrap"><b class="rm-dice-who">' + (seat !== undefined ? pname(seat) + '擲骰子' : '') + '</b>' + dice.map(function (d) {
       var cells = '';
       for (var i = 0; i < 9; i++) cells += '<i class="' + (pips[d].indexOf(i) >= 0 ? 'on' : '') + '"></i>';
       return '<span class="rm-die">' + cells + '</span>';
-    }).join('') + '<b>' + dice[0] + '＋' + dice[1] + '＝' + (dice[0] + dice[1]) + ' 步</b></div>';
+    }).join('') + '<b>' + (dice.length > 1 ? dice.join('＋') + '＝' : '') + sum + ' 步</b></div>';
   }
   function playersHTML(v) {
     return '<section class="rm-players">' + v.players.map(function (p, i) {
       var w = N.who[i] || {}, host = N.mode !== 'solo' && w.id === N.hostId, off = NET.off(i);
       var turn = v.phase !== 'over' && v.turn === i && !p.bankrupt;
       var status = p.bankrupt ? '破產' : p.jail > 0 ? '監獄 ' + p.jail : p.hospital > 0 ? '醫院' : p.turtle ? '烏龜' : '';
-      return '<div class="rm-player' + (turn ? ' rm-turn' + (i === N.me ? ' rm-turn-me' : '') : '') + (p.bankrupt ? ' rm-bankrupt' : '') + '" style="border-top:5px solid ' + COLORS[i] + '">'
+      var pickable = !!S.pick && S.pick.kind === 'player';
+      var pickOk = pickable && validPlayers(S.pick.card).indexOf(i) >= 0;
+      return '<div class="rm-player' + (turn ? ' rm-turn' + (i === N.me ? ' rm-turn-me' : '') : '') + (p.bankrupt ? ' rm-bankrupt' : '')
+        + (pickOk ? ' rm-player-pick' : pickable ? ' rm-pick-dim' : '') + '"'
+        + (pickable ? ' data-rm="pick-player" data-v="' + i + '" role="button" aria-label="選' + BR.esc(p.name) + '"' : '')
+        + ' style="border-top:5px solid ' + COLORS[i] + '">'
         + BR.hostAvatar(BR.avatarSVG(p.avatar, 30, p.name), host, off)
         + '<b>' + pnameFull(i) + '</b>'
         + '<span class="rm-cash">' + money(p.cash) + '</span>'
@@ -328,7 +340,12 @@
     if (NET.auto()) return '電腦幫你玩中';
     if (v.turn !== N.me && NET.off(v.turn) === 2) return pname(v.turn) + ' 斷線了，等他回來…';
     if (N.me >= 0 && v.players[N.me].bankrupt) return '你破產了，觀戰中・等 ' + pname(v.turn) + ' 行動';
-    if (myTurn() || (N.me >= 0 && v.turn === N.me && !NET.auto())) return v.phase === 'roll' ? '輪到你擲骰子' : '輪到你行動';
+    if (myTurn() || (N.me >= 0 && v.turn === N.me && !NET.auto())) {
+      var meW = v.players[N.me];
+      if (v.phase === 'roll' && meW && meW.jail > 0) return '你在監獄・服刑中';
+      if (v.phase === 'roll' && meW && meW.hospital > 0) return '你在醫院・住院中';
+      return v.phase === 'roll' ? '輪到你擲骰子' : '輪到你行動';
+    }
     if (N.me < 0) return '👀 觀戰中・等 ' + pname(v.turn) + ' 行動';
     return '等 ' + pname(v.turn) + ' ' + (BR.paceThink ? BR.paceThink() : '思考中')
       + '…已等 ' + (BR.thinkSecs ? BR.thinkSecs('richman/' + N.round + '/' + v.ply + '/' + v.turn) : 0) + ' 秒';
@@ -386,13 +403,12 @@
       return '<section class="rm-bottom">' + main + '</section>';
     }
     if (v.phase === 'roll') {
-      if (me.jail > 0)
-        main = '<button type="button" class="rm-actbtn rm-roll" data-rm="bail"' + (mine && me.cash >= E.BAIL ? '' : ' disabled') + '>保釋出獄 ' + money(E.BAIL) + '</button>'
-          + (me.cards && me.cards.indexOf('pardon') >= 0 ? '<button type="button" class="rm-actbtn" data-rm="pardon"' + (mine ? '' : ' disabled') + '>用免罪卡出獄</button>' : '')
-          + '<button type="button" class="rm-actbtn" data-rm="roll"' + (mine ? '' : ' disabled') + '>服刑一回合</button>';
+      if (me.jail > 0) // 不能保釋，一定要做滿；只有免罪卡能提早出來
+        main = (me.cards && me.cards.indexOf('pardon') >= 0 ? '<button type="button" class="rm-actbtn" data-rm="pardon"' + (mine ? '' : ' disabled') + '>用免罪卡出獄</button>' : '')
+          + '<button type="button" class="rm-actbtn rm-roll" data-rm="roll"' + (mine ? '' : ' disabled') + '>服刑（剩' + me.jail + '）</button>';
       else if (me.hospital > 0)
         main = (me.cards && me.cards.indexOf('pardon') >= 0 ? '<button type="button" class="rm-actbtn" data-rm="pardon"' + (mine ? '' : ' disabled') + '>用免罪卡出院</button>' : '')
-          + '<button type="button" class="rm-actbtn rm-roll" data-rm="roll"' + (mine ? '' : ' disabled') + '>住院一回合（付 ' + money(E.HOSPITAL_FEE) + '）</button>';
+          + '<button type="button" class="rm-actbtn rm-roll" data-rm="roll"' + (mine ? '' : ' disabled') + '>住院・付 ' + money(E.HOSPITAL_FEE) + '</button>';
       else main = '<button type="button" class="rm-actbtn rm-roll" data-rm="roll"' + (mine ? '' : ' disabled') + '>🎲 擲骰子</button>';
     } else {
       main = '<button type="button" class="rm-actbtn rm-roll" data-rm="end"' + (mine && !v.pending ? '' : ' disabled') + '>結束回合</button>';
@@ -431,6 +447,31 @@
       return false;
     });
   }
+  function validPlayers(card) {
+    var v = N.v; if (!v) return [];
+    return v.players.map(function (p, i) { return i; }).filter(function (i) {
+      return i !== N.me && !v.players[i].bankrupt && (card !== 'steal' || v.players[i].cardCount > 0);
+    });
+  }
+  function tilePickReason(card, i) { // 點到不可選格：講清楚為什麼
+    var v = N.v, t = v.tiles[i], me = v.players[N.me];
+    if (card === 'roadblock') return i === 0 ? '起點不能放路障，點其他亮起來的格子' : '這格已經有路障了，點其他亮起來的格子';
+    if (t.type !== 'land') return '「' + t.name + '」不是土地，點亮起來的土地';
+    if (t.owner < 0) return '「' + t.name + '」還沒有地主，點別人有主的地';
+    if (t.owner === N.me) return '「' + t.name + '」是你自己的地，點別人的地';
+    if (card === 'demolish' && t.level <= 0) return '「' + t.name + '」是空地、沒房子可拆，點有房子的地';
+    if (card === 'deed' && t.level > 0) return '「' + t.name + '」已經蓋房了，只能強買空地';
+    if (card === 'deed' && me.cash < t.price) return '現金不夠買「' + t.name + '」（要 ' + money(t.price) + '），點便宜一點的空地';
+    if (card === 'seal' && t.sealed > 0) return '「' + t.name + '」已經查封中，點其他地';
+    return '這格不能選，點亮起來的格子';
+  }
+  function playerPickReason(card, i) {
+    var v = N.v;
+    if (i === N.me) return '不能對自己用，點亮起來的棋子或玩家';
+    if (v.players[i].bankrupt) return v.players[i].name + ' 已破產，點其他人';
+    if (card === 'steal' && !v.players[i].cardCount) return v.players[i].name + ' 沒卡可搶，點有卡的人';
+    return '這個人不能選，點亮起來的棋子或玩家';
+  }
   function sheetHTML(v) {
     if (!S.sheet) return '';
     var me = v.players[N.me] || { cards: [], cardCount: 0, pos: 0, cash: 0 }, head = '<div class="rm-sheet-title"><b>'
@@ -457,9 +498,9 @@
       var ti = S.tileInfo, t = v.tiles[ti];
       if (!t) body = '<p class="rm-note">點地圖上的格子看詳情。</p>';
       else if (t.type !== 'land') {
-        var desc = { start: '經過領 $2,000，停下再抽一張卡', chance: '停下抽機會，好事比較多',
-          fate: '停下抽命運，小心壞事', card: '停下抽一張卡片', police: '停下被抓進監獄',
-          crash: '停下車禍進醫院', tax: '停下繳稅（現金 5%，$100–$1,000）', bank: '停下可貸款 $3,000（結算扣 $3,300）或還款；經過可存錢領錢，存款過起點 +10% 利息' }[t.type] || '';
+        var desc = { start: '經過領 $2,000 並抽一張卡，停下再抽一張卡', chance: '停下先抽一張卡，再抽機會事件',
+          fate: '停下抽命運，可能住院或補稅罰款', police: '停下被抓進監獄，關 2 回合不能保釋',
+          bank: '停下可貸款 $3,000（結算扣 $3,300）或還款；經過可存錢領錢，存款過起點 +10% 利息' }[t.type] || '';
         body = '<div class="rm-asset-row"><b>' + BR.esc(t.name) + '</b><span>' + desc + '</span></div>';
       } else {
         var rent = t.owner >= 0 ? E.rentOf(v, ti, N.me >= 0 && N.me !== t.owner ? N.me : null) : 0;
@@ -481,37 +522,20 @@
               : '地主：還沒有人買<br>房子：空地<br>停下來可以買，地價 ' + money(t.price)) + progText + '</small></div>';
       }
     } else if (S.sheet === 'cards') {
-      var counts = {};
-      (me.cards || []).forEach(function (c) { counts[c] = (counts[c] || 0) + 1; });
-      body = Object.keys(counts).length ? '<div class="rm-cardgrid">' + E.CARDS.filter(function (c) { return counts[c]; }).map(function (c) {
+      /* 手牌逐張顯示（不合併同種）：有 5 張就看得到 5 張 */
+      body = (me.cards || []).length ? '<p class="rm-note">你的手牌 ' + me.cards.length + '／' + E.HAND_MAX + ' 張，點一張用</p>'
+        + '<div class="rm-cardgrid">' + me.cards.map(function (c) {
         var why = cardUsable(v, c);
         return '<button type="button" class="rm-card" data-rm="card" data-v="' + c + '"' + (why ? ' disabled' : '') + '>'
-          + '<img src="' + asset('card_' + c) + '" alt=""><b>' + E.CARD_NAMES[c] + (counts[c] > 1 ? ' ×' + counts[c] : '') + '</b>'
+          + '<img src="' + asset('card_' + c) + '" alt=""><b>' + E.CARD_NAMES[c] + '</b>'
           + '<span>' + CARD_DESC[c] + '</span>' + (why ? '<small>' + why + '</small>' : '') + '</button>';
-      }).join('') + '</div>' : '<p class="rm-note">你現在沒有卡片。經過起點、停在卡片格可以抽卡。</p>';
+      }).join('') + '</div>' : '<p class="rm-note">你現在沒有卡片。經過起點或停在機會格可以抽卡。</p>';
     } else if (S.sheet === 'card-dice') {
       body = '<p class="rm-note">遙控骰子：選要走幾步</p><div class="rm-stepgrid">'
         + [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (n) {
             var t = v.tiles[(me.pos + n) % v.tiles.length];
             return '<button type="button" data-rm="card-dice" data-v="' + n + '"><b>' + n + ' 步</b><span>' + BR.esc(t.name) + '</span></button>';
           }).join('') + '</div><button type="button" class="rm-cancel" data-rm="cards">返回</button>';
-    } else if (S.sheet === 'card-target') {
-      body = '<p class="rm-note">' + E.CARD_NAMES[S.cardSel] + '：選一個人</p><div class="rm-targetrow">'
-        + v.players.map(function (p, i) {
-            if (i === N.me || p.bankrupt) return '';
-            var dis = S.cardSel === 'steal' && !p.cardCount;
-            return '<button type="button" data-rm="card-target" data-v="' + i + '"' + (dis ? ' disabled' : '') + '>'
-              + BR.avatarSVG(p.avatar, 40, p.name) + '<b>' + BR.esc(p.name) + '</b><span>現金 ' + money(p.cash) + '・卡 ' + p.cardCount + (dis ? '・沒卡可搶' : '') + '</span></button>';
-          }).join('') + '</div><button type="button" class="rm-cancel" data-rm="cards">返回</button>';
-    } else if (S.sheet === 'card-tile') {
-      var list = validTiles(S.cardSel);
-      body = '<p class="rm-note">' + E.CARD_NAMES[S.cardSel] + '：點地圖上亮起來的格子，或從下面選</p>'
-        + (list.length ? '<div class="rm-tilelist">' + list.map(function (i) {
-            var t = v.tiles[i];
-            return '<button type="button" data-rm="tile" data-pos="' + i + '"><b>' + BR.esc(t.name) + '</b><span>'
-              + (t.type === 'land' && t.owner >= 0 ? BR.esc(v.players[t.owner].name) + '的・' + BUILD_NAME[t.level] + '・' + money(t.price) : t.type === 'land' ? money(t.price) : '') + '</span></button>';
-          }).join('') + '</div>' : '<p class="rm-note">現在沒有可以選的地。</p>')
-        + '<button type="button" class="rm-cancel" data-rm="cards">返回</button>';
     } else if (S.sheet === 'card-sendgod') {
       body = '<p class="rm-note">送神卡：' + (me.god ? '你身上是' + E.GOD_NAMES[me.god.type] : '你身上沒有神明') + '</p>'
         + '<div class="rm-targetrow">'
@@ -565,7 +589,7 @@
   function evText(ev) {
     var v = N.v, who = ev.seat !== undefined ? pname(ev.seat) : '';
     switch (ev.type) {
-      case 'dice': return who + '擲出 ' + ev.dice[0] + '＋' + ev.dice[1] + '＝' + ev.steps + ' 步' + (ev.doubles ? '，同點再擲一次！' : '');
+      case 'dice': return who + '擲出 ' + ev.dice.join('＋') + (ev.dice.length > 1 ? '＝' + ev.steps : '') + ' 步' + (ev.doubles ? '，同點再擲一次！' : '');
       case 'move': return '';
       case 'land': return who + '停在「' + ev.name + '」';
       case 'buy': return who + '買下「' + ev.name + '」' + money(ev.price);
@@ -597,7 +621,6 @@
       case 'hospital': return who + '住院了！';
       case 'serveJail': return who + '服刑一回合' + (ev.left ? '，還剩 ' + ev.left + ' 回合' : '，出獄了');
       case 'serveHospital': return who + '出院了，付醫藥費 ' + money(ev.fee);
-      case 'bail': return who + '保釋出獄 ' + money(ev.amount);
       case 'pardon': return who + '用免罪卡出來了';
       case 'god': return E.GOD_NAMES[ev.god] + '附身' + who + '（5 回合）';
       case 'godAppear': return E.GOD_NAMES[ev.god] + '出現在地圖上了';
@@ -614,7 +637,6 @@
       case 'seal': return '「' + ev.name + '」被查封 3 回合';
       case 'equalize': return '均富卡！全場現金平均 ' + money(ev.each);
       case 'steal': return who + '搶了 ' + pname(ev.target) + ' 一張卡';
-      case 'tax': return who + '繳稅 ' + money(ev.amount);
       case 'sellHouse': return who + '賣掉「' + ev.name + '」一級房，拿回 ' + money(ev.amount);
       case 'sellLand': return who + '賣掉「' + ev.name + '」，拿回 ' + money(ev.amount);
       case 'cantAfford': return who + '錢不夠，買不起「' + (v && v.tiles[ev.tile] ? v.tiles[ev.tile].name : '') + '」';
@@ -653,8 +675,7 @@
       case 'hospital': img = asset('b_hospital'); title = '進醫院'; break;
       case 'serveJail': img = asset('b_prison'); title = '監獄'; ms = 1400; break;
       case 'serveHospital': img = asset('b_hospital'); title = '出院'; ms = 1400; break;
-      case 'bail': img = asset('b_prison'); title = '保釋出獄'; break;
-      case 'pardon': img = asset('card_pardon'); title = '免罪卡'; break;
+            case 'pardon': img = asset('card_pardon'); title = '免罪卡'; break;
       case 'god': case 'godSteal': case 'godAppear': img = asset('god_' + ev.god); title = E.GOD_NAMES[ev.god] + (ev.type === 'godAppear' ? '出現' : '附身'); break;
       case 'godLeave': img = asset('god_' + ev.god); title = E.GOD_NAMES[ev.god] + '離開'; ms = 1400; break;
       case 'cardDraw': icon = '🃏'; title = '抽卡片'; ms = 1400; break;
@@ -663,7 +684,6 @@
       case 'passStart': icon = '🏁'; title = '經過起點'; ms = 1500; break;
       case 'bankLoan': case 'bankRepay': case 'bankDeposit': case 'bankWithdraw': case 'bankInterest': case 'bankNone':
         img = asset('b_bank'); title = '銀行'; ms = ev.type === 'bankNone' ? 1100 : 1700; break;
-      case 'tax': icon = '🏛️'; title = '繳稅'; break;
       case 'bankrupt': icon = '💸'; title = '破產'; ms = 2200; break;
       case 'roadblockHit': img = asset('card_roadblock'); title = '撞到路障'; break;
       case 'roadblock': img = asset('card_roadblock'); title = '路障'; ms = 1300; break;
@@ -902,6 +922,7 @@
     if (!S.active) return;
     if (S.drag) { S.drawPending = true; return; } // 手勢中不重建 DOM：重繪會殺掉 pointer capture、縮放拖曳就斷掉；放開後補畫
     var v = N.v, root = $('rm-root'); if (!root) return;
+    if (S.pick && (!v || v.turn !== N.me || v.phase === 'over' || N.phase !== 'playing')) S.pick = null; // 換人/結束自動取消選目標
     voiceHome();
     if (!v || !N.mode || N.phase === 'room') { root.innerHTML = '<div class="rm-empty">🏙️ 地產大亨</div>'; return; }
     if (v.phase === 'over' && !S.anim && !S.police && !S.diceShown && !S.evCard && !S.animQueue.length) root.innerHTML = finalHTML(v);
@@ -952,6 +973,8 @@
     return '<div class="rm-set"><b>人數（地圖大小）</b>'
       + choices(kind + '-players', cfg.playerCount, [[2, '2 人小圖'], [3, '3 人中圖'], [4, '4 人大圖']])
       + '<b>回合數</b>' + choices(kind + '-rounds', cfg.rounds, [[15, '15 回合'], [30, '30 回合']])
+      + '<b>骰子</b>' + choices(kind + '-dice', cfg.diceCount, [[1, '🎲 1 顆'], [2, '🎲🎲 2 顆']])
+      + '<small class="rm-cfgnote">預設 2 人 1 顆、3／4 人 2 顆；2 顆同點再擲一次</small>'
       + '<b>每回合時間</b>' + choices(kind + '-secs', cfg.turnSecs, [[30, '30 秒'], [60, '60 秒'], [0, '不限時']])
       + '<b>初始資金（每人）</b>'
       + '<div class="rm-cashrow"><span>$</span><input type="number" inputmode="numeric" min="' + E.START_CASH_MIN + '" max="' + E.START_CASH_MAX
@@ -982,10 +1005,10 @@
   function help(back) {
     showPanel('<h2>玩法說明</h2><div class="st-help rm-help">'
       + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 16 格／3 人 24 格／4 人 32 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人初始資金預設 2 人 $30,000／3 人 $60,000／4 人 $90,000，開房時可以自己改（$5,000～$200,000）。</p>'
-      + '<p>🎲 <b>擲雙骰</b>走路，經過起點領 $2,000 再抽一張卡。停在空地可以買，停在自己的地可以蓋房（透天厝→小店→大樓→旅館），停在別人的地付過路費。集滿同一區的地，過路費雙倍。</p>'
-      + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、送神、陷害。自己回合、擲骰前後都能用。</p>'
+      + '<p>🎲 <b>擲骰子</b>走路（開房選 1 顆或 2 顆，預設 2 人 1 顆、3／4 人 2 顆；2 顆同點再擲一次、連三次同點進監獄），經過起點領 $2,000 再抽一張卡，停在機會格也會先抽一張卡再抽機會事件。停在空地可以買，停在自己的地可以蓋房（透天厝→小店→大樓→旅館），停在別人的地付過路費。集滿同一區的地，過路費雙倍。</p>'
+      + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、送神、陷害。自己回合、擲骰前後都能用；選目標直接點地圖上亮起來的格子或棋子。</p>'
       + '<p>✨ <b>神明</b>在地圖上，停在同一格才附身 5 回合（經過不附身）：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
-      + '<p>🚔 警察局進監獄 2 回合（可保釋 $1,000 或用免罪卡），車禍住院 1 回合。錢不夠會自動領存款、賣房賣地，還是付不出就破產，地產歸銀行。</p>'
+      + '<p>🚔 警察局進監獄 2 回合（不能保釋、一定要做滿，只有免罪卡能提早出來）；醫院只由命運事件觸發，住院 1 回合，免罪卡可提早出院。特殊格只有起點、機會、命運、銀行、警察局，其他都是可買可蓋房的土地。錢不夠會自動領存款、賣房賣地，還是付不出就破產，地產歸銀行。</p>'
       + '<p>🏦 <b>銀行</b>：停下可貸款 $3,000（結算扣本金＋利息 $3,300，也可提前還）；經過銀行可存錢或領錢，存款每次過起點 +10% 利息，存款算入結算資產。</p>'
       + '<p>👀 已開始的房間可以隨時進來觀戰，還能接管電腦的位置上場。地圖可以滑動、雙指縮放。</p></div>'
       + '<button class="btn btn-pink" data-rm="' + back + '">知道了</button>');
@@ -1017,7 +1040,7 @@
       + (list.length ? list.map(function (r) {
           return '<div><span><b>' + BR.esc(r.name) + '</b>' + r.humans + ' 人'
             + (r.specs ? '・觀戰 ' + r.specs : '') + '・' + (r.playing ? '正在玩' : '等人加入')
-            + '<br><small>' + (r.playerCount || 4) + ' 人地圖・初始資金 ' + money(r.startCash || E.defaultStartCash(r.playerCount || 4)) + '</small></span>'
+            + '<br><small>' + (r.playerCount || 4) + ' 人地圖・' + (r.diceCount || E.defaultDiceCount(r.playerCount || 4)) + ' 顆骰子・初始資金 ' + money(r.startCash || E.defaultStartCash(r.playerCount || 4)) + '</small></span>'
             + '<button data-rm="join" data-room="' + BR.esc(r.roomId) + '">'
             + (r.playing ? '進去觀戰' : '加入') + '</button></div>';
         }).join('')
@@ -1030,7 +1053,7 @@
     var list = NET.rooms(), el = $('hall-richman-meta');
     if (el) el.textContent = list.length ? list.length + ' 間房間・可以加入' : '';
     if (!S.active || S.page !== 'rooms' || N.mode) return;
-    var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.specs, r.playing, r.playerCount, r.startCash]; }).concat(BR.linked()));
+    var sig = JSON.stringify(list.map(function (r) { return [r.roomId, r.name, r.humans, r.specs, r.playing, r.playerCount, r.startCash, r.diceCount]; }).concat(BR.linked()));
     if (sig !== S.roomSig) { S.roomSig = sig; showRooms(); }
   }
   function seatsHTML() {
@@ -1053,13 +1076,13 @@
     if (BR.seatWatch) BR.seatWatch(N.seats);
     S.page = 'room'; draw(true);
     var host = NET.isHost();
-    var cfg = { playerCount: N.playerCount, rounds: N.rounds, turnSecs: N.turnSecs, level: N.level, body: pref().body, startCash: N.startCash };
+    var cfg = { playerCount: N.playerCount, rounds: N.rounds, turnSecs: N.turnSecs, level: N.level, body: pref().body, startCash: N.startCash, diceCount: N.diceCount };
     showPanel('<h2>' + BR.esc(N.roomName) + '</h2>' + seatsHTML()
       + (host ? cfgHTML(cfg, 'room')
           + '<button class="btn btn-pink" data-rm="net-start">開始遊戲</button>' + BR.awakeHint()
         : '<p class="st-wait">' + (!N.joined ? '正在進房間…'
             : N.lost ? (BR.lostText ? BR.lostText(N.lost) : '連線中斷，正在重連…')
-            : '等房主按開始（' + N.playerCount + ' 人地圖・初始資金 ' + money(N.startCash) + '・' + N.rounds + ' 回合・每回合 '
+            : '等房主按開始（' + N.playerCount + ' 人地圖・' + N.diceCount + ' 顆骰子・初始資金 ' + money(N.startCash) + '・' + N.rounds + ' 回合・每回合 '
               + (N.turnSecs ? N.turnSecs + ' 秒' : '不限時') + '）') + '</p>'
           + '<div class="rm-set"><b>我的衣服</b><div class="rm-bodyrow">' + Object.keys(BODIES).map(function (b) {
               return '<button type="button" data-rm="room-body" data-v="' + b + '" aria-pressed="' + (pref().body === b) + '">'
@@ -1112,7 +1135,7 @@
     if (!S.active || !N.mode) return;
     if (why === 'closed') { NET.leave(); clearAnim(); showReady(); return; }
     if (why === 'leave') { leave(); return; }
-    if (S.round !== N.round) { S.round = N.round; S.lastSeq = null; S.sheet = ''; S.revealStep = 0; S.map = { scale: 0, tx: 0, ty: 0, follow: false }; }
+    if (S.round !== N.round) { S.round = N.round; S.lastSeq = null; S.sheet = ''; S.pick = null; S.revealStep = 0; S.map = { scale: 0, tx: 0, ty: 0, follow: false }; }
     checkEvents();
     if (N.phase === 'room') {
       if (S.page !== 'help' && S.page !== 'avatar' && S.page !== 'invite' && S.page !== 'board') showRoom();
@@ -1129,7 +1152,7 @@
   /* ---------- 進出與按鈕 ---------- */
   function open() {
     S.active = true; BR.showScreen('richman'); NET.leave(true); NET.setBody(pref().body); ensureAssets();
-    clearAnim(); S.lastSeq = null; S.round = null; S.sheet = ''; S.revealStep = 0;
+    clearAnim(); S.lastSeq = null; S.round = null; S.sheet = ''; S.pick = null; S.revealStep = 0;
     BR.ensureAudio(); showReady(); bgmSync();
   }
   function leave() {
@@ -1140,7 +1163,23 @@
     BR.backToHall();
   }
   function onAvatarChange() { if (S.active && N.mode) NET.updateMe(); }
-  function act(action) { S.sheet = ''; var ok = NET.act(action); draw(true); return ok; }
+  function act(action) { S.sheet = ''; S.pick = null; var ok = NET.act(action); draw(true); return ok; }
+  function pickTile(pos) { // 地圖選目標：點格子（選格）或點棋子所在格（選人）
+    if (!S.pick || !myTurn() || !N.v) return;
+    if (S.pick.kind === 'tile') {
+      if (validTiles(S.pick.card).indexOf(pos) >= 0) act({ type: 'card', card: S.pick.card, tile: pos, pos: pos });
+      else { showToast(tilePickReason(S.pick.card, pos)); draw(true); }
+      return;
+    }
+    var here = validPlayers(S.pick.card).filter(function (i) { return N.v.players[i].pos === pos && !N.v.players[i].bankrupt; });
+    if (here.length === 1) act({ type: 'card', card: S.pick.card, target: here[0] });
+    else if (here.length > 1) { showToast('這格有 ' + here.length + ' 個人，點上方玩家選一個'); draw(true); }
+    else {
+      var anyHere = N.v.players.map(function (p, i) { return i; }).filter(function (i) { return N.v.players[i].pos === pos; });
+      showToast(anyHere.length ? playerPickReason(S.pick.card, anyHere[0]) : '這格沒有人，點亮起來的棋子或上方玩家');
+      draw(true);
+    }
+  }
   function onAction(b) {
     var a = b.dataset.rm, v = b.dataset.v;
     if (a === 'avatar') { BR.openAvatarPicker(); return; }
@@ -1150,13 +1189,14 @@
     if (a !== 'tile') BR.sfx('click');
     if (a.indexOf('pref-') === 0) {
       var k = a.slice(5), o = {};
-      o[k === 'players' ? 'playerCount' : k === 'secs' ? 'turnSecs' : k] = k === 'body' ? v : Number(v);
+      o[k === 'players' ? 'playerCount' : k === 'secs' ? 'turnSecs' : k === 'dice' ? 'diceCount' : k] = k === 'body' ? v : Number(v);
+      if (k === 'dice') o.diceCustom = true;
       setPref(o); if (k === 'body') NET.setBody(v); showSetup();
     }
     else if (a.indexOf('room-') === 0 && a !== 'room') {
       var k2 = a.slice(5);
       if (k2 === 'body') { setPref({ body: v }); NET.setBody(v); showRoom(); }
-      else { var o2 = {}; o2[k2 === 'players' ? 'playerCount' : k2 === 'secs' ? 'turnSecs' : k2] = Number(v); NET.setRoom(o2); }
+      else { var o2 = {}; o2[k2 === 'players' ? 'playerCount' : k2 === 'secs' ? 'turnSecs' : k2 === 'dice' ? 'diceCount' : k2] = Number(v); NET.setRoom(o2); }
     }
     else if (a === 'setup') { NET.leave(true); showSetup(); }
     else if (a === 'solo') { var p = pref(); NET.leave(true); resetRound(); hidePanelQuiet(); NET.solo(p); }
@@ -1192,28 +1232,33 @@
     else if (a === 'bank-loan') { if (myTurn()) act({ type: 'bankLoan' }); }
     else if (a === 'bank-repay') { if (myTurn()) act({ type: 'bankRepay' }); }
     else if (a === 'end') { if (myTurn()) act({ type: 'end' }); }
-    else if (a === 'bail') { if (myTurn()) act({ type: 'bail' }); }
     else if (a === 'pardon') { if (myTurn()) act({ type: 'pardon' }); }
     else if (a === 'cards') { S.sheet = 'cards'; draw(true); }
     else if (a === 'assets') { S.sheet = 'assets'; draw(true); }
     else if (a === 'sheet-close') { S.sheet = ''; draw(true); }
     else if (a === 'card') {
       S.cardSel = v;
-      S.sheet = v === 'dice' ? 'card-dice'
-        : ['turtle', 'steal', 'trap'].indexOf(v) >= 0 ? 'card-target'
-        : ['roadblock', 'demolish', 'deed', 'seal'].indexOf(v) >= 0 ? 'card-tile'
-        : v === 'sendgod' ? 'card-sendgod' : 'card-confirm';
+      if (['roadblock', 'demolish', 'deed', 'seal'].indexOf(v) >= 0) { // 地圖選格：關抽屜、亮格直接點
+        if (!validTiles(v).length) { showToast(E.CARD_NAMES[v] + '：現在沒有可以選的地'); draw(true); return; }
+        S.sheet = ''; S.pick = { card: v, kind: 'tile' };
+      } else if (['turtle', 'steal', 'trap'].indexOf(v) >= 0) { // 地圖選人：點棋子或上方玩家列
+        if (!validPlayers(v).length) { showToast(E.CARD_NAMES[v] + '：現在沒有可以選的人'); draw(true); return; }
+        S.sheet = ''; S.pick = { card: v, kind: 'player' };
+      } else S.sheet = v === 'dice' ? 'card-dice' : v === 'sendgod' ? 'card-sendgod' : 'card-confirm';
       draw(true);
     }
+    else if (a === 'pick-cancel') { S.pick = null; S.sheet = 'cards'; draw(true); }
+    else if (a === 'pick-player') {
+      var target = Number(v);
+      if (S.pick && S.pick.kind === 'player' && myTurn()) {
+        if (validPlayers(S.pick.card).indexOf(target) >= 0) act({ type: 'card', card: S.pick.card, target: target });
+        else { showToast(playerPickReason(S.pick.card, target)); draw(true); }
+      }
+    }
     else if (a === 'card-dice') { if (myTurn()) act({ type: 'card', card: 'dice', steps: Number(v) }); }
-    else if (a === 'card-target') { if (myTurn()) act({ type: 'card', card: S.cardSel, target: Number(v) }); }
     else if (a === 'card-sendgod') { if (myTurn()) act({ type: 'card', card: 'sendgod', mode: v }); }
     else if (a === 'card-confirm') { if (myTurn()) act({ type: 'card', card: S.cardSel }); }
-    else if (a === 'tile') {
-      var pos = Number(b.dataset.pos);
-      if (myTurn() && S.sheet === 'card-tile' && validTiles(S.cardSel).indexOf(pos) >= 0)
-        act({ type: 'card', card: S.cardSel, tile: pos, pos: pos });
-    }
+    else if (a === 'tile') { pickTile(Number(b.dataset.pos)); }
     else if (a === 'takeover') { NET.takeover(Number(v)); draw(true); }
     else if (a === 'map-me') {
       S.map.follow = true;
@@ -1245,7 +1290,7 @@
       if (a === 'stop') { S.page = ''; NET.stop(); } else leave();
     }
   }
-  function resetRound() { clearAnim(); S.toast = null; S.lastSeq = null; S.round = null; S.sheet = ''; S.revealStep = 0; S.map = { scale: 0, tx: 0, ty: 0, follow: false }; }
+  function resetRound() { clearAnim(); S.toast = null; S.lastSeq = null; S.round = null; S.sheet = ''; S.pick = null; S.revealStep = 0; S.map = { scale: 0, tx: 0, ty: 0, follow: false }; }
   function bind() {
     var enter = $('btn-enter-richman');
     if (enter) enter.addEventListener('click', function () { BR.ensureAudio(); BR.sfx('click'); open(); });
@@ -1268,6 +1313,8 @@
       bgmSync();
       if (Date.now() - S.suppressClick < 400) return; // 剛拖完地圖不誤觸
       var b = e.target.closest && e.target.closest('[data-rm]'); if (b) { onAction(b); return; }
+      var pickEl = e.target.closest && e.target.closest('[data-pick-tile]');
+      if (pickEl && S.pick) { pickTile(Number(pickEl.dataset.pickTile)); return; }
       var tile = e.target.closest && e.target.closest('[data-info]'); // 點格看詳情（不用 data-rm，拖地圖才不會被擋）
       if (tile && N.v) { S.tileInfo = Number(tile.dataset.info); S.sheet = 'tile-info'; draw(true); }
     });
@@ -1344,10 +1391,12 @@
           var dx = (mx - c.x) * size, dy = (my - c.y) * size, d = Math.hypot(dx, dy);
           if (d < bestD) { bestD = d; best = i; }
         });
-        if (best < 0 || bestD > Math.max(34, coords[best].w * size * 0.75)) return;
+        if (best < 0 || bestD > Math.max(34, coords[best].w * size * 0.75)) {
+          if (S.pick) { S.suppressClick = Date.now(); showToast(S.pick.kind === 'tile' ? '點地圖上亮起來的格子' : '點亮起來的棋子，或點上方玩家'); draw(true); }
+          return;
+        }
         S.suppressClick = Date.now(); // 後續 click 不要再處理一次
-        if (S.sheet === 'card-tile' && validTiles(S.cardSel).indexOf(best) >= 0)
-          onAction({ dataset: { rm: 'tile', pos: String(best) } });
+        if (S.pick) pickTile(best);
         else { S.tileInfo = best; S.sheet = 'tile-info'; draw(true); }
       };
       var endDrag = function (e) {

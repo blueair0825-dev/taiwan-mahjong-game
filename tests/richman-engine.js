@@ -12,7 +12,7 @@ function landIdx(g, nth) { var c = 0; for (var i = 0; i < g.tiles.length; i++) i
 function setup(seed) {
   var g = E.newGame({ players: [{ name: '甲', avatar: 'handsome', ai: 0 }, { name: '乙', avatar: 'beauty', ai: 0 }], rounds: 15, seed: seed || 12345 });
   ['張飛', '關公'].forEach(function (name) { g.players.push({ name: name, avatar: 'handsome', ai: 2, bot: false, cash: 15000, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0 }); });
-  g.n = 4; g.startCash = 15000; // setup 手動補座位並把每人現金重置 15000，守恆基準照此
+  g.n = 4; g.playerCount = 4; g.diceCount = 2; g.startCash = 15000; // 補成4座位，骰子照4人預設2顆 // setup 手動補座位並把每人現金重置 15000，守恆基準照此
   g.order = [0, 1, 2, 3]; g.turnIdx = 0; g.turn = 0; g.round = 1; g.phase = 'roll';
   g.pending = null; g.doubles = 0; g.extraRolls = 0; g.godsOnMap = []; g.roadblocks = []; g.log = [];
   E.GODS.forEach(function (t) { g.godCooldown[t] = 99; }); // 測試中不自動生神明（專測時再開）
@@ -57,15 +57,21 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
 
 /* ---------- 地圖 ---------- */
 (function () {
-  [[2, 16, 8], [3, 24, 15], [4, 32, 21]].forEach(function (cfg) {
+  [[2, 16, 11], [3, 24, 18], [4, 32, 25]].forEach(function (cfg) {
     var players = []; for (var i = 0; i < cfg[0]; i++) players.push({ name: 'P' + i, ai: 0 });
     var g = E.newGame({ players: players, rounds: 15, seed: 7 });
     var count = {}; g.tiles.forEach(function (t) { count[t.type] = (count[t.type] || 0) + 1; });
     ok(g.tiles.length === cfg[1], cfg[0] + '人地圖 ' + cfg[1] + ' 格');
     ok(count.land === cfg[2], cfg[0] + '人土地 ' + cfg[2] + ' 塊（特殊 ' + (cfg[1] - cfg[2]) + ' 格）');
-    ['start', 'chance', 'fate', 'card', 'police', 'crash', 'tax', 'bank'].forEach(function (type) {
+    ['start', 'chance', 'fate', 'police', 'bank'].forEach(function (type) {
       ok(count[type] >= 1, cfg[0] + '人地圖有 ' + type + ' 格');
     });
+    ok(!count.card && !count.crash && !count.tax, cfg[0] + '人地圖沒有卡片/車禍/稅務格（全改土地）');
+    var specialPos = g.tiles.map(function (t, i) { return t.type === 'land' ? null : i + ':' + t.type; }).filter(Boolean);
+    eq(specialPos, { 2: ['0:start', '2:chance', '6:fate', '8:bank', '12:police'],
+      3: ['0:start', '2:chance', '8:fate', '10:bank', '13:chance', '18:police'],
+      4: ['0:start', '2:chance', '8:fate', '11:bank', '14:chance', '20:fate', '26:police'] }[cfg[0]],
+      cfg[0] + '人特殊格位置不變、移除格改土地');
     var lands = g.tiles.filter(function (t) { return t.type === 'land'; });
     var names = lands.map(function (t) { return t.name; });
     ok(new Set(names).size === names.length, cfg[0] + '人地名不重複');
@@ -91,6 +97,33 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   ok(gCustom.startCash === 45000 && gCustom.players[0].cash === 45000, '自訂初始資金 $45,000 生效');
   eq([E.normStartCash('', 2), E.normStartCash(null, 3), E.normStartCash('abc', 4), E.normStartCash(100, 2), E.normStartCash(999999, 4), E.normStartCash(12345.9, 2)],
      [30000, 60000, 90000, 5000, 200000, 12345], '初始資金防呆：空值回預設、夾 $5,000–$200,000、取整數');
+  // 骰子顆數：預設依人數、可自選、1顆無同點再擲
+  eq([E.defaultDiceCount(2), E.defaultDiceCount(3), E.defaultDiceCount(4), E.normDiceCount(1, 4), E.normDiceCount(2, 2), E.normDiceCount(9, 2), E.normDiceCount(undefined, 3)],
+     [1, 2, 2, 1, 2, 1, 2], '骰子預設 2人1顆、3/4人2顆，壞值回預設');
+  var gDice1 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 15, seed: 7 });
+  ok(gDice1.diceCount === 1, '2人開局預設 1 顆骰子');
+  var gDice2 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 15, seed: 7, diceCount: 2 });
+  ok(gDice2.diceCount === 2, '2人可自選 2 顆骰子');
+  var diceOk = true, noExtra = true;
+  for (var ds = 0; ds < 60; ds++) {
+    var gd1 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 15, seed: ds });
+    gd1.turn = 0; gd1.phase = 'roll'; gd1.players[0].cards = [];
+    var dr = E.apply(gd1, 0, { type: 'roll' });
+    var dev = dr.events.filter(function (e) { return e.type === 'dice'; })[0];
+    if (!dev || dev.dice.length !== 1 || dev.steps < 1 || dev.steps > 6 || dev.doubles) diceOk = false;
+    if (gd1.doubles !== 0 || (gd1.extraRolls !== 0 && !dr.events.some(function (e) { return e.type === 'extraRoll' && e.reason === 'chance'; }))) noExtra = false; // 機會再擲不算同點
+  }
+  ok(diceOk, '1顆骰子：只擲 1 顆、步數 1-6、永不同點');
+  ok(noExtra, '1顆骰子：沒有同點再擲、doubles 不累計（機會再擲除外）');
+  var gd2 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }, { name: '丙', ai: 2 }], rounds: 15, seed: 11 });
+  ok(gd2.diceCount === 2, '3人開局預設 2 顆骰子');
+  gd2.turn = 0; gd2.phase = 'roll';
+  var dev2 = E.apply(gd2, 0, { type: 'roll' }).events.filter(function (e) { return e.type === 'dice'; })[0];
+  ok(dev2 && dev2.dice.length === 2 && dev2.steps >= 2 && dev2.steps <= 12, '2顆骰子：步數 2-12');
+  // 遙控骰子照常（1顆局也能指定 2-12 步）
+  var gd3 = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 15, seed: 5 });
+  gd3.turn = 0; gd3.phase = 'roll'; gd3.players[0].cards = ['dice'];
+  ok(E.apply(gd3, 0, { type: 'card', card: 'dice', steps: 7 }).ok && gd3.players[0].pos === 7, '1顆局遙控骰子照常指定步數');
   // 集區進度
   var gd = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], rounds: 15, seed: 5 });
   var d0 = gd.tiles.filter(function (t) { return t.type === 'land' && t.district === 0; });
@@ -187,7 +220,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   ok(g.players[0].cards.length === 5, '滿手5張過起點不抽');
 
   var g2 = setup();
-  forceDice(g2, 0, 2, 2); // 停卡片格，不觸發命運/銀行暫停
+  forceDice(g2, 0, 2, 2); // 停機會格，不觸發銀行暫停
   ok(g2.phase === 'act' && g2.extraRolls === 1, '同點再擲（extraRolls=1）');
   E.apply(g2, 0, { type: 'end' });
   ok(g2.turn === 0 && g2.phase === 'roll', '結束後同人再擲、回合不換');
@@ -222,7 +255,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   E.apply(g2, 0, { type: 'card', card: 'dice', steps: 2 });
   ok(g2.players[0].cash === c2b, '窮神過起點沒獎金');
   // 福神：蓋房半價＋回合開始抽卡＋命運改機會
-  var g3 = setup(), li3 = landIdx(g3, 5);
+  var g3 = setup(), li3 = landIdx(g3, 4); // 避開移動經過銀行暫停
   g3.tiles[li3].owner = 0; g3.players[0].god = { type: 'fortune', left: 5 };
   moveTo(g3, 0, li3);
   ok(g3.pending && g3.pending.cost === Math.round(E.buildCostOf(g3.tiles[li3]) / 2 / 10) * 10, '福神蓋房半價');
@@ -390,7 +423,10 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   [1, 2, 3].forEach(function (s) { g.turn = s; g.phase = 'act'; g.pending = null; E.apply(g, s, { type: 'end' }); });
   ok(g.turn === 0 && g.phase === 'roll' && g.players[0].jail === 2, '監獄中輪到自己');
   var c = g.players[0].cash;
-  ok(E.apply(g, 0, { type: 'bail' }).ok && g.players[0].jail === 0 && g.players[0].cash === c - 1000, '保釋 $1,000 出獄');
+  var bailRes = E.apply(g, 0, { type: 'bail' });
+  ok(!bailRes.ok && bailRes.error === 'noBail' && g.players[0].jail === 2 && g.players[0].cash === c, '監獄不能保釋：bail 被拒、不扣錢、照樣關');
+  ok(E.legalActions(g, 0).indexOf('bail') < 0, 'legalActions 沒有 bail');
+  ok(E.think(g, 0, 3).type !== 'bail', '電腦不會保釋');
   var g2 = setup();
   g2.players[0].jail = 2; g2.turn = 0; g2.phase = 'roll';
   E.apply(g2, 0, { type: 'roll' });
@@ -403,10 +439,10 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   g4.tiles[li].owner = 0; g4.players[0].jail = 2;
   var c4 = g4.players[0].cash; moveTo(g4, 1, li);
   ok(g4.players[0].cash > c4, '監獄中照收過路費');
-  // 醫院
-  var g5 = setup(), crashIdx = tileIdx(g5, function (t) { return t.type === 'crash'; });
-  moveTo(g5, 0, crashIdx);
-  ok(g5.players[0].hospital === 1, '踩車禍格進醫院停1回合');
+  // 醫院只由命運事件觸發（沒有車禍格）
+  var g5 = setup(), fateIdx5 = tileIdx(g5, function (t) { return t.type === 'fate'; });
+  forceEvent(g5, 0, fateIdx5, 'fate', 'crash');
+  ok(g5.players[0].hospital === 1, '命運車禍事件進醫院停1回合');
   g5.turn = 0; g5.phase = 'roll';
   var c5 = g5.players[0].cash;
   E.apply(g5, 0, { type: 'roll' });
@@ -418,12 +454,17 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   ok(g6.players[0].hospital === 0 && g6.players[0].cash === c6, '免罪卡免住院與醫藥');
 })();
 
-/* ---------- 機會/命運/稅/銀行 ---------- */
+/* ---------- 機會/命運/銀行 ---------- */
 (function () {
   var g = setup(), chanceIdx = tileIdx(g, function (t) { return t.type === 'chance'; });
-  var c = g.players[0].cash;
-  forceEvent(g, 0, chanceIdx, 'chance', 'invoice');
+  var c = g.players[0].cash, handBefore = g.players[0].cards.length;
+  var chanceRes = forceEvent(g, 0, chanceIdx, 'chance', 'invoice');
   ok(g.players[0].cash === c + 2000, '機會：發票 +2000');
+  ok(g.players[0].cards.length === handBefore + 1 && chanceRes.events.some(function (e) { return e.type === 'cardDraw' && e.reason === 'chanceTile'; }),
+    '停機會格先抽1張卡再抽機會事件');
+  var gFull = setup(); gFull.players[0].cards = ['free', 'free', 'free', 'free', 'free'];
+  var fullRes = forceEvent(gFull, 0, chanceIdx, 'chance', 'invoice');
+  ok(gFull.players[0].cards.length === 5 && fullRes.events.some(function (e) { return e.type === 'cardFull'; }), '滿手5張停機會格不超抽');
   var g2 = setup();
   forceEvent(g2, 0, chanceIdx, 'chance', 'go101');
   ok(g2.tiles[g2.players[0].pos].name === '信義101', '機會：前進到101格');
@@ -439,21 +480,28 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   var posBefore = (fateIdx - 2 + g5.tiles.length) % g5.tiles.length;
   forceEvent(g5, 0, fateIdx, 'fate', 'back3');
   ok(g5.players[0].pos === (fateIdx - 3 + g5.tiles.length) % g5.tiles.length, '命運：後退3格觸發落點');
-  var g6 = setup(), taxIdx = tileIdx(g6, function (t) { return t.type === 'tax'; });
+  var g6 = setup();
   g6.players[0].cash = 10000; g6.bankFlow = cashSum(g6) - 60000;
-  moveTo(g6, 0, taxIdx);
-  ok(g6.players[0].cash === 9500, '稅務格付現金5%');
+  forceEvent(g6, 0, fateIdx, 'fate', 'taxEvasion');
+  ok(g6.players[0].cash === 8500, '補稅併入命運罰款 $1,500（無稅務格）');
   var g7 = setup(), bankIdx = tileIdx(g7, function (t) { return t.type === 'bank'; });
   var c7 = g7.players[0].cash; moveTo(g7, 0, bankIdx);
   ok(g7.players[0].cash === c7 && g7.pending && g7.pending.kind === 'bankLoan', '停銀行不自動領錢、跳貸款選擇');
-  var cardIdx = tileIdx(g7, function (t) { return t.type === 'card'; });
-  var n7 = g7.players[0].cards.length; moveTo(g7, 0, cardIdx);
-  ok(g7.players[0].cards.length === n7 + 1, '卡片格抽1張');
+  var formerCardIdx = 4; // 2人圖原卡片格位置，現為土地
+  ok(g7.tiles[formerCardIdx].type === 'land', '原卡片格位置改土地可買可蓋房');
+  moveTo(g7, 0, formerCardIdx);
+  ok(g7.pending && g7.pending.kind === 'buy' && g7.pending.tile === formerCardIdx, '停原卡片格進買地選擇');
+  [10, 14].forEach(function (idx) { // 2人圖原稅務(10)/車禍(14)位置
+    var gg = setup();
+    ok(gg.tiles[idx].type === 'land', '原' + (idx === 10 ? '稅務' : '車禍') + '格位置改土地');
+    moveTo(gg, 0, idx);
+    ok(gg.pending && gg.pending.kind === 'buy' && gg.pending.tile === idx, '停原' + (idx === 10 ? '稅務' : '車禍') + '格進買地選擇');
+  });
 })();
 
 /* ---------- 賣資產籌錢/破產/結算 ---------- */
 (function () {
-  var g = setup(), li = landIdx(g, 5), own = landIdx(g, 6);
+  var g = setup(), li = landIdx(g, 4), own = landIdx(g, 3); // 避開移動經過銀行暫停
   g.tiles[li].owner = 1; g.tiles[li].level = 1; g.tiles[li].buildCosts = [600];
   g.tiles[own].owner = 0;
   g.players[0].cash = 10; g.bankFlow = cashSum(g) - 60000;
@@ -564,7 +612,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   ok(!E.apply(g3, 0, { type: 'end' }).ok, '銀行選擇未完成不可結束回合');
   var c3 = g3.players[0].cash;
   r = E.apply(g3, 0, { type: 'bankPass', op: 'deposit', amount: 1000 });
-  ok(r.ok && g3.players[0].deposit === 1000 && g3.players[0].cash <= c3 - 1000, '經過銀行存款 $1,000（落點稅務另扣）');
+  ok(r.ok && g3.players[0].deposit === 1000 && g3.players[0].cash <= c3 - 1000, '經過銀行存款 $1,000（落點土地待買）');
   ok(g3.players[0].pos === (bi3 + 3) % n3, '存完繼續走完剩餘 3 步');
   ok(conserved(g3), '存款後錢守恆');
   // 經過銀行領全部
@@ -617,7 +665,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   var v9 = E.view(g9, 1);
   ok(v9.players[0].deposit === 4000 && v9.players[0].loan === 3300, 'view 公開存款貸款金額');
   // 付不起先自動領存款
-  var g10 = setup(), li10 = landIdx(g10, 5);
+  var g10 = setup(), li10 = landIdx(g10, 4); // 避開移動經過銀行暫停
   g10.tiles[li10].owner = 1; g10.tiles[li10].level = 3;
   g10.players[0].cash = 100; g10.players[0].deposit = 5000; g10.bankFlow = cashSum(g10) + 5000 - 60000;
   var rent10 = E.rentOf(g10, li10, 0);

@@ -4,7 +4,7 @@
 
    API：
      RichmanEngine.newGame(opts)
-       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:15|30, turnSecs:0|30|60, startCash:每人初始資金（預設 2人3萬/3人6萬/4人9萬，範圍 $5,000–$200,000）,
+       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:15|30, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人3萬/3人6萬/4人9萬，範圍 $5,000–$200,000）,
                 seed, aiLevel:補位電腦難度(預設2) }
        玩家數 2-4＝總座位數並決定地圖大小；呼叫端先補電腦到所選人數（張飛/關公/劉備/趙雲），引擎不再另外補人。
        開局抓位：g.order 是隨機行動順序（座位 index 陣列），g.turn 是目前行動座位。
@@ -17,11 +17,10 @@
      RichmanEngine.record(g, who, ts) / normRecord(r) / standings(list[, type])
 
    action 種類：
-     {type:'roll'}                       擲雙骰移動結算（phase:'roll'；在監獄/醫院時 = 服刑/住院一回合）
+     {type:'roll'}                       擲骰移動結算（顆數 g.diceCount，1顆無同點再擲）（phase:'roll'；在監獄/醫院時 = 服刑/住院一回合）
      {type:'buy', build:true} / {type:'buy'} / {type:'decline'} 買地＋蓋一級 / 只買地 / 不買（g.pending.kind==='buy'，pending.buildCost 為蓋一級費用）
      {type:'upgrade'} / {type:'decline'} 蓋一級房 / 不蓋（g.pending.kind==='upgrade'，停在自己的地）
      {type:'end'}                        結束回合（phase:'act'；有同點/機會再擲時回到 phase:'roll' 同一人）
-     {type:'bail'}                       保釋 $1,000 出監獄（phase:'roll' 且 jail>0，之後可擲骰）
      {type:'pardon'}                     用免罪卡出監獄/醫院（等同 card pardon）
      {type:'card', card:'dice', steps:2..12}        遙控骰子代替擲骰（phase:'roll'）
      {type:'card', card:'roadblock', pos}           在指定格放路障（不可放起點/已有路障格）
@@ -38,11 +37,11 @@
      （free 免費卡不可手動用：付過路費時自動消耗）
      卡片除 dice/stay/pardon 外，phase 'roll' 或 'act'（自己回合）都可用。
 
-   phase：'roll' 等擲骰（可用卡/保釋）→ 移動結算 → 'act' 等買地蓋房選擇/用卡/結束 → 下一位；
+   phase：'roll' 等擲骰（可用卡；監獄不能保釋、要做滿，免罪卡除外）→ 移動結算 → 'act' 等買地蓋房選擇/用卡/結束 → 下一位；
           'over' 結算完成（g.standings/g.winner）。
    設計取捨（定版未明說處）：開局每人抽 1 張卡；神明同時最多 2 位在地圖、附身 5 個自己回合、
    離身後隔 3 個玩家回合再隨機出現；搶神明後剩餘回合重置 5；查封以地主自己回合結束扣 1、共 3 回合；
-   路障擋所有人前進移動（包含放的人自己，後退不觸發）；神明停在同一格才附身、經過不附身；稅務格付現金 5%（最低 100、上限 1000）；銀行：停下可貸款 $3,000（結算扣 $3,300）或還款，
+   路障擋所有人前進移動（包含放的人自己，後退不觸發）；神明停在同一格才附身、經過不附身；特殊格只剩起點/機會/命運/銀行/警察局，醫院只由命運事件觸發、補稅併入命運罰款，卡片靠過起點與停機會格取得；銀行：停下可貸款 $3,000（結算扣 $3,300）或還款，
    經過可存/領款（真人暫停選、電腦自動），存款過起點 +10% 利息，存款計入結算、貸款扣結算。 */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.RichmanEngine = make(); })(this, function () {
   'use strict';
@@ -54,7 +53,9 @@
     if (v === undefined || v === null || v === '' || !isFinite(Number(v))) return defaultStartCash(playerCount);
     return Math.max(START_CASH_MIN, Math.min(START_CASH_MAX, Math.floor(Number(v))));
   }
-  var SALARY = 2000, BAIL = 1000, HOSPITAL_FEE = 500, HAND_MAX = 5;
+  var SALARY = 2000, HOSPITAL_FEE = 500, HAND_MAX = 5;
+  function defaultDiceCount(playerCount) { return playerCount <= 2 ? 1 : 2; } // 2人小圖預設1顆，3/4人2顆
+  function normDiceCount(v, playerCount) { return Number(v) === 1 || Number(v) === 2 ? Number(v) : defaultDiceCount(playerCount); }
   var LOAN_AMOUNT = 3000, LOAN_DUE = 3300; // 貸款本金與應還（本金+10%）
   var AI_IDENTITIES = [
     { name: '張飛', avatar: 'zhangfei' }, { name: '關公', avatar: 'guangong' },
@@ -74,13 +75,14 @@
     '芝山', '天母', '石牌', '北投溫泉', '關渡', '淡水河畔', '竹圍', '紅樹林', '內湖', '大直',
     '松山機場', '南京東路', '小巨蛋', '忠孝復興', '大安森林公園', '永康街', '中正紀念堂', '植物園', '公館', '景美',
     '木柵', '動物園', '貓空', '象山', '市政府', '松山文創', '饒河夜市', '南港', '信義101'];
-  // 特殊格（不含起點）：16格8特殊(50%，土地8)、24格9特殊(38%，土地15)、32格11特殊(34%，土地21)；每種特殊格都要有
-  var SPECIALS = {
-    2: ['chance', 'card', 'fate', 'bank', 'tax', 'police', 'crash'],
-    3: ['chance', 'card', 'fate', 'bank', 'chance', 'tax', 'police', 'crash'],
-    4: ['chance', 'card', 'fate', 'bank', 'chance', 'card', 'fate', 'tax', 'police', 'crash']
+  // 特殊格（不含起點）固定在原位置：16格土地11、24格土地18、32格土地25。
+  // 原卡片/稅務/車禍位置直接改土地，不移動機會/命運/銀行/警察局。
+  var SPECIAL_AT = {
+    2: { 2: 'chance', 6: 'fate', 8: 'bank', 12: 'police' },
+    3: { 2: 'chance', 8: 'fate', 10: 'bank', 13: 'chance', 18: 'police' },
+    4: { 2: 'chance', 8: 'fate', 11: 'bank', 14: 'chance', 20: 'fate', 26: 'police' }
   };
-  var SPECIAL_NAMES = { start: '起點', chance: '機會', fate: '命運', card: '卡片', police: '警察局', crash: '車禍', tax: '稅務局', bank: '銀行' };
+  var SPECIAL_NAMES = { start: '起點', chance: '機會', fate: '命運', police: '警察局', bank: '銀行' };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function round10(v) { return Math.round(v / 10) * 10; }
@@ -103,14 +105,8 @@
 
   /* ---------- 地圖 ---------- */
   function buildTiles(playerCount) {
-    var total = TILE_COUNTS[playerCount], specials = SPECIALS[playerCount];
-    var landCount = total - 1 - specials.length;
-    var specialAt = {};
-    specials.forEach(function (type, k) {
-      var pos = Math.floor((k + 1) * total / (specials.length + 1));
-      while (pos === 0 || specialAt[pos]) pos = (pos + 1) % total;
-      specialAt[pos] = type;
-    });
+    var total = TILE_COUNTS[playerCount], specialAt = SPECIAL_AT[playerCount];
+    var landCount = total - 1 - Object.keys(specialAt).length;
     // 地名均勻取樣（101 永遠最後一塊、最貴）；地價隨順序 800→3200
     var names = [];
     for (var i = 0; i < landCount; i++) names.push(LAND_NAMES[Math.round(i * (LAND_NAMES.length - 1) / (landCount - 1))]);
@@ -123,7 +119,7 @@
       tiles.push({ type: 'land', name: names[landIdx], district: -1, districtName: '', price: price, owner: -1, level: 0, sealed: 0, buildCosts: [] });
       landIdx++;
     }
-    // 分區：相鄰土地每區 2-3 塊好集滿，區名用該區第一塊地名（8=3+3+2、15=3*5、21=3*7）
+    // 分區：相鄰土地每區 2-3 塊好集滿，區名用該區第一塊地名（11=3+3+3+2、18=3*6、25=3*7+2+2）
     var lands = tiles.filter(function (t) { return t.type === 'land'; }), d = 0;
     for (var s = 0; s < lands.length;) {
       var rem = lands.length - s;
@@ -294,7 +290,7 @@
     /* 總座位＝playerCount：2 人就是 2 個座位，不再補滿 4 人（電腦由呼叫端補到所選人數） */
 
     var g = {
-      game: 'richman', playerCount: playerCount, n: playerCount, startCash: startCash,
+      game: 'richman', playerCount: playerCount, n: playerCount, startCash: startCash, diceCount: normDiceCount(opts.diceCount, playerCount),
       rounds: Number(opts.rounds) >= 30 ? 30 : 15,
       turnSecs: [0, 30, 60].indexOf(Number(opts.turnSecs)) >= 0 ? Number(opts.turnSecs) : 0,
       players: players, tiles: buildTiles(playerCount),
@@ -310,7 +306,7 @@
     var events = [];
     players.forEach(function (p, seat) { drawCard(g, seat, events, 'start'); });
     spawnGod(g, events); spawnGod(g, events);
-    emit(g, events, { type: 'start', order: g.order.slice(), tiles: g.tiles.length, rounds: g.rounds, startCash: startCash });
+    emit(g, events, { type: 'start', order: g.order.slice(), tiles: g.tiles.length, rounds: g.rounds, startCash: startCash, diceCount: g.diceCount });
     refreshAssets(g);
     return g;
   }
@@ -550,16 +546,13 @@
           }
         }
       }
-    } else if (t.type === 'chance') { if (depth < 5) drawChance(g, seat, events, depth); }
+    } else if (t.type === 'chance') {
+      drawCard(g, seat, events, 'chanceTile'); // 停機會格先抽 1 張，再抽機會事件
+      if (depth < 5) drawChance(g, seat, events, depth);
+    }
     else if (t.type === 'fate') { if (depth < 5) drawFate(g, seat, events, depth); }
-    else if (t.type === 'card') drawCard(g, seat, events, 'tile');
     else if (t.type === 'police') sendJail(g, seat, events, 'police');
-    else if (t.type === 'crash') sendHospital(g, seat, events, 'crash');
-    else if (t.type === 'tax') {
-      var tax = Math.max(100, Math.min(1000, round10(p.cash * 0.05)));
-      emit(g, events, { type: 'tax', seat: seat, amount: tax });
-      pay(g, seat, null, tax, events, 'tax');
-    } else if (t.type === 'bank') {
+    else if (t.type === 'bank') {
       if ((p.loan || 0) > 0) g.pending = { kind: 'bankRepay', tile: idx, due: p.loan };
       else g.pending = { kind: 'bankLoan', tile: idx, amount: LOAN_AMOUNT, due: LOAN_DUE };
     }
@@ -578,10 +571,11 @@
     var steps;
     if (fixedSteps) { steps = fixedSteps; g.dice = null; }
     else {
-      var d1 = 1 + randInt(g, 6), d2 = 1 + randInt(g, 6);
-      g.dice = [d1, d2]; steps = d1 + d2;
-      emit(g, events, { type: 'dice', seat: seat, dice: [d1, d2], steps: steps, doubles: d1 === d2 });
-      if (d1 === d2) {
+      var dc = normDiceCount(g.diceCount, g.playerCount); g.diceCount = dc; // 舊存檔沒欄位：回該人數預設
+      var d1 = 1 + randInt(g, 6), d2 = dc === 2 ? 1 + randInt(g, 6) : 0;
+      g.dice = dc === 2 ? [d1, d2] : [d1]; steps = d1 + d2;
+      emit(g, events, { type: 'dice', seat: seat, dice: g.dice.slice(), steps: steps, doubles: dc === 2 && d1 === d2 });
+      if (dc === 2 && d1 === d2) {
         g.doubles++;
         if (g.doubles >= 3) { emit(g, events, { type: 'threeDoubles', seat: seat }); sendJail(g, seat, events, 'threeDoubles'); g.phase = 'act'; return; }
         g.extraRolls++;
@@ -744,11 +738,7 @@
         g.pending = null;
       }
     } else if (act.type === 'bail') {
-      if (g.phase !== 'roll' || !(p.jail > 0)) return err('notJailed');
-      if (p.cash < BAIL) return err('cantAfford');
-      pay(g, seat, null, BAIL, events, 'bail');
-      p.jail = 0;
-      emit(g, events, { type: 'bail', seat: seat, amount: BAIL });
+      return err('noBail'); // 監獄不能保釋，一定要做滿（免罪卡除外）；舊指令明確拒絕、不改狀態
     } else if (act.type === 'pardon') {
       var e1 = doCard(g, seat, { type: 'card', card: 'pardon' }, events);
       if (e1) return err(e1);
@@ -782,7 +772,6 @@
     if (g.phase === 'roll') {
       out.push('roll', 'card');
       if ((p.loan || 0) > 0) out.push('bankRepay');
-      if (p.jail > 0) out.push('bail');
       if (p.jail > 0 || p.hospital > 0) out.push('pardon');
     } else if (g.phase === 'act') {
       if (g.pending) out.push(g.pending.kind === 'buy' ? 'buy' : g.pending.kind === 'upgrade' ? 'upgrade' : g.pending.kind, 'decline');
@@ -883,7 +872,6 @@
     // phase roll
     if (p.jail > 0) {
       if (p.cards.indexOf('pardon') >= 0 && (level === 3 || p.cash < 3000)) return { type: 'pardon' };
-      if (p.cash >= BAIL + (level === 3 ? 1000 : level === 2 ? 2000 : 4000) && rnd() < (level === 1 ? 0.4 : 0.9)) return { type: 'bail' };
       return { type: 'roll' }; // 服刑
     }
     if (p.hospital > 0) {
@@ -892,7 +880,7 @@
     }
     var uc2 = usefulCard();
     if (uc2) return uc2;
-    if (p.cards.indexOf('dice') >= 0 && level > 1) { // 遙控骰子：挑落點（神明/空地/集區優先，避高租與警察車禍）
+    if (p.cards.indexOf('dice') >= 0 && level > 1) { // 遙控骰子：挑落點（神明/空地/集區優先，避高租與警察局）
       var best = null;
       for (var steps = 2; steps <= 12; steps++) {
         var pos = (p.pos + steps) % g.tiles.length, tile = g.tiles[pos], score = 0;
@@ -901,9 +889,9 @@
         if (tile.type === 'land' && tile.owner === -1 && p.cash >= tile.price) { var dg2 = districtGain(tile); score += 2 + dg2.mine + (dg2.mine + 1 === dg2.total ? 4 : 0); }
         else if (tile.type === 'land' && tile.owner === seat && tile.level < 4) score += 1.5;
         else if (tile.type === 'land' && tile.owner >= 0) score -= rentOf(g, pos, seat) / 300;
-        else if (tile.type === 'police' || tile.type === 'crash') score -= 4;
-        else if (tile.type === 'card' || tile.type === 'bank' || tile.type === 'chance') score += 1;
-        else if (tile.type === 'fate' || tile.type === 'tax') score -= 1;
+        else if (tile.type === 'police') score -= 4;
+        else if (tile.type === 'bank' || tile.type === 'chance') score += 1;
+        else if (tile.type === 'fate') score -= 1;
         if (p.turtle) score = 0;
         if (!best || score > best.score) best = { steps: steps, score: score };
       }
@@ -975,7 +963,7 @@
 
   return {
     TILE_COUNTS: TILE_COUNTS, START_CASH_BY_COUNT: START_CASH_BY_COUNT, START_CASH_MIN: START_CASH_MIN, START_CASH_MAX: START_CASH_MAX,
-    defaultStartCash: defaultStartCash, normStartCash: normStartCash, SALARY: SALARY, BAIL: BAIL, HOSPITAL_FEE: HOSPITAL_FEE,
+    defaultStartCash: defaultStartCash, normStartCash: normStartCash, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, SALARY: SALARY, HOSPITAL_FEE: HOSPITAL_FEE,
     HAND_MAX: HAND_MAX, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
     CARDS: CARDS, CARD_NAMES: CARD_NAMES, RENT_MULT: RENT_MULT, CHANCE: CHANCE, FATE: FATE,
     normLevel: normLevel, rand: rand, buildTiles: buildTiles, buildCostOf: buildCostOf,

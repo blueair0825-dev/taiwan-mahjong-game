@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 地產大亨實際操作測試：Chrome 模擬手機按畫面按鈕玩。
-   用法：node tests/richman-online.js [all|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
+   用法：node tests/richman-online.js [all|pickdice|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
    CHROME=... SHOTS=資料夾 存截圖。連線本機假 MQTT（仿 camel-online，require banqi-online 共用），時間加速。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, total = 0, until = T.until, sleep = T.sleep;
@@ -28,7 +28,7 @@ function helper() {
         otherCards: v.players ? v.players.map(function (p, i) { return i === n.me ? 'me' : p.cards; }) : [],
         cardCounts: v.players ? v.players.map(function (p) { return p.cardCount; }) : [],
         gods: v.players ? v.players.map(function (p) { return p.god ? p.god.type + ':' + p.god.left : ''; }) : [],
-        left: RichmanNet.left(), turnSecs: n.turnSecs,
+        left: RichmanNet.left(), turnSecs: n.turnSecs, diceCount: n.diceCount, gDice: v.diceCount, pick: Richman.debug().pick,
         countText: (document.querySelector('[data-rm-count]') || {}).textContent || '',
         takeoverBtns: [].slice.call(document.querySelectorAll('[data-rm="takeover"]')).filter(vis).map(function (b) { return Number(b.dataset.v); }),
         rollDisabled: (function () { var b = document.querySelector('[data-rm="roll"]'); return b ? !!b.disabled : null; })(),
@@ -45,7 +45,7 @@ function helper() {
       if (!b) return false; b.click(); return true;
     },
     canTake: function (seat) { return RichmanNet.canTakeover(seat); },
-    /* 照畫面走一步：待買/待蓋留一點現金才買，其餘擲骰/保釋/結束 */
+    /* 照畫面走一步：待買/待蓋留一點現金才買，其餘擲骰/服刑/結束（監獄不能保釋） */
     step: function () {
       var n = RichmanNet.state, v = n.v;
       if (!v || n.phase !== 'playing' || v.turn !== n.me || n.me < 0 || RichmanNet.auto() || Richman.debug().anim) return false;
@@ -61,8 +61,7 @@ function helper() {
           ? (me.cash >= cost + 800 ? (v.pending.kind === 'buy' ? 'buy' : 'upgrade') : 'decline') : 'decline';
       } else if (v.phase === 'roll') {
         if (me.jail > 0 && me.cards && me.cards.indexOf('pardon') >= 0) act = 'pardon';
-        else if (me.jail > 0 && me.cash >= 3000) act = 'bail';
-        else act = 'roll';
+        else act = 'roll'; // 監獄服刑一回合，不能保釋
       } else act = 'end';
       if (D.press(act)) { __acts.push(act); return act; }
       return false;
@@ -198,6 +197,8 @@ async function duo(mk) {
   ok(await until(async function () { return (await infos(ps)).every(function (x) { return x.joined && x.seats.length === 2; }); }), tag + '兩人同房');
   ok(await A.do('press("net-start")'), tag + '房主開始');
   ok(await until(async function () { return (await infos(ps)).every(function (x) { return x.phase === 'playing' && x.tiles === 16 && x.me >= 0; }); }), tag + '雙人開局 16 格', await infos(ps));
+  var diceIs = await infos(ps);
+  ok(diceIs.every(function (x) { return x.diceCount === 1 && x.gDice === 1; }), tag + '2 人房預設 1 顆骰子、客人跟房主', diceIs.map(function (x) { return x.diceCount; }));
   var is0 = await infos(ps);
   ok(is0[0].me !== is0[1].me && is0[0].host && !is0[1].host, tag + '座位不同、只有房主是 host', is0.map(function (x) { return x.me; }));
   ok(is0.every(masked) && is0.every(function (x) { return Array.isArray(x.myCards); }), tag + '兩邊都只看得到自己手牌');
@@ -416,6 +417,13 @@ async function maps(mk) {
     var fit = await P.do('fit()');
     ok(fit && !fit.out.length && fit.tiles === c[1] && fit.pawns === c[0] && fit.imgOk,
        tag + c[0] + ' 人版面：格子/棋子/素材/不超出', fit);
+    var landInfo = await P.ev('(function(){var v=RichmanNet.state.v;var counts={};v.tiles.forEach(function(t){counts[t.type]=(counts[t.type]||0)+1});' +
+      'var coords=window.RichmanAssets.tiles[v.playerCount];var ds=coords.map(function(a,i){var b=coords[(i+1)%coords.length];return Math.hypot(a.x-b.x,a.y-b.y)});' +
+      'return {counts:counts,ratio:Math.max.apply(null,ds)/Math.min.apply(null,ds),labels:document.getElementById("rm-root").innerText};})()');
+    ok(landInfo.counts.land === {2:11,3:18,4:25}[c[0]] && !landInfo.counts.card && !landInfo.counts.crash && !landInfo.counts.tax,
+       tag + c[0] + ' 人土地 ' + landInfo.counts.land + ' 塊、無卡片/車禍/稅務格', landInfo.counts);
+    ok(landInfo.ratio < 1.25, tag + c[0] + ' 人步距均勻 max/min=' + landInfo.ratio.toFixed(2), landInfo.ratio);
+    ok(!/稅務局|卡片格/.test(landInfo.labels), tag + c[0] + ' 人畫面無已移除格標籤');
     await P.shot('map-' + c[0] + 'p');
     ok(await leaveGame(P), tag + c[0] + ' 人離開回大廳');
     await P.enter();
@@ -995,7 +1003,94 @@ async function buybuild(mk) {
   await clean([P], tag);
 }
 
-var SCEN = { rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+/* ---------- 地圖選目標＋手牌5張＋骰子顆數＋監獄無保釋 ---------- */
+async function pickdice(mk) {
+  var tag = '選目標骰子：', P = await phone(mk, '選目標甲', 1);
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  await P.do('press("setup")'); await P.do('press("pref-players",2)');
+  var dicePressed = await P.ev('(function(){var b=document.querySelector("[data-rm=\\"pref-dice\\"][aria-pressed=\\"true\\"]");return b?b.dataset.v:null})()');
+  ok(dicePressed === '1', tag + '單人設定 2 人預設 1 顆骰子', dicePressed);
+  await P.shot('pickdice-1-setup-dice');
+  await P.do('press("solo")');
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 16; }, 15000);
+  var i0 = await P.i();
+  ok(i0.diceCount === 1 && i0.gDice === 1, tag + '2 人開局 1 顆骰子生效', i0);
+  /* 擺局面：手牌 5 張含重複、對手有房地、輪到我擲骰前 */
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.toast=null;S.sheet="";S.pick=null;' +
+    'g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);g.phase="roll";g.pending=null;g.roadblocks=[];' +
+    'g.players.forEach(function(p){p.cash=20000;p.jail=0;p.hospital=0;p.bankrupt=false;p.god=null;p.deposit=0;p.loan=0});' +
+    'g.tiles.forEach(function(t){if(t.type==="land"){t.owner=-1;t.level=0;t.sealed=0;t.buildCosts=[]}});' +
+    'var lands=g.tiles.map(function(t,i){return t.type==="land"?i:-1}).filter(function(i){return i>=0});' +
+    'var opp=1-N.me;g.tiles[lands[2]].owner=opp;g.tiles[lands[2]].level=2;g.tiles[lands[2]].buildCosts=[500,500];' +
+    'g.players[N.me].pos=1;g.players[opp].pos=lands[4];g.players[opp].cards=["free"];' +
+    'g.players[N.me].cards=["roadblock","roadblock","trap","demolish","seal"];' +
+    'window.__pd={opp:opp,oppLand:lands[2],oppPos:lands[4]};' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(400);
+  ok(await P.do('press("cards")'), tag + '開手牌');
+  await sleep(400);
+  var hand = await P.ev('(function(){var bs=[].slice.call(document.querySelectorAll(".rm-card"));' +
+    'return {n:bs.length,labels:bs.map(function(b){return b.querySelector("b").textContent}),' +
+    'allVis:bs.every(function(b){var r=b.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth})};})()');
+  ok(hand.n === 5 && hand.allVis, tag + '手牌 5 張逐張全看得到（含重複路障×2）', hand);
+  await P.shot('pickdice-2-hand5');
+  /* 路障：進地圖選格模式 */
+  await P.do('press("card","roadblock")'); await sleep(400);
+  var pick1 = await P.ev('(function(){var S=Richman.debug();return {pick:S.pick,valid:document.querySelectorAll(".rm-tile.rm-valid").length,' +
+    'bar:(document.querySelector(".rm-pickbar")||{}).textContent||"",sheet:!!document.querySelector(".rm-sheet")};})()');
+  ok(pick1.pick && pick1.pick.kind === 'tile' && pick1.valid > 5 && /點地圖上亮起來的格子/.test(pick1.bar) && !pick1.sheet,
+     tag + '路障進地圖選格：亮格＋提示條、無地名清單', pick1);
+  await P.shot('pickdice-3-pick-tile');
+  /* 點不可選的起點：提示原因、留在選格模式 */
+  await P.ev('document.querySelector("[data-pick-tile=\\"0\\"]").click()'); await sleep(350);
+  var bad1 = await P.i();
+  ok(/起點不能放路障/.test(bad1.toast) && bad1.pick && bad1.pick.card === 'roadblock', tag + '點起點提示原因、不取消', bad1.toast);
+  /* 點亮格放路障 */
+  await P.ev('(function(){var e=document.querySelector(".rm-tile.rm-valid[data-pick-tile]");window.__pd.placed=Number(e.dataset.pickTile);e.click()})()');
+  await sleep(500);
+  var placed = await P.ev('(function(){var N=RichmanNet.state;return {rb:N.g.roadblocks,placed:window.__pd.placed,pick:Richman.debug().pick,' +
+    'cards:N.g.players[N.me].cards.length};})()');
+  ok(placed.rb.length === 1 && placed.rb[0].pos === placed.placed && !placed.pick && placed.cards === 4,
+     tag + '點亮格放下路障、扣一張卡', placed);
+  /* 拆屋取消：回手牌（等路障事件卡播完再開手牌） */
+  await until(async function () { return !(await P.i()).anim; }, 12000);
+  await P.do('press("cards")'); await sleep(300);
+  await P.do('press("card","demolish")'); await sleep(350);
+  var pick2 = await P.ev('(function(){return {pick:Richman.debug().pick,valid:document.querySelectorAll(".rm-tile.rm-valid").length}})()');
+  ok(pick2.pick && pick2.pick.card === 'demolish' && pick2.valid === 1, tag + '拆屋只亮對手有房的那一格', pick2);
+  await P.do('press("pick-cancel")'); await sleep(350);
+  var cancelled = await P.ev('(function(){return {pick:Richman.debug().pick,sheet:!!document.querySelector(".rm-sheet")}})()');
+  ok(!cancelled.pick && cancelled.sheet, tag + '取消選目標回手牌', cancelled);
+  await P.do('press("sheet-close")'); await sleep(250);
+  /* 陷害：地圖選人，點上方玩家列 */
+  await P.do('press("cards")'); await sleep(300);
+  await P.do('press("card","trap")'); await sleep(400);
+  var pick3 = await P.ev('(function(){return {pick:Richman.debug().pick,pawnPick:document.querySelectorAll(".rm-pawn-pick").length,' +
+    'rowPick:document.querySelectorAll(".rm-player-pick").length,bar:(document.querySelector(".rm-pickbar")||{}).textContent||""}})()');
+  ok(pick3.pick && pick3.pick.kind === 'player' && pick3.pawnPick === 1 && pick3.rowPick === 1 && /棋子/.test(pick3.bar),
+     tag + '陷害進地圖選人：棋子＋玩家列亮起', pick3);
+  await P.shot('pickdice-4-pick-player');
+  await P.ev('document.querySelector(".rm-player-pick").click()'); await sleep(600);
+  var trapped = await P.ev('(function(){var N=RichmanNet.state;return {jail:N.g.players[window.__pd.opp].jail,pick:Richman.debug().pick}})()');
+  ok(trapped.jail === 2 && !trapped.pick, tag + '點玩家列陷害成功進監獄', trapped);
+  await until(async function () { return !(await P.i()).anim; }, 12000);
+  /* 監獄無保釋：我進監獄，只剩服刑（＋免罪卡若有） */
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.sheet="";S.pick=null;' +
+    'g.turn=N.me;g.phase="roll";g.pending=null;g.players[N.me].jail=2;g.players[N.me].cards=["seal"];' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(450);
+  var jailUi = await P.ev('(function(){return {bail:!!document.querySelector("[data-rm=\\"bail\\"]"),' +
+    'root:document.getElementById("rm-root").innerText.replace(/\\s+/g," ")};})()');
+  ok(!jailUi.bail && /服刑（剩2）/.test(jailUi.root) && !/保釋/.test(jailUi.root),
+     tag + '監獄無保釋按鈕、只剩服刑', jailUi.root.slice(0, 200));
+  await P.shot('pickdice-5-jail-no-bail');
+  await clean([P], tag);
+}
+
+
+var SCEN = { pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {
