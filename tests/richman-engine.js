@@ -1525,6 +1525,32 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   g=setup(); g.players[0].cards=['missile','missile']; g.phase='roll';
   ok(!E.apply(g,0,{type:'card',card:'missile',tile:99}).ok && g.players[0].cards.length===2, '飛彈：格號不合法拒絕不扣卡');
   ok(E.apply(g,0,{type:'card',card:'missile',tile:g.players[0].pos}).ok && g.players[0].hospital===1, '飛彈：打自己站的格自己也住院');
+  // 飛彈住院逐情境：單人/多人同格/自己/監獄中/醫院中/建築+人，住院1回合、出院回原格
+  function missileGame() { var gg=setup(); gg.players[0].cards=['missile']; gg.phase='roll'; return gg; }
+  g=missileGame(); g.players[1].pos=5;
+  r=E.apply(g,0,{type:'card',card:'missile',tile:5});
+  ok(g.players[1].hospital===1 && g.players[1].pos===5 && r.events.some(function(e){return e.type==='hospital'&&e.seat===1&&e.from===5&&e.reason==='missile';}), '飛彈住院：單人住院1回合、事件帶原格（救護車載走）');
+  g.turn=1; g.turnIdx=1; g.phase='roll'; var cashBefore=g.players[1].cash;
+  r=E.apply(g,1,{type:'roll'});
+  ok(r.events.some(function(e){return e.type==='serveHospital';}) && g.players[1].hospital===0 && g.players[1].pos===5 && g.players[1].cash===cashBefore-500, '飛彈住院：住院回合跳過付500、出院回原格');
+  g=missileGame(); g.players[1].pos=5; g.players[2].pos=5; g.players[3].pos=6;
+  r=E.apply(g,0,{type:'card',card:'missile',tile:5});
+  ok(g.players[1].hospital===1 && g.players[2].hospital===1 && g.players[3].hospital===0, '飛彈住院：多人同格全住院、鄰格不受影響');
+  g=missileGame(); g.players[0].pos=5; g.players[0].cards=['missile','pardon'];
+  r=E.apply(g,0,{type:'card',card:'missile',tile:5});
+  ok(g.players[0].hospital===1, '飛彈住院：打自己也住院');
+  r=E.apply(g,0,{type:'card',card:'pardon'});
+  ok(r.ok && g.players[0].hospital===0 && g.players[0].pos===5, '飛彈住院：免罪卡提早出院回原格');
+  g=missileGame(); var jailIdx=tileIdx(g,function(t){return t.type==='police';});
+  g.players[1].pos=jailIdx; g.players[1].jail=2;
+  r=E.apply(g,0,{type:'card',card:'missile',tile:jailIdx});
+  ok(g.players[1].hospital===1 && g.players[1].jail===0, '飛彈住院：監獄中被打改送醫院');
+  g=missileGame(); g.players[1].pos=5; g.players[1].hospital=1;
+  r=E.apply(g,0,{type:'card',card:'missile',tile:5});
+  ok(g.players[1].hospital===1, '飛彈住院：已住院再打不疊加（仍1回合）');
+  g=missileGame(); li=landIdx(g,3); g.tiles[li].owner=2; g.tiles[li].level=3; g.tiles[li].buildCosts=[500,500,500]; g.players[1].pos=li;
+  r=E.apply(g,0,{type:'card',card:'missile',tile:li});
+  ok(g.tiles[li].level===0 && g.tiles[li].owner===2 && g.players[1].hospital===1, '飛彈住院：建築+人同時，建築夷平且人住院');
   ok(E.HAND_MAX===10, '手牌上限10張');
 })();
 

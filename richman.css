@@ -453,6 +453,9 @@
 .rm-history span{font-size:17px;line-height:1.45;color:#3d2a06}
 
 /* ---------- 卡片特效（一次版）＋回到原圖 ---------- */
+/* 特效期間（大卡→拉近→格上動畫→回原圖，含陷害警車）中間按鈕組＋回到原圖自動隱藏，不擋動畫；完畢淡回 */
+.rm-fabgroup,.rm-mapctl{transition:opacity .25s ease} /* 隱藏立刻生效不擋動畫，恢復時淡入 */
+.rm-fx-hide-btns .rm-fabgroup,.rm-fx-hide-btns .rm-mapctl{opacity:0!important;visibility:hidden;pointer-events:none;animation:none}
 .rm-cardfx-big{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:rgba(10,35,25,.45);cursor:pointer;touch-action:manipulation}
 .rm-cardfx-card{width:min(74%,300px);background:linear-gradient(180deg,#fff8e6,#ffe9b8);border:4px solid #d9a441;border-radius:24px;
   padding:18px 16px 14px;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;
@@ -494,8 +497,29 @@
 .rm-cardfx-card .rm-card-emoji{font-size:110px}
 .rm-cardgrid{grid-template-columns:repeat(3,minmax(0,1fr))} /* 10張手牌3欄捲動看，不擠 */
 .rm-sheet{overflow:auto}
-.rm-cardfx-missile .rm-cardfx-icon{animation:rm-missile-fall .62s ease-in forwards}
-@keyframes rm-missile-fall{0%{transform:translate(34px,-120px) rotate(135deg) scale(.8);opacity:0}35%{opacity:1}82%{transform:translate(0,0) rotate(135deg) scale(1.25)}100%{transform:translate(0,4px) scale(1.7);opacity:.25}}
+/* 飛彈生圖版特效：飛彈帶尾煙掉下→爆炸火球擴散→煙塵散開→廢墟（格上座標，鏡頭拉近一起放大） */
+.rm-cardfx-missile{width:0;height:0}
+.rm-cardfx-missile img{position:absolute;left:0;bottom:-8px;transform:translateX(-50%);pointer-events:none;opacity:0;
+  filter:drop-shadow(0 5px 6px rgba(0,0,0,.4))}
+.rm-cardfx-missile .rm-fx-missile{width:54px;z-index:4;animation:rm-fx-missile-fall .58s cubic-bezier(.55,.06,.85,.45) forwards}
+.rm-cardfx-missile .rm-fx-boom{width:72px;z-index:3;animation:rm-fx-boom .95s ease-out .52s forwards}
+.rm-cardfx-missile .rm-fx-smoke{width:66px;z-index:2;animation:rm-fx-smoke 1.25s ease-out .95s forwards}
+.rm-cardfx-missile .rm-fx-rubble{width:58px;z-index:1;animation:rm-fx-rubble .8s ease-out 1.35s forwards}
+.rm-cardfx-missile b{position:absolute;left:0;top:16px;transform:translateX(-50%);z-index:5;opacity:0;animation:rm-fx-label .4s ease-out 1.5s forwards}
+@keyframes rm-fx-missile-fall{0%{transform:translate(calc(-50% + 56px),-92px) scale(.72);opacity:0}
+  18%{opacity:1}88%{transform:translate(-50%,-6px) scale(1.02);opacity:1}
+  100%{transform:translate(-50%,2px) scale(1.05);opacity:0}}
+@keyframes rm-fx-boom{0%{transform:translateX(-50%) scale(.25) rotate(-4deg);opacity:0}
+  16%{opacity:1}42%{transform:translateX(-50%) scale(1.18) rotate(2deg);opacity:1}
+  70%{transform:translateX(-50%) scale(1.32);opacity:.92}
+  100%{transform:translateX(-50%) scale(1.45) translateY(-8px);opacity:0}}
+@keyframes rm-fx-smoke{0%{transform:translateX(-50%) scale(.55) translateY(4px);opacity:0}
+  25%{opacity:.96}60%{transform:translateX(-50%) scale(1.12) translateY(-12px);opacity:.9}
+  100%{transform:translateX(-50%) scale(1.38) translateY(-30px);opacity:0}}
+@keyframes rm-fx-rubble{0%{transform:translateX(-50%) scale(.7) translateY(6px);opacity:0}
+  45%{opacity:1}70%{transform:translateX(-50%) scale(1.05);opacity:1}
+  100%{transform:translateX(-50%) scale(1);opacity:1}}
+@keyframes rm-fx-label{from{opacity:0}to{opacity:1}}
 
 /* ---------- 開局自選卡 ---------- */
 .rm-startcards{border:2.5px solid #c99a4b;border-radius:14px;background:#fff8ec;padding:9px;margin:6px 0}
@@ -511,3 +535,12 @@
 .rm-startcard button{width:36px;height:36px;border:2px solid #d9a441;border-radius:10px;background:#fff6df;color:#6d3b12;font-family:inherit;font-size:20px;font-weight:900;line-height:1;touch-action:manipulation}
 .rm-startcard button:disabled{opacity:.32}
 .rm-startcard>div span{min-width:20px;text-align:center;font-size:18px;font-weight:900;color:#6d3b12}
+
+/* 救護車＋中央醫院（醫院無專屬格，住院棋子站這裡，出院回原格） */
+.rm-ambulance-patient{position:absolute;top:14px;z-index:2;width:24px;height:24px;border-radius:50%;overflow:hidden;border:2px solid #e53935;background:#fff}
+.rm-ambulance-patient .avatar,.rm-ambulance-patient svg{width:100%!important;height:100%!important;display:block}
+.rm-hospital-spot{position:absolute;left:50%;top:19%;transform:translate(-50%,-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none}
+.rm-hospital-sign{background:#fff;border:2px solid #e53935;color:#b71c1c;font-weight:900;font-size:14px;border-radius:999px;padding:2px 10px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.rm-hospital-pawns{display:flex;gap:6px;align-items:flex-end}
+.rm-hospital-pawn{position:relative;display:flex;flex-direction:column;align-items:center;width:44px}
+.rm-p3 .rm-hospital-pawn{width:35px}.rm-p4 .rm-hospital-pawn{width:26px}

@@ -534,9 +534,10 @@
     emit(g, events, { type: 'jail', seat: seat, reason: reason || '', from: from, to: p.pos, by: by === undefined ? null : by });
   }
   function sendHospital(g, seat, events, reason) {
-    var p = g.players[seat];
+    var p = g.players[seat], from = p.pos;
+    // 醫院無專屬格：邏輯位置留在原格（出院回原地繼續），畫面棋子由救護車載到中央醫院位置住院
     p.hospital = 1; p.jail = 0; g.extraRolls = 0; if (seat === g.turn) g.confinedNow = true;
-    emit(g, events, { type: 'hospital', seat: seat, reason: reason || '', fee: HOSPITAL_FEE });
+    emit(g, events, { type: 'hospital', seat: seat, reason: reason || '', fee: HOSPITAL_FEE, from: from });
   }
 
   var CHANCE = ['invoice', 'nightmarket', 'easycard', 'stock', 'fortuneGod', 'freeCard', 'dinner', 'go101', 'rollAgain', 'freeBuild', 'taxRefund', 'birthday'];

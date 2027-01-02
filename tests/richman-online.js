@@ -19,7 +19,7 @@ function helper() {
         winner: v.winner, standings: v.standings ? v.standings.map(function (r) { return r.name + ':' + r.total; }) : null,
         who: n.who.map(function (w) { return { name: w.name, ai: w.ai || 0, off: !!w.off, takeover: !!w.takeover }; }),
         seats: n.seats.map(function (s) { return { name: s.name, on: !!s.on, spec: !!s.spec, auto: !!s.auto }; }),
-        joined: n.joined, host: RichmanNet.isHost(), roomName: n.roomName, anim: !!(Richman.debug().anim || Richman.debug().police || Richman.debug().diceShown || Richman.debug().evCard || Richman.debug().cardFx || Richman.debug().animQueue.length),
+        joined: n.joined, host: RichmanNet.isHost(), roomName: n.roomName, anim: !!(Richman.debug().anim || Richman.debug().police || Richman.debug().ambulance || Richman.debug().diceShown || Richman.debug().evCard || Richman.debug().cardFx || Richman.debug().animQueue.length),
         jail: v.players ? v.players.map(function (p) { return p.jail; }) : [],
         police: Richman.debug().police ? { phase: Richman.debug().police.phase, seat: Richman.debug().police.seat, x: Math.round(Richman.debug().police.x) } : null,
         car: (function () { var e = document.getElementById('rm-police-car'); if (!e) return null; var r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), cls: e.className }; })(),
@@ -1471,6 +1471,37 @@ async function prefcount(mk) {
   await clean([P], tag);
 }
 
+/* ---------- 設定頁連按不跳頂（自選卡＋／−、神明、房間設定） ---------- */
+async function scrollfix(mk) {
+  var tag = '設定不跳頂：', P = await phone(mk, '捲動甲', 20);
+  await P.ev('localStorage.removeItem("catmj-richman-pref")');
+  await P.do('press("setup")'); await P.do('press("pref-startmode",1)'); await sleep(200);
+  var scrollToBtn = function (a, v) { return P.ev('(function(){var c=document.querySelector("#rm-panel .st-card");' +
+    'var b=document.querySelector("[data-rm=\\"' + a + '\\"]' + (v ? '[data-v=\\"' + v + '\\"]' : '') + '");' +
+    'c.scrollTop=Math.max(0,b.offsetTop-200);return c.scrollTop})()'); };
+  var scrollTop = function () { return P.ev('document.querySelector("#rm-panel .st-card").scrollTop'); };
+  var y0 = await scrollToBtn('pref-startcard-plus', 'missile');
+  ok(y0 > 100, tag + '先捲到自選卡區', y0);
+  for (var c of ['missile', 'missile', 'deed', 'turtle']) { await P.do('press("pref-startcard-plus","' + c + '")'); await sleep(120); }
+  var y1 = await scrollTop();
+  ok(Math.abs(y1 - y0) <= 2, tag + '自選卡連按4張捲動不跳', { y0: y0, y1: y1 });
+  await P.do('press("pref-startcard-minus","missile")'); await sleep(120);
+  ok(Math.abs((await scrollTop()) - y0) <= 2, tag + '自選卡按−不跳', await scrollTop());
+  await P.shot('scrollfix-startcards');
+  var y2 = await scrollToBtn('pref-god', 'wealth');
+  await P.do('press("pref-god","wealth")'); await sleep(120); await P.do('press("pref-god","wealth")'); await sleep(120);
+  ok(Math.abs((await scrollTop()) - y2) <= 2, tag + '神明勾選連按不跳', { y2: y2, y: await scrollTop() });
+  /* 房間設定（房主）：NET.setRoom 觸發重畫同樣不跳 */
+  await P.do('press("ready")'); await sleep(200); await P.do('press("rooms")'); await sleep(200); await P.do('press("create")');
+  await until(async function () { var i = await P.i(); return i.phase === 'room' && i.host; }, 15000);
+  await sleep(300);
+  var y3 = await scrollToBtn('room-startcard-plus', 'missile');
+  for (var c2 of ['missile', 'deed']) { await P.do('press("room-startcard-plus","' + c2 + '")'); await sleep(250); }
+  ok(Math.abs((await scrollTop()) - y3) <= 2, tag + '房間自選卡連按不跳', { y3: y3, y: await scrollTop() });
+  await P.shot('scrollfix-room');
+  await clean([P], tag);
+}
+
 /* ---------- 3/4人比照2人滿載 ---------- */
 async function threefour(mk) {
   var tag = '3/4人：', P = await phone(mk, '三四甲', 20);
@@ -1554,14 +1585,21 @@ async function cardfx(mk) {
   await P.do('press("cards")'); await sleep(300);
   await P.do('press("card","demolish")'); await sleep(300);
   await P.ev('document.querySelector("[data-pick-tile=\"' + target + '\"]").click()');
+  var vis = '(function(){var f=document.querySelector(".rm-fabgroup"),c=document.querySelector(".rm-mapctl");return {fab:f?getComputedStyle(f).visibility:null,ctl:c?getComputedStyle(c).visibility:null}})()';
   var big = await until(async function () { return await P.ev('(function(){var e=document.querySelector(".rm-cardfx-big");return e?{text:e.innerText,evcard:!!document.querySelector(".rm-evcard"),fx:Richman.debug().cardFx&&Richman.debug().cardFx.phase}:null})()'); }, 8000);
   ok(big && /拆屋卡/.test(big.text) && !big.evcard && big.fx === 'big', tag + '中央大卡一次、不重複跳事件卡', big);
+  var visBig = await P.ev(vis);
+  ok(visBig.fab === 'hidden' && visBig.ctl === 'hidden', tag + '大卡期間中間按鈕組＋回到原圖隱藏', visBig);
   await P.shot('cardfx-1-big');
   var eff = await until(async function () { return await P.ev('(function(){var S=Richman.debug();var e=document.querySelector(".rm-cardfx-tile");return S.cardFx&&S.cardFx.phase==="effect"&&e?{scale:S.map.scale,cls:e.className,text:e.innerText}:null})()'); }, 15000);
   ok(eff && eff.scale > 1.8 && /demolish/.test(eff.cls), tag + '鏡頭拉近目標格＋格上拆房動畫', eff);
+  var visEff = await P.ev(vis);
+  ok(visEff.fab === 'hidden' && visEff.ctl === 'hidden', tag + '拉近格上動畫期間按鈕不擋畫面', visEff);
   await P.shot('cardfx-2-zoom-demolish');
   var back = await until(async function () { return await P.ev('(function(){var S=Richman.debug();return !S.cardFx&&S.map.scale===1&&S.map.tx===0&&S.map.ty===0?{scale:S.map.scale}:null})()'); }, 15000);
   ok(!!back, tag + '特效完回到原圖滿屏', back);
+  var visBack = await P.ev(vis);
+  ok(visBack.fab === 'visible' && visBack.ctl === 'visible', tag + '回原圖後按鈕恢復', visBack);
   await P.shot('cardfx-3-back');
   /* 拖歪後一鍵回正 */
   await P.ev('(function(){var S=Richman.debug();S.map={scale:2.4,tx:-160,ty:-220,follow:false};N=RichmanNet.state;N.onChange()})()');
@@ -1574,15 +1612,35 @@ async function cardfx(mk) {
   await P.do('press("card-confirm")');
   var big2 = await until(async function () { return await P.ev('!!document.querySelector(".rm-cardfx-big")'); }, 8000);
   ok(big2, tag + '均富卡中央大卡');
+  var visBig2 = await P.ev(vis);
+  ok(visBig2.fab === 'hidden' && visBig2.ctl === 'hidden', tag + '無指定目標卡大卡期間按鈕同樣隱藏', visBig2);
   await P.ev('document.querySelector(".rm-cardfx-big").click()');
   var skipped = await until(async function () { return await P.ev('!Richman.debug().cardFx'); }, 5000);
   ok(skipped, tag + '點畫面跳過特效');
+  /* 飛彈打人：爆炸後救護車載走、棋子到中央醫院（不留在原地） */
+  await until(async function () { return !(await P.i()).anim; }, 15000);
+  var mtarget = await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.police=null;S.ambulance=null;S.diceShown=null;S.evCard=null;S.cardFx=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.sheet="";S.pick=null;' +
+    'g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);g.phase="roll";g.pending=null;' +
+    'var lands=g.tiles.map(function(t,i){return t.type==="land"?i:-1}).filter(function(i){return i>=0});' +
+    'g.players[1-N.me].pos=lands[1];g.players[1-N.me].hospital=0;g.players[1-N.me].jail=0;g.players[N.me].cards=["missile"];' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange();return lands[1]})()');
+  await sleep(400);
+  await P.do('press("cards")'); await sleep(300);
+  await P.do('press("card","missile")'); await sleep(300);
+  await P.ev('document.querySelector("[data-pick-tile=\"' + mtarget + '\"]").click()');
+  var amb = await until(async function () { return await P.ev('(function(){var e=document.getElementById("rm-ambulance-car");return e?{text:e.innerText,phase:Richman.debug().ambulance&&Richman.debug().ambulance.phase}:null})()'); }, 20000);
+  ok(amb && /救護車/.test(amb.text), tag + '飛彈爆炸後救護車開來載人', amb);
+  await P.shot('cardfx-4-ambulance');
+  var hosp = await until(async function () { return await P.ev('(function(){var N=RichmanNet.state;var spot=document.querySelector(".rm-hospital-spot");var tile=document.querySelector("[data-pick-tile=\"' + mtarget + '\"],[data-info=\"' + mtarget + '\"]");return spot&&!Richman.debug().ambulance?{spot:spot.innerText,hospital:N.g.players[1-N.me].hospital,pawnInTile:!!(tile&&tile.querySelector(".rm-pawn"))}:null})()'); }, 20000);
+  ok(hosp && /醫院/.test(hosp.spot) && hosp.hospital === 1 && !hosp.pawnInTile, tag + '傷者棋子到中央醫院、不留在原地', hosp);
+  await P.shot('cardfx-5-hospital');
   await clean([P], tag);
   await leaveGame(P);
 }
 
 
-var SCEN = { cardfx: cardfx, prefcount: prefcount, threefour: threefour, twoplayer: twoplayer, layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, saves: saves, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+var SCEN = { cardfx: cardfx, prefcount: prefcount, scrollfix: scrollfix, threefour: threefour, twoplayer: twoplayer, layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, saves: saves, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {
