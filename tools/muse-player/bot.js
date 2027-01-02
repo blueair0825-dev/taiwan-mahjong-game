@@ -839,7 +839,7 @@ const RM_CARD_USE = {
   demolish: '拆屋卡：拆別人一塊有房的地一級（cmd card demolish <格號或地名>）',
   deed: '購地卡：只能買你站著的這塊別人的地（行動前自己用，不自動詢問），有房子連房子一起買，總價＝地價＋建築價值（cmd card deed，不用指定格）',
   seal: '查封卡：查封別人一塊地 3 回合不收租（cmd card seal <格號或地名>）',
-  free: '免費卡：付過路費時自動消耗免付，不用也無法手動用',
+  free: '免費卡：停別人地跳出問，cmd free 免付、cmd decline 照付（不可手動用）',
   equalize: '均富卡：全場未破產的人現金平均（cmd card equalize）',
   steal: '搶奪卡：隨機搶別人一張卡（cmd card steal <玩家編號或名字>）',
   pardon: '免罪卡：立刻出監獄/醫院（cmd pardon 或 cmd card pardon）',
@@ -926,16 +926,15 @@ function richmanTask() {
       if (pending && pending.kind === 'upgrade') legalCmds.push('cmd upgrade（蓋一級房 $' + pending.cost + '）', 'cmd decline（不蓋）');
       if (pending && pending.kind === 'freeCard') legalCmds.push('cmd free（用免費卡免付過路費 $' + pending.rent + '）', 'cmd decline（不用，照付）');
       if (pending && pending.kind === 'pardonUse') legalCmds.push('cmd pardon（用免罪卡出來）', 'cmd decline（不用，照關/住院）');
-      if (v.playerCount !== 2) legalCmds.push('cmd end（結束回合' + (v.extraRolls > 0 ? '，同點/機會再擲一次' : '') + '）');
     }
-    if (v.playerCount !== 2 || v.phase === 'roll')
+    if (v.phase === 'roll')
       myCards.filter(c => c.card !== 'free').forEach(c => legalCmds.push('cmd card ' + c.card + '（' + c.name + '）'));
   }
   const base = { ply: v.ply, gameRound: v.round, roundsTotal: v.rounds, roundsLeft: v.rounds === 0 ? null : Math.max(0, v.rounds - v.round + 1),
     priceMult: RM.normPriceMult ? RM.normPriceMult(v.priceMult) : 1, priceIndex: RM.priceIndexPct ? RM.priceIndexPct(v) : 100,
     startCash: v.startCash, salary: RM.salaryOf ? RM.salaryOf(v) : v.salary,
     godsEnabled: (RM.normGodsEnabled ? RM.normGodsEnabled(v.godsEnabled) : RM.GODS).map(t => RM.GOD_NAMES[t]), diceCount: v.diceCount,
-    playerCount: v.playerCount, myColor: mine ? mine.color : null, turn: v.turn, turnName: nm(v.turn), enginePhase: v.phase, dice: v.dice, doubles: v.doubles, extraRolls: v.extraRolls,
+    playerCount: v.playerCount, bankEnabled: !!v.bankEnabled, myColor: mine ? mine.color : null, turn: v.turn, turnName: nm(v.turn), enginePhase: v.phase, dice: v.dice, doubles: v.doubles, extraRolls: v.extraRolls,
     players, tiles, boardText: tiles.map((t, i) => rmTileText(v, i)).join('\n'),
     godsOnMap: (v.godsOnMap || []).map(g => ({ god: RM.GOD_NAMES[g.type], pos: g.pos, posName: v.tiles[g.pos] ? v.tiles[g.pos].name : '' })),
     roadblocks: (v.roadblocks || []).map(r => ({ pos: r.pos, by: nm(r.owner) })),
@@ -970,12 +969,12 @@ function richmanTask() {
     hint: head + '換你決定，你停在 ' + mine.pos + '.' + base.myPosName +
       (v.dice ? '（擲出 ' + v.dice.join('+') + '）' : '') + '。' +
       (pending && pending.kind === 'buy' ? '這是空地，要買嗎？地價 $' + pending.price + '，買下過路費 $' + pending.rentAfterBuy +
-        '，' + pending.district.name + '你已有 ' + pending.district.mine + '／' + pending.district.total + ' 塊（集滿過路費雙倍）。cmd buy 或 cmd decline' + (v.playerCount === 2 ? '，決定後自動換人不用 end。' : '，決定後 cmd end。')
+        '，' + pending.district.name + '你已有 ' + pending.district.mine + '／' + pending.district.total + ' 塊（集滿過路費雙倍）。cmd buy 或 cmd decline' + '，決定後自動換人不用 end。'
         : pending && pending.kind === 'upgrade' ? '這是你的地（' + pending.level + ' 級房），蓋一級 $' + pending.cost +
-          '，過路費 $' + pending.rentNow + ' → $' + pending.rentAfterBuild + '。cmd upgrade 或 cmd decline' + (v.playerCount === 2 ? '，決定後自動換人不用 end。' : '，決定後 cmd end。')
+          '，過路費 $' + pending.rentNow + ' → $' + pending.rentAfterBuild + '。cmd upgrade 或 cmd decline' + '，決定後自動換人不用 end。'
         : pending && pending.kind === 'freeCard' ? '觸發免費卡：cmd free 免付過路費 $' + pending.rent + '，或 cmd decline 照付。'
         : pending && pending.kind === 'pardonUse' ? '觸發免罪卡：cmd pardon 立刻出來，或 cmd decline 照關/住院。'
-        : v.playerCount === 2 ? '移動結算完會自動換人，不用 end、不能再用卡。' : '可以用卡片，或 cmd end 結束回合。') + tail });
+        : '移動結算完會自動換人，不用 end、不能再用卡。') + tail });
 }
 function newTaskInfo() {
   if (S.closed) return { kind: 'closed', hint: S.closed };
@@ -1049,9 +1048,9 @@ function newCommand(cmd, done) {
       if (a === 'upgrade' && v.pending.kind !== 'upgrade') return done(false, '這格是空地，要買用 cmd buy，不買用 cmd decline');
       const t = v.tiles[v.pending.tile];
       actNew(a);
-      return done(true, a === 'buy' ? '買下 ' + t.name + '（$' + v.pending.price + '）' + (v.playerCount === 2 ? '，自動換人不用 end' : '，再 cmd end 結束回合')
-        : a === 'upgrade' ? '在 ' + t.name + ' 蓋一級房（$' + v.pending.cost + '）' + (v.playerCount === 2 ? '，自動換人不用 end' : '，再 cmd end 結束回合')
-        : '放棄' + (v.pending.kind === 'buy' ? '買 ' + t.name : '在 ' + t.name + ' 蓋房') + '' + (v.playerCount === 2 ? '，自動換人不用 end' : '，再 cmd end 結束回合'));
+      return done(true, a === 'buy' ? '買下 ' + t.name + '（$' + v.pending.price + '）' + '，自動換人不用 end'
+        : a === 'upgrade' ? '在 ' + t.name + ' 蓋一級房（$' + v.pending.cost + '）' + '，自動換人不用 end'
+        : '放棄' + (v.pending.kind === 'buy' ? '買 ' + t.name : '在 ' + t.name + ' 蓋房') + '' + '，自動換人不用 end');
     }
     if (a === 'end') {
       if (v.phase !== 'act') return done(false, '還沒擲骰，先 cmd roll');
@@ -1074,8 +1073,8 @@ function newCommand(cmd, done) {
       if (zh[card]) card = zh[card];
       const rest = a === 'pardon' ? [] : args.slice(1);
       if (!RM.CARDS.includes(card)) return done(false, '卡片代號：' + RM.CARDS.map(c => c + '（' + RM.CARD_NAMES[c] + '）').join('、') + '。用法 cmd card <卡> [參數]，細節看 RICHMAN.md');
-      if (card === 'free') return done(false, v.playerCount === 2 ? '免費卡移動後觸發時用 cmd free，或 cmd decline 照付' : '免費卡付過路費時自動消耗，不能手動用');
-      if (v.playerCount === 2 && v.phase !== 'roll' && !(v.pending && v.pending.kind === 'pardonUse' && card === 'pardon')) return done(false, '2人卡片只能行動前（擲骰前）用，移動後不能用');
+      if (card === 'free') return done(false, '免費卡移動後觸發時用 cmd free，或 cmd decline 照付');
+      if (v.phase !== 'roll' && !(v.pending && v.pending.kind === 'pardonUse' && card === 'pardon')) return done(false, '卡片只能行動前（擲骰前）用，移動後不能用');
       if (!mine.cards.includes(card)) return done(false, '你沒有' + RM.CARD_NAMES[card] + '，手牌：' + (mine.cards.map(c => RM.CARD_NAMES[c]).join('、') || '（沒牌）'));
       const extra = { card };
       if (card === 'dice') {

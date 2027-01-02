@@ -42,10 +42,10 @@
     return { ts: Date.now(), id: myId(), token: N.token, roomName: N.roomName, seats: N.seats, who: N.who,
       playerCount: N.playerCount, rounds: N.rounds, roundsCustom: N.roundsCustom, turnSecs: N.turnSecs, level: N.level,
       round: N.round, gid: N.gid, rev: N.rev, epoch: N.epoch, wins: N.wins, g: N.g, phase: N.phase,
-      startCash: N.startCash, startCashCustom: N.startCashCustom, diceCount: N.diceCount, diceCustom: N.diceCustom, priceMult: N.priceMult, godsEnabled: N.godsEnabled,
+      startCash: N.startCash, startCashCustom: N.startCashCustom, diceCount: N.diceCount, diceCustom: N.diceCustom, priceMult: N.priceMult, godsEnabled: N.godsEnabled, bankEnabled: N.bankEnabled,
       recorded: N.recorded, test: N.test, animMs: N.animMs, pause: N.pause };
   }
-  var KEPT = ['seats', 'who', 'playerCount', 'rounds', 'roundsCustom', 'turnSecs', 'level', 'startCash', 'startCashCustom', 'diceCount', 'diceCustom', 'priceMult', 'godsEnabled', 'round', 'gid', 'wins', 'g', 'phase', 'recorded', 'test', 'animMs', 'pause'];
+  var KEPT = ['seats', 'who', 'playerCount', 'rounds', 'roundsCustom', 'turnSecs', 'level', 'startCash', 'startCashCustom', 'diceCount', 'diceCustom', 'priceMult', 'godsEnabled', 'bankEnabled', 'round', 'gid', 'wins', 'g', 'phase', 'recorded', 'test', 'animMs', 'pause'];
   function take(s) {
     var l = N.due ? N.due - N.lastHost : 0;
     out = []; KEPT.forEach(function (k) { N[k] = s[k]; }); fixCfg(); N.rev = s.rev + 5; N.hostId = myId(); N.me = playerOf(myId()); auto.take(); N.sent = 0; N.adAt = 0;
@@ -61,7 +61,7 @@
     N.playerCount = 4; N.rounds = E.defaultRounds(4); N.roundsCustom = false; N.turnSecs = 60; // 回合預設依人數（2人30/3人60/4人90），手動改過/不限才保留 N.level = 2; N.myBody = N.myBody || 'suit';
     N.startCash = E.defaultStartCash(4); N.startCashCustom = false; // 初始資金預設依人數，手動改過才保留
     N.diceCount = E.defaultDiceCount(4); N.diceCustom = false; // 骰子預設依人數（2人1顆、3/4人2顆），手動改過才保留
-    N.priceMult = 1; N.godsEnabled = E.GODS.slice(); N.myColor = N.myColor || 'red'; // 2人代表色（進遊戲前選，撞色引擎自動錯開） // 物價起始1倍、神明五位全開（開房可改）
+    N.priceMult = 1; N.godsEnabled = E.GODS.slice(); N.bankEnabled = false; N.myColor = N.myColor || 'red'; // 代表色進遊戲前選、撞色引擎自動錯開；物價起始1倍、神明五位全開、銀行預設無（開房可改）
     N.round = 0; N.gid = ''; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0; N.sentRev = -1;
     N.recorded = false; N.test = false; N.animMs = 0; N.stepSeq = 0; N.planKey = ''; N.createdAt = 0; N.aids = {}; care.reset(); heir.reset(); pause.reset(); auto.clear();
   }
@@ -74,7 +74,7 @@
     N.diceCount = N.diceCustom ? E.normDiceCount(N.diceCount, N.playerCount) : E.defaultDiceCount(N.playerCount);
     N.roundsCustom = !!N.roundsCustom;
     N.rounds = N.roundsCustom ? E.normRounds(N.rounds, N.playerCount) : E.defaultRounds(N.playerCount);
-    N.priceMult = E.normPriceMult(N.priceMult); N.godsEnabled = E.normGodsEnabled(N.godsEnabled);
+    N.priceMult = E.normPriceMult(N.priceMult); N.godsEnabled = E.normGodsEnabled(N.godsEnabled); N.bankEnabled = E.normBankEnabled(N.bankEnabled, N.playerCount);
   }
   function myId() { return BR.state.clientId; }
   function cleanBody(b) { return BODIES.indexOf(b) >= 0 ? b : 'suit'; }
@@ -107,7 +107,7 @@
       N.rooms[m.roomId] = { roomId: m.roomId, hostId: String(m.hostClientId || ''), name: String(m.name || '').slice(0, 16) || '地產房間',
         humans: Math.max(1, Math.min(4, Math.floor(m.humans) || 1)), specs: Math.max(0, Math.floor(m.specs) || 0),
         playing: m.status === 'playing', hostName: String(m.hostName || '').slice(0, 10), createdAt: m.createdAt || 0, ts: Date.now(),
-        playerCount: Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4)), rounds: E.normRounds(m.rounds, Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4))), diceCount: E.normDiceCount(m.diceCount, Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4))), startCash: E.normStartCash(m.startCash, Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4))), priceMult: E.normPriceMult(m.priceMult), godsEnabled: E.normGodsEnabled(m.godsEnabled) };
+        playerCount: Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4)), rounds: E.normRounds(m.rounds, Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4))), diceCount: E.normDiceCount(m.diceCount, Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4))), startCash: E.normStartCash(m.startCash, Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4))), priceMult: E.normPriceMult(m.priceMult), godsEnabled: E.normGodsEnabled(m.godsEnabled), bankEnabled: E.normBankEnabled(m.bankEnabled, Math.max(2, Math.min(4, Math.floor(m.playerCount) || 4))) };
     N.onRooms();
   }
   function rooms() {
@@ -122,7 +122,7 @@
       specs: N.seats.filter(function (s) { return s.on && s.spec; }).length,
       status: N.phase === 'playing' ? 'playing' : 'waiting',
       hostName: (N.seats[0] && N.seats[0].name) || '', createdAt: N.createdAt || (N.createdAt = Date.now()),
-      playerCount: N.playerCount, rounds: N.rounds, diceCount: N.diceCount, startCash: N.startCash, priceMult: N.priceMult, godsEnabled: N.godsEnabled }, 0);
+      playerCount: N.playerCount, rounds: N.rounds, diceCount: N.diceCount, startCash: N.startCash, priceMult: N.priceMult, godsEnabled: N.godsEnabled, bankEnabled: N.bankEnabled }, 0);
   }
 
   /* ---------- 進出 ---------- */
@@ -137,6 +137,7 @@
       if (!N.startCashCustom && o.startCash === undefined) N.startCash = E.defaultStartCash(N.playerCount); // 沒手動改過：預設跟人數變
       if (!N.diceCustom && o.diceCount === undefined) N.diceCount = E.defaultDiceCount(N.playerCount); // 骰子同理
       if (!N.roundsCustom && o.rounds === undefined) N.rounds = E.defaultRounds(N.playerCount); // 回合同理
+      N.bankEnabled = E.normBankEnabled(N.bankEnabled, N.playerCount); // 切到2人銀行自動關
     }
     if (o.diceCount !== undefined) { N.diceCount = E.normDiceCount(o.diceCount, N.playerCount); N.diceCustom = o.diceCustom !== undefined ? !!o.diceCustom : true; }
     else if (o.diceCustom !== undefined) { N.diceCustom = !!o.diceCustom; if (!N.diceCustom) N.diceCount = E.defaultDiceCount(N.playerCount); }
@@ -150,6 +151,7 @@
     } else if (o.roundsCustom !== undefined) { N.roundsCustom = !!o.roundsCustom; if (!N.roundsCustom) N.rounds = E.defaultRounds(N.playerCount); }
     if (o.priceMult !== undefined) N.priceMult = E.normPriceMult(o.priceMult);
     if (o.godsEnabled !== undefined) N.godsEnabled = E.normGodsEnabled(o.godsEnabled);
+    if (o.bankEnabled !== undefined) N.bankEnabled = E.normBankEnabled(o.bankEnabled === true || o.bankEnabled === 1 || o.bankEnabled === '1', N.playerCount);
     if (o.turnSecs !== undefined) N.turnSecs = [0, 30, 60].indexOf(Number(o.turnSecs)) >= 0 ? Number(o.turnSecs) : 60;
     if (o.level) N.level = E.normLevel(o.level);
     if (o.body) N.myBody = cleanBody(o.body);
@@ -269,7 +271,7 @@
     N.who.forEach(function (w) { if (w.id === info.id) Object.assign(w, { name: info.name, avatar: info.avatar, body: info.body }); });
     if (N.g) N.who.forEach(function (w, i) { if (w.id === info.id) { N.g.players[i].name = info.name; N.g.players[i].avatar = info.avatar; } });
   }
-  function setColor(color) { // 2人選代表色：等待房間可改，別人選過的 UI 先擋、引擎開局再錯開保底
+  function setColor(color) { // 選代表色（全人數）：等待房間可改，別人選過的 UI 先擋、引擎開局再錯開保底
     N.myColor = E.normColor(color) || N.myColor;
     if (N.mode === 'guest') toHost('color', { color: N.myColor });
     else if (boss()) { rename(myInfo()); changed(); }
@@ -300,7 +302,7 @@
     var v = null;
     if (N.g && N.phase !== 'room') { v = E.view(N.g, me); if (v.log.length > 600) v.log = v.log.slice(-600); } // 歷程記錄（選單）要看得到電腦做了什麼
     return { rev: N.rev, phase: N.phase, round: N.round, gid: N.gid, name: N.roomName, host: N.hostId, stop: pause.held(), wins: N.wins,
-      playerCount: N.playerCount, rounds: N.rounds, roundsCustom: N.roundsCustom, turnSecs: N.turnSecs, level: N.level, startCash: N.startCash, diceCount: N.diceCount, priceMult: N.priceMult, godsEnabled: N.godsEnabled, ms: left(), animMs: N.animMs,
+      playerCount: N.playerCount, rounds: N.rounds, roundsCustom: N.roundsCustom, turnSecs: N.turnSecs, level: N.level, startCash: N.startCash, diceCount: N.diceCount, priceMult: N.priceMult, godsEnabled: N.godsEnabled, bankEnabled: N.bankEnabled, ms: left(), animMs: N.animMs,
       who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, body: w.body, color: (N.g && N.g.players[i] && N.g.players[i].color) || w.color || '', ai: w.ai ? 1 : 0, bot: w.bot ? 1 : 0, takeover: w.takeover ? 1 : 0, off: off(i) }; }),
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, color: s.color || '', on: s.on, auto: s.auto ? 1 : 0, spec: s.spec ? 1 : 0 }; }),
       specs: N.seats.filter(function (s) { return s.spec; }).map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, color: s.color || '', on: s.on }; }),
@@ -331,12 +333,12 @@
     /* 總座位＝playerCount：補電腦到所選人數給引擎（2 人＝1 真人＋1 電腦） */
     E.AI_IDENTITIES.forEach(function (idn) {
       if (entries.length >= N.playerCount || names.indexOf(idn.name) >= 0) return;
-      entries.push({ id: 'ai-' + entries.length, name: idn.name, avatar: BR.normalizeAvatarId(idn.avatar, 'handsome'), body: BODIES[entries.length % BODIES.length], ai: N.level });
+      entries.push({ id: 'ai-' + entries.length, name: idn.name, avatar: BR.normalizeAvatarId(idn.avatar, 'handsome'), body: BODIES[entries.length % BODIES.length], color: E.PLAYER_COLORS[entries.length % E.PLAYER_COLORS.length].id, ai: N.level });
       names.push(idn.name);
     });
     while (entries.length < N.playerCount)
       entries.push({ id: 'ai-' + entries.length, name: '電腦' + entries.length, avatar: 'handsome', body: 'suit', ai: N.level });
-    N.g = E.newGame({ players: entries, rounds: N.rounds, turnSecs: N.turnSecs, aiLevel: N.level, startCash: N.startCash, diceCount: N.diceCount, priceMult: N.priceMult, godsEnabled: N.godsEnabled });
+    N.g = E.newGame({ players: entries, rounds: N.rounds, turnSecs: N.turnSecs, aiLevel: N.level, startCash: N.startCash, diceCount: N.diceCount, priceMult: N.priceMult, godsEnabled: N.godsEnabled, bankEnabled: N.bankEnabled });
     N.who = N.g.players.map(function (p, i) {
       var e = entries[i];
       return { id: e ? e.id : 'ai-' + i, name: p.name, avatar: p.avatar, body: e ? e.body : BODIES[i % BODIES.length], color: p.color, ai: p.ai || 0, bot: !!p.bot };
@@ -361,7 +363,7 @@
     events.forEach(function (ev) {
       if (ev.type === 'dice') ms += 750;
       else if (ev.type === 'move') ms += 160 + (ev.path ? ev.path.length : 0) * 280;
-      else if (ev.type === 'start' && ev.positions && N.playerCount === 2) ms += 4600; // 2人開局亂跑動畫2.6秒＋站位公告卡，AI/倒數等播完
+      else if (ev.type === 'start' && ev.positions) ms += 4600; // 開局亂跑動畫2.6秒＋站位公告卡，AI/倒數等播完（全人數）
       else if (['gain', 'pay', 'turn', 'start', 'extraRollStart', 'bankPass', 'land'].indexOf(ev.type) < 0) cards++;
     });
     ms += cards * 1200;
@@ -513,7 +515,7 @@
     N.level = E.normLevel(v.level); N.animMs = Math.max(0, Math.floor(v.animMs) || 0);
     N.startCash = E.normStartCash(v.startCash, N.playerCount); N.startCashCustom = false; // 客人照房主設定
     N.diceCount = E.normDiceCount(v.diceCount, N.playerCount); N.diceCustom = false;
-    N.priceMult = E.normPriceMult(v.priceMult); N.godsEnabled = E.normGodsEnabled(v.godsEnabled); // 客人照房主設定
+    N.priceMult = E.normPriceMult(v.priceMult); N.godsEnabled = E.normGodsEnabled(v.godsEnabled); N.bankEnabled = E.normBankEnabled(v.bankEnabled, N.playerCount); // 客人照房主設定
     N.seats = v.seats.slice(0, MAXSEATS).map(function (s) { return Object.assign(clean(s), { on: !!s.on, auto: !!s.auto, spec: !!s.spec }); });
     N.who = v.who.slice(0, 4).map(function (w) { return Object.assign(clean(w), { ai: w.ai ? 1 : 0, off: +w.off || 0, takeover: !!w.takeover }); });
     N.me = playerOf(myId()); N.wins = v.wins || {}; N.hostId = String(v.host || N.hostId);

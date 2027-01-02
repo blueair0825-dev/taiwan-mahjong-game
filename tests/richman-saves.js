@@ -105,6 +105,42 @@ ok(jsSrc.indexOf('}, 750); // 骰子揭曉') >= 0 && jsSrc.indexOf('teleport ? 3
 ok(jsSrc.indexOf("data-rm=\"history\"") >= 0 && jsSrc.indexOf('rm-fab-row') >= 0, '歷程：按鈕在地圖中間按鈕組');
 ok(!/btn btn-blue" data-rm="history"/.test(jsSrc), '歷程：不在選單裡');
 
+/* 房間設定依2/3/4人分開記：互不覆蓋、切回自動帶入、舊單份搬移 */
+global.document = { addEventListener: noop, getElementById: function () { return null; },
+  querySelectorAll: function () { return []; }, createElement: function () { return {}; }, head: { appendChild: noop } };
+delete store['catmj-richman-pref'];
+eval(fs.readFileSync(path.join(__dirname, '..', 'richman.js'), 'utf8'));
+var PREF = global.Richman.pref, SETP = global.Richman.setPref;
+ok(!!PREF && !!SETP, '分人數設定：pref/setPref 在');
+SETP({ playerCount: 2 });
+SETP({ rounds: 11, roundsCustom: true, diceCount: 2, diceCustom: true, startCash: 21000, startCashCustom: true,
+  priceMult: 3, godsEnabled: ['wealth'], color: 'pink', level: 3, turnSecs: 30 });
+SETP({ playerCount: 3 });
+var p3def = PREF();
+ok(p3def.playerCount === 3 && p3def.rounds === 60 && p3def.diceCount === 2 && p3def.startCash === 30000 && p3def.priceMult === 1 && !p3def.bankEnabled && p3def.color === 'red',
+  '分人數設定：切3人不帶入2人設定（用3人預設）', p3def);
+SETP({ rounds: 0, roundsCustom: true, diceCount: 1, diceCustom: true, startCash: 33000, startCashCustom: true,
+  priceMult: 2, godsEnabled: [], bankEnabled: true, color: 'blue', level: 1, turnSecs: 0 });
+SETP({ playerCount: 4 });
+SETP({ rounds: 44, roundsCustom: true, startCash: 44000, startCashCustom: true, bankEnabled: false, color: 'green', level: 2, turnSecs: 60 });
+var p2 = PREF(2), p3 = PREF(3), p4 = PREF(4);
+ok(p2.rounds === 11 && p2.diceCount === 2 && p2.startCash === 21000 && p2.priceMult === 3 && p2.godsEnabled.join() === 'wealth' && p2.color === 'pink' && p2.level === 3 && p2.turnSecs === 30 && !p2.bankEnabled,
+  '分人數設定：2人上次設定完整保留', p2);
+ok(p3.rounds === 0 && p3.diceCount === 1 && p3.startCash === 33000 && p3.priceMult === 2 && p3.godsEnabled.length === 0 && p3.bankEnabled && p3.color === 'blue' && p3.level === 1 && p3.turnSecs === 0,
+  '分人數設定：3人上次設定完整保留（含銀行開/不限回合）', p3);
+ok(p4.rounds === 44 && p4.startCash === 44000 && !p4.bankEnabled && p4.color === 'green' && p4.diceCount === 2,
+  '分人數設定：4人上次設定完整保留', p4);
+SETP({ playerCount: 2 }); ok(PREF().color === 'pink' && PREF().rounds === 11, '分人數設定：切回2人自動帶入');
+SETP({ playerCount: 3 }); ok(PREF().color === 'blue' && PREF().bankEnabled, '分人數設定：切回3人自動帶入');
+SETP({ color: 'purple' }, 4); ok(PREF(4).color === 'purple' && PREF(3).color === 'blue' && PREF(2).color === 'pink',
+  '分人數設定：指定人數寫入不動其他人數（房間/客人選色）');
+SETP({ body: 'hoodie' }); ok(PREF(2).body === 'hoodie' && PREF(4).body === 'hoodie', '分人數設定：衣服全人數共用');
+store['catmj-richman-pref'] = JSON.stringify({ playerCount: 3, rounds: 33, roundsCustom: true, color: 'orange', bankEnabled: true, body: 'dress' });
+ok(PREF().playerCount === 3 && PREF().rounds === 33 && PREF().color === 'orange' && PREF().bankEnabled && PREF().body === 'dress',
+  '分人數設定：舊單份搬進原本3人');
+ok(PREF(2).rounds === 30 && PREF(2).color === 'red' && PREF(4).rounds === 90, '分人數設定：舊單份不污染其他人數');
+
+
 console.log('\n通過 ' + pass + '，失敗 ' + fail);
 if (fail) { console.log('失敗項目：\n- ' + failures.join('\n- ')); process.exit(1); }
 process.exit(0);

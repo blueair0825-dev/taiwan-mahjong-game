@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 地產大亨實際操作測試：Chrome 模擬手機按畫面按鈕玩。
-   用法：node tests/richman-online.js [all|twoplayer|layout|flash|rounds|pickdice|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
+   用法：node tests/richman-online.js [all|prefcount|threefour|twoplayer|layout|flash|rounds|pickdice|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
    CHROME=... SHOTS=資料夾 存截圖。連線本機假 MQTT（仿 camel-online，require banqi-online 共用），時間加速。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, total = 0, until = T.until, sleep = T.sleep;
@@ -228,7 +228,7 @@ async function spec(mk) {
   var specJoined = await until(async function () { var i = await C.i(); return i.joined && i.me === -1 && i.phase === 'playing'; });
   if (!specJoined) await C.shot('spec-join-fail');
   ok(specJoined, tag + '觀戰 me=-1', await C.i());
-  await C.do('press("action-open")'); await sleep(300); /* 接管按鈕收在行動面板裡 */
+  await sleep(300); /* 接管按鈕在地圖中間按鈕組 */
   var ci = await C.i();
   ok(ci.otherCards.every(function (c) { return Array.isArray(c); }), tag + '觀戰全員卡片公開', ci.otherCards);
   ok(ci.takeoverBtns.length >= 1 && ci.takeoverBtns.every(function (s) { return ci.who[s].ai > 0; }), tag + '接管按鈕只有電腦位置 ' + ci.takeoverBtns, ci.who);
@@ -261,7 +261,7 @@ async function spec(mk) {
   await B.ev('__T.net(true)');
   ok(await until(async function () { var i = await B.i(); return i.joined && i.me === bSeat; }, 12000), tag + '斷線真人重連拿回位置', await B.i());
   /* 觀戰者仍可接管電腦 */
-  await Dp.do('press("action-open")'); await sleep(300); /* 接管按鈕收在行動面板裡 */
+  await sleep(300); /* 接管按鈕在地圖中間按鈕組 */
   var di2 = await Dp.i();
   if (di2.takeoverBtns.length) {
     await Dp.do('press("takeover",' + di2.takeoverBtns[0] + ')');
@@ -432,8 +432,8 @@ async function maps(mk) {
       'return {counts:counts,ratio:Math.max.apply(null,ds)/Math.min.apply(null,ds),labels:document.getElementById("rm-root").innerText,' +
       'wrap:{w:wrap.width,h:wrap.height,bottom:wrap.bottom,top:wrap.top},vh:innerHeight,tileW:cs[0].w,tileH:cs[0].h,' +
       'allIn:cs.every(function(c){return c.x>=wrap.left&&c.x<=wrap.right&&c.y>=wrap.top&&c.y<=wrap.bottom}),map:document.querySelector(".rm-map").getBoundingClientRect().toJSON(),dbg:Richman.debug().map};})()');
-    ok(landInfo.counts.land === {2:11,3:18,4:25}[c[0]] && !landInfo.counts.card && !landInfo.counts.crash && !landInfo.counts.tax,
-       tag + c[0] + ' 人土地 ' + landInfo.counts.land + ' 塊、無卡片/車禍/稅務格', landInfo.counts);
+    ok(landInfo.counts.land === {2:12,3:20,4:28}[c[0]] && landInfo.counts.chance === 1 && landInfo.counts.fate === 1 && !landInfo.counts.bank && !landInfo.counts.card && !landInfo.counts.crash && !landInfo.counts.tax,
+       tag + c[0] + ' 人土地 ' + landInfo.counts.land + ' 塊、機會命運各一格、預設無銀行', landInfo.counts);
     ok(landInfo.wrap.h > landInfo.wrap.w && landInfo.allIn && landInfo.wrap.bottom > landInfo.vh - 24 && Math.abs(landInfo.map.height-landInfo.wrap.h)<10 && Math.abs(landInfo.map.top-landInfo.wrap.top)<10,
        tag + c[0] + ' 人直向長方形滿屏到最下方、一屏看完整圈', {wrap:landInfo.wrap,map:landInfo.map,dbg:landInfo.dbg,allIn:landInfo.allIn,vh:landInfo.vh});
     ok(landInfo.tileW >= 48 && landInfo.tileH >= 40, tag + c[0] + ' 人格子大小可讀 ' + Math.round(landInfo.tileW) + 'x' + Math.round(landInfo.tileH), landInfo);
@@ -536,7 +536,7 @@ async function shots(mk) {
 /* ---------- 修正驗證：逐格走、走完才跳卡、電腦事件卡、銀行、地圖填滿 ---------- */
 async function fixmove(mk) {
   var tag = '修正：', P = await phone(mk, '修正甲', 1); // 真實時間看動畫
-  await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
+  await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("pref-bank",1)'); await P.do('press("solo")');
   await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 32; }, 15000);
   await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
   await until(async function () { return !(await P.i()).anim; }, 30000);
@@ -608,7 +608,7 @@ async function fixmove(mk) {
   await P.ev('document.querySelector("[data-rm=\\"bank-pass\\"][data-op=\\"deposit\\"][data-amt=\\"1000\\"]").click()');
   await until(async function () { return !(await P.i()).anim; }, 12000);
   var afterBank = await P.ev('(function(){var N=RichmanNet.state;return {deposit:N.g.players[N.me].deposit,pos:N.g.players[N.me].pos,bank:window.__fix.bankTile};})()');
-  ok(afterBank.deposit === 1000 && afterBank.pos === (afterBank.bank + 3) % 16, tag + '存款後繼續走完剩餘步數', afterBank);
+  ok(afterBank.deposit === 1000 && afterBank.pos === (afterBank.bank + 3) % 32, tag + '存款後繼續走完剩餘步數', afterBank);
   await P.shot('fix-7-after-bank');
   /* 停銀行貸款卡 */
   await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
@@ -930,7 +930,10 @@ async function cash(mk) {
   await setCash('45000'); await sleep(200);
   ok(await cashVal() === '45000', tag + '手動改 $45,000', await cashVal());
   await P.do('press("pref-players",2)');
-  ok(await cashVal() === '45000', tag + '手動改過切人數保留 $45,000', await cashVal());
+  ok(await cashVal() === '15000', tag + '切2人不帶入4人手動值（分開記）', await cashVal());
+  await P.do('press("pref-players",4)');
+  ok(await cashVal() === '45000', tag + '切回4人帶入上次 $45,000', await cashVal());
+  await P.do('press("pref-players",2)');
   await setCash(''); await sleep(200);
   ok(await cashVal() === '15000', tag + '清空回 2 人預設 $15,000', await cashVal());
   await setCash('999999'); await sleep(200);
@@ -1094,7 +1097,7 @@ async function pickdice(mk) {
     'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.sheet="";S.pick=null;' +
     'g.turn=N.me;g.phase="roll";g.pending=null;g.players[N.me].jail=2;g.players[N.me].cards=["seal"];' +
     'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
-  await sleep(450); await P.do('press("action-open")'); await sleep(300); /* 服刑鈕收在行動面板 */
+  await sleep(450); /* 服刑鈕在地圖中間按鈕組 */
   var jailUi = await P.ev('(function(){return {bail:!!document.querySelector("[data-rm=\\"bail\\"]"),' +
     'root:document.getElementById("rm-root").innerText.replace(/\\s+/g," ")};})()');
   ok(!jailUi.bail && /服刑（剩2）/.test(jailUi.root) && !/保釋/.test(jailUi.root),
@@ -1119,7 +1122,10 @@ async function rounds(mk) {
   await setRounds('45'); await sleep(200);
   ok((await rVal()).v === '45', tag + '手動輸入 45', await rVal());
   await P.do('press("pref-players",2)');
-  ok((await rVal()).v === '45', tag + '手動改過切人數保留 45', await rVal());
+  ok((await rVal()).v === '30', tag + '切2人不帶入4人手動45（分開記）', await rVal());
+  await P.do('press("pref-players",4)');
+  ok((await rVal()).v === '45', tag + '切回4人帶入上次45', await rVal());
+  await P.do('press("pref-players",2)');
   await setRounds('999'); await sleep(200);
   ok((await rVal()).v === '300', tag + '超過上限夾到 300', await rVal());
   await setRounds(''); await sleep(200);
@@ -1422,7 +1428,113 @@ async function saves(mk) {
   await leaveGame(P);
 }
 
-var SCEN = { twoplayer: twoplayer, layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, saves: saves, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+/* ---------- 設定依2/3/4人分開記（畫面切換） ---------- */
+async function prefcount(mk) {
+  var tag = '分人數設定：', P = await phone(mk, '設定甲', 20);
+  await P.ev('localStorage.removeItem("catmj-richman-pref")');
+  await P.do('press("setup")');
+  var ui = function () { return P.ev('(function(){function pr(a){var b=document.querySelector("[data-rm=\\""+a+"\\"][aria-pressed=\\"true\\"]");return b?b.dataset.v:null}' +
+    'return {players:pr("pref-players"),color:pr("pref-color"),dice:pr("pref-dice"),price:pr("pref-price"),bank:pr("pref-bank"),level:pr("pref-level"),secs:pr("pref-secs"),' +
+    'gods:[].slice.call(document.querySelectorAll("[data-rm=\\"pref-god\\"][aria-pressed=\\"true\\"]")).map(function(b){return b.dataset.v}),' +
+    'rounds:document.querySelector("[data-rm-rounds]").value,cash:document.querySelector("[data-rm-cash]").value}})()'); };
+  var setIn = function (sel, v) { return P.ev('(function(){var i=document.querySelector("' + sel + '");i.value=' + JSON.stringify(v) + ';i.dispatchEvent(new Event("change",{bubbles:true}))})()'); };
+  await P.do('press("pref-players",2)'); await P.do('press("pref-color","pink")'); await P.do('press("pref-dice",2)');
+  await P.do('press("pref-price",3)'); await P.do('press("pref-level",3)'); await P.do('press("pref-secs",30)');
+  await P.do('press("pref-gods-none")'); await P.do('press("pref-god","wealth")');
+  await setIn('[data-rm-rounds]', '11'); await sleep(200); await setIn('[data-rm-cash]', '21000'); await sleep(200);
+  await P.do('press("pref-players",3)'); await sleep(200);
+  var u3 = await ui();
+  ok(u3.players === '3' && u3.rounds === '60' && u3.cash === '30000' && u3.bank === '0' && u3.color !== 'pink',
+     tag + '切3人不帶入2人設定', u3);
+  await P.do('press("pref-bank",1)'); await P.do('press("pref-color","blue")'); await P.do('press("pref-dice",1)');
+  await P.do('press("pref-price",2)'); await P.do('press("pref-level",1)'); await P.do('press("pref-secs",0)');
+  await setIn('[data-rm-rounds]', '33'); await sleep(200); await setIn('[data-rm-cash]', '33000'); await sleep(200);
+  await P.do('press("pref-players",4)'); await sleep(200);
+  await P.do('press("pref-color","green")'); await setIn('[data-rm-rounds]', '44'); await sleep(200);
+  await P.do('press("pref-players",2)'); await sleep(200);
+  var u2 = await ui();
+  ok(u2.rounds === '11' && u2.cash === '21000' && u2.color === 'pink' && u2.dice === '2' && u2.price === '3' && u2.level === '3' && u2.secs === '30' && JSON.stringify(u2.gods) === '["wealth"]',
+     tag + '切回2人全部帶入上次', u2);
+  await P.shot('prefcount-2p');
+  await P.do('press("pref-players",3)'); await sleep(200);
+  u3 = await ui();
+  ok(u3.rounds === '33' && u3.cash === '33000' && u3.color === 'blue' && u3.dice === '1' && u3.price === '2' && u3.bank === '1' && u3.level === '1' && u3.secs === '0',
+     tag + '切回3人全部帶入上次（含銀行開）', u3);
+  await P.shot('prefcount-3p');
+  await P.do('press("pref-players",4)'); await sleep(200);
+  var u4 = await ui();
+  ok(u4.rounds === '44' && u4.color === 'green' && u4.bank === '0', tag + '切回4人帶入上次、銀行不被3人污染', u4);
+  await P.shot('prefcount-4p');
+  /* 重開設定（下次開房）仍帶入最後人數 */
+  await P.do('press("ready")'); await sleep(200); await P.do('press("setup")'); await sleep(200);
+  ok((await ui()).players === '4' && (await ui()).rounds === '44', tag + '重開設定帶入上次人數與設定', await ui());
+  await clean([P], tag);
+}
+
+/* ---------- 3/4人比照2人滿載 ---------- */
+async function threefour(mk) {
+  var tag = '3/4人：', P = await phone(mk, '三四甲', 20);
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  for (var n of [3, 4]) {
+    for (var bank of [0, 1]) {
+      await P.do('press("setup")'); await P.do('press("pref-players",' + n + ')');
+      await P.do('press("pref-color","pink")'); await P.do('press("pref-bank",' + bank + ')'); await sleep(200);
+      var setupUi = await P.ev('(function(){var c=document.querySelector("#rm-panel .st-card");c.scrollTop=c.scrollHeight;' +
+        'var st=document.querySelector("[data-rm=\\"solo\\"]");var r=st.getBoundingClientRect();' +
+        'return {bank:(document.querySelector("[data-rm=\\"pref-bank\\"][aria-pressed=\\"true\\"]")||{}).dataset.v,' +
+        'color:(document.querySelector("[data-rm=\\"pref-color\\"][aria-pressed=\\"true\\"]")||{}).dataset.v,' +
+        'startVisible:r.bottom<=innerHeight&&r.top>=0,panel:document.getElementById("rm-panel").innerText}})()');
+      ok(setupUi.bank === String(bank) && setupUi.color === 'pink' && setupUi.startVisible && /分開記/.test(setupUi.panel),
+         tag + n + '人設定銀行' + bank + '/選色/滑到底', setupUi.bank);
+      await P.shot('threefour-' + n + 'p-setup-bank' + bank);
+      await P.do('press("solo")');
+      await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === (n === 3 ? 24 : 32); }, 15000);
+      await until(async function () { return !(await P.i()).anim; }, 30000);
+      /* 擺滿載：整區集滿、多人有地有房、卡片、神明 */
+      await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+        'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.sheet="";S.pick=null;S.opening=null;' +
+        'g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);g.phase="roll";g.pending=null;g.round=8;' +
+        'g.players.forEach(function(p,i){p.cash=9000+i*3000;p.jail=0;p.hospital=0;p.bankrupt=false;p.god=i===1?{type:"wealth",left:3}:null;' +
+        'p.cards=i===N.me?["dice","free","deed","turtle","sendgod"]:["trap","seal","steal"]});' +
+        'var lands=g.tiles.map(function(t,i){return t.type==="land"?i:-1}).filter(function(i){return i>=0});' +
+        'lands.forEach(function(idx,k){var t=g.tiles[idx];t.owner=k%5===4?-1:k%' + n + ';t.level=k%5;t.sealed=k===6?2:0;t.buildCosts=[];for(var j=0;j<t.level;j++)t.buildCosts.push(500)});' +
+        'var d0=g.tiles[lands[0]].district;lands.forEach(function(idx){if(g.tiles[idx].district===d0){g.tiles[idx].owner=N.me;g.tiles[idx].level=2}});' +
+        'g.players.forEach(function(p,i){p.pos=lands[(i*3)%lands.length]});' +
+        'g.godsOnMap=[{type:"land",pos:lands[5]}];g.roadblocks=[{pos:lands[7],owner:1}];' +
+        'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+      await sleep(600);
+      var ui = await P.ev('(function(){var N=RichmanNet.state,v=N.v;var counts={};v.tiles.forEach(function(t){counts[t.type]=(counts[t.type]||0)+1});' +
+        'var pawn=document.querySelector(".rm-pawn");var wrap=document.querySelector(".rm-mapwrap").getBoundingClientRect();' +
+        'var tiles=[].slice.call(document.querySelectorAll(".rm-tile"));' +
+        'return {counts:counts,bankEnabled:v.bankEnabled,myColor:v.players[N.me].color,' +
+        'colors:v.players.map(function(p){return p.color}),pawnW:pawn?pawn.getBoundingClientRect().width:0,' +
+        'ownedFull:document.querySelectorAll(".rm-tile.rm-owned-full").length,' +
+        'fullLabel:[].slice.call(document.querySelectorAll(".rm-tile")).some(function(e){return /集滿×2/.test(e.innerText)}),' +
+        'fab:!!document.querySelector(".rm-fabgroup"),actionFab:!!document.querySelector(".rm-action-fab"),' +
+        'fabBtns:["roll","cards","assets","history"].filter(function(a){return document.querySelector(".rm-fabgroup [data-rm=\\""+a+"\\"]")}),' +
+        'players:[].slice.call(document.querySelectorAll(".rm-player")).map(function(e){return e.getBoundingClientRect().height}),' +
+        'wrapBottom:wrap.bottom,vh:innerHeight,allIn:tiles.every(function(e){var r=e.getBoundingClientRect();return r.left>=wrap.left-1&&r.right<=wrap.right+1&&r.top>=wrap.top-1&&r.bottom<=wrap.bottom+1})}})()');
+      var landWant = n === 3 ? (bank ? 19 : 20) : (bank ? 27 : 28);
+      ok(ui.counts.land === landWant && ui.counts.chance === 1 && ui.counts.fate === 1 && !!ui.counts.bank === !!bank && ui.bankEnabled === !!bank,
+         tag + n + '人銀行' + bank + '土地' + landWant + '機會命運各一', ui.counts);
+      ok(ui.myColor === 'pink' && new Set(ui.colors).size === n && ui.ownedFull >= 6 && ui.fullLabel,
+         tag + n + '人代表色不撞/整格塗色/集滿×2', ui);
+      ok(ui.fab && !ui.actionFab && ui.fabBtns.length === 4 && ui.wrapBottom > ui.vh - 24 && ui.allIn && ui.players.every(function (h) { return h <= 44; }),
+         tag + n + '人滿屏/中間按鈕組四鈕/玩家列細', ui);
+      ok(ui.pawnW >= (n === 3 ? 30 : 22) && ui.pawnW <= (n === 3 ? 40 : 30), tag + n + '人棋子大小 ' + Math.round(ui.pawnW), ui.pawnW);
+      await P.shot('threefour-' + n + 'p-bank' + bank);
+      var fit = await P.do('fit()');
+      ok(fit && !fit.out.length && fit.pawns === n, tag + n + '人版面不超出', fit);
+      ok(masked(await P.i()), tag + n + '人對手卡片公開');
+      await leaveGame(P); await P.enter();
+      await until(function () { return P.do('has("setup")'); });
+    }
+  }
+  await clean([P], tag);
+}
+
+
+var SCEN = { prefcount: prefcount, threefour: threefour, twoplayer: twoplayer, layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, saves: saves, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {
