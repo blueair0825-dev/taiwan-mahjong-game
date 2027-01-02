@@ -372,8 +372,10 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   moveTo(g3, 0, bankIdx);
   ok(g3.pending && g3.pending.kind === 'bankLoan', '停銀行進貸款選擇');
   E.apply(g3, 0, { type: 'decline' }); give(g3, 0, 'stay');
-  E.apply(g3, 0, { type: 'card', card: 'stay' });
-  ok(g3.pending && g3.pending.kind === 'bankLoan', '停留卡原地再觸發銀行貸款選擇');
+  ok(!E.apply(g3, 0, { type: 'card', card: 'stay' }).ok, '停留卡：移動後（act）不可用');
+  g3.phase = 'roll';
+  var rStayBank = E.apply(g3, 0, { type: 'card', card: 'stay' });
+  ok(rStayBank.ok && !g3.pending && g3.turn === 1 && g3.players[0].pos === bankIdx, '停留卡：站在銀行原地停一回合、不觸發貸款、直接換人');
   // demolish / seal / deed
   var g4 = setup(), li = landIdx(g4, 4);
   g4.tiles[li].owner = 1; g4.tiles[li].level = 2; g4.tiles[li].buildCosts = [500, 500];
@@ -415,11 +417,11 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   var g8 = setup();
   g8.players[0].god = { type: 'poor', left: 4 }; give(g8, 0, 'sendgod');
   E.apply(g8, 0, { type: 'card', card: 'sendgod', mode: 'send' });
-  ok(!g8.players[0].god, '送神卡送走窮神');
+  ok(!g8.players[0].god, '請神送神卡送走窮神');
   E.GODS.forEach(function (t) { g8.godCooldown[t] = 0; });
   give(g8, 0, 'sendgod');
   E.apply(g8, 0, { type: 'card', card: 'sendgod', mode: 'invite' });
-  ok(g8.players[0].god && E.GOOD_GODS.indexOf(g8.players[0].god.type) >= 0, '送神卡請一位隨機好神');
+  ok(g8.players[0].god && E.GOOD_GODS.indexOf(g8.players[0].god.type) >= 0, '請神送神卡請一位隨機好神');
   give(g8, 0, 'trap');
   g8.players[1].pos = 7;
   var trapRes = E.apply(g8, 0, { type: 'card', card: 'trap', target: 1 });
@@ -833,7 +835,7 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   E.apply(g, 0, { type: 'roll' });
   ok(g.players[0].pos === 1 && g.players[0].turtle === 2, '稽核烏龜：自己第一回合走1步、還剩2回合');
 
-  // 其餘逐張：路障/停留/拆屋/查封/免費/均富/搶奪/免罪/送神/陷害
+  // 其餘逐張：路障/停留/拆屋/查封/免費/均富/搶奪/免罪/請神送神/陷害
   g = setup(); g.phase = 'act'; give(g, 0, 'roadblock');
   ok(E.apply(g, 0, { type: 'card', card: 'roadblock', tile: 5 }).ok && g.roadblocks.length === 1, '稽核路障：放格成功');
   give(g, 0, 'roadblock');
@@ -841,10 +843,10 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   ok(!E.apply(g, 0, { type: 'card', card: 'roadblock', tile: 0 }).ok, '稽核路障：起點不可放');
 
   g = setup(); var li2 = landIdx(g, 1); g.players[0].pos = li2; g.phase = 'act'; give(g, 0, 'stay');
+  ok(!E.apply(g, 0, { type: 'card', card: 'stay' }).ok, '稽核停留：移動後不可用');
+  g.phase = 'roll';
   r = E.apply(g, 0, { type: 'card', card: 'stay' });
-  ok(r.ok && g.pending && g.pending.kind === 'buy', '稽核停留：原地再觸發買地');
-  g = setup(); give(g, 0, 'stay');
-  ok(!E.apply(g, 0, { type: 'card', card: 'stay' }).ok, '稽核停留：擲骰前不可用');
+  ok(r.ok && !g.pending && g.players[0].pos === li2 && g.turn === 1, '稽核停留：行動前用、原地停一回合結束、不觸發買地');
 
   g = setup(); li = landIdx(g, 0); g.tiles[li].owner = 1; g.tiles[li].level = 2; g.tiles[li].buildCosts = [500, 500];
   g.phase = 'act'; give(g, 0, 'demolish');
@@ -880,10 +882,10 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   ok(!E.apply(g, 0, { type: 'card', card: 'pardon' }).ok, '稽核免罪：沒被關不可用');
 
   g = setup(); g.phase = 'act'; g.players[0].god = { type: 'poor', left: 3 }; give(g, 0, 'sendgod');
-  ok(E.apply(g, 0, { type: 'card', card: 'sendgod', mode: 'send' }).ok && !g.players[0].god, '稽核送神：送走窮神');
+  ok(E.apply(g, 0, { type: 'card', card: 'sendgod', mode: 'send' }).ok && !g.players[0].god, '稽核請神送神：送走窮神');
   g = setup(); g.phase = 'act'; E.GOOD_GODS.forEach(function (t) { g.godCooldown[t] = 0; }); give(g, 0, 'sendgod');
   r = E.apply(g, 0, { type: 'card', card: 'sendgod', mode: 'invite' });
-  ok(r.ok && g.players[0].god && E.GOOD_GODS.indexOf(g.players[0].god.type) >= 0, '稽核送神：請到好神');
+  ok(r.ok && g.players[0].god && E.GOOD_GODS.indexOf(g.players[0].god.type) >= 0, '稽核請神送神：請到好神');
 
   g = setup(); g.phase = 'act'; give(g, 0, 'trap');
   ok(E.apply(g, 0, { type: 'card', card: 'trap', target: 1 }).ok && g.players[1].jail === 2, '稽核陷害：進監獄');
@@ -910,12 +912,12 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   eq(only.godsEnabled,['wealth'],'神明勾選去重去壞值');
   ok(only.godsOnMap.every(function(x){return x.type==='wealth'}),'神明只勾財神：只生成財神');
   eq(E.newGame({players:P2,seed:7}).godsEnabled,E.GODS,'神明省略=五位全開');
-  // 送神卡請神尊重勾選：只開土地公
+  // 請神送神卡請神尊重勾選：只開土地公
   var g=setup(); g.godsEnabled=['land']; g.phase='act'; E.GODS.forEach(function(t){g.godCooldown[t]=0}); give(g,0,'sendgod');
   var r=E.apply(g,0,{type:'card',card:'sendgod',mode:'invite'});
-  ok(r.ok && g.players[0].god.type==='land','送神卡只請勾選的好神');
+  ok(r.ok && g.players[0].god.type==='land','請神送神卡只請勾選的好神');
   g=setup(); g.godsEnabled=[]; g.phase='act'; give(g,0,'sendgod');
-  ok(!E.apply(g,0,{type:'card',card:'sendgod',mode:'invite'}).ok && g.players[0].cards.indexOf('sendgod')>=0,'神明全不選：送神卡請不到神不扣卡');
+  ok(!E.apply(g,0,{type:'card',card:'sendgod',mode:'invite'}).ok && g.players[0].cards.indexOf('sendgod')>=0,'神明全不選：請神送神卡請不到神不扣卡');
   // 機會福神/命運窮神沒勾不抽：多種子掃描不出現
   var seenBad=0;
   for(var seed=1;seed<=60;seed++){
@@ -998,11 +1000,10 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   ok(E.apply(g, 0, { type: 'pardon' }).ok && g.players[0].jail === 0 && g.turn === 1, '2人免罪卡：用了出獄並自動換人');
   g = jailSetup();
   ok(E.apply(g, 0, { type: 'decline' }).ok && g.players[0].jail === 2 && g.turn === 1, '2人免罪卡：不用照關');
-  // 停留卡行動前用，結算後仍可擲骰
+  // 停留卡行動前用：原地停一回合直接結束、不擲骰、不觸發腳下格
   g = g2(); var li2 = landIdx(g, 1); g.players[0].pos = li2; g.players[0].cards = ['stay'];
   r = E.apply(g, 0, { type: 'card', card: 'stay' });
-  ok(r.ok && g.pending && g.pending.kind === 'buy', '2人停留卡：行動前觸發腳下空地買地詢問');
-  ok(E.apply(g, 0, { type: 'decline' }).ok && g.turn === 0 && g.phase === 'roll', '2人停留卡：選完回擲骰階段不換人');
+  ok(r.ok && !g.pending && g.players[0].pos === li2 && g.turn === 1 && g.phase === 'roll', '2人停留卡：原地停一回合換人、不觸發買地');
   // 3人回歸：移動後可用卡、要自己結束
   var g3 = E.newGame({ players: [{name:'甲'},{name:'乙'},{name:'丙'}], seed: 5, godsEnabled: [] });
   g3.order = [0,1,2]; g3.turnIdx = 0; g3.turn = 0; g3.phase = 'act'; g3.players[0].cards = ['turtle'];
@@ -1088,10 +1089,14 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   E.apply(g, 0, { type: 'roll' }); settle(g);
   E.apply(g, 1, { type: 'roll' }); settle(g);
   ok(g.players[1].pos === (pos1 + 1) % 16 && g.players[1].turtle === 2, '烏龜3：出獄後第一回合走1步');
-  // 停留卡不扣烏龜（2人行動前用，之後擲骰才扣）
+  // 停留卡不扣烏龜（原地停一回合沒移動；下個自己回合擲骰才扣）
   g = twoP(); g.players[0].turtle = 3; g.players[0].pos = landIdx(g, 0); give(g, 0, 'stay');
-  E.apply(g, 0, { type: 'card', card: 'stay' }); settle(g);
-  ok(g.players[0].turtle === 3 && g.turn === 0 && g.phase === 'roll', '烏龜3：停留卡不扣、仍可擲骰');
+  E.apply(g, 0, { type: 'card', card: 'stay' });
+  ok(g.players[0].turtle === 3 && g.turn === 1, '烏龜3：停留卡原地停一回合不扣、換對手');
+  E.apply(g, 1, { type: 'roll' }); settle(g);
+  ok(g.turn === 0 && g.players[0].turtle === 3, '烏龜3：對手回合後烏龜仍剩3');
+  var rTurtle = E.apply(g, 0, { type: 'roll' }); settle(g);
+  ok(rTurtle.events.some(function (e) { return e.type === 'turtleMove' && e.left === 2; }) && g.players[0].turtle === 2, '烏龜3：停留後下回合走1步才扣');
   // 同點再擲同回合也只走1步、不重複扣（4人2顆）
   g = setup(); g.players[0].turtle = 3; g.players[0].pos = 0;
   forceDice(g, 0, 3, 3); settle(g);
@@ -1287,6 +1292,80 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   g.players[0].pos = (li - 1 + 16) % 16; g.players[0].cards = ['dice'];
   E.apply(g, 0, { type: 'card', card: 'dice', steps: 1 });
   ok(g.pending && g.pending.kind === 'buy' && g.pending.price === E.priceOf(g, g.tiles[li]), '地皮：買地價格含物價指數');
+})();
+
+/* ---------- 停留卡新版：原地停一回合、不擲、不觸發腳下格 ---------- */
+(function () {
+  function settle(g) { var guard = 0; while (g.pending && guard++ < 5) E.apply(g, g.turn, { type: 'decline' }); }
+  function twoP() {
+    var g = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 0 }], seed: 4242, godsEnabled: [] });
+    g.order = [0, 1]; g.turnIdx = 0; g.turn = 0; g.phase = 'roll'; g.round = 1; g.turtleCounted = false;
+    g.players.forEach(function (p) { p.pos = 0; p.cards = []; p.cash = 15000; p.god = null; p.jail = 0; p.hospital = 0; p.turtle = 0; });
+    g.godsOnMap = []; g.roadblocks = []; g.pending = null;
+    return g;
+  }
+  // 站別人地：不重付租
+  var g = twoP(); var li = landIdx(g, 2);
+  g.tiles[li].owner = 1; g.tiles[li].level = 4; g.tiles[li].buildCosts = [500,500,500,500];
+  g.players[0].pos = li; give(g, 0, 'stay');
+  var c0 = g.players[0].cash, c1 = g.players[1].cash;
+  var r = E.apply(g, 0, { type: 'card', card: 'stay' });
+  ok(r.ok && g.players[0].cash === c0 && g.players[1].cash === c1 && g.players[0].pos === li && g.turn === 1, '停留新版：站別人旅館不重付租、原地換人');
+  ok(r.events.some(function (e) { return e.type === 'stay' && e.seat === 0; }) && !r.events.some(function (e) { return e.type === 'dice' || e.type === 'move' || e.type === 'rent'; }), '停留新版：stay事件、無擲骰無移動無租金事件');
+  ok(g.players[0].cards.indexOf('stay') < 0, '停留新版：卡片消耗');
+  // 下回合正常擲骰
+  E.apply(g, 1, { type: 'roll' }); settle(g);
+  ok(g.turn === 0 && g.phase === 'roll', '停留新版：對手走完回自己擲骰階段');
+  var before = g.players[0].pos; E.apply(g, 0, { type: 'roll' }); settle(g);
+  ok(g.players[0].pos !== before, '停留新版：下回合正常移動');
+  // 站自己地：不蓋房詢問
+  g = twoP(); li = landIdx(g, 1); g.tiles[li].owner = 0; g.tiles[li].level = 1; g.tiles[li].buildCosts = [500];
+  g.players[0].pos = li; give(g, 0, 'stay'); c0 = g.players[0].cash;
+  r = E.apply(g, 0, { type: 'card', card: 'stay' });
+  ok(r.ok && !g.pending && g.tiles[li].level === 1 && g.players[0].cash === c0 && g.turn === 1, '停留新版：站自己地不蓋房、不扣錢');
+  // 土地公附身站別人地：不觸發免費蓋房；神明照扣1
+  g = twoP(); li = landIdx(g, 3); g.tiles[li].owner = 1; g.tiles[li].level = 1; g.tiles[li].buildCosts = [500];
+  g.players[0].pos = li; g.players[0].god = { type: 'land', left: 5 }; give(g, 0, 'stay');
+  r = E.apply(g, 0, { type: 'card', card: 'stay' });
+  ok(r.ok && g.tiles[li].level === 1, '停留新版：土地公不觸發免費蓋房');
+  ok(g.players[0].god && g.players[0].god.left === 4, '停留新版：神明照扣1回合（5→4）');
+  // 神明剩1：停留後離身
+  g = twoP(); g.players[0].god = { type: 'wealth', left: 1 }; give(g, 0, 'stay');
+  E.apply(g, 0, { type: 'card', card: 'stay' });
+  ok(!g.players[0].god, '停留新版：神明剩1回合停留後離身');
+  // 機會/命運/警察局/起點：都不觸發
+  ['chance', 'fate', 'police', 'start'].forEach(function (type) {
+    var gg = twoP(); var idx = tileIdx(gg, function (t) { return t.type === type; });
+    gg.players[0].pos = idx; give(gg, 0, 'stay');
+    var cash = gg.players[0].cash, cards = gg.players[0].cards.length;
+    var rr = E.apply(gg, 0, { type: 'card', card: 'stay' });
+    ok(rr.ok && gg.players[0].pos === idx && gg.players[0].cash === cash && gg.players[0].jail === 0 && gg.turn === 1, '停留新版：站' + type + '不觸發');
+    ok(gg.players[0].cards.length === cards - 1, '停留新版：站' + type + '不抽卡（只消耗停留卡）');
+  });
+  // 監獄/醫院中不可用、卡不消耗
+  g = twoP(); g.players[0].jail = 2; give(g, 0, 'stay');
+  ok(!E.apply(g, 0, { type: 'card', card: 'stay' }).ok && g.players[0].cards.indexOf('stay') >= 0 && g.turn === 0, '停留新版：監獄中不可用、不耗卡');
+  g = twoP(); g.players[0].hospital = 1; give(g, 0, 'stay');
+  ok(!E.apply(g, 0, { type: 'card', card: 'stay' }).ok && g.players[0].cards.indexOf('stay') >= 0, '停留新版：醫院中不可用、不耗卡');
+  // 移動後不可用（3人 act）
+  g = E.newGame({ players: [{name:'甲'},{name:'乙'},{name:'丙'}], seed: 5, godsEnabled: [] });
+  g.order = [0,1,2]; g.turnIdx = 0; g.turn = 0; g.phase = 'act'; g.players[0].cards = ['stay'];
+  ok(!E.apply(g, 0, { type: 'card', card: 'stay' }).ok, '停留新版：3人移動後不可用');
+  g.phase = 'roll';
+  r = E.apply(g, 0, { type: 'card', card: 'stay' });
+  ok(r.ok && g.turn === 1 && g.phase === 'roll', '停留新版：3人行動前用直接換人、不用按結束');
+  // 電腦：壞神附身會用停留耗回合；前方高租現金緊會避
+  g = twoP(); g.players[0].god = { type: 'poor', left: 3 }; give(g, 0, 'stay');
+  var act = E.think(g, 0, 2);
+  ok(act.type === 'card' && act.card === 'stay', '停留新版：電腦窮神附身用停留耗回合');
+  g = twoP(); g.players[0].pos = 0; g.players[0].cash = 1000; give(g, 0, 'stay');
+  for (var i = 1; i <= 6; i++) { var t = g.tiles[i]; if (t.type === 'land') { t.owner = 1; t.level = 4; t.buildCosts = [1500,1500,1500,1500]; } }
+  act = E.think(g, 0, 2);
+  ok(act.type === 'card' && act.card === 'stay', '停留新版：電腦前方高租現金緊用停留避一回合');
+  // 電腦一般情況不用停留（不浪費回合）
+  g = twoP(); give(g, 0, 'stay');
+  act = E.think(g, 0, 2);
+  ok(!(act.type === 'card' && act.card === 'stay'), '停留新版：電腦一般情況不用停留');
 })();
 
 console.log('\n通過 ' + pass + '，失敗 ' + fail);

@@ -16,7 +16,7 @@
   var BUILD_NAME = ['空地', '透天厝', '小店', '大樓', '旅館'];
   var CARD_DESC = {
     dice: '自己選步數代替擲骰（1顆1～6步、2顆2～12步）', roadblock: '在任一格放路障，任何人走到就停下（包含自己）',
-    turtle: '指定一人（可含自己）連續 3 回合每回合只能走 1 步', stay: '原地再觸發腳下這格一次（2人行動前用）',
+    turtle: '指定一人（可含自己）連續 3 回合每回合只能走 1 步', stay: '行動前用：原地停留一回合結束、不擲骰、不觸發腳下格',
     demolish: '拆別人一塊地的一級房子', deed: '買下你站著的這塊別人的地，有房子連房子一起買（地價＋建築價值）',
     seal: '查封別人一塊地 3 回合，不收租', free: '付過路費時免付一次（2人會跳出問）',
     equalize: '全場現金平均分配', steal: '隨機搶別人一張卡',
@@ -543,7 +543,8 @@
     if (card === 'dice' && me.turtle) return '烏龜生效中，只能走1步';
     if (card === 'dice' && (v.phase !== 'roll' || me.jail > 0 || me.hospital > 0)) return '擲骰前才能用';
     if (card === 'steal' && (me.cards || []).length >= E.HAND_MAX) return '手牌滿了，先用掉一張';
-    if (card === 'stay' && (v.playerCount === 2 ? v.phase !== 'roll' : v.phase !== 'act')) return v.playerCount === 2 ? '行動前才能用' : '移動後才能用';
+    if (card === 'stay' && v.phase !== 'roll') return '行動前才能用（原地停一回合）';
+    if (card === 'stay' && (me.jail > 0 || me.hospital > 0)) return '監獄／醫院中不能用，要服滿或免罪卡';
     if (card === 'pardon' && !(me.jail > 0 || me.hospital > 0)) return '不在監獄／醫院';
     if (card === 'deed') { var ct = v.tiles[me.pos];
       if (!ct || ct.type !== 'land' || ct.owner < 0 || ct.owner === N.me) return '要站在別人的土地上才能用';
@@ -705,7 +706,7 @@
             return '<button type="button" data-rm="card-dice" data-v="' + n + '"><b>' + n + ' 步</b><span>' + BR.esc(t.name) + '</span></button>';
           }).join('') + '</div><button type="button" class="rm-cancel" data-rm="cards">返回</button>';
     } else if (S.sheet === 'card-sendgod') {
-      body = '<p class="rm-note">送神卡：' + (me.god ? '你身上是' + E.GOD_NAMES[me.god.type] : '你身上沒有神明') + '</p>'
+      body = '<p class="rm-note">請神送神卡：' + (me.god ? '你身上是' + E.GOD_NAMES[me.god.type] : '你身上沒有神明') + '</p>'
         + '<div class="rm-targetrow">'
         + (me.god && E.GOOD_GODS.indexOf(me.god.type) < 0 ? '<button type="button" data-rm="card-sendgod" data-v="send"><b>送走' + E.GOD_NAMES[me.god.type] + '</b></button>' : '')
         + (!me.god ? '<button type="button" data-rm="card-sendgod" data-v="invite"><b>請一位好神來</b><span>' + (E.GOOD_GODS.filter(function (t) { return E.godEnabled(v, t); }).map(function (t) { return E.GOD_NAMES[t]; }).join('／') || '本局沒有好神會出現') + '</span></button>' : '')
@@ -794,6 +795,7 @@
       case 'cardFull': return who + '手牌滿了，抽不到卡（' + drawReason(ev.reason) + '）';
       case 'cardDiscard': return who + '丟棄了「' + E.CARD_NAMES[ev.card] + '」';
       case 'cardUse': return who + '用了「' + E.CARD_NAMES[ev.card] + '」';
+      case 'stay': return who + '原地停留一回合，不擲骰、腳下格不觸發';
       case 'chance': return who + '抽到機會：' + (CHANCE_TEXT[ev.id] || '');
       case 'fate': return who + '抽到命運：' + (FATE_TEXT[ev.id] || '');
       case 'fateToChance': return '福神保佑，命運變機會！';
@@ -868,6 +870,7 @@
       case 'cardFull': icon = '🃏'; title = who + '手牌滿了・' + drawReason(ev.reason); ms = 1400; break;
       case 'cardDiscard': img = asset('card_' + ev.card); title = who + '丟棄卡片'; ms = 1200; break;
       case 'cardUse': img = asset('card_' + ev.card); title = E.CARD_NAMES[ev.card]; break;
+      case 'stay': img = asset('card_stay'); title = '停留卡'; break;
       case 'passStart': icon = '🏁'; title = '經過起點'; ms = 1500; break;
       case 'bankLoan': case 'bankRepay': case 'bankDeposit': case 'bankWithdraw': case 'bankInterest': case 'bankNone':
         img = asset('b_bank'); title = '銀行'; ms = ev.type === 'bankNone' ? 1100 : 1700; break;
@@ -908,7 +911,7 @@
       if (ev.type !== 'fateToChance') landName = '';
     }
     evs.forEach(function (ev, idx) {
-      if (ev.type === 'cardUse' && ev.card === 'trap') {
+      if (ev.type === 'cardUse' && (ev.card === 'trap' || ev.card === 'stay')) { /* 停留卡由 stay 事件卡講，不重複 */
         /* 陷害卡不出卡片卡：警車動畫＋監獄卡講清楚誰陷害誰 */
       } else if (ev.type === 'threeDoubles' && evs[idx + 1] && evs[idx + 1].type === 'jail') {
         /* 併入監獄卡，不重複跳 */
@@ -1179,7 +1182,7 @@
         }).join('') + '</div>'
       + '<div class="rm-godall"><button type="button" data-rm="' + kind + '-gods-all">全選</button>'
       + '<button type="button" data-rm="' + kind + '-gods-none">全不選</button></div>'
-      + '<small class="rm-cfgnote">沒勾的神明不會出現，送神卡、機會、命運也不會請到</small>'
+      + '<small class="rm-cfgnote">沒勾的神明不會出現，請神送神卡、機會、命運也不會請到</small>'
       + '<b>每回合時間</b>' + choices(kind + '-secs', cfg.turnSecs, [[30, '30 秒'], [60, '60 秒'], [0, '不限時']])
       + '<b>初始資金（每人）</b>'
       + '<div class="rm-cashrow"><span>$</span><input type="number" inputmode="numeric" min="' + E.START_CASH_MIN + '" max="' + E.START_CASH_MAX
@@ -1211,8 +1214,8 @@
     showPanel('<h2>玩法說明</h2><div class="st-help rm-help">'
       + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 16 格／3 人 24 格／4 人 32 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人初始資金預設 2 人 $15,000／3 人 $30,000／4 人 $45,000，開房時可以自己改（$5,000～$200,000）。回合數開房自己輸入，預設 2 人 30／3 人 60／4 人 90 回合（可改 5～300），回合到以現金＋資產排名；也可以選不限回合，一直玩到只剩一人沒破產才結算。</p>'
       + '<p>🎲 <b>擲骰子</b>走路（開房選 1 顆或 2 顆，預設 2 人 1 顆、3／4 人 2 顆；2 顆同點再擲一次、連三次同點進監獄），經過起點領 $2,000 再抽一張卡，停在機會格也會先抽一張卡再抽機會事件。停在空地可以買，停在自己的地可以蓋房（透天厝→小店→大樓→旅館），停在別人的地付過路費（空地約地價一成半，房級越高越貴）。地底下同色小條＝同一區，集滿同一區的地，過路費雙倍。<b>物價指數每 10 回合漲一成</b>（畫面上方看得到），開房可選起始 1／2／3 倍，過路費、地價、蓋房費跟著漲，漲價時會跳公告。</p>'
-      + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、送神、陷害。3／4 人自己回合、擲骰前後都能用；<b>2 人只能行動前（擲骰前）用，移動完自動換人不用按結束</b>，例外是免費卡抵過路費、剛進監獄／醫院的免罪卡會跳出來問你要不要用。選目標直接點地圖上亮起來的格子或棋子。手牌每張下面有「丟棄」，行動前可丟、不耗回合，滿手 5 張丟掉才能再抽新卡。抽卡來源：開局 1 張、經過起點、停在機會格、福神附身每回合多 1 張，提示卡會寫明誰因什麼抽卡。<b>所有人的卡片都公開</b>，點上方玩家看得到他有哪些卡。購地卡只能買你站著的這塊別人的地（行動前自己點卡，不會自動跳出問），有房子付地價＋建築價值、房子保留歸買家；移動停別人地照付過路費，下一回合行動前還站在該地就可點卡買下。</p>'
-      + '<p>✨ <b>神明</b>開房時逐個勾選會出現哪些（可全選／全不選，沒勾的不會出現，送神卡與機會命運也不會請到）。神明在地圖上，停在同一格才附身 5 回合（經過不附身）：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
+      + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、請神送神、陷害。3／4 人自己回合、擲骰前後都能用（停留卡除外，行動前用）；<b>2 人只能行動前（擲骰前）用，移動完自動換人不用按結束</b>。停留卡行動前用，原地停留一回合直接結束、不擲骰、不觸發腳下格（站在別人地不重付租、自己地不蓋房）；烏龜回合不扣、神明回合照扣，例外是免費卡抵過路費、剛進監獄／醫院的免罪卡會跳出來問你要不要用。選目標直接點地圖上亮起來的格子或棋子。手牌每張下面有「丟棄」，行動前可丟、不耗回合，滿手 5 張丟掉才能再抽新卡。抽卡來源：開局 1 張、經過起點、停在機會格、福神附身每回合多 1 張，提示卡會寫明誰因什麼抽卡。<b>所有人的卡片都公開</b>，點上方玩家看得到他有哪些卡。購地卡只能買你站著的這塊別人的地（行動前自己點卡，不會自動跳出問），有房子付地價＋建築價值、房子保留歸買家；移動停別人地照付過路費，下一回合行動前還站在該地就可點卡買下。</p>'
+      + '<p>✨ <b>神明</b>開房時逐個勾選會出現哪些（可全選／全不選，沒勾的不會出現，請神送神卡與機會命運也不會請到）。神明在地圖上，停在同一格才附身 5 回合（經過不附身）：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
       + '<p>🚔 警察局進監獄 2 回合（不能保釋、一定要做滿，只有免罪卡能提早出來）；醫院只由命運事件觸發，住院 1 回合，免罪卡可提早出院。特殊格：2 人只有起點、機會、命運、警察局（<b>2 人沒有銀行</b>），3／4 人另有銀行格；其他都是可買可蓋房的土地。錢不夠會賣房賣地（3／4 人會先自動領存款），還是付不出就破產，地產歸銀行。</p>'
       + '<p>🏦 <b>銀行（只有 3／4 人有，2 人沒有銀行、沒有貸款存款）</b>：停下可貸款 $3,000（結算扣本金＋利息 $3,300，也可提前還）；經過銀行可存錢或領錢，存款每次過起點 +10% 利息，存款算入結算資產。</p>'
       + '<p>👀 已開始的房間可以隨時進來觀戰，還能接管電腦的位置上場。地圖直向長方形滿屏、一屏看完整圈，3／4 人操作收在中央「行動」按鈕裡；<b>2 人開局大家亂跑停在隨機一格再開始（點畫面可跳過）、骰子跟卡片直接在地圖中間整組可以拖到順手的位置，進遊戲前先選代表色、買下的地整格塗你的顏色</b>；地圖也可以滑動、雙指縮放看大。</p></div>'

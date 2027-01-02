@@ -835,7 +835,7 @@ const RM_CARD_USE = {
   dice: '遙控骰子：代替擲骰，自己指定步數（1顆骰房間1～6步、2顆2～12步，cmd card dice <步數>，擲骰前用）',
   roadblock: '路障：指定一格放路障，任何人前進踩到就停在那格，包含自己（cmd card roadblock <格號或地名>，不可放起點）',
   turtle: '烏龜卡：指定一人（可含自己）連續 3 個自己回合每回合只能走 1 步（cmd card turtle <玩家編號或名字>）',
-  stay: '停留卡：原地再觸發腳下格一次（cmd card stay，移動後用）',
+  stay: '停留卡：行動前用，原地停留一回合結束、不擲骰、不觸發腳下格（cmd card stay；監獄/醫院中不可用，烏龜不扣、神明照扣）',
   demolish: '拆屋卡：拆別人一塊有房的地一級（cmd card demolish <格號或地名>）',
   deed: '購地卡：只能買你站著的這塊別人的地（行動前自己用，不自動詢問），有房子連房子一起買，總價＝地價＋建築價值（cmd card deed，不用指定格）',
   seal: '查封卡：查封別人一塊地 3 回合不收租（cmd card seal <格號或地名>）',
@@ -843,7 +843,7 @@ const RM_CARD_USE = {
   equalize: '均富卡：全場未破產的人現金平均（cmd card equalize）',
   steal: '搶奪卡：隨機搶別人一張卡（cmd card steal <玩家編號或名字>）',
   pardon: '免罪卡：立刻出監獄/醫院（cmd pardon 或 cmd card pardon）',
-  sendgod: '送神卡：送走自己的窮神/衰神，或請一位隨機好神（只限本局勾選會出現的好神，cmd card sendgod send／cmd card sendgod invite）',
+  sendgod: '請神送神卡：送走自己的窮神/衰神，或請一位隨機好神（只限本局勾選會出現的好神，cmd card sendgod send／cmd card sendgod invite）',
   trap: '陷害卡：指定一人進監獄（cmd card trap <玩家編號或名字>）'
 };
 function rmTileText(v, i) {
@@ -1083,7 +1083,8 @@ function newCommand(cmd, done) {
         if (!(steps >= 2 && steps <= 12 && steps % 1 === 0)) return done(false, '遙控骰子指定步數 2～12：cmd card dice <步數>');
         extra.steps = steps;
       } else if (card === 'stay') {
-        if (v.playerCount === 2 ? v.phase !== 'roll' : v.phase !== 'act') return done(false, v.playerCount === 2 ? '2人停留卡要在行動前用' : '停留卡要在移動後用（先擲骰）');
+        if (v.phase !== 'roll') return done(false, '停留卡要在行動前（擲骰前）用：原地停一回合、不擲骰');
+        if (mine.jail > 0 || mine.hospital > 0) return done(false, '監獄/醫院中不能用停留卡，要服滿或用免罪卡');
       } else if (card === 'pardon') {
         if (!(mine.jail > 0 || mine.hospital > 0)) return done(false, '你不在監獄/醫院，不用免罪卡');
       } else if (card === 'deed') {
@@ -1112,7 +1113,7 @@ function newCommand(cmd, done) {
         extra.target = target;
       } else if (card === 'sendgod') {
         const mode = String(rest[0] || cmd.mode || '');
-        if (mode !== 'send' && mode !== 'invite') return done(false, '送神卡：cmd card sendgod send（送走自己的窮神/衰神）或 cmd card sendgod invite（請一位隨機好神）');
+        if (mode !== 'send' && mode !== 'invite') return done(false, '請神送神卡：cmd card sendgod send（送走自己的窮神/衰神）或 cmd card sendgod invite（請一位隨機好神）');
         if (mode === 'send' && !(mine.god && (mine.god.type === 'poor' || mine.god.type === 'unlucky')))
           return done(false, '你身上沒有窮神/衰神可送走' + (mine.god ? '（現在是' + RM.GOD_NAMES[mine.god.type] + '）' : ''));
         extra.mode = mode;

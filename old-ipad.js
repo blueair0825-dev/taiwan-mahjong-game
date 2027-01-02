@@ -3,7 +3,7 @@
    HAS 由 tools/make-old-ipad.js 自動填，不要手改。 */
 (function () {
   'use strict';
-  var HAS = /*HAS*/[["#hand",".tile.selected"],["#game","#voice-bar-game:not(:empty)"],["#own-bar",".tenpai-hint"],["#topbar","#kick-spectator-bar.has-kick"],["#game","#voice-bar-game .voice-mute"],["#game","#voice-bar-game .voice-ptt"],["#game","#voice-bar-game .voice-unblock"],["#game","#voice-bar-game.voice-collapsed"],["#game","#voice-bar-game.voice-expanded"],["#own-bar","#own-melds[data-meld-groups=\"5\"]"],["#own-bar","#own-melds[data-meld-groups=\"5\"]:not([data-flowers=\"0\"])"],["#own-bar","#own-melds[data-meld-groups=\"4\"]"],[".hall-lobby-chat-row","#btn-hall-code"],["#game","#voice-bar-game.voice-has-ptt"]]/*END*/;
+  var HAS = /*HAS*/[["#hand",".tile.selected"],["#game","#voice-bar-game:not(:empty)"],["#own-bar",".tenpai-hint"],["#topbar","#kick-spectator-bar.has-kick"],["#game","#voice-bar-game .voice-mute"],["#game","#voice-bar-game .voice-ptt"],["#game","#voice-bar-game .voice-unblock"],["#game","#voice-bar-game.voice-collapsed"],["#game","#voice-bar-game.voice-expanded"],["#own-bar","#own-melds[data-meld-groups=\"5\"]"],["#own-bar","#own-melds[data-meld-groups=\"5\"]:not([data-flowers=\"0\"])"],["#own-bar","#own-melds[data-meld-groups=\"4\"]"],[".hall-lobby-chat-row","#btn-hall-code"],["#game","#voice-bar-game.voice-has-ptt"],[".rm-n16 .rm-tile",".rm-lab-full"],[".rm-n24 .rm-tile",".rm-lab-full"],[".rm-n32 .rm-tile",".rm-lab-full"]]/*END*/;
   var root = document.documentElement, gcs = window.getComputedStyle.bind(window);
   var pending = [], busy = false, noGap = null, wraps = new WeakSet(), outs = new WeakSet();
   var SIDE = { l: 'margin-left', r: 'margin-right', t: 'margin-top', b: 'margin-bottom' };

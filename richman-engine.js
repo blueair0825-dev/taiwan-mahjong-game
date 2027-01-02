@@ -24,8 +24,8 @@
      {type:'pardon'}                     用免罪卡出監獄/醫院（等同 card pardon）
      {type:'card', card:'dice', steps}              遙控骰子代替擲骰（phase:'roll'；1顆骰1..6步、2顆2..12步）
      {type:'card', card:'roadblock', pos}           在指定格放路障（不可放起點/已有路障格）
-     {type:'card', card:'turtle', target}           指定一人（可含自己）連續 3 個自己回合每回合只能走 1 步（監獄/醫院跳過回合不扣、同回合再擲/停留後擲骰也只走1步不重複扣）
-     {type:'card', card:'stay'}                     原地再觸發腳下格一次（phase:'act'）
+     {type:'card', card:'turtle', target}           指定一人（可含自己）連續 3 個自己回合每回合只能走 1 步（監獄/醫院跳過回合不扣、同回合再擲也只走1步不重複扣、停留卡原地停一回合不扣）
+     {type:'card', card:'stay'}                     原地停留一回合結束、不擲骰、不觸發腳下格（行動前 phase:'roll'；烏龜不扣、神明照扣）
      {type:'card', card:'demolish', tile}           拆別人一塊有房地一級
      {type:'card', card:'deed', tile}               強買別人一塊地（含房子，付地價＋建築價值給原地主，房子保留）
      {type:'card', card:'seal', tile}               查封別人一塊地 3 回合不收租
@@ -38,7 +38,7 @@
      2人開局隨機站位（各自隨機一格不重複、站位不觸發格子效果，UI 亂跑動畫停定公告後第一回合）；3/4人全員起點。
      卡片除 dice/stay/pardon 外，3/4人 phase 'roll' 或 'act' 都可用；2人只能行動前（phase 'roll'）用，
      移動結算完自動結束回合（不用按 end），例外只有觸發型 pending：免費卡抵過路費、免罪卡剛進監獄/醫院。
-     2人停留卡改行動前用：原地觸發腳下格一次，結算完仍可擲骰（有 pending 先選完）。
+     停留卡（全人數）行動前用：原地停留這一回合直接結束、不擲骰、不觸發腳下格（站在別人地不重付租、自己地不蓋房、機會命運銀行警察局都不觸發；監獄/醫院中不可用，要服滿或免罪卡）。烏龜沒移動不扣（比照監獄/醫院跳過），神明是自己一回合照扣 1、查封照扣。
 
    phase：'roll' 等擲骰（可用卡；監獄不能保釋、要做滿，免罪卡除外）→ 移動結算 → 'act' 等買地蓋房選擇/用卡/結束 → 下一位；
           'over' 結算完成（g.standings/g.winner）。
@@ -94,7 +94,7 @@
   var CARD_NAMES = {
     dice: '遙控骰子', roadblock: '路障', turtle: '烏龜卡', stay: '停留卡', demolish: '拆屋卡',
     deed: '購地卡', seal: '查封卡', free: '免費卡', equalize: '均富卡', steal: '搶奪卡',
-    pardon: '免罪卡', sendgod: '送神卡', trap: '陷害卡'
+    pardon: '免罪卡', sendgod: '請神送神卡', trap: '陷害卡'
   };
   var RENT_MULT = [1.5, 4, 7.5, 11, 15]; // 空地/透天厝/小店/大樓/旅館：空地約地價1.5成（經濟調整調高），101旅館 3200*0.1*15=4800（再乘物價指數）
   var LAND_NAMES = ['西門町', '北門', '大稻埕', '寧夏夜市', '中山站', '雙連', '民權西路', '圓山', '士林夜市', '劍潭',
@@ -259,7 +259,7 @@
 
   /* ---------- 神明 ---------- */
   function godAvailable(g, type) {
-    if (!godEnabled(g, type)) return false; // 開房沒勾的神明不生成、送神卡也請不到
+    if (!godEnabled(g, type)) return false; // 開房沒勾的神明不生成、請神送神卡也請不到
     if (g.godsOnMap.some(function (x) { return x.type === type; })) return false;
     if (g.players.some(function (p) { return p.god && p.god.type === type; })) return false;
     return !(g.godCooldown[type] > 0);
@@ -280,7 +280,7 @@
     emit(g, events, { type: 'godAppear', god: type, pos: pos });
   }
   function possess(g, seat, type, events, source) {
-    if (!godEnabled(g, type)) return false; // 沒勾的神明任何來源都不附身（機會福神/命運窮神/送神卡都擋）
+    if (!godEnabled(g, type)) return false; // 沒勾的神明任何來源都不附身（機會福神/命運窮神/請神送神卡都擋）
     var p = g.players[seat];
     g.godsOnMap = g.godsOnMap.filter(function (x) { return x.type !== type; });
     if (p.god && p.god.type !== type) { g.godCooldown[p.god.type] = 3; emit(g, events, { type: 'godLeave', seat: seat, god: p.god.type, reason: 'replaced' }); }
@@ -565,7 +565,7 @@
     var p = g.players[seat], idx = p.pos, t = g.tiles[idx];
     emit(g, events, { type: 'land', seat: seat, tile: idx, tileType: t.type, name: t.name });
     if (t.type === 'start') {
-      if (opts && opts.fromStay) passStart(g, seat, events);
+      /* 停在起點不另外領薪（經過才領，movePlayer 處理） */
     } else if (t.type === 'land') {
       if (t.owner === -1) {
         if (p.cash >= priceOf(g, t)) { var bc = buildCostOf(t, g); if (godType(g, seat) === 'fortune') bc = round10(bc / 2); g.pending = { kind: 'buy', tile: idx, price: priceOf(g, t), buildCost: bc }; }
@@ -653,7 +653,7 @@
       var steps = act.steps !== undefined ? act.steps : act.param, range = diceStepsRange(g);
       if (!(steps % 1 === 0 && steps >= range.min && steps <= range.max)) return 'badSteps';
     } else if (card === 'stay') {
-      if (g.playerCount === 2 ? (g.phase !== 'roll' || p.jail > 0 || p.hospital > 0) : g.phase !== 'act') return 'badPhase';
+      if (g.phase !== 'roll' || p.jail > 0 || p.hospital > 0) return 'badPhase'; // 行動前用；監獄/醫院中不可用（服滿或免罪卡）
     } else if (card === 'pardon') {
       if (!(p.jail > 0 || p.hospital > 0)) return 'notConfined';
     } else if (card === 'roadblock') {
@@ -689,7 +689,11 @@
     if (card === 'dice') doRoll(g, seat, events, act.steps !== undefined ? act.steps : act.param);
     else if (card === 'roadblock') { g.roadblocks.push({ pos: tile, owner: seat }); emit(g, events, { type: 'roadblock', seat: seat, pos: tile }); }
     else if (card === 'turtle') { g.players[act.target].turtle = 3; emit(g, events, { type: 'turtle', seat: seat, target: act.target, left: 3 }); }
-    else if (card === 'stay') { g.pending = null; resolveTile(g, seat, events, 0, { fromStay: true }); if (g.playerCount === 2) { if (!g.pending && !g.confinedNow) g.phase = 'roll'; else { g.preRollPending = true; g.phase = 'act'; } } }
+    else if (card === 'stay') { // 原地停留一回合結束：不擲骰、不觸發腳下格；烏龜沒移動不扣，神明/查封照自己回合結束扣
+      g.pending = null; g.extraRolls = 0; g.dice = null;
+      emit(g, events, { type: 'stay', seat: seat, tile: p.pos, name: g.tiles[p.pos].name, turtleLeft: turtleLeft(p), godLeft: p.god ? p.god.left : 0 });
+      endOwnTurn(g, seat, events);
+    }
     else if (card === 'demolish') { t.level--; t.buildCosts.pop(); emit(g, events, { type: 'demolish', seat: seat, tile: tile, name: t.name, level: t.level, owner: t.owner }); }
     else if (card === 'deed') {
       var oldOwner = t.owner, dp = deedPriceOf(g, t);
@@ -729,7 +733,6 @@
       g.pending = { kind: 'pardonUse', tile: p.pos, jail: p.jail, hospital: p.hospital }; return;
     }
     g.confinedNow = false;
-    if (g.preRollPending) { g.preRollPending = false; if (p.jail === 0 && p.hospital === 0 && !p.bankrupt) { g.phase = 'roll'; g.dice = null; return; } }
     if (g.extraRolls > 0 && p.jail === 0 && p.hospital === 0 && !p.bankrupt) {
       g.extraRolls--; g.phase = 'roll'; g.dice = null;
       emit(g, events, { type: 'extraRollStart', seat: seat });
@@ -940,6 +943,13 @@
       if (level === 3 && has('turtle') && leader !== undefined && g.players[leader].jail === 0 && turtleLeft(g.players[leader]) === 0 && rnd() < 0.4)
         return { type: 'card', card: 'turtle', target: leader };
       if (has('sendgod') && !p.god && GOOD_GODS.some(function (x) { return godAvailable(g, x); }) && rnd() < 0.5) return { type: 'card', card: 'sendgod', mode: 'invite' };
+      if (has('stay') && g.phase === 'roll' && p.jail === 0 && p.hospital === 0) { // 停留卡：原地停一回合不擲（壞神耗回合／前方租金太兇先避一回合）
+        if (p.god && (p.god.type === 'poor' || p.god.type === 'unlucky')) return { type: 'card', card: 'stay' };
+        var rng = diceStepsRange(g), rentSum = 0, rentN = 0;
+        for (var st = rng.min; st <= rng.max; st++) { var pp = (p.pos + st) % g.tiles.length, pt = g.tiles[pp]; if (pt.type === 'land' && pt.owner >= 0 && pt.owner !== seat && pt.sealed === 0) rentSum += rentOf(g, pp, seat); rentN++; }
+        var avgRent = rentN ? rentSum / rentN : 0;
+        if (turtleLeft(p) === 0 && avgRent >= (level === 3 ? 600 : 900) && p.cash < avgRent * 3) return { type: 'card', card: 'stay' };
+      }
       return null;
     }
 
