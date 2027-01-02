@@ -186,7 +186,7 @@
   function assetsOf(g, seat) {
     var sum = 0;
     g.tiles.forEach(function (t) {
-      if (t.type === 'land' && t.owner === seat) sum += priceOf(g, t) + t.buildCosts.reduce(function (a, b) { return a + b; }, 0);
+      if (t.type === 'land' && t.owner === seat) sum += deedPriceOf(g, t).total; // 資產估值＝目前地價＋建築價值（與購地卡總價一致；免費蓋的房也算價值）
     });
     return sum;
   }
@@ -302,7 +302,7 @@
   /* ---------- 卡片 ---------- */
   function drawCard(g, seat, events, reason, fixed) {
     var p = g.players[seat];
-    if (p.cards.length >= HAND_MAX) { emit(g, events, { type: 'cardFull', seat: seat }); return null; }
+    if (p.cards.length >= HAND_MAX) { emit(g, events, { type: 'cardFull', seat: seat, reason: reason || '' }); return null; }
     var card = fixed || pick(g, CARDS);
     p.cards.push(card);
     emit(g, events, { type: 'cardDraw', seat: seat, count: p.cards.length, reason: reason || '' }); // 不露卡種（log 進 view）
@@ -671,8 +671,10 @@
       if (p.cards.length >= HAND_MAX) return 'handFull';
     } else if (card === 'demolish') {
       if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat || t.level <= 0) return 'badTile';
-    } else if (card === 'deed') { // 有房子也能強買，連建築價值一起付；查封中、原地主在監獄照舊可買（查封剩餘回合保留）
-      if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat) return 'badTile';
+    } else if (card === 'deed') { // 只能買自己站的當前這塊地（不自動詢問，玩家行動前自己點卡）；有房子連建築價值一起付，查封/原地主在監獄照舊可買
+      if (tile !== undefined && tile !== null && tile !== p.pos) return 'deedCurrentOnly';
+      tile = p.pos; t = g.tiles[tile];
+      if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat) return 'deedNotStanding';
       if (p.cash < deedPriceOf(g, t).total) return 'cantAfford';
     } else if (card === 'seal') {
       if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat || t.sealed > 0) return 'badTile';
@@ -827,6 +829,12 @@
     } else if (act.type === 'pardon') {
       var e1 = doCard(g, seat, { type: 'card', card: 'pardon' }, events);
       if (e1) return err(e1);
+    } else if (act.type === 'discard') { // 丟棄手牌：行動前（擲骰前）可丟，不耗回合；滿手丟掉才能再抽
+      if (g.phase !== 'roll' || g.pending) return err('discardBeforeMoveOnly');
+      var di = p.cards.indexOf(act.card);
+      if (CARDS.indexOf(act.card) < 0 || di < 0) return err('noCard');
+      p.cards.splice(di, 1);
+      emit(g, events, { type: 'cardDiscard', seat: seat, card: act.card, count: p.cards.length });
     } else if (act.type === 'card') {
       var e2 = doCard(g, seat, act, events);
       if (e2) return err(e2);
@@ -858,6 +866,7 @@
     var p = g.players[seat], out = [];
     if (g.phase === 'roll') {
       out.push('roll', 'card');
+      if (p.cards.length) out.push('discard');
       if ((p.loan || 0) > 0 && g.playerCount !== 2) out.push('bankRepay');
       if (p.jail > 0 || p.hospital > 0) out.push('pardon');
     } else if (g.phase === 'act') {
@@ -890,6 +899,12 @@
     }
     function usefulCard() {
       var has = function (c) { return p.cards.indexOf(c) >= 0; };
+      if (g.phase === 'roll' && p.cards.length >= HAND_MAX && level > 1) { // 滿手抽不到新卡：丟重複或低用處卡騰位置
+        var dup = p.cards.filter(function (c, i) { return p.cards.indexOf(c) !== i; })[0];
+        var low = ['stay', 'roadblock', 'pardon'].filter(function (c) { return has(c); })[0];
+        if (dup) return { type: 'discard', card: dup };
+        if (low && rnd() < 0.5) return { type: 'discard', card: low };
+      }
       if (has('sendgod') && p.god && (p.god.type === 'poor' || p.god.type === 'unlucky')) return { type: 'card', card: 'sendgod', mode: 'send' };
       if (level === 1) return null;
       var alive = aliveSeats(g);
@@ -897,8 +912,8 @@
       if (has('equalize') && p.cash < avgCash - (level === 3 ? 800 : 1500)) return { type: 'card', card: 'equalize' };
       var leader = alive.filter(function (i) { return i !== seat; })
         .sort(function (a, b) { return totalOf(g, b) - totalOf(g, a); })[0];
-      if (has('deed')) { // 含建築總價評估：集滿區最後一塊優先；或高房級高租、留得住預備金才搶
-        var deedCand = g.tiles.map(function (t, i) { var dp2 = deedPriceOf(g, t); return { t: t, i: i, total: dp2.total, rent: rentOf(g, i, seat), dg: districtGain(t) }; }).filter(function (x) {
+      if (has('deed')) { // 腳下地含建築總價評估：集滿區最後一塊優先；或高房級高租、留得住預備金才搶
+        var deedCand = [p.pos].map(function (i) { var t = g.tiles[i], dp2 = deedPriceOf(g, t); return { t: t, i: i, total: dp2.total, rent: rentOf(g, i, seat), dg: districtGain(t) }; }).filter(function (x) { // 電腦同理：只買腳下這塊
           if (x.t.type !== 'land' || x.t.owner < 0 || x.t.owner === seat || p.cash < x.total + reserve) return false;
           if (x.dg.mine + 1 === x.dg.total) return true;
           return x.t.level >= 2 && x.rent >= (level === 3 ? 600 : 1000) && x.rent / x.total >= 0.12;

@@ -12,7 +12,7 @@
    node cmd.js play <牌> [對象] [想要的牌] / drawcard / nope / give <牌> / place <位置>  爆炸貓
    node cmd.js play ♠3 ♥3 / pass / connect ♠3   大老二／白癡大老二（connect 接牌）
    node cmd.js discard 三條 / chi 二條 四條 / pong / kong / hu / pass / ankong <牌> / addkong <組號> / autoplay off  麻將
-   node cmd.js roll / free / buy / decline / upgrade / end / bail / pardon / card <卡> [參數]  地產大亨（見 RICHMAN.md）
+   node cmd.js roll / free / buy / decline / upgrade / end / bail / pardon / card <卡> [參數] / discard <卡>  地產大亨（見 RICHMAN.md）
    node cmd.js emo 0-5          表情        node cmd.js chat <文字>  聊天
    node cmd.js leave / quit     離開房間 / 結束 bot */
 const fs = require('fs'), path = require('path');

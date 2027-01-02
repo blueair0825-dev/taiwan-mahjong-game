@@ -6467,6 +6467,10 @@ to{box-shadow:0 8px 22px rgba(0,0,0,.45),0 0 0 7px rgba(255,183,0,.45)}
 .rm-opening-title{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);background:rgba(20,40,25,.85);color:#ffe9a8;border:2px solid #d9a441;border-radius:999px;padding:8px 18px;font-size:17px;white-space:nowrap;pointer-events:none}
 .rm-open-pawn{position:absolute;z-index:12;transform:translate(-50%,-92%);transition:left .13s linear,top .13s linear}
 .rm-open-pawn.rm-flip .rm-pawn-flip{transform:scaleX(-1)}
+.rm-cardwrap{display:flex;flex-direction:column;gap:4px}
+.rm-cardwrap .rm-card{flex:1;width:100%}
+.rm-discard{border:2px solid #b08968;border-radius:10px;background:#fff8ec;color:#8a4b12;font-family:inherit;font-size:14px;font-weight:900;padding:6px 2px;min-height:36px}
+.rm-discard:disabled{opacity:.45}
 /* eleven.css */
 #eleven{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;padding:4px 6px 8px;overflow:hidden;color:#fff;border-radius:14px;background:#3a2219;font-size:17px;-webkit-user-select:none;user-select:none;-webkit-user-select:none;--k:1px}
 #eleven.hidden,#eleven .hidden{display:none!important}

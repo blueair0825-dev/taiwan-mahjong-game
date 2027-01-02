@@ -413,3 +413,7 @@
 .rm-opening-title{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);background:rgba(20,40,25,.85);color:#ffe9a8;border:2px solid #d9a441;border-radius:999px;padding:8px 18px;font-size:17px;white-space:nowrap;pointer-events:none}
 .rm-open-pawn{position:absolute;z-index:12;transform:translate(-50%,-92%);transition:left .13s linear,top .13s linear}
 .rm-open-pawn.rm-flip .rm-pawn-flip{transform:scaleX(-1)}
+.rm-cardwrap{display:flex;flex-direction:column;gap:4px}
+.rm-cardwrap .rm-card{flex:1;width:100%}
+.rm-discard{border:2px solid #b08968;border-radius:10px;background:#fff8ec;color:#8a4b12;font-family:inherit;font-size:14px;font-weight:900;padding:6px 2px;min-height:36px}
+.rm-discard:disabled{opacity:.45}

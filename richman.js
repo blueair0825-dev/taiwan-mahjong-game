@@ -17,7 +17,7 @@
   var CARD_DESC = {
     dice: '自己選步數代替擲骰（1顆1～6步、2顆2～12步）', roadblock: '在任一格放路障，任何人走到就停下（包含自己）',
     turtle: '指定一人（可含自己）連續 3 回合每回合只能走 1 步', stay: '原地再觸發腳下這格一次（2人行動前用）',
-    demolish: '拆別人一塊地的一級房子', deed: '強買別人一塊地，有房子連房子一起買（地價＋建築價值）',
+    demolish: '拆別人一塊地的一級房子', deed: '買下你站著的這塊別人的地，有房子連房子一起買（地價＋建築價值）',
     seal: '查封別人一塊地 3 回合，不收租', free: '付過路費時免付一次（2人會跳出問）',
     equalize: '全場現金平均分配', steal: '隨機搶別人一張卡',
     pardon: '立刻出監獄／出院', sendgod: '送走窮神衰神，或請一位好神來',
@@ -315,7 +315,9 @@
       var here = posOf.map(function (pos, seat) { return pos === i ? seat : -1; }).filter(function (x) { return x >= 0; });
       var shortName = { '大安森林公園': '大安公園', '中正紀念堂': '紀念堂', '淡水河畔': '淡水河' }[t.name] || t.name;
       var label = t.type === 'land'
-        ? '<b>' + BR.esc(shortName) + '</b><span class="rm-lab-sub">' + (owner >= 0 ? BUILD_NAME[t.level] : money(E.priceOf ? E.priceOf(N.v, t) : t.price)) + '</span>' + (owner >= 0 && E.districtComplete(v, t) ? '<span class="rm-lab-full">集滿×2</span>' : '')
+        ? '<b>' + BR.esc(shortName) + '</b><span class="rm-lab-sub">' + (owner >= 0
+            ? (sealed ? '查封・免租' : BUILD_NAME[t.level] + '・租' + money(E.rentOf(v, i, null)))
+            : '地價' + money(E.priceOf ? E.priceOf(N.v, t) : t.price)) + '</span>' + (owner >= 0 && E.districtComplete(v, t) ? '<span class="rm-lab-full">集滿×2</span>' : '')
         : '<b>' + BR.esc(shortName) + '</b>';
       /* 全圖時土地標籤收起，改地主色點＋等級小點（空地無主不標）；特殊格保留短名 */
       var dot = t.type === 'land' && owner >= 0
@@ -442,13 +444,13 @@
     if (v.pending.kind === 'buy') {
       var bp = E.districtProgress(v, t, N.me);
       return '<section class="rm-pending"><b>停在「' + BR.esc(t.name) + '」</b>'
-        + '<span>地價 ' + money(t.price) + '・你有現金 ' + money(me.cash) + '・' + BR.esc(t.districtName)
+        + '<span>地價 ' + money(v.pending.price || t.price) + '（含物價指數 ' + (E.priceIndexPct ? E.priceIndexPct(v) : 100) + '）・你有現金 ' + money(me.cash) + '・' + BR.esc(t.districtName)
         + '（你已買 ' + bp.mine + '/' + bp.total + '，集滿過路費加倍）</span>'
         + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="buy-build"' + (me.cash >= (v.pending.price || t.price) + (v.pending.buildCost || 0) ? '' : ' disabled') + '>買地＋蓋一級 ' + money((v.pending.price || t.price) + (v.pending.buildCost || 0)) + '</button>'
-        + '<button type="button" class="rm-bigbtn rm-buy" data-rm="buy">只買地 ' + money(t.price) + '</button>'
+        + '<button type="button" class="rm-bigbtn rm-buy" data-rm="buy">只買地 ' + money(v.pending.price || t.price) + '</button>'
         + '<button type="button" class="rm-bigbtn" data-rm="decline">不買</button></div></section>';
     }
-    var rent = E.rentOf(v, v.pending.tile, N.me);
+    var rent = E.rentOf(v, v.pending.tile, null); // 自己地過路費（不含付款者神明）
     return '<section class="rm-pending"><b>你的「' + BR.esc(t.name) + '」</b>'
       + '<span>蓋成' + BUILD_NAME[t.level + 1] + '要 ' + money(v.pending.cost) + '・你有現金 ' + money(me.cash) + '・現在過路費約 ' + money(rent) + '</span>'
       + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="upgrade">蓋房子 ' + money(v.pending.cost) + '</button>'
@@ -543,6 +545,9 @@
     if (card === 'steal' && (me.cards || []).length >= E.HAND_MAX) return '手牌滿了，先用掉一張';
     if (card === 'stay' && (v.playerCount === 2 ? v.phase !== 'roll' : v.phase !== 'act')) return v.playerCount === 2 ? '行動前才能用' : '移動後才能用';
     if (card === 'pardon' && !(me.jail > 0 || me.hospital > 0)) return '不在監獄／醫院';
+    if (card === 'deed') { var ct = v.tiles[me.pos];
+      if (!ct || ct.type !== 'land' || ct.owner < 0 || ct.owner === N.me) return '要站在別人的土地上才能用';
+      if (me.cash < deedTotal(v, ct)) return '現金不夠買腳下「' + ct.name + '」' + money(deedTotal(v, ct)) + '，還差 ' + money(deedTotal(v, ct) - me.cash); }
     if (card === 'sendgod' && me.god && E.GOOD_GODS.indexOf(me.god.type) >= 0) return '好神不用送';
     if (card === 'sendgod' && !me.god && !E.GOOD_GODS.some(function (t) { return E.godEnabled(v, t); })) return '本局沒有好神會出現';
     return '';
@@ -555,7 +560,6 @@
       var t = v.tiles[i];
       if (card === 'roadblock') return i > 0 && !v.roadblocks.some(function (r) { return r.pos === i; });
       if (card === 'demolish') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && t.level > 0;
-      if (card === 'deed') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && v.players[N.me].cash >= deedTotal(v, t);
       if (card === 'seal') return t.type === 'land' && t.owner >= 0 && t.owner !== N.me && t.sealed === 0;
       return false;
     });
@@ -574,11 +578,6 @@
   function noTileReason(card) { // 沒有可選地時講清楚原因，不只說沒有
     var v = N.v, me = v.players[N.me];
     var others = v.tiles.filter(function (t) { return t.type === 'land' && t.owner >= 0 && t.owner !== N.me; });
-    if (card === 'deed') {
-      if (!others.length) return '購地卡：別人還沒有地，沒地可強買';
-      var cheapest = Math.min.apply(null, others.map(function (t) { return deedTotal(v, t); }));
-      return '購地卡：別人的地（含房子）你現金都不夠買，最便宜總價 ' + money(cheapest) + '，還差 ' + money(cheapest - me.cash);
-    }
     if (card === 'demolish') return others.length ? '拆屋卡：別人的地都是空地，沒房子可拆' : '拆屋卡：別人還沒有地';
     if (card === 'seal') return others.length ? '查封卡：別人的地都查封中' : '查封卡：別人還沒有地';
     return E.CARD_NAMES[card] + '：現在沒有可以選的地';
@@ -597,7 +596,6 @@
     if (t.owner < 0) return '「' + t.name + '」還沒有地主，點別人有主的地';
     if (t.owner === N.me) return '「' + t.name + '」是你自己的地，點別人的地';
     if (card === 'demolish' && t.level <= 0) return '「' + t.name + '」是空地、沒房子可拆，點有房子的地';
-    if (card === 'deed' && me.cash < deedTotal(N.v, t)) { var dq = deedQuote(N.v, t); return '現金不夠買「' + t.name + '」：地價 ' + money(dq.land) + (dq.building ? '＋房子 ' + money(dq.building) : '') + '＝' + money(dq.total) + '，還差 ' + money(dq.total - me.cash) + '，點便宜一點的地'; }
     if (card === 'seal' && t.sealed > 0) return '「' + t.name + '」已經查封中，點其他地';
     return '這格不能選，點亮起來的格子';
   }
@@ -678,20 +676,25 @@
           + '<small>' + (t.owner >= 0
               ? '地主：' + BR.esc(v.players[t.owner].name) + (t.owner === N.me ? '（你）' : '')
                 + '<br>房子：' + (t.level > 0 ? '第 ' + t.level + ' 級・' + BUILD_NAME[t.level] : '空地（還沒蓋房）')
-                + '<br>走過去過路費：' + (t.sealed ? '查封中（' + t.sealed + ' 回合不收租）' : money(rent))
-                + (E.districtComplete(v, t) ? '（集滿一區，雙倍）' : '')
+                + '<br>走過去過路費：' + (t.sealed ? '查封中（' + t.sealed + ' 回合不收租）'
+                    : (N.me >= 0 && t.owner !== N.me && me.god && me.god.type === 'wealth') ? '你有財神，免付（原價 ' + money(E.rentOf(v, ti, null)) + '）'
+                    : money(rent) + (N.me >= 0 && t.owner !== N.me && me.god && me.god.type === 'poor' ? '（含窮神雙倍）' : '')
+                      + (N.me >= 0 && t.owner !== N.me && (me.cards || []).indexOf('free') >= 0 ? '，你有免費卡可抵' : ''))
+                + (E.districtComplete(v, t) ? '（集滿一區，雙倍已含）' : '')
                 + (t.level < 4 ? '<br>再蓋一級（' + BUILD_NAME[t.level + 1] + '）約 ' + money(E.buildCostOf ? E.buildCostOf(t, v) : 0) : '<br>已是旅館，最高級')
-                + (t.owner !== N.me ? '<br>購地卡強買價：地價 ' + money(deedQuote(v, t).land) + (deedQuote(v, t).building ? '＋房子 ' + money(deedQuote(v, t).building) : '') + '＝' + money(deedQuote(v, t).total) : '')
+                + (t.owner !== N.me ? '<br>購地卡只能買你站著的這塊地，強買價：地價 ' + money(deedQuote(v, t).land) + (deedQuote(v, t).building ? '＋房子 ' + money(deedQuote(v, t).building) : '') + '＝' + money(deedQuote(v, t).total) : '')
               : '地主：還沒有人買<br>房子：空地<br>停下來可以買，地價 ' + money(E.priceOf ? E.priceOf(v, t) : t.price)) + progText + '</small></div>';
       }
     } else if (S.sheet === 'cards') {
       /* 手牌逐張顯示（不合併同種）：有 5 張就看得到 5 張 */
-      body = (me.cards || []).length ? '<p class="rm-note">你的手牌 ' + me.cards.length + '／' + E.HAND_MAX + ' 張，點一張用</p>'
+      var canDiscard = myTurn() && v.phase === 'roll';
+      body = (me.cards || []).length ? '<p class="rm-note">你的手牌 ' + me.cards.length + '／' + E.HAND_MAX + ' 張，點一張用；行動前可丟棄（不耗回合）' + (me.cards.length >= E.HAND_MAX ? '，滿手丟掉才能再抽新卡' : '') + '</p>'
         + '<div class="rm-cardgrid">' + me.cards.map(function (c) {
         var why = cardUsable(v, c);
-        return '<button type="button" class="rm-card" data-rm="card" data-v="' + c + '"' + (why ? ' disabled' : '') + '>'
+        return '<div class="rm-cardwrap"><button type="button" class="rm-card" data-rm="card" data-v="' + c + '"' + (why ? ' disabled' : '') + '>'
           + '<img src="' + asset('card_' + c) + '" alt=""><b>' + E.CARD_NAMES[c] + '</b>'
-          + '<span>' + CARD_DESC[c] + '</span>' + (why ? '<small>' + why + '</small>' : '') + '</button>';
+          + '<span>' + CARD_DESC[c] + '</span>' + (why ? '<small>' + why + '</small>' : '') + '</button>'
+          + '<button type="button" class="rm-discard" data-rm="card-discard" data-v="' + c + '"' + (canDiscard ? '' : ' disabled') + '>🗑 丟棄</button></div>';
       }).join('') + '</div>' : '<p class="rm-note">你現在沒有卡片。經過起點或停在機會格可以抽卡。</p>';
     } else if (S.sheet === 'card-dice') {
       var range = E.diceStepsRange ? E.diceStepsRange(v) : { min: 2, max: 12 };
@@ -715,8 +718,12 @@
         + '<br>地價 ' + money(dq2.land) + (dq2.building ? '＋建築價值 ' + money(dq2.building) : '') + '＝<b>總價 ' + money(dq2.total) + '</b>'
         + '<br>你的現金 ' + money(me.cash) + '，買完剩 ' + money(me.cash - dq2.total) + '</p>'
         + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="deed-confirm">確定強買 ' + money(dq2.total) + '</button>'
-        + '<button type="button" class="rm-bigbtn" data-rm="deed-back">返回選地</button></div>'
+        + '<button type="button" class="rm-bigbtn" data-rm="deed-back">返回</button></div>'
         : '<p class="rm-note">這塊地不能買了。</p><button type="button" class="rm-cancel" data-rm="cards">返回</button>';
+    } else if (S.sheet === 'discard-confirm') {
+      body = '<p class="rm-note">確定丟棄「' + E.CARD_NAMES[S.cardSel] + '」嗎？<br>丟掉就沒了，不耗回合，滿手丟掉才能再抽新卡。</p>'
+        + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="discard-confirm">確定丟棄</button>'
+        + '<button type="button" class="rm-bigbtn" data-rm="cards">不要丟，返回</button></div>';
     } else if (S.sheet === 'card-confirm') {
       body = '<p class="rm-note">要用「' + E.CARD_NAMES[S.cardSel] + '」嗎？<br>' + CARD_DESC[S.cardSel] + '</p>'
         + '<div class="rm-pending-btns"><button type="button" class="rm-bigbtn rm-buy" data-rm="card-confirm">用這張卡</button>'
@@ -761,6 +768,7 @@
   }
 
   /* ---------- 事件動畫與大字提示 ---------- */
+  function drawReason(r) { return { start: '開局', passStart: '經過起點', chanceTile: '停在機會格', chance: '機會事件', fortune: '福神附身' }[r] || '抽卡'; }
   function evText(ev) {
     var v = N.v, who = ev.seat !== undefined ? pname(ev.seat) : '';
     switch (ev.type) {
@@ -782,8 +790,9 @@
       case 'rentFree': return who + (ev.reason === 'wealth' ? '有財神，免付過路費' : '用了免費卡，免付過路費');
       case 'rentSealed': return '這塊地被查封，' + who + '不用付過路費';
       case 'passStart': return who + '經過起點，領 ' + money(ev.amount);
-      case 'cardDraw': return who + '抽了一張卡';
-      case 'cardFull': return who + '手牌滿了，抽不到卡';
+      case 'cardDraw': return who + '抽了一張卡（' + drawReason(ev.reason) + '）';
+      case 'cardFull': return who + '手牌滿了，抽不到卡（' + drawReason(ev.reason) + '）';
+      case 'cardDiscard': return who + '丟棄了「' + E.CARD_NAMES[ev.card] + '」';
       case 'cardUse': return who + '用了「' + E.CARD_NAMES[ev.card] + '」';
       case 'chance': return who + '抽到機會：' + (CHANCE_TEXT[ev.id] || '');
       case 'fate': return who + '抽到命運：' + (FATE_TEXT[ev.id] || '');
@@ -855,8 +864,9 @@
             case 'pardon': img = asset('card_pardon'); title = '免罪卡'; break;
       case 'god': case 'godSteal': case 'godAppear': img = asset('god_' + ev.god); title = E.GOD_NAMES[ev.god] + (ev.type === 'godAppear' ? '出現' : '附身'); break;
       case 'godLeave': img = asset('god_' + ev.god); title = E.GOD_NAMES[ev.god] + '離開'; ms = 1400; break;
-      case 'cardDraw': icon = '🃏'; title = '抽卡片'; ms = 1400; break;
-      case 'cardFull': icon = '🃏'; title = '手牌滿了'; ms = 1400; break;
+      case 'cardDraw': icon = '🃏'; title = who + '抽卡片・' + drawReason(ev.reason); ms = 1400; break;
+      case 'cardFull': icon = '🃏'; title = who + '手牌滿了・' + drawReason(ev.reason); ms = 1400; break;
+      case 'cardDiscard': img = asset('card_' + ev.card); title = who + '丟棄卡片'; ms = 1200; break;
       case 'cardUse': img = asset('card_' + ev.card); title = E.CARD_NAMES[ev.card]; break;
       case 'passStart': icon = '🏁'; title = '經過起點'; ms = 1500; break;
       case 'bankLoan': case 'bankRepay': case 'bankDeposit': case 'bankWithdraw': case 'bankInterest': case 'bankNone':
@@ -1201,7 +1211,7 @@
     showPanel('<h2>玩法說明</h2><div class="st-help rm-help">'
       + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 16 格／3 人 24 格／4 人 32 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人初始資金預設 2 人 $15,000／3 人 $30,000／4 人 $45,000，開房時可以自己改（$5,000～$200,000）。回合數開房自己輸入，預設 2 人 30／3 人 60／4 人 90 回合（可改 5～300），回合到以現金＋資產排名；也可以選不限回合，一直玩到只剩一人沒破產才結算。</p>'
       + '<p>🎲 <b>擲骰子</b>走路（開房選 1 顆或 2 顆，預設 2 人 1 顆、3／4 人 2 顆；2 顆同點再擲一次、連三次同點進監獄），經過起點領 $2,000 再抽一張卡，停在機會格也會先抽一張卡再抽機會事件。停在空地可以買，停在自己的地可以蓋房（透天厝→小店→大樓→旅館），停在別人的地付過路費（空地約地價一成半，房級越高越貴）。地底下同色小條＝同一區，集滿同一區的地，過路費雙倍。<b>物價指數每 10 回合漲一成</b>（畫面上方看得到），開房可選起始 1／2／3 倍，過路費、地價、蓋房費跟著漲，漲價時會跳公告。</p>'
-      + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、送神、陷害。3／4 人自己回合、擲骰前後都能用；<b>2 人只能行動前（擲骰前）用，移動完自動換人不用按結束</b>，例外是免費卡抵過路費、剛進監獄／醫院的免罪卡會跳出來問你要不要用。選目標直接點地圖上亮起來的格子或棋子。<b>所有人的卡片都公開</b>，點上方玩家看得到他有哪些卡。購地卡有房子也能強買，付地價＋建築價值，房子保留歸買家。</p>'
+      + '<p>🃏 <b>卡片</b>有 13 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、送神、陷害。3／4 人自己回合、擲骰前後都能用；<b>2 人只能行動前（擲骰前）用，移動完自動換人不用按結束</b>，例外是免費卡抵過路費、剛進監獄／醫院的免罪卡會跳出來問你要不要用。選目標直接點地圖上亮起來的格子或棋子。手牌每張下面有「丟棄」，行動前可丟、不耗回合，滿手 5 張丟掉才能再抽新卡。抽卡來源：開局 1 張、經過起點、停在機會格、福神附身每回合多 1 張，提示卡會寫明誰因什麼抽卡。<b>所有人的卡片都公開</b>，點上方玩家看得到他有哪些卡。購地卡只能買你站著的這塊別人的地（行動前自己點卡，不會自動跳出問），有房子付地價＋建築價值、房子保留歸買家；移動停別人地照付過路費，下一回合行動前還站在該地就可點卡買下。</p>'
       + '<p>✨ <b>神明</b>開房時逐個勾選會出現哪些（可全選／全不選，沒勾的不會出現，送神卡與機會命運也不會請到）。神明在地圖上，停在同一格才附身 5 回合（經過不附身）：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
       + '<p>🚔 警察局進監獄 2 回合（不能保釋、一定要做滿，只有免罪卡能提早出來）；醫院只由命運事件觸發，住院 1 回合，免罪卡可提早出院。特殊格：2 人只有起點、機會、命運、警察局（<b>2 人沒有銀行</b>），3／4 人另有銀行格；其他都是可買可蓋房的土地。錢不夠會賣房賣地（3／4 人會先自動領存款），還是付不出就破產，地產歸銀行。</p>'
       + '<p>🏦 <b>銀行（只有 3／4 人有，2 人沒有銀行、沒有貸款存款）</b>：停下可貸款 $3,000（結算扣本金＋利息 $3,300，也可提前還）；經過銀行可存錢或領錢，存款每次過起點 +10% 利息，存款算入結算資產。</p>'
@@ -1366,10 +1376,7 @@
   function pickTile(pos) { // 地圖選目標：點格子（選格）或點棋子所在格（選人）
     if (!S.pick || !myTurn() || !N.v) return;
     if (S.pick.kind === 'tile') {
-      if (validTiles(S.pick.card).indexOf(pos) >= 0) {
-        if (S.pick.card === 'deed') { S.deedTile = pos; S.pick = null; S.sheet = 'deed-confirm'; draw(true); } // 先看總價明細確認，防誤觸
-        else act({ type: 'card', card: S.pick.card, tile: pos, pos: pos });
-      }
+      if (validTiles(S.pick.card).indexOf(pos) >= 0) act({ type: 'card', card: S.pick.card, tile: pos, pos: pos });
       else { showToast(tilePickReason(S.pick.card, pos)); draw(true); }
       return;
     }
@@ -1467,7 +1474,8 @@
     else if (a === 'sheet-close') { S.sheet = ''; draw(true); }
     else if (a === 'card') {
       S.cardSel = v;
-      if (['roadblock', 'demolish', 'deed', 'seal'].indexOf(v) >= 0) { // 地圖選格：關抽屜、亮格直接點
+      if (v === 'deed') { S.deedTile = N.v.players[N.me].pos; S.sheet = 'deed-confirm'; } // 購地卡只買腳下地：直接跳明細確認，不選地圖目標
+      else if (['roadblock', 'demolish', 'seal'].indexOf(v) >= 0) { // 地圖選格：關抽屜、亮格直接點
         if (!validTiles(v).length) { showToast(noTileReason(v)); draw(true); return; }
         S.sheet = ''; S.pick = { card: v, kind: 'tile' };
       } else if (['turtle', 'steal', 'trap'].indexOf(v) >= 0) { // 地圖選人：點棋子或上方玩家列
@@ -1488,8 +1496,10 @@
     else if (a === 'card-dice') { if (myTurn()) act({ type: 'card', card: 'dice', steps: Number(v) }); }
     else if (a === 'card-sendgod') { if (myTurn()) act({ type: 'card', card: 'sendgod', mode: v }); }
     else if (a === 'card-confirm') { if (myTurn()) act({ type: 'card', card: S.cardSel }); }
+    else if (a === 'card-discard') { S.cardSel = v; S.sheet = 'discard-confirm'; draw(true); }
+    else if (a === 'discard-confirm') { if (myTurn()) { act({ type: 'discard', card: S.cardSel }); S.sheet = 'cards'; draw(true); } }
     else if (a === 'deed-confirm') { if (myTurn() && S.deedTile >= 0) act({ type: 'card', card: 'deed', tile: S.deedTile, pos: S.deedTile }); }
-    else if (a === 'deed-back') { S.sheet = ''; S.pick = { card: 'deed', kind: 'tile' }; draw(true); }
+    else if (a === 'deed-back') { S.sheet = 'cards'; draw(true); }
     else if (a === 'tile') { pickTile(Number(b.dataset.pos)); }
     else if (a === 'takeover') { NET.takeover(Number(v)); draw(true); }
     else if (a === 'map-me') {

@@ -386,7 +386,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   var c4 = g4.players[0].cash; moveTo(g4, 0, li);
   ok(g4.players[0].cash === c4, '查封期間不收租');
   var li2 = landIdx(g4, 5); g4.tiles[li2].owner = 1;
-  g4.turn = 0; g4.phase = 'act'; give(g4, 0, 'deed');
+  g4.turn = 0; g4.phase = 'act'; g4.players[0].pos = li2; give(g4, 0, 'deed');
   var c4a = g4.players[0].cash, c4b = g4.players[1].cash;
   E.apply(g4, 0, { type: 'card', card: 'deed', tile: li2 });
   ok(g4.tiles[li2].owner === 0 && g4.players[0].cash === c4a - g4.tiles[li2].price && g4.players[1].cash === c4b + g4.tiles[li2].price, '購地卡強買空地、付地價給原地主');
@@ -553,7 +553,7 @@ function conserved(g) { return cashSum(g) + g.players.reduce(function (a, p) { r
   E.apply(g4, 3, { type: 'end' });
   ok(g4.phase === 'over' && g4.standings.length === 4, '回合數到結算');
   var row1 = g4.standings.filter(function (r) { return r.seat === 1; })[0];
-  ok(row1.assets === E.priceOf(g4, g4.tiles[li4]) + 700 && row1.total === 5000 + row1.assets, '結算資產=地價+建築成本');
+  ok(row1.assets === E.deedPriceOf(g4, g4.tiles[li4]).total && row1.total === 5000 + row1.assets, '結算資產=目前地價+建築價值（同購地總價）');
   ok(g4.standings[0].total >= g4.standings[1].total && g4.winner === g4.standings[0].seat, '排名依總資產、winner 第一名');
   // 回合數手動輸入：預設依人數、手動值夾 5–300、0＝不限
   ok(E.defaultRounds(2) === 30 && E.defaultRounds(3) === 60 && E.defaultRounds(4) === 90, '回合預設 2人30/3人60/4人90');
@@ -794,7 +794,7 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   ok(!E.apply(g, 0, { type: 'card', card: 'dice', steps: 3 }).ok, '稽核遙控：烏龜生效中不可用');
 
   // 2) 購地卡：有房地可買（地價＋建築價值）、空地可買、現金不足拒絕
-  g = setup(); var li = landIdx(g, 0); g.tiles[li].owner = 1; g.tiles[li].level = 1; g.tiles[li].buildCosts = [0]; g.phase = 'act'; give(g, 0, 'deed');
+  g = setup(); var li = landIdx(g, 0); g.tiles[li].owner = 1; g.tiles[li].level = 1; g.tiles[li].buildCosts = [0]; g.phase = 'act'; g.players[0].pos = li; give(g, 0, 'deed');
   var dq = E.deedPriceOf(g, g.tiles[li]), cashBefore = g.players[0].cash, ownerBefore = g.players[1].cash;
   r = E.apply(g, 0, { type: 'card', card: 'deed', tile: li });
   ok(r.ok && g.tiles[li].owner === 0 && g.tiles[li].level === 1, '購地：有房子的地可強買、房子保留');
@@ -802,23 +802,23 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   ok(g.players[0].cash === cashBefore - dq.total && g.players[1].cash === ownerBefore + dq.total, '購地：總價付給原地主');
   ok(r.events.some(function (e) { return e.type === 'deed' && e.price === dq.total && e.landPrice === dq.land && e.buildingPrice === dq.building && e.level === 1; }), '購地：事件帶總價明細');
   ok(E.assetsOf(g, 0) === dq.total, '購地：買下後資產＝付出的總價（免費蓋的房也照目前價值）');
-  g = setup(); li = landIdx(g, 0); g.tiles[li].owner = 1; g.tiles[li].level = 0; g.players[0].cash = 10; g.phase = 'act'; give(g, 0, 'deed');
+  g = setup(); li = landIdx(g, 0); g.tiles[li].owner = 1; g.tiles[li].level = 0; g.players[0].cash = 10; g.phase = 'act'; g.players[0].pos = li; give(g, 0, 'deed');
   ok(!E.apply(g, 0, { type: 'card', card: 'deed', tile: li }).ok && g.players[0].cards.indexOf('deed') >= 0, '購地：現金不足拒絕且不扣卡');
   // 物價指數後：地價與建築價值都乘指數
   g = setup(); g.round = 11; li = landIdx(g, 10); g.tiles[li].owner = 1; g.tiles[li].level = 4; g.tiles[li].buildCosts = [500, 500, 500, 500];
   dq = E.deedPriceOf(g, g.tiles[li]);
   ok(dq.land === E.priceOf(g, g.tiles[li]) && dq.building === 4 * E.buildCostOf(g.tiles[li], g) && dq.total > g.tiles[li].price, '購地：物價121時地價建築都漲');
-  g.phase = 'act'; give(g, 0, 'deed'); g.players[0].cash = dq.total;
+  g.phase = 'act'; g.players[0].pos = li; give(g, 0, 'deed'); g.players[0].cash = dq.total;
   ok(E.apply(g, 0, { type: 'card', card: 'deed', tile: li }).ok && g.tiles[li].level === 4, '購地：旅館4級可強買');
   // 查封中、原地主在監獄：照舊可買，查封保留
-  g = setup(); li = landIdx(g, 2); g.tiles[li].owner = 1; g.tiles[li].level = 2; g.tiles[li].sealed = 2; g.players[1].jail = 2; g.phase = 'act'; give(g, 0, 'deed');
+  g = setup(); li = landIdx(g, 2); g.tiles[li].owner = 1; g.tiles[li].level = 2; g.tiles[li].sealed = 2; g.players[1].jail = 2; g.phase = 'act'; g.players[0].pos = li; give(g, 0, 'deed');
   ok(E.apply(g, 0, { type: 'card', card: 'deed', tile: li }).ok && g.tiles[li].owner === 0 && g.tiles[li].sealed === 2 && g.tiles[li].level === 2, '購地：查封地/原地主在監獄可買、查封保留');
   // 電腦：集滿區最後一塊（含房子）會強買；現金不夠留預備金不買
   g = setup(); var landsD = g.tiles.map(function (t, i) { return { t: t, i: i }; }).filter(function (x) { return x.t.type === 'land'; });
   var d0 = landsD[0].t.district, sameD = landsD.filter(function (x) { return x.t.district === d0; });
   sameD.forEach(function (x, k) { x.t.owner = k === sameD.length - 1 ? 1 : 0; });
   var lastD = sameD[sameD.length - 1]; lastD.t.level = 3; lastD.t.buildCosts = [500, 500, 500];
-  g.phase = 'act'; give(g, 0, 'deed');
+  g.phase = 'roll'; g.players[0].pos = lastD.i; give(g, 0, 'deed');
   var aiAct = E.think(g, 0, 2);
   ok(aiAct.card === 'deed' && aiAct.tile === lastD.i, '購地：電腦強買集滿區最後一塊（含房子）');
   g.players[0].cash = E.deedPriceOf(g, lastD.t).total + 100; // 付得起但留不住預備金
@@ -1134,6 +1134,160 @@ function playGame(playerCount, rounds, level, seed, useAuto) {
   ok(g.players[0].pos === 7, '醫院1：下一回合可移動');
 })();
 
+
+/* ---------- 購地卡只能買腳下地：不自動詢問、行動前自己點卡 ---------- */
+(function () {
+  function twoP() {
+    var g = E.newGame({ players: [{ name: '甲' }, { name: '乙', ai: 2 }], seed: 11, godsEnabled: [] });
+    g.order = [0, 1]; g.turnIdx = 0; g.turn = 0; g.phase = 'roll'; g.pending = null; g.godsOnMap = [];
+    g.players.forEach(function (pl) { pl.cards = []; pl.cash = 15000; pl.pos = 0; });
+    return g;
+  }
+  var g, li, r;
+  // 不在別人地上：起點/自己地/空地都不可用、不扣卡；指定別格拒絕
+  g = twoP(); li = landIdx(g, 0); g.tiles[li].owner = 1; g.players[0].cards = ['deed'];
+  r = E.apply(g, 0, { type: 'card', card: 'deed' });
+  ok(!r.ok && r.error === 'deedNotStanding' && g.players[0].cards.indexOf('deed') >= 0, '購地腳下：站在起點不可用、不扣卡');
+  r = E.apply(g, 0, { type: 'card', card: 'deed', tile: li });
+  ok(!r.ok && r.error === 'deedCurrentOnly' && g.tiles[li].owner === 1, '購地腳下：指定別格拒絕');
+  g.players[0].pos = li; g.tiles[li].owner = 0;
+  ok(!E.apply(g, 0, { type: 'card', card: 'deed' }).ok, '購地腳下：自己地不可用');
+  g.tiles[li].owner = -1;
+  ok(!E.apply(g, 0, { type: 'card', card: 'deed' }).ok, '購地腳下：空地不可用');
+  // 站別人有房地：不用指定格直接買、房子保留
+  g = twoP(); li = landIdx(g, 1); g.tiles[li].owner = 1; g.tiles[li].level = 2; g.tiles[li].buildCosts = [500, 500];
+  g.players[0].pos = li; g.players[0].cards = ['deed'];
+  var dq = E.deedPriceOf(g, g.tiles[li]);
+  r = E.apply(g, 0, { type: 'card', card: 'deed' });
+  ok(r.ok && g.tiles[li].owner === 0 && g.tiles[li].level === 2 && g.players[0].cash === 15000 - dq.total && g.phase === 'roll', '購地腳下：行動前點卡買下含房子、仍可擲骰');
+  // 2人時機：移動停別人地照付租、不跳購地詢問；下一回合行動前還站該地可買
+  g = twoP(); li = landIdx(g, 2); g.tiles[li].owner = 1; g.tiles[li].level = 1; g.tiles[li].buildCosts = [500];
+  g.players[0].cards = ['dice', 'deed']; g.players[0].pos = (li - 2 + 16) % 16;
+  var rent = E.rentOf(g, li, 0);
+  r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 });
+  ok(r.ok && !g.pending && g.players[0].cash === 15000 - rent && g.turn === 1, '購地時機：停別人地照付租、不跳詢問、自動換人');
+  g.players[1].cards = ['dice']; var p1pos = g.players[1].pos;
+  E.apply(g, 1, { type: 'card', card: 'dice', steps: 1 });
+  if (g.pending) E.apply(g, 1, { type: 'decline' });
+  ok(g.turn === 0 && g.phase === 'roll' && g.players[0].pos === li, '購地時機：下一回合還站在該地');
+  r = E.apply(g, 0, { type: 'card', card: 'deed' });
+  ok(r.ok && g.tiles[li].owner === 0 && g.phase === 'roll', '購地時機：行動前買下再擲骰');
+  // 電腦：站別人集區最後一塊才買；沒站不買
+  g = twoP(); var lands = g.tiles.map(function (t, i) { return { t: t, i: i }; }).filter(function (x) { return x.t.type === 'land'; });
+  var d0 = lands[0].t.district, same = lands.filter(function (x) { return x.t.district === d0; });
+  same.forEach(function (x, k) { x.t.owner = k === same.length - 1 ? 1 : 0; });
+  var last = same[same.length - 1]; last.t.level = 3; last.t.buildCosts = [500, 500, 500];
+  g.players[0].cards = ['deed']; g.players[0].pos = 0;
+  ok(E.think(g, 0, 2).card !== 'deed', '購地電腦：沒站在別人地不買');
+  g.players[0].pos = last.i;
+  var ai = E.think(g, 0, 2);
+  ok(ai.card === 'deed' && ai.tile === last.i, '購地電腦：站腳下集區最後一塊行動前買');
+})();
+
+
+/* ---------- 抽卡稽核＋丟棄卡片 ---------- */
+(function () {
+  function twoP() {
+    var g = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], seed: 4242, godsEnabled: [] });
+    g.order = [0, 1]; g.turnIdx = 0; g.turn = 0; g.phase = 'roll'; g.pending = null; g.godsOnMap = []; g.roadblocks = [];
+    g.players.forEach(function (pl) { pl.cards = []; pl.cash = 15000; pl.pos = 0; pl.god = null; });
+    return g;
+  }
+  // 別人過起點：只有移動者抽卡，另一人手牌不變
+  var g = twoP(); g.players[1].pos = 14; g.players[1].cards = ['stay'];
+  g.turn = 1; g.turnIdx = 1; g.players[1].cards = ['dice', 'stay'];
+  var r = E.apply(g, 1, { type: 'card', card: 'dice', steps: 3 }); // 14->15->0(過起點抽卡)->1
+  var draws = r.events.filter(function (e) { return e.type === 'cardDraw'; });
+  ok(r.ok && draws.length === 1 && draws[0].seat === 1 && draws[0].reason === 'passStart', '抽卡稽核：別人過起點只有移動者抽（reason=passStart）');
+  ok(g.players[0].cards.length === 0, '抽卡稽核：別人過起點，我手牌不變');
+  // 滿手過起點：cardFull 帶 reason、手牌不增
+  g = twoP(); g.players[0].pos = 15; g.players[0].cards = ['dice', 'stay', 'free', 'pardon', 'trap'];
+  r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 }); // 用掉1張剩4，過起點抽回5
+  ok(g.players[0].cards.length === 5, '抽卡稽核：用卡後過起點補抽到5');
+  // 丟棄：行動前可丟、不耗回合、滿手丟掉能再抽
+  g = twoP(); g.players[0].cards = ['stay', 'stay', 'free', 'pardon', 'trap']; g.players[0].pos = 15;
+  r = E.apply(g, 0, { type: 'discard', card: 'stay' });
+  ok(r.ok && g.players[0].cards.length === 4 && g.turn === 0 && g.phase === 'roll', '丟棄：行動前丟一張、不耗回合仍可擲骰');
+  ok(r.events.some(function (e) { return e.type === 'cardDiscard' && e.seat === 0 && e.card === 'stay'; }), '丟棄：事件 cardDiscard 對象正確');
+  ok(E.legalActions(g, 0).indexOf('discard') >= 0, '丟棄：legalActions 有 discard');
+  r = E.apply(g, 0, { type: 'discard', card: 'dice' });
+  ok(!r.ok && g.players[0].cards.length === 4, '丟棄：沒這張卡拒絕不改狀態');
+  // 丟掉後過起點能抽新卡（遙控骰子走2步過起點）
+  g.players[0].cards = ['dice', 'free', 'pardon', 'trap'];
+  r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 2 });
+  ok(r.events.some(function (e) { return e.type === 'cardDraw' && e.seat === 0 && e.reason === 'passStart'; }), '丟棄：騰出位置後過起點抽到新卡');
+  // 移動後不能丟（2人 phase act pending 時）
+  g = twoP(); var li = landIdx(g, 0); g.players[0].pos = (li - 1 + 16) % 16; g.players[0].cards = ['dice', 'stay'];
+  E.apply(g, 0, { type: 'card', card: 'dice', steps: 1 });
+  if (g.pending && g.turn === 0) { r = E.apply(g, 0, { type: 'discard', card: 'stay' }); ok(!r.ok, '丟棄：移動後待決定時不可丟'); }
+  // 電腦滿手重複卡：think 丟棄
+  g = twoP(); g.players[0].cards = ['stay', 'stay', 'free', 'pardon', 'trap'];
+  var ai = E.think(g, 0, 2);
+  ok(ai.type === 'discard' && ai.card === 'stay', '丟棄：電腦滿手丟重複卡');
+  // 福神：回合開始抽卡給福神本人（別人回合結束觸發）
+  g = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], seed: 99 });
+  g.order = [0, 1]; g.turnIdx = 0; g.turn = 0; g.phase = 'roll'; g.pending = null; g.godsOnMap = []; g.roadblocks = [];
+  g.players.forEach(function (pl) { pl.cards = []; pl.cash = 15000; pl.pos = 5; pl.god = null; });
+  g.players[1].god = { type: 'fortune', left: 5 };
+  g.players[0].cards = ['dice'];
+  r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 1 });
+  if (g.pending) r = { events: r.events.concat(E.apply(g, 0, { type: 'decline' }).events || []) };
+  draws = r.events.filter(function (e) { return e.type === 'cardDraw' && e.reason === 'fortune'; });
+  ok(draws.length === 1 && draws[0].seat === 1 && g.players[1].cards.length === 1 && g.players[0].cards.length === 0, '抽卡稽核：福神回合開始抽卡給福神本人');
+})();
+
+
+/* ---------- 地皮連動稽核 ---------- */
+(function () {
+  function twoP(mult, round) {
+    var g = E.newGame({ players: [{ name: '甲', ai: 0 }, { name: '乙', ai: 2 }], seed: 31337, godsEnabled: [], priceMult: mult || 1 });
+    g.order = [0, 1]; g.turnIdx = 0; g.turn = 0; g.phase = 'roll'; g.pending = null; g.godsOnMap = []; g.roadblocks = [];
+    if (round) g.round = round;
+    g.players.forEach(function (pl) { pl.cards = []; pl.cash = 100000; pl.pos = 0; pl.god = null; });
+    return g;
+  }
+  // 逐房級：集滿×2、窮神再×2，實際收費＝rentOf
+  [0,1,2,3,4].forEach(function (lv) {
+    var g = twoP(2, 11); // 物價 2倍×1.1=220
+    var lands = g.tiles.map(function (t, i) { return { t: t, i: i }; }).filter(function (x) { return x.t.type === 'land'; });
+    var d = lands[0].t.district, same = lands.filter(function (x) { return x.t.district === d; });
+    same.forEach(function (x) { x.t.owner = 1; });
+    var target = same[0]; target.t.level = lv; target.t.buildCosts = Array(lv).fill(0); // 免費蓋的房
+    var raw = E.priceOf(g, target.t) * 0.1 * E.RENT_MULT[lv];
+    ok(E.rentOf(g, target.i, 0) === Math.round(raw * 2 / 10) * 10, '地皮：集滿×2 房級' + lv + '（物價220）');
+    g.players[0].god = { type: 'poor', left: 5 };
+    ok(E.rentOf(g, target.i, 0) === Math.round(raw * 4 / 10) * 10, '地皮：集滿＋窮神＝×4 房級' + lv);
+    g.players[0].god = null;
+    // 實際走過去收費
+    g.players[0].pos = (target.i - 1 + 16) % 16; g.players[0].cards = ['dice'];
+    var cash0 = g.players[0].cash, rent = E.rentOf(g, target.i, 0);
+    var r = E.apply(g, 0, { type: 'card', card: 'dice', steps: 1 });
+    ok(r.ok && g.players[0].cash === cash0 - rent, '地皮：實際收費＝顯示過路費 房級' + lv);
+    // 資產估值＝購地總價（含免費房價值）
+    ok(E.assetsOf(g, 1) === same.reduce(function (a, x) { return a + E.deedPriceOf(g, x.t).total; }, 0), '地皮：資產估值＝購地總價 房級' + lv);
+  });
+  // 查封/財神/免費卡：不收租
+  [['sealed', function (g, t) { t.sealed = 2; }], ['wealth', function (g) { g.players[0].god = { type: 'wealth', left: 5 }; }]].forEach(function (pair) {
+    var g = twoP(); var li = landIdx(g, 0); g.tiles[li].owner = 1; g.tiles[li].level = 4;
+    pair[1](g, g.tiles[li]);
+    g.players[0].pos = (li - 1 + 16) % 16; g.players[0].cards = ['dice'];
+    var cash0 = g.players[0].cash;
+    E.apply(g, 0, { type: 'card', card: 'dice', steps: 1 });
+    ok(g.players[0].cash === cash0, '地皮：' + pair[0] + ' 不收過路費');
+  });
+  var g = twoP(); var li = landIdx(g, 0); g.tiles[li].owner = 1; g.tiles[li].level = 4;
+  g.players[0].pos = (li - 1 + 16) % 16; g.players[0].cards = ['dice', 'free'];
+  var cash0 = g.players[0].cash;
+  E.apply(g, 0, { type: 'card', card: 'dice', steps: 1 });
+  ok(g.pending && g.pending.kind === 'freeCard' && g.pending.rent === E.rentOf(g, li, 0), '地皮：免費卡詢問金額＝過路費');
+  E.apply(g, 0, { type: 'freeCard' });
+  ok(g.players[0].cash === cash0, '地皮：免費卡抵掉過路費');
+  // 買地 pending 價格含物價
+  g = twoP(3, 21); li = landIdx(g, 0);
+  g.players[0].pos = (li - 1 + 16) % 16; g.players[0].cards = ['dice'];
+  E.apply(g, 0, { type: 'card', card: 'dice', steps: 1 });
+  ok(g.pending && g.pending.kind === 'buy' && g.pending.price === E.priceOf(g, g.tiles[li]), '地皮：買地價格含物價指數');
+})();
 
 console.log('\n通過 ' + pass + '，失敗 ' + fail);
 if (fail) { console.log('失敗項目：\n- ' + failures.join('\n- ')); process.exit(1); }
