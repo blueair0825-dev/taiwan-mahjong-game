@@ -61,7 +61,7 @@
     N.playerCount = 4; N.rounds = E.defaultRounds(4); N.roundsCustom = false; N.turnSecs = 60; // 回合預設依人數（2人30/3人60/4人90），手動改過/不限才保留 N.level = 2; N.myBody = N.myBody || 'suit';
     N.startCash = E.defaultStartCash(4); N.startCashCustom = false; // 初始資金預設依人數，手動改過才保留
     N.diceCount = E.defaultDiceCount(4); N.diceCustom = false; // 骰子預設依人數（2人1顆、3/4人2顆），手動改過才保留
-    N.priceMult = 1; N.godsEnabled = E.GODS.slice(); // 物價起始1倍、神明五位全開（開房可改）
+    N.priceMult = 1; N.godsEnabled = E.GODS.slice(); N.myColor = N.myColor || 'red'; // 2人代表色（進遊戲前選，撞色引擎自動錯開） // 物價起始1倍、神明五位全開（開房可改）
     N.round = 0; N.gid = ''; N.rev = 0; N.wins = {}; N.g = null; N.v = null; N.due = 0; N.lastHost = 0; N.joined = false; N.sent = 0; N.sentRev = -1;
     N.recorded = false; N.test = false; N.animMs = 0; N.stepSeq = 0; N.planKey = ''; N.createdAt = 0; N.aids = {}; care.reset(); heir.reset(); pause.reset(); auto.clear();
   }
@@ -80,9 +80,9 @@
   function cleanBody(b) { return BODIES.indexOf(b) >= 0 ? b : 'suit'; }
   function clean(m) {
     return { id: String(m.id || '').slice(0, 60), name: String(m.name || '').trim().slice(0, 10) || '家人',
-      avatar: BR.normalizeAvatarId(m.avatar, 'handsome'), body: cleanBody(m.body), bot: !!m.bot };
+      avatar: BR.normalizeAvatarId(m.avatar, 'handsome'), body: cleanBody(m.body), color: E.normColor(m.color) || 'red', bot: !!m.bot };
   }
-  function myInfo() { return clean({ id: myId(), name: BR.state.nickname, avatar: BR.state.avatarId, body: N.myBody }); }
+  function myInfo() { return clean({ id: myId(), name: BR.state.nickname, avatar: BR.state.avatarId, body: N.myBody, color: N.myColor }); }
   function seatOf(id) { return N.seats.filter(function (s) { return s.id === id; })[0]; }
   function playerOf(id) { for (var i = 0; i < N.who.length; i++) if (N.who[i].id === id) return i; return -1; }
   function away(i) { return off(i) === 1; } // 真人走了、自己開了代打，或房主說不等了：電腦幫他玩
@@ -127,7 +127,7 @@
 
   /* ---------- 進出 ---------- */
   function enter(mode, token, name) {
-    var body = N.myBody; reset(); N.myBody = body; N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room';
+    var body = N.myBody, col = N.myColor; reset(); N.myBody = body; N.myColor = col; N.adAt = 0; N.mode = mode; N.token = token; N.roomName = name; N.phase = 'room';
     N.timer = setInterval(beat, 2000); if (mode !== 'solo') { BR.enterRoom(token, name); care.enter(); heir.enter(); }
   }
   function applyCfg(o) {
@@ -153,6 +153,7 @@
     if (o.turnSecs !== undefined) N.turnSecs = [0, 30, 60].indexOf(Number(o.turnSecs)) >= 0 ? Number(o.turnSecs) : 60;
     if (o.level) N.level = E.normLevel(o.level);
     if (o.body) N.myBody = cleanBody(o.body);
+    if (o.color) N.myColor = E.normColor(o.color) || N.myColor;
     if (o.test !== undefined) N.test = !!o.test;
   }
   function create(opts) {
@@ -191,7 +192,7 @@
   }
   function resume(isSolo) {
     var s = saved(isSolo); if (!s) return false;
-    var body = N.myBody; enter(isSolo ? 'solo' : 'host', s.token, s.roomName); N.myBody = body;
+    var body = N.myBody, col2 = N.myColor; enter(isSolo ? 'solo' : 'host', s.token, s.roomName); N.myBody = body; N.myColor = col2;
     N.hostId = myId(); N.joined = true; N.epoch = s.epoch || 0;
     KEPT.forEach(function (k) { N[k] = s[k]; }); fixCfg();
     N.rev = s.rev + 5; N.me = playerOf(myId());
@@ -200,9 +201,15 @@
   }
   function updateMe() { if (N.mode === 'guest') toHost('join', myInfo()); else if (boss()) { rename(myInfo()); changed(); } }
   function rename(info) {
-    var s = seatOf(info.id); if (s) Object.assign(s, info);
+    var s = seatOf(info.id);
+    if (s) { var keepColor = N.phase === 'playing' || N.phase === 'over' ? s.color : null; Object.assign(s, info); if (keepColor) s.color = keepColor; }
     N.who.forEach(function (w) { if (w.id === info.id) Object.assign(w, { name: info.name, avatar: info.avatar, body: info.body }); });
     if (N.g) N.who.forEach(function (w, i) { if (w.id === info.id) { N.g.players[i].name = info.name; N.g.players[i].avatar = info.avatar; } });
+  }
+  function setColor(color) { // 2人選代表色：等待房間可改，別人選過的 UI 先擋、引擎開局再錯開保底
+    N.myColor = E.normColor(color) || N.myColor;
+    if (N.mode === 'guest') toHost('color', { color: N.myColor });
+    else if (boss()) { rename(myInfo()); changed(); }
   }
   function setBody(body) {
     N.myBody = cleanBody(body);
@@ -231,9 +238,9 @@
     if (N.g && N.phase !== 'room') { v = E.view(N.g, me); if (v.log.length > 40) v.log = v.log.slice(-40); }
     return { rev: N.rev, phase: N.phase, round: N.round, gid: N.gid, name: N.roomName, host: N.hostId, stop: pause.held(), wins: N.wins,
       playerCount: N.playerCount, rounds: N.rounds, roundsCustom: N.roundsCustom, turnSecs: N.turnSecs, level: N.level, startCash: N.startCash, diceCount: N.diceCount, priceMult: N.priceMult, godsEnabled: N.godsEnabled, ms: left(), animMs: N.animMs,
-      who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, body: w.body, ai: w.ai ? 1 : 0, bot: w.bot ? 1 : 0, takeover: w.takeover ? 1 : 0, off: off(i) }; }),
-      seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, on: s.on, auto: s.auto ? 1 : 0, spec: s.spec ? 1 : 0 }; }),
-      specs: N.seats.filter(function (s) { return s.spec; }).map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, on: s.on }; }),
+      who: N.who.map(function (w, i) { return { id: w.id, name: w.name, avatar: w.avatar, body: w.body, color: (N.g && N.g.players[i] && N.g.players[i].color) || w.color || '', ai: w.ai ? 1 : 0, bot: w.bot ? 1 : 0, takeover: w.takeover ? 1 : 0, off: off(i) }; }),
+      seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, color: s.color || '', on: s.on, auto: s.auto ? 1 : 0, spec: s.spec ? 1 : 0 }; }),
+      specs: N.seats.filter(function (s) { return s.spec; }).map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, color: s.color || '', on: s.on }; }),
       g: v };
   }
   function changed() {
@@ -256,7 +263,7 @@
     humans.slice(N.playerCount).forEach(function (s) { s.spec = true; }); // 超過人數的先觀戰
     humans = humans.slice(0, N.playerCount);
     var names = humans.map(function (s) { return s.name; }), entries = humans.map(function (s) {
-      return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, ai: 0, bot: !!s.bot };
+      return { id: s.id, name: s.name, avatar: s.avatar, body: s.body, color: s.color, ai: 0, bot: !!s.bot };
     });
     /* 總座位＝playerCount：補電腦到所選人數給引擎（2 人＝1 真人＋1 電腦） */
     E.AI_IDENTITIES.forEach(function (idn) {
@@ -269,7 +276,7 @@
     N.g = E.newGame({ players: entries, rounds: N.rounds, turnSecs: N.turnSecs, aiLevel: N.level, startCash: N.startCash, diceCount: N.diceCount, priceMult: N.priceMult, godsEnabled: N.godsEnabled });
     N.who = N.g.players.map(function (p, i) {
       var e = entries[i];
-      return { id: e ? e.id : 'ai-' + i, name: p.name, avatar: p.avatar, body: e ? e.body : BODIES[i % BODIES.length], ai: p.ai || 0, bot: !!p.bot };
+      return { id: e ? e.id : 'ai-' + i, name: p.name, avatar: p.avatar, body: e ? e.body : BODIES[i % BODIES.length], color: p.color, ai: p.ai || 0, bot: !!p.bot };
     });
     N.me = playerOf(myId()); N.round++; N.gid = Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
     N.phase = 'playing'; N.recorded = false; N.animMs = 0; N.aids = {};
@@ -291,6 +298,7 @@
     events.forEach(function (ev) {
       if (ev.type === 'dice') ms += 1150;
       else if (ev.type === 'move') ms += 240 + (ev.path ? ev.path.length : 0) * 400;
+      else if (ev.type === 'start' && ev.positions && N.playerCount === 2) ms += 4600; // 2人開局亂跑動畫2.6秒＋站位公告卡，AI/倒數等播完
       else if (['gain', 'pay', 'turn', 'start', 'extraRollStart', 'bankPass', 'land'].indexOf(ev.type) < 0) cards++;
     });
     ms += cards * 1700;
@@ -407,6 +415,7 @@
     if (came) { plan(); changed(); } else if (!was) changed();
     if (m.type === 'auto') { if (!auto.hear(s, m.on)) send(id, 'view', function () { return fullFor(id); }); return; }
     if (m.type === 'body') { s.body = cleanBody(m.body); rename(clean(s)); changed(); return; }
+    if (m.type === 'color') { if (N.phase !== 'playing' && N.phase !== 'over') { s.color = E.normColor(m.color) || s.color; changed(); } return; }
     if (m.type === 'takeover') { if (!hostTakeover(id, Math.floor(m.seat))) send(id, 'view', function () { return fullFor(id); }); return; }
     if (m.type === 'sync') send(id, 'view', function () { return fullFor(id); });
     else if (m.type === 'act') { if (!hostDo(id, m.action, m)) send(id, 'view', function () { return fullFor(id); }); }
@@ -475,7 +484,7 @@
 
   window.RichmanNet = { state: N, BODIES: BODIES, rooms: rooms, onRoom: onRoom, create: create, solo: solo, join: join,
     spectate: join, takeover: takeover, canTakeover: canTakeover, leave: leave, start: start, stop: stop,
-    setRoom: setRoom, setBody: setBody, updateMe: updateMe,
+    setRoom: setRoom, setBody: setBody, setColor: setColor, updateMe: updateMe,
     act: act, saved: saved, resume: resume, forget: function () { forget(ROOM); }, left: left, boss: boss,
     auto: auto.mine, setAuto: auto.set, canAuto: canAuto,
     off: off, // 0 在、1 電腦幫他玩、2 斷線了等他

@@ -4,7 +4,7 @@
 
    API：
      RichmanEngine.newGame(opts)
-       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:回合數（手動輸入 5–300，0＝不限回合玩到只剩一人未破產；預設 2人30/3人60/4人90）, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人1.5萬/3人3萬/4人4.5萬，範圍 $5,000–$200,000）, priceMult:物價起始倍數1|2|3（指數100/200/300起、每10回合漲一成）, godsEnabled:會出現的神明陣列（省略=五位全開、[]=全不開）,
+       opts = { players:[{name,avatar,ai:0|1|2|3,bot,color:代表色id（2人選色、撞色自動錯開）}], rounds:回合數（手動輸入 5–300，0＝不限回合玩到只剩一人未破產；預設 2人30/3人60/4人90）, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人1.5萬/3人3萬/4人4.5萬，範圍 $5,000–$200,000）, priceMult:物價起始倍數1|2|3（指數100/200/300起、每10回合漲一成）, godsEnabled:會出現的神明陣列（省略=五位全開、[]=全不開）,
                 seed, aiLevel:補位電腦難度(預設2) }
        玩家數 2-4＝總座位數並決定地圖大小；呼叫端先補電腦到所選人數（張飛/關公/劉備/趙雲），引擎不再另外補人。
        開局抓位：g.order 是隨機行動順序（座位 index 陣列），g.turn 是目前行動座位。
@@ -34,15 +34,18 @@
      {type:'card', card:'pardon'}                   免罪出監獄/醫院
      {type:'card', card:'sendgod', mode:'send'|'invite'} 送走自己窮/衰神，或請一位隨機好神
      {type:'card', card:'trap', target}             指定一人進監獄
-     （free 免費卡不可手動用：付過路費時自動消耗）
-     卡片除 dice/stay/pardon 外，phase 'roll' 或 'act'（自己回合）都可用。
+     （free 免費卡不可手動用：3/4人付過路費自動消耗；2人移動後跳出問要不要用）
+     2人開局隨機站位（各自隨機一格不重複、站位不觸發格子效果，UI 亂跑動畫停定公告後第一回合）；3/4人全員起點。
+     卡片除 dice/stay/pardon 外，3/4人 phase 'roll' 或 'act' 都可用；2人只能行動前（phase 'roll'）用，
+     移動結算完自動結束回合（不用按 end），例外只有觸發型 pending：免費卡抵過路費、免罪卡剛進監獄/醫院。
+     2人停留卡改行動前用：原地觸發腳下格一次，結算完仍可擲骰（有 pending 先選完）。
 
    phase：'roll' 等擲骰（可用卡；監獄不能保釋、要做滿，免罪卡除外）→ 移動結算 → 'act' 等買地蓋房選擇/用卡/結束 → 下一位；
           'over' 結算完成（g.standings/g.winner）。
    設計取捨（定版未明說處）：開局每人抽 1 張卡；神明同時最多 2 位在地圖、附身 5 個自己回合、
    離身後隔 3 個玩家回合再隨機出現；搶神明後剩餘回合重置 5；查封以地主自己回合結束扣 1、共 3 回合；
-   路障擋所有人前進移動（包含放的人自己，後退不觸發）；神明停在同一格才附身、經過不附身；特殊格只剩起點/機會/命運/銀行/警察局，醫院只由命運事件觸發、補稅併入命運罰款，卡片靠過起點與停機會格取得；銀行：停下可貸款 $3,000（結算扣 $3,300）或還款，
-   經過可存/領款（真人暫停選、電腦自動），存款過起點 +10% 利息，存款計入結算、貸款扣結算。 */
+   路障擋所有人前進移動（包含放的人自己，後退不觸發）；神明停在同一格才附身、經過不附身；特殊格：2人只有起點/機會/命運/警察局（無銀行，貸款/存款/利息停用）；3/4人另有銀行，停下可貸款 $3,000（結算扣 $3,300）或還款，
+   經過可存/領款（真人暫停選、電腦自動），存款過起點 +10% 利息，存款計入結算、貸款扣結算。醫院只由命運事件觸發、補稅併入命運罰款，卡片靠過起點與停機會格取得。 */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.RichmanEngine = make(); })(this, function () {
   'use strict';
   var TILE_COUNTS = { 2: 16, 3: 24, 4: 32 };
@@ -71,6 +74,14 @@
     { name: '張飛', avatar: 'zhangfei' }, { name: '關公', avatar: 'guangong' },
     { name: '劉備', avatar: 'liubei' }, { name: '趙雲', avatar: 'zhaoyun' }
   ];
+  var PLAYER_COLORS = [ // 代表色（2人進遊戲前選；hex 深色邊框/名牌，light 整格淡底）
+    { id: 'red', name: '紅色', hex: '#d63a2f', light: '#ffd9d4' }, { id: 'blue', name: '藍色', hex: '#2471a3', light: '#d3e9f7' },
+    { id: 'green', name: '綠色', hex: '#1e9e57', light: '#d2f2df' }, { id: 'purple', name: '紫色', hex: '#8e44ad', light: '#ecd9f7' },
+    { id: 'orange', name: '橘色', hex: '#e67e22', light: '#ffe3c7' }, { id: 'pink', name: '粉紅', hex: '#e91e63', light: '#ffd3e4' },
+    { id: 'teal', name: '青色', hex: '#00838f', light: '#c8eff2' }, { id: 'brown', name: '咖啡', hex: '#795548', light: '#e8d9d2' }
+  ];
+  function normColor(v) { return PLAYER_COLORS.some(function (c) { return c.id === v; }) ? v : ''; }
+  function colorOf(p, seat) { var c = PLAYER_COLORS.filter(function (x) { return x.id === (p && p.color); })[0]; return c || PLAYER_COLORS[(seat || 0) % PLAYER_COLORS.length]; }
   var GODS = ['wealth', 'fortune', 'land', 'poor', 'unlucky'];
   var GOD_NAMES = { wealth: '財神', fortune: '福神', land: '土地公', poor: '窮神', unlucky: '衰神' };
   var GOOD_GODS = ['wealth', 'fortune', 'land'];
@@ -90,10 +101,10 @@
     '芝山', '天母', '石牌', '北投溫泉', '關渡', '淡水河畔', '竹圍', '紅樹林', '內湖', '大直',
     '松山機場', '南京東路', '小巨蛋', '忠孝復興', '大安森林公園', '永康街', '中正紀念堂', '植物園', '公館', '景美',
     '木柵', '動物園', '貓空', '象山', '市政府', '松山文創', '饒河夜市', '南港', '信義101'];
-  // 特殊格（不含起點）固定在原位置：16格土地11、24格土地18、32格土地25。
-  // 原卡片/稅務/車禍位置直接改土地，不移動機會/命運/銀行/警察局。
+  // 特殊格（不含起點）固定在原位置：16格土地12（2人無銀行，銀行格改土地）、24格土地18、32格土地25。
+  // 原卡片/稅務/車禍位置直接改土地，不移動機會/命運/警察局；銀行只在3/4人。
   var SPECIAL_AT = {
-    2: { 2: 'chance', 6: 'fate', 8: 'bank', 12: 'police' },
+    2: { 2: 'chance', 6: 'fate', 12: 'police' }, // 2人無銀行：原銀行格(8)改土地
     3: { 2: 'chance', 8: 'fate', 10: 'bank', 13: 'chance', 18: 'police' },
     4: { 2: 'chance', 8: 'fate', 11: 'bank', 14: 'chance', 20: 'fate', 26: 'police' }
   };
@@ -134,7 +145,7 @@
       tiles.push({ type: 'land', name: names[landIdx], district: -1, districtName: '', price: price, owner: -1, level: 0, sealed: 0, buildCosts: [] });
       landIdx++;
     }
-    // 分區：相鄰土地每區 2-3 塊好集滿，區名用該區第一塊地名（11=3+3+3+2、18=3*6、25=3*7+2+2）
+    // 分區：相鄰土地每區 2-3 塊好集滿，區名用該區第一塊地名（12=3*4、18=3*6、25=3*7+2+2）
     var lands = tiles.filter(function (t) { return t.type === 'land'; }), d = 0;
     for (var s = 0; s < lands.length;) {
       var rem = lands.length - s;
@@ -304,9 +315,13 @@
     while (input.length < 2) input.push({ name: '玩家' + (input.length + 1), avatar: 'handsome', ai: 0 });
     var playerCount = input.length;
     var startCash = normStartCash(opts.startCash, playerCount);
-    var players = input.map(function (p) {
+    var usedColors = {};
+    var players = input.map(function (p, seat) {
+      var color = playerCount === 2 ? normColor(p && p.color) : PLAYER_COLORS[seat % PLAYER_COLORS.length].id;
+      if (!color || usedColors[color]) color = PLAYER_COLORS.filter(function (c) { return !usedColors[c.id]; })[0].id; // 撞色/沒選：自動錯開不撞
+      usedColors[color] = 1;
       return {
-        name: String((p && p.name) || '玩家').slice(0, 20), avatar: String((p && p.avatar) || 'handsome'),
+        name: String((p && p.name) || '玩家').slice(0, 20), avatar: String((p && p.avatar) || 'handsome'), color: color,
         ai: normLevel(p && p.ai) && p && p.ai ? normLevel(p.ai) : 0, bot: !!(p && p.bot),
         cash: startCash, pos: 0, cards: [], god: null, jail: 0, hospital: 0, turtle: false, bankrupt: false, assets: 0, deposit: 0, loan: 0
       };
@@ -327,10 +342,15 @@
     GODS.forEach(function (t) { g.godCooldown[t] = 0; });
     for (var i = g.order.length - 1; i > 0; i--) { var j = randInt(g, i + 1), tmp = g.order[i]; g.order[i] = g.order[j]; g.order[j] = tmp; }
     g.turn = g.order[0];
+    if (playerCount === 2) { // 2人開局隨機站位：各自停隨機一格（不重複），UI 播亂跑動畫停定公告；站位格不觸發效果
+      var used = {};
+      g.players.forEach(function (p) { var pos; do { pos = randInt(g, g.tiles.length); } while (used[pos]); used[pos] = 1; p.pos = pos; });
+    }
+    g.startPositions = g.players.map(function (p) { return p.pos; });
     var events = [];
     players.forEach(function (p, seat) { drawCard(g, seat, events, 'start'); });
     spawnGod(g, events); spawnGod(g, events);
-    emit(g, events, { type: 'start', order: g.order.slice(), tiles: g.tiles.length, rounds: g.rounds, startCash: startCash, diceCount: g.diceCount, priceMult: g.priceMult, godsEnabled: g.godsEnabled.slice() });
+    emit(g, events, { type: 'start', order: g.order.slice(), positions: g.startPositions.slice(), tiles: g.tiles.length, rounds: g.rounds, startCash: startCash, diceCount: g.diceCount, priceMult: g.priceMult, godsEnabled: g.godsEnabled.slice() });
     refreshAssets(g);
     return g;
   }
@@ -359,7 +379,7 @@
 
   /* ---------- 回合推進 ---------- */
   function startTurn(g, seat, events) {
-    g.turn = seat; g.phase = 'roll'; g.dice = null; g.doubles = 0; g.extraRolls = 0; g.pending = null;
+    g.turn = seat; g.phase = 'roll'; g.dice = null; g.doubles = 0; g.extraRolls = 0; g.pending = null; g.confinedNow = false;
     emit(g, events, { type: 'turn', seat: seat, round: g.round, jail: g.players[seat].jail, hospital: g.players[seat].hospital });
     if (godType(g, seat) === 'fortune') drawCard(g, seat, events, 'fortune');
   }
@@ -395,7 +415,7 @@
     var amount = god === 'wealth' ? SALARY * 2 : god === 'poor' ? 0 : SALARY;
     emit(g, events, { type: 'passStart', seat: seat, amount: amount });
     if (amount) addCash(g, seat, amount, events, 'salary');
-    var dep = g.players[seat].deposit || 0;
+    var dep = g.playerCount === 2 ? 0 : (g.players[seat].deposit || 0); // 2人無銀行：無存款利息
     if (dep > 0) { var interest = round10(dep * 0.1); if (interest > 0) {
       g.players[seat].deposit += interest; g.bankFlow += interest;
       emit(g, events, { type: 'bankInterest', seat: seat, amount: interest, deposit: g.players[seat].deposit });
@@ -478,13 +498,13 @@
   function sendJail(g, seat, events, reason, by) {
     var p = g.players[seat], from = p.pos;
     var jailIdx = g.tiles.map(function (t, i) { return i; }).filter(function (i) { return g.tiles[i].type === 'police'; })[0];
-    p.jail = 2; p.hospital = 0; g.extraRolls = 0;
+    p.jail = 2; p.hospital = 0; g.extraRolls = 0; if (seat === g.turn) g.confinedNow = true; // 剛被關：2人觸發免罪卡詢問
     if (jailIdx !== undefined) p.pos = jailIdx; // 真的關進監獄：棋子移到警察局格，不留在原地
     emit(g, events, { type: 'jail', seat: seat, reason: reason || '', from: from, to: p.pos, by: by === undefined ? null : by });
   }
   function sendHospital(g, seat, events, reason) {
     var p = g.players[seat];
-    p.hospital = 1; g.extraRolls = 0;
+    p.hospital = 1; g.extraRolls = 0; if (seat === g.turn) g.confinedNow = true;
     emit(g, events, { type: 'hospital', seat: seat, reason: reason || '', fee: HOSPITAL_FEE });
   }
 
@@ -561,7 +581,9 @@
         } else if (!g.players[t.owner].bankrupt) {
           if (t.sealed > 0) emit(g, events, { type: 'rentSealed', seat: seat, tile: idx, owner: t.owner, sealed: t.sealed });
           else if (godType(g, seat) === 'wealth') emit(g, events, { type: 'rentFree', seat: seat, tile: idx, owner: t.owner, reason: 'wealth' });
-          else if (p.cards.indexOf('free') >= 0) {
+          else if (p.cards.indexOf('free') >= 0 && g.playerCount === 2) {
+            g.pending = { kind: 'freeCard', tile: idx, owner: t.owner, rent: rentOf(g, idx, seat) }; // 觸發型：問要不要用免費卡
+          } else if (p.cards.indexOf('free') >= 0) {
             p.cards.splice(p.cards.indexOf('free'), 1);
             emit(g, events, { type: 'rentFree', seat: seat, tile: idx, owner: t.owner, reason: 'freeCard', rent: rentOf(g, idx, seat) });
           } else {
@@ -620,6 +642,8 @@
     if (CARDS.indexOf(card) < 0) return 'badCard';
     if (card === 'free') return 'freeAutoOnly';
     if (p.cards.indexOf(card) < 0) return 'noCard';
+    if (g.playerCount === 2 && g.phase !== 'roll' && !(g.pending && g.pending.kind === 'pardonUse' && card === 'pardon'))
+      return 'cardBeforeMoveOnly'; // 2人卡片只能行動前用；移動後只有觸發型免罪詢問
     var tile = (act.tile !== undefined ? act.tile : act.pos);
     var t = (tile !== undefined && tile !== null) ? g.tiles[tile] : null;
     // 先全部驗證，過了才扣卡（失敗不改狀態）
@@ -628,7 +652,7 @@
       var steps = act.steps !== undefined ? act.steps : act.param, range = diceStepsRange(g);
       if (!(steps % 1 === 0 && steps >= range.min && steps <= range.max)) return 'badSteps';
     } else if (card === 'stay') {
-      if (g.phase !== 'act') return 'badPhase';
+      if (g.playerCount === 2 ? (g.phase !== 'roll' || p.jail > 0 || p.hospital > 0) : g.phase !== 'act') return 'badPhase';
     } else if (card === 'pardon') {
       if (!(p.jail > 0 || p.hospital > 0)) return 'notConfined';
     } else if (card === 'roadblock') {
@@ -662,7 +686,7 @@
     if (card === 'dice') doRoll(g, seat, events, act.steps !== undefined ? act.steps : act.param);
     else if (card === 'roadblock') { g.roadblocks.push({ pos: tile, owner: seat }); emit(g, events, { type: 'roadblock', seat: seat, pos: tile }); }
     else if (card === 'turtle') { g.players[act.target].turtle = true; emit(g, events, { type: 'turtle', seat: seat, target: act.target }); }
-    else if (card === 'stay') { g.pending = null; resolveTile(g, seat, events, 0, { fromStay: true }); }
+    else if (card === 'stay') { g.pending = null; resolveTile(g, seat, events, 0, { fromStay: true }); if (g.playerCount === 2) { if (!g.pending && !g.confinedNow) g.phase = 'roll'; else { g.preRollPending = true; g.phase = 'act'; } } }
     else if (card === 'demolish') { t.level--; t.buildCosts.pop(); emit(g, events, { type: 'demolish', seat: seat, tile: tile, name: t.name, level: t.level, owner: t.owner }); }
     else if (card === 'deed') {
       var oldOwner = t.owner, dp = deedPriceOf(g, t);
@@ -682,7 +706,7 @@
       p.cards.push(stolen);
       emit(g, events, { type: 'steal', seat: seat, target: act.target }); // 不露搶到什麼
     } else if (card === 'pardon') {
-      p.jail = 0; p.hospital = 0;
+      p.jail = 0; p.hospital = 0; g.confinedNow = false; if (g.pending && g.pending.kind === 'pardonUse') g.pending = null;
       emit(g, events, { type: 'pardon', seat: seat });
     } else if (card === 'sendgod') {
       var mode2 = act.mode || act.param;
@@ -695,6 +719,19 @@
     return null;
   }
 
+  function maybeAutoEnd(g, seat, events) { // 2人：移動/待選結算完自動結束，不用按結束回合；觸發型卡先問
+    if (g.playerCount !== 2 || g.phase !== 'act' || g.pending || g.phase === 'over') return;
+    var p = g.players[seat];
+    if (g.confinedNow && (p.jail > 0 || p.hospital > 0) && p.cards.indexOf('pardon') >= 0 && !p.bankrupt) {
+      g.pending = { kind: 'pardonUse', tile: p.pos, jail: p.jail, hospital: p.hospital }; return;
+    }
+    g.confinedNow = false;
+    if (g.preRollPending) { g.preRollPending = false; if (p.jail === 0 && p.hospital === 0 && !p.bankrupt) { g.phase = 'roll'; g.dice = null; return; } }
+    if (g.extraRolls > 0 && p.jail === 0 && p.hospital === 0 && !p.bankrupt) {
+      g.extraRolls--; g.phase = 'roll'; g.dice = null;
+      emit(g, events, { type: 'extraRollStart', seat: seat });
+    } else endOwnTurn(g, seat, events);
+  }
   function apply(g, seat, act) {
     if (!g || g.phase === 'over') return err('over');
     if (!act || typeof act !== 'object' || !act.type) return err('badAction');
@@ -703,7 +740,8 @@
     if (act.type === 'roll') {
       if (g.phase !== 'roll') return err('badPhase');
       doRoll(g, seat, events, 0);
-    } else if (act.type === 'bankPass') { // 經過銀行選存/領/不動作，選完繼續走剩餘步數
+    } else if (act.type === 'bankPass') { // 經過銀行選存/領/不動作，選完繼續走剩餘步數（2人無銀行）
+      if (g.playerCount === 2) return err('noBank');
       if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'bankPass') return err('noPending');
       var bp = g.pending, op = act.op || 'none';
       var amt = act.amount === 'all' ? (op === 'deposit' ? p.cash : (p.deposit || 0)) : Math.floor(Number(act.amount) || 0);
@@ -714,14 +752,16 @@
       g.pending = null;
       if (bp.remaining > 0) movePlayer(g, seat, bp.remaining, events, { depth: bp.depth || 0, noBankPass: true });
       else resolveTile(g, seat, events, bp.depth || 0, {});
-    } else if (act.type === 'bankLoan') { // 停在銀行貸款（同時最多一筆）
+    } else if (act.type === 'bankLoan') { // 停在銀行貸款（同時最多一筆；2人無銀行）
+      if (g.playerCount === 2) return err('noBank');
       if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'bankLoan') return err('noPending');
       if ((p.loan || 0) > 0) return err('hasLoan');
       p.loan = LOAN_DUE;
       emit(g, events, { type: 'bankLoan', seat: seat, amount: LOAN_AMOUNT, due: LOAN_DUE });
       addCash(g, seat, LOAN_AMOUNT, events, 'loan');
       g.pending = null;
-    } else if (act.type === 'bankRepay') { // 提前還款：停銀行或自己回合任何時候（現金要夠）
+    } else if (act.type === 'bankRepay') { // 提前還款：停銀行或自己回合任何時候（現金要夠；2人無銀行）
+      if (g.playerCount === 2) return err('noBank');
       if (!((p.loan || 0) > 0)) return err('noLoan');
       if (p.cash < p.loan) return err('cantAfford');
       var due = p.loan; p.loan = 0;
@@ -757,6 +797,12 @@
         emit(g, events, { type: 'build', seat: seat, tile: g.pending.tile, name: t2.name, level: t2.level, cost: cost });
       }
       g.pending = null;
+    } else if (act.type === 'freeCard') { // 2人觸發型：用免費卡抵過路費
+      if (g.phase !== 'act' || !g.pending || g.pending.kind !== 'freeCard') return err('noPending');
+      var fi = p.cards.indexOf('free'); if (fi < 0) return err('noCard');
+      p.cards.splice(fi, 1);
+      emit(g, events, { type: 'rentFree', seat: seat, tile: g.pending.tile, owner: g.pending.owner, reason: 'freeCard', rent: g.pending.rent });
+      g.pending = null;
     } else if (act.type === 'decline') {
       if (g.phase !== 'act' || !g.pending) return err('noPending');
       if (g.pending.kind === 'bankPass') { // 經過銀行選不動作：照樣走完剩餘步數
@@ -764,6 +810,13 @@
         emit(g, events, { type: 'bankNone', seat: seat, tile: bp2.tile });
         g.pending = null;
         if (bp2.remaining > 0) movePlayer(g, seat, bp2.remaining, events, { depth: bp2.depth || 0, noBankPass: true });
+      } else if (g.pending.kind === 'freeCard') { // 不用免費卡：照付過路費
+        var fp = g.pending; g.pending = null;
+        emit(g, events, { type: 'rent', seat: seat, tile: fp.tile, owner: fp.owner, amount: fp.rent, district: districtComplete(g, g.tiles[fp.tile]) });
+        pay(g, seat, fp.owner, fp.rent, events, 'rent');
+      } else if (g.pending.kind === 'pardonUse') { // 不用免罪卡：照關/照住院，回合自動結束
+        emit(g, events, { type: 'decline', seat: seat, tile: g.pending.tile, kind: 'pardonUse' });
+        g.pending = null; g.confinedNow = false;
       } else {
         emit(g, events, { type: 'decline', seat: seat, tile: g.pending.tile, kind: g.pending.kind });
         g.pending = null;
@@ -786,6 +839,8 @@
       } else endOwnTurn(g, seat, events);
     } else return err('badAction');
 
+    if (['roll', 'card', 'pardon', 'buy', 'upgrade', 'decline', 'freeCard', 'bankLoan', 'bankRepay', 'bankPass'].indexOf(act.type) >= 0)
+      maybeAutoEnd(g, seat, events);
     refreshAssets(g);
     if (!checkOver(g, events) && g.players[g.turn].bankrupt && g.phase !== 'over') {
       // 目前行動者破產（付租/醫藥等）：自動換下一位，不卡死
@@ -802,12 +857,12 @@
     var p = g.players[seat], out = [];
     if (g.phase === 'roll') {
       out.push('roll', 'card');
-      if ((p.loan || 0) > 0) out.push('bankRepay');
+      if ((p.loan || 0) > 0 && g.playerCount !== 2) out.push('bankRepay');
       if (p.jail > 0 || p.hospital > 0) out.push('pardon');
     } else if (g.phase === 'act') {
       if (g.pending) out.push(g.pending.kind === 'buy' ? 'buy' : g.pending.kind === 'upgrade' ? 'upgrade' : g.pending.kind, 'decline');
-      if ((p.loan || 0) > 0) out.push('bankRepay');
-      out.push('card', 'end');
+      if ((p.loan || 0) > 0 && g.playerCount !== 2) out.push('bankRepay');
+      if (g.playerCount !== 2) out.push('card', 'end'); // 2人移動後不能用卡、自動結束（觸發 pending 除外）
       if (p.jail > 0 || p.hospital > 0) out.push('pardon');
     }
     return out;
@@ -873,6 +928,10 @@
     }
 
     if (g.phase === 'act') {
+      if (g.pending && g.pending.kind === 'freeCard')
+        return (g.pending.rent >= 300 || p.cash < g.pending.rent + reserve) ? { type: 'freeCard' } : { type: 'decline' };
+      if (g.pending && g.pending.kind === 'pardonUse')
+        return level > 1 ? { type: 'pardon' } : { type: 'decline' };
       if (g.pending && g.pending.kind === 'bankPass') {
         if (p.cash >= 6000) return { type: 'bankPass', op: 'deposit', amount: 1000 };
         if (p.cash < 2000 && (p.deposit || 0) > 0) return { type: 'bankPass', op: 'withdraw', amount: Math.min(1000, p.deposit) };
@@ -897,8 +956,7 @@
         if (godType(g, seat) === 'unlucky' && level > 1) wantUp = false;
         return wantUp && p.cash >= cost ? { type: 'upgrade' } : { type: 'decline' };
       }
-      var uc = usefulCard();
-      if (uc) return uc;
+      if (g.playerCount !== 2) { var uc = usefulCard(); if (uc) return uc; }
       return { type: 'end' };
     }
     // phase roll
@@ -997,7 +1055,7 @@
   return {
     TILE_COUNTS: TILE_COUNTS, START_CASH_BY_COUNT: START_CASH_BY_COUNT, START_CASH_MIN: START_CASH_MIN, START_CASH_MAX: START_CASH_MAX,
     defaultStartCash: defaultStartCash, normStartCash: normStartCash, ROUNDS_BY_COUNT: ROUNDS_BY_COUNT, ROUNDS_MIN: ROUNDS_MIN, ROUNDS_MAX: ROUNDS_MAX, defaultRounds: defaultRounds, normRounds: normRounds, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, diceStepsRange: diceStepsRange, normPriceMult: normPriceMult, normGodsEnabled: normGodsEnabled, godEnabled: godEnabled, SALARY: SALARY, HOSPITAL_FEE: HOSPITAL_FEE,
-    HAND_MAX: HAND_MAX, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
+    HAND_MAX: HAND_MAX, PLAYER_COLORS: PLAYER_COLORS, normColor: normColor, colorOf: colorOf, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
     CARDS: CARDS, CARD_NAMES: CARD_NAMES, RENT_MULT: RENT_MULT, CHANCE: CHANCE, FATE: FATE,
     normLevel: normLevel, rand: rand, buildTiles: buildTiles, buildCostOf: buildCostOf,
     districtComplete: districtComplete, districtProgress: districtProgress, rentOf: rentOf, priceIndex: priceIndex, priceIndexPct: priceIndexPct, priceOf: priceOf, deedPriceOf: deedPriceOf, assetsOf: assetsOf, totalOf: totalOf,

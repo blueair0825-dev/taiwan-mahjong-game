@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 地產大亨實際操作測試：Chrome 模擬手機按畫面按鈕玩。
-   用法：node tests/richman-online.js [all|layout|flash|rounds|pickdice|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
+   用法：node tests/richman-online.js [all|twoplayer|layout|flash|rounds|pickdice|rbgod|cash|solo|resume|duo|spec|drop|heir|count|invite|hall|maps|shots|trap|tileinfo|pinch|fixmove]
    CHROME=... SHOTS=資料夾 存截圖。連線本機假 MQTT（仿 camel-online，require banqi-online 共用），時間加速。 */
 'use strict';
 var T = require('./banqi-online.js'), WHAT = process.argv[2] || 'all', bad = 0, total = 0, until = T.until, sleep = T.sleep;
@@ -1287,25 +1287,20 @@ async function layout(mk) {
     'var tiles=[].slice.call(document.querySelectorAll(".rm-tile"));' +
     'var labels=tiles.map(function(e){return e.innerText.replace(/\\s+/g," ")});' +
     'return {wrap:{w:wrap.width,h:wrap.height,bottom:wrap.bottom},vh:innerHeight,players:players,' +
-    'fab:!!document.querySelector(".rm-action-fab"),panel:!!document.querySelector(".rm-action-panel"),' +
+    'fab:!!document.querySelector(".rm-fabgroup"),panel:!!document.querySelector(".rm-action-panel"),' +
     'bottomBar:!!document.querySelector(".rm-bottom"),labels:labels,' +
     'allTilesIn:tiles.every(function(e){var r=e.getBoundingClientRect();return r.left>=wrap.left-1&&r.right<=wrap.right+1&&r.top>=wrap.top-1&&r.bottom<=wrap.bottom+1})}})()');
   ok(main.wrap.h > main.wrap.w && main.wrap.bottom > main.vh - 24 && main.allTilesIn && main.fab && !main.panel && !main.bottomBar,
-     tag + '主畫面地圖滿屏到最下方、行動鈕收合、無底部列', main);
+     tag + '主畫面地圖滿屏到最下方、2人骰子卡片直接在地圖中間、無底部列', main);
   ok(main.players.every(function (h) { return h <= 44; }), tag + '上方玩家列變細一行', main.players);
   ok(main.labels.some(function (x) { return /\$/.test(x); }), tag + '格子標籤價格看得到', main.labels);
   await P.shot('layout-1-main');
-  /* 行動展開→點外面收起 */
-  await P.do('press("action-open")'); await sleep(350);
-  var opened = await P.ev('(function(){return {panel:!!document.querySelector(".rm-action-panel"),roll:!!document.querySelector("[data-rm=\\"roll\\"]"),' +
+  /* 2人骰子+卡片直接可按，不用先展開 */
+  var opened = await P.ev('(function(){var g=document.querySelector(".rm-fabgroup");return {panel:!!g,roll:!!document.querySelector("[data-rm=\\"roll\\"]"),' +
     'cards:!!document.querySelector("[data-rm=\\"cards\\"]"),assets:!!document.querySelector("[data-rm=\\"assets\\"]"),' +
-    'text:document.querySelector(".rm-action-panel").innerText.replace(/\\s+/g," ")}})()');
-  ok(opened.panel && opened.roll && opened.cards && opened.assets && /點外面收起/.test(opened.text), tag + '行動展開擲骰/用卡/資產', opened);
+    'text:g?g.innerText.replace(/\\s+/g," "):""}})()');
+  ok(opened.panel && opened.roll && opened.cards && opened.assets, tag + '2人骰子/卡片/資產直接在地圖中間', opened);
   await P.shot('layout-2-action');
-  await P.ev('(function(){var w=document.querySelector(".rm-mapwrap");var r=w.getBoundingClientRect();' +
-    'w.dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}))})()');
-  await sleep(350);
-  ok(!(await P.i()).actionOpen && await P.ev('!!document.querySelector(".rm-action-fab")'), tag + '點外面收起行動');
   /* 點對手看卡片 */
   await P.ev('document.querySelectorAll(".rm-player")[window.__layout.opp].click()'); await sleep(400);
   var oppInfo = await P.ev('(function(){var sh=document.querySelector(".rm-sheet");return {text:sh?sh.innerText.replace(/\\s+/g," "):"",chips:document.querySelectorAll(".rm-cardchip").length}})()');
@@ -1333,7 +1328,62 @@ async function layout(mk) {
   await clean([P, Q], tag);
 }
 
-var SCEN = { layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
+
+/* ---------- 2人六項：選色/選單滑到底/大棋子/整格塗色/卡片時機自動結束/可拖骰子卡片 ---------- */
+async function twoplayer(mk) {
+  var tag = '2人六項：', P = await phone(mk, '兩人甲', 20);
+  await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
+  await P.do('press("setup")'); await P.do('press("pref-players",2)'); await P.do('press("pref-color","pink")');
+  var setupUi = await P.ev('(function(){var c=document.querySelector("#rm-panel .st-card");' +
+    'var before={color:document.querySelector("[data-rm=\\"pref-color\\"][aria-pressed=\\"true\\"]").dataset.v,scrollable:c.scrollHeight>c.clientHeight};' +
+    'c.scrollTop=c.scrollHeight;var start=document.querySelector("[data-rm=\\"solo\\"]");var r=start.getBoundingClientRect();' +
+    'return Object.assign(before,{atBottom:Math.abs(c.scrollTop-(c.scrollHeight-c.clientHeight))<3,startVisible:r.bottom<=innerHeight&&r.top>=0})})()');
+  ok(setupUi.color === 'pink' && setupUi.scrollable && setupUi.atBottom && setupUi.startVisible,
+     tag + '選代表色粉紅、選單可滑到底開始鈕看得到', setupUi);
+  await P.shot('twoplayer-1-setup-bottom');
+  await P.do('press("solo")');
+  await until(async function () { var i = await P.i(); return i.phase === 'playing' && i.tiles === 16; }, 15000);
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;clearTimeout(N.stepTimer);' +
+    'var S=Richman.debug();S.anim=null;S.police=null;S.diceShown=null;S.evCard=null;S.animQueue=[];S.animTimers.forEach(clearTimeout);S.sheet="";S.pick=null;' +
+    'g.turn=N.me;g.turnIdx=g.order.indexOf(N.me);g.phase="roll";g.pending=null;' +
+    'var lands=g.tiles.map(function(t,i){return t.type==="land"?i:-1}).filter(function(i){return i>=0});' +
+    'lands.slice(0,3).forEach(function(idx,k){g.tiles[idx].owner=N.me;g.tiles[idx].level=[1,2,4][k]});' +
+    'lands.slice(3,6).forEach(function(idx,k){g.tiles[idx].owner=1-N.me;g.tiles[idx].level=[3,1,0][k]});' +
+    'g.tiles[lands[4]].sealed=2;g.players[N.me].pos=lands[1];g.players[1-N.me].pos=lands[4];' +
+    'g.players[N.me].cards=["free","turtle","deed"];g.players[N.me].god={type:"wealth",left:3};' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(500);
+  var ui = await P.ev('(function(){var N=RichmanNet.state,v=N.v;var pawn=document.querySelector(".rm-pawn");var head=document.querySelector(".rm-pawn-head");' +
+    'var owned=[].slice.call(document.querySelectorAll(".rm-tile.rm-owned-full"));' +
+    'return {myColor:v.players[N.me].color,oppColor:v.players[1-N.me].color,pawnW:pawn?pawn.getBoundingClientRect().width:0,' +
+    'headW:head?head.getBoundingClientRect().width:0,ownedFull:owned.length,' +
+    'ownedBg:owned.map(function(e){return getComputedStyle(e).backgroundColor}),' +
+    'fab:!!document.querySelector(".rm-fabgroup"),actionFab:!!document.querySelector(".rm-action-fab"),' +
+    'roll:!!document.querySelector(".rm-fabgroup [data-rm=\\"roll\\"]"),cards:!!document.querySelector(".rm-fabgroup [data-rm=\\"cards\\"]")}})()');
+  ok(ui.myColor === 'pink' && ui.oppColor !== 'pink' && ui.pawnW >= 40 && ui.headW >= 30 && ui.ownedFull >= 6 && ui.fab && !ui.actionFab && ui.roll && ui.cards,
+     tag + '代表色生效不撞、大棋子、整格塗色、骰子卡片在地圖中間', ui);
+  await P.shot('twoplayer-2-game');
+  var drag = await P.ev('(function(){var g=document.querySelector(".rm-fabgroup");var r=g.getBoundingClientRect();' +
+    'var x=r.left+r.width/2,y=r.top+10;var before={left:g.style.left,top:g.style.top,turn:RichmanNet.state.v.turn,ply:RichmanNet.state.v.ply};' +
+    'function pe(type,cx,cy){g.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:99,clientX:cx,clientY:cy}))}' +
+    'pe("pointerdown",x,y);pe("pointermove",x,y+70);pe("pointerup",x,y+70);' +
+    'var g2=document.querySelector(".rm-fabgroup");return {before:before,after:{left:g2.style.left,top:g2.style.top,turn:RichmanNet.state.v.turn,ply:RichmanNet.state.v.ply},' +
+    'saved:localStorage.getItem("catmj-richman-fab")}})()');
+  ok(drag.before.top !== drag.after.top && drag.before.ply === drag.after.ply && !!drag.saved,
+     tag + '骰子卡片整組可拖曳、記住位置、不誤觸', drag);
+  await P.shot('twoplayer-3-fab-dragged');
+  await P.ev('(function(){var N=RichmanNet.state,g=N.g;var lands=g.tiles.map(function(t,i){return t.type==="land"?i:-1}).filter(function(i){return i>=0});' +
+    'g.phase="act";g.pending={kind:"freeCard",tile:lands[3],owner:1-N.me,rent:860};g.players[N.me].pos=lands[3];' +
+    'N.v=RichmanEngine.view(g,N.me);N.onChange()})()');
+  await sleep(400);
+  var freeUi = await P.ev('(function(){return {text:(document.querySelector(".rm-pending")||{}).innerText||"",btn:!!document.querySelector("[data-rm=\\"free-card\\"]")}})()');
+  ok(freeUi.btn && /要用免費卡嗎/.test(freeUi.text), tag + '免費卡觸發跳出詢問', freeUi);
+  await P.shot('twoplayer-4-free-card');
+  await clean([P], tag);
+  await leaveGame(P);
+}
+
+var SCEN = { twoplayer: twoplayer, layout: layout, flash: flash, rounds: rounds, pickdice: pickdice, rbgod: rbgod, buybuild: buybuild, cash: cash, trap: trap, tileinfo: tileinfo, pinch: pinch, fixmove: fixmove,  solo: solo, resume: resume, duo: duo, spec: spec, drop: drop, heir: heir, count: count, invite: invite, hall: hall, maps: maps, shots: shots };
 T.main(async function (mk) {
   var names = WHAT === 'all' ? Object.keys(SCEN) : WHAT.split(',');
   for (var n of names) {

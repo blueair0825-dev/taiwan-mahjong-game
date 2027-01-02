@@ -12,7 +12,7 @@
    node cmd.js play <牌> [對象] [想要的牌] / drawcard / nope / give <牌> / place <位置>  爆炸貓
    node cmd.js play ♠3 ♥3 / pass / connect ♠3   大老二／白癡大老二（connect 接牌）
    node cmd.js discard 三條 / chi 二條 四條 / pong / kong / hu / pass / ankong <牌> / addkong <組號> / autoplay off  麻將
-   node cmd.js roll / buy / decline / upgrade / end / bail / pardon / card <卡> [參數]  地產大亨（見 RICHMAN.md）
+   node cmd.js roll / free / buy / decline / upgrade / end / bail / pardon / card <卡> [參數]  地產大亨（見 RICHMAN.md）
    node cmd.js emo 0-5          表情        node cmd.js chat <文字>  聊天
    node cmd.js leave / quit     離開房間 / 結束 bot */
 const fs = require('fs'), path = require('path');
@@ -116,7 +116,7 @@ async function send(cmd) {
     case 'bet': case 'hit': case 'open': case 'stand': case 'ready': case 'refill':
     case 'drawcard': case 'nope': case 'give': case 'place': case 'play': case 'pass': case 'connect':
     case 'discard': case 'chi': case 'pong': case 'kong': case 'hu': case 'ankong': case 'addkong': case 'autoplay':
-    case 'roll': case 'buy': case 'decline': case 'upgrade': case 'end': case 'bail': case 'pardon': case 'card':
+    case 'roll': case 'free': case 'buy': case 'decline': case 'upgrade': case 'end': case 'bail': case 'pardon': case 'card':
       await send({ cmd: 'do', action: op, args: rest }); break;
     case 'emo': await send({ cmd: 'emo', e: Number(rest[0]) }); break;
     case 'chat': await send({ cmd: 'chat', text: rest.join(' ') }); break;
