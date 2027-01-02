@@ -4,14 +4,14 @@
 
    API：
      RichmanEngine.newGame(opts)
-       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:回合數（手動輸入 5–300，0＝不限回合玩到只剩一人未破產；預設 2人30/3人60/4人90）, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人1.5萬/3人3萬/4人4.5萬，範圍 $5,000–$200,000）,
+       opts = { players:[{name,avatar,ai:0|1|2|3,bot}], rounds:回合數（手動輸入 5–300，0＝不限回合玩到只剩一人未破產；預設 2人30/3人60/4人90）, turnSecs:0|30|60, diceCount:1|2（預設 2人1顆、3/4人2顆）, startCash:每人初始資金（預設 2人1.5萬/3人3萬/4人4.5萬，範圍 $5,000–$200,000）, priceMult:物價起始倍數1|2|3（指數100/200/300起、每10回合漲一成）, godsEnabled:會出現的神明陣列（省略=五位全開、[]=全不開）,
                 seed, aiLevel:補位電腦難度(預設2) }
        玩家數 2-4＝總座位數並決定地圖大小；呼叫端先補電腦到所選人數（張飛/關公/劉備/趙雲），引擎不再另外補人。
        開局抓位：g.order 是隨機行動順序（座位 index 陣列），g.turn 是目前行動座位。
      RichmanEngine.apply(g, seat, action) -> {ok:true, events:[...]} | {ok:false, error:'代碼'}
        失敗不改狀態。events 同時進 g.log（UI 大字提示用，每筆有 seq/type 與參數；
        移動事件 type:'move' 含 path 逐格陣列給 UI 動畫）。
-     RichmanEngine.view(g, me)   me=座位，-1 觀戰；別人手牌遮蔽只露 cardCount，不給 seed。
+     RichmanEngine.view(g, me)   me=座位，-1 觀戰；所有人卡片公開（點玩家看得到），不給 seed。
      RichmanEngine.think(g, seat, level) -> action（level 1 簡單/2 普通/3 厲害，也吃 easy/normal/hard）
      RichmanEngine.auto(g, seat) -> action（逾時/代打，永遠合法：該擲就擲、待選就放棄、否則結束）
      RichmanEngine.record(g, who, ts) / normRecord(r) / standings(list[, type])
@@ -22,12 +22,12 @@
      {type:'upgrade'} / {type:'decline'} 蓋一級房 / 不蓋（g.pending.kind==='upgrade'，停在自己的地）
      {type:'end'}                        結束回合（phase:'act'；有同點/機會再擲時回到 phase:'roll' 同一人）
      {type:'pardon'}                     用免罪卡出監獄/醫院（等同 card pardon）
-     {type:'card', card:'dice', steps:2..12}        遙控骰子代替擲骰（phase:'roll'）
+     {type:'card', card:'dice', steps}              遙控骰子代替擲骰（phase:'roll'；1顆骰1..6步、2顆2..12步）
      {type:'card', card:'roadblock', pos}           在指定格放路障（不可放起點/已有路障格）
-     {type:'card', card:'turtle', target}           指定一人下次移動只能走 1 步
+     {type:'card', card:'turtle', target}           指定一人（可含自己）下次移動只能走 1 步
      {type:'card', card:'stay'}                     原地再觸發腳下格一次（phase:'act'）
      {type:'card', card:'demolish', tile}           拆別人一塊有房地一級
-     {type:'card', card:'deed', tile}               強買別人一塊空地（付地價給原地主）
+     {type:'card', card:'deed', tile}               強買別人一塊地（含房子，付地價＋建築價值給原地主，房子保留）
      {type:'card', card:'seal', tile}               查封別人一塊地 3 回合不收租
      {type:'card', card:'equalize'}                 全場未破產現金平均
      {type:'card', card:'steal', target}            隨機搶別人一張卡
@@ -64,6 +64,8 @@
   var SALARY = 2000, HOSPITAL_FEE = 500, HAND_MAX = 5;
   function defaultDiceCount(playerCount) { return playerCount <= 2 ? 1 : 2; } // 2人小圖預設1顆，3/4人2顆
   function normDiceCount(v, playerCount) { return Number(v) === 1 || Number(v) === 2 ? Number(v) : defaultDiceCount(playerCount); }
+  function diceStepsRange(g) { var dc = normDiceCount(g && g.diceCount, g && g.playerCount); return dc === 1 ? { min: 1, max: 6 } : { min: 2, max: 12 }; } // 遙控骰子步數跟房間骰子顆數走
+  function normPriceMult(v) { return [1,2,3].indexOf(Number(v)) >= 0 ? Number(v) : 1; } // 物價起始倍數：1倍=指數100起、2倍200、3倍300
   var LOAN_AMOUNT = 3000, LOAN_DUE = 3300; // 貸款本金與應還（本金+10%）
   var AI_IDENTITIES = [
     { name: '張飛', avatar: 'zhangfei' }, { name: '關公', avatar: 'guangong' },
@@ -72,6 +74,11 @@
   var GODS = ['wealth', 'fortune', 'land', 'poor', 'unlucky'];
   var GOD_NAMES = { wealth: '財神', fortune: '福神', land: '土地公', poor: '窮神', unlucky: '衰神' };
   var GOOD_GODS = ['wealth', 'fortune', 'land'];
+  function normGodsEnabled(v) { // 省略/壞值=五位全開；陣列照勾選（空陣列=全不開），只收合法神明、去重照固定順序
+    if (!Array.isArray(v)) return GODS.slice();
+    return GODS.filter(function (t) { return v.indexOf(t) >= 0; });
+  }
+  function godEnabled(g, type) { return normGodsEnabled(g && g.godsEnabled).indexOf(type) >= 0; }
   var CARDS = ['dice', 'roadblock', 'turtle', 'stay', 'demolish', 'deed', 'seal', 'free', 'equalize', 'steal', 'pardon', 'sendgod', 'trap'];
   var CARD_NAMES = {
     dice: '遙控骰子', roadblock: '路障', turtle: '烏龜卡', stay: '停留卡', demolish: '拆屋卡',
@@ -139,10 +146,14 @@
   }
 
   /* ---------- 金額/資產 ---------- */
-  function priceIndex(g) { return Math.pow(1.1, Math.floor((((g && g.round) || 1) - 1) / 10)); } // 物價指數：每10回合漲一成（複利），第1-10回合1.0、11-20回合1.1…
+  function priceIndex(g) { return normPriceMult(g && g.priceMult) * Math.pow(1.1, Math.floor((((g && g.round) || 1) - 1) / 10)); } // 物價指數：起始倍數×每10回合漲一成複利（1倍第1-10回合1.0、11-20回合1.1…；2倍從2.0起）
   function priceIndexPct(g) { return Math.round(priceIndex(g) * 100); }
   function priceOf(g, tile) { return round10(tile.price * priceIndex(g)); } // 目前地價（含物價）
   function buildCostOf(tile, g) { var idx = priceIndex(g); return Math.max(round10(500 * idx), Math.min(round10(1500 * idx), round10(tile.price * idx * 0.45))); }
+  function deedPriceOf(g, tile) { // 購地卡總價：地價（物價後）＋建築價值（每級目前蓋房費累計，物價後）；空地建築價值 0
+    var land = priceOf(g, tile), per = buildCostOf(tile, g), building = per * (tile.level || 0);
+    return { land: land, building: building, perLevel: per, level: tile.level || 0, total: land + building };
+  }
   function districtComplete(g, tile) {
     if (tile.type !== 'land' || tile.owner < 0) return false;
     return g.tiles.every(function (t) { return t.type !== 'land' || t.district !== tile.district || t.owner === tile.owner; });
@@ -236,6 +247,7 @@
 
   /* ---------- 神明 ---------- */
   function godAvailable(g, type) {
+    if (!godEnabled(g, type)) return false; // 開房沒勾的神明不生成、送神卡也請不到
     if (g.godsOnMap.some(function (x) { return x.type === type; })) return false;
     if (g.players.some(function (p) { return p.god && p.god.type === type; })) return false;
     return !(g.godCooldown[type] > 0);
@@ -256,6 +268,7 @@
     emit(g, events, { type: 'godAppear', god: type, pos: pos });
   }
   function possess(g, seat, type, events, source) {
+    if (!godEnabled(g, type)) return false; // 沒勾的神明任何來源都不附身（機會福神/命運窮神/送神卡都擋）
     var p = g.players[seat];
     g.godsOnMap = g.godsOnMap.filter(function (x) { return x.type !== type; });
     if (p.god && p.god.type !== type) { g.godCooldown[p.god.type] = 3; emit(g, events, { type: 'godLeave', seat: seat, god: p.god.type, reason: 'replaced' }); }
@@ -302,7 +315,7 @@
 
     var g = {
       game: 'richman', playerCount: playerCount, n: playerCount, startCash: startCash, diceCount: normDiceCount(opts.diceCount, playerCount),
-      rounds: normRounds(opts.rounds, playerCount),
+      rounds: normRounds(opts.rounds, playerCount), priceMult: normPriceMult(opts.priceMult), godsEnabled: normGodsEnabled(opts.godsEnabled),
       turnSecs: [0, 30, 60].indexOf(Number(opts.turnSecs)) >= 0 ? Number(opts.turnSecs) : 0,
       players: players, tiles: buildTiles(playerCount),
       order: players.map(function (_, i) { return i; }), turnIdx: 0, turn: 0, round: 1, ply: 0,
@@ -317,7 +330,7 @@
     var events = [];
     players.forEach(function (p, seat) { drawCard(g, seat, events, 'start'); });
     spawnGod(g, events); spawnGod(g, events);
-    emit(g, events, { type: 'start', order: g.order.slice(), tiles: g.tiles.length, rounds: g.rounds, startCash: startCash, diceCount: g.diceCount });
+    emit(g, events, { type: 'start', order: g.order.slice(), tiles: g.tiles.length, rounds: g.rounds, startCash: startCash, diceCount: g.diceCount, priceMult: g.priceMult, godsEnabled: g.godsEnabled.slice() });
     refreshAssets(g);
     return g;
   }
@@ -478,7 +491,7 @@
   var CHANCE = ['invoice', 'nightmarket', 'easycard', 'stock', 'fortuneGod', 'freeCard', 'dinner', 'go101', 'rollAgain', 'freeBuild', 'taxRefund', 'birthday'];
   var FATE = ['fine', 'taxEvasion', 'cold', 'crash', 'wallet', 'leak', 'police', 'poorGod', 'back3', 'loseCard', 'drinks', 'quake'];
   function drawChance(g, seat, events, depth) {
-    var id = pick(g, CHANCE), p = g.players[seat];
+    var id = pick(g, CHANCE.filter(function (x) { return x !== 'fortuneGod' || godEnabled(g, 'fortune'); })), p = g.players[seat]; // 沒勾福神：機會不抽福神附身
     emit(g, events, { type: 'chance', seat: seat, id: id });
     if (id === 'invoice') addCash(g, seat, 2000, events, 'chance');
     else if (id === 'nightmarket') addCash(g, seat, 1500, events, 'chance');
@@ -505,7 +518,7 @@
   }
   function drawFate(g, seat, events, depth) {
     if (godType(g, seat) === 'fortune') { emit(g, events, { type: 'fateToChance', seat: seat }); return drawChance(g, seat, events, depth); }
-    var id = pick(g, FATE), p = g.players[seat];
+    var id = pick(g, FATE.filter(function (x) { return x !== 'poorGod' || godEnabled(g, 'poor'); })), p = g.players[seat]; // 沒勾窮神：命運不抽窮神附身
     emit(g, events, { type: 'fate', seat: seat, id: id });
     if (id === 'fine') pay(g, seat, null, 800, events, 'fate');
     else if (id === 'taxEvasion') pay(g, seat, null, 1500, events, 'fate');
@@ -599,8 +612,8 @@
     if (p.jail > 0 || p.hospital > 0) g.extraRolls = 0;
   }
 
-  function validTarget(g, seat, target) {
-    return target % 1 === 0 && target >= 0 && target < g.players.length && target !== seat && !g.players[target].bankrupt;
+  function validTarget(g, seat, target, allowSelf) {
+    return target % 1 === 0 && target >= 0 && target < g.players.length && (allowSelf || target !== seat) && !g.players[target].bankrupt;
   }
   function doCard(g, seat, act, events) {
     var p = g.players[seat], card = act.card;
@@ -611,9 +624,9 @@
     var t = (tile !== undefined && tile !== null) ? g.tiles[tile] : null;
     // 先全部驗證，過了才扣卡（失敗不改狀態）
     if (card === 'dice') {
-      if (g.phase !== 'roll' || p.jail > 0 || p.hospital > 0) return 'badPhase';
-      var steps = act.steps !== undefined ? act.steps : act.param;
-      if (!(steps % 1 === 0 && steps >= 2 && steps <= 12)) return 'badSteps';
+      if (g.phase !== 'roll' || p.jail > 0 || p.hospital > 0 || p.turtle) return 'badPhase';
+      var steps = act.steps !== undefined ? act.steps : act.param, range = diceStepsRange(g);
+      if (!(steps % 1 === 0 && steps >= range.min && steps <= range.max)) return 'badSteps';
     } else if (card === 'stay') {
       if (g.phase !== 'act') return 'badPhase';
     } else if (card === 'pardon') {
@@ -621,16 +634,21 @@
     } else if (card === 'roadblock') {
       if (!(tile % 1 === 0 && tile > 0 && tile < g.tiles.length)) return 'badTile';
       if (g.roadblocks.some(function (r) { return r.pos === tile; })) return 'roadblockExists';
-    } else if (card === 'turtle' || card === 'trap') {
+    } else if (card === 'turtle') {
+      if (!validTarget(g, seat, act.target, true)) return 'badTarget'; // 烏龜可對自己用
+      if (g.players[act.target].turtle) return 'alreadyTurtle';
+    } else if (card === 'trap') {
       if (!validTarget(g, seat, act.target)) return 'badTarget';
+      if (g.players[act.target].jail > 0) return 'alreadyJail';
     } else if (card === 'steal') {
       if (!validTarget(g, seat, act.target)) return 'badTarget';
       if (!g.players[act.target].cards.length) return 'targetNoCard';
+      if (p.cards.length >= HAND_MAX) return 'handFull';
     } else if (card === 'demolish') {
       if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat || t.level <= 0) return 'badTile';
-    } else if (card === 'deed') {
-      if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat || t.level !== 0) return 'badTile';
-      if (p.cash < priceOf(g, t)) return 'cantAfford';
+    } else if (card === 'deed') { // 有房子也能強買，連建築價值一起付；查封中、原地主在監獄照舊可買（查封剩餘回合保留）
+      if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat) return 'badTile';
+      if (p.cash < deedPriceOf(g, t).total) return 'cantAfford';
     } else if (card === 'seal') {
       if (!t || t.type !== 'land' || t.owner < 0 || t.owner === seat || t.sealed > 0) return 'badTile';
     } else if (card === 'sendgod') {
@@ -647,10 +665,11 @@
     else if (card === 'stay') { g.pending = null; resolveTile(g, seat, events, 0, { fromStay: true }); }
     else if (card === 'demolish') { t.level--; t.buildCosts.pop(); emit(g, events, { type: 'demolish', seat: seat, tile: tile, name: t.name, level: t.level, owner: t.owner }); }
     else if (card === 'deed') {
-      var oldOwner = t.owner;
-      pay(g, seat, oldOwner, priceOf(g, t), events, 'deed');
-      t.owner = seat;
-      emit(g, events, { type: 'deed', seat: seat, tile: tile, name: t.name, from: oldOwner, price: priceOf(g, t) });
+      var oldOwner = t.owner, dp = deedPriceOf(g, t);
+      pay(g, seat, oldOwner, dp.total, events, 'deed');
+      t.owner = seat; // 房子保留歸買家；建築帳面改記目前每級價值，資產＝剛付的總價
+      t.buildCosts = []; for (var bi = 0; bi < t.level; bi++) t.buildCosts.push(dp.perLevel);
+      emit(g, events, { type: 'deed', seat: seat, tile: tile, name: t.name, from: oldOwner, price: dp.total, landPrice: dp.land, buildingPrice: dp.building, level: dp.level });
     } else if (card === 'seal') { t.sealed = 3; emit(g, events, { type: 'seal', seat: seat, tile: tile, name: t.name, owner: t.owner, sealed: 3 }); }
     else if (card === 'equalize') {
       var alive = aliveSeats(g), total = alive.reduce(function (s, i) { return s + g.players[i].cash; }, 0);
@@ -777,7 +796,7 @@
     return { ok: true, events: events };
   }
 
-  /* ---------- view：遮別人手牌、不給 seed ---------- */
+  /* ---------- view：卡片公開、不給 seed ---------- */
   function legalActions(g, seat) {
     if (g.phase === 'over' || seat !== g.turn || seat < 0) return [];
     var p = g.players[seat], out = [];
@@ -797,10 +816,7 @@
     var v = clone(g);
     delete v.seed;
     v.me = (me === undefined ? -1 : me);
-    v.players.forEach(function (p, i) {
-      p.cardCount = p.cards.length;
-      if (i !== me) p.cards = null;
-    });
+    v.players.forEach(function (p) { p.cardCount = p.cards.length; }); // 卡片全公開：點對手看得到他有哪些卡（使用者定版）
     v.legal = legalActions(g, me);
     return v;
   }
@@ -825,10 +841,14 @@
       if (has('equalize') && p.cash < avgCash - (level === 3 ? 800 : 1500)) return { type: 'card', card: 'equalize' };
       var leader = alive.filter(function (i) { return i !== seat; })
         .sort(function (a, b) { return totalOf(g, b) - totalOf(g, a); })[0];
-      if (has('deed')) {
-        var deedCand = g.tiles.map(function (t, i) { return { t: t, i: i }; }).filter(function (x) {
-          if (x.t.type !== 'land' || x.t.owner < 0 || x.t.owner === seat || x.t.level !== 0 || p.cash < priceOf(g, x.t) + reserve) return false;
-          var dg = districtGain(x.t); return dg.mine + 1 === dg.total; // 只強買集滿區的最後一塊
+      if (has('deed')) { // 含建築總價評估：集滿區最後一塊優先；或高房級高租、留得住預備金才搶
+        var deedCand = g.tiles.map(function (t, i) { var dp2 = deedPriceOf(g, t); return { t: t, i: i, total: dp2.total, rent: rentOf(g, i, seat), dg: districtGain(t) }; }).filter(function (x) {
+          if (x.t.type !== 'land' || x.t.owner < 0 || x.t.owner === seat || p.cash < x.total + reserve) return false;
+          if (x.dg.mine + 1 === x.dg.total) return true;
+          return x.t.level >= 2 && x.rent >= (level === 3 ? 600 : 1000) && x.rent / x.total >= 0.12;
+        }).sort(function (a, b) {
+          var ac = a.dg.mine + 1 === a.dg.total ? 1 : 0, bc = b.dg.mine + 1 === b.dg.total ? 1 : 0;
+          return bc - ac || (b.rent / b.total) - (a.rent / a.total);
         })[0];
         if (deedCand) return { type: 'card', card: 'deed', tile: deedCand.i };
       }
@@ -844,7 +864,7 @@
           return { type: 'card', card: 'demolish', tile: worst.i };
         }
       }
-      if (has('steal') && leader !== undefined && g.players[leader].cards.length >= 2 && rnd() < 0.5)
+      if (has('steal') && p.cards.length < HAND_MAX && leader !== undefined && g.players[leader].cards.length >= 2 && rnd() < 0.5)
         return { type: 'card', card: 'steal', target: leader };
       if (level === 3 && has('turtle') && leader !== undefined && g.players[leader].jail === 0 && !g.players[leader].turtle && rnd() < 0.4)
         return { type: 'card', card: 'turtle', target: leader };
@@ -894,7 +914,8 @@
     if (uc2) return uc2;
     if (p.cards.indexOf('dice') >= 0 && level > 1) { // 遙控骰子：挑落點（神明/空地/集區優先，避高租與警察局）
       var best = null;
-      for (var steps = 2; steps <= 12; steps++) {
+      var range2 = diceStepsRange(g);
+      for (var steps = range2.min; steps <= range2.max; steps++) {
         var pos = (p.pos + steps) % g.tiles.length, tile = g.tiles[pos], score = 0;
         if (g.godsOnMap.some(function (x) { return x.pos === pos && GOOD_GODS.indexOf(x.type) >= 0; })) score += 5;
         if (g.godsOnMap.some(function (x) { return x.pos === pos && GOOD_GODS.indexOf(x.type) < 0; })) score -= 5;
@@ -939,7 +960,7 @@
     }).filter(function (x) { return !x.ai; });
     if (!ps.length) return null;
     ps.forEach(function (x) { delete x.ai; });
-    return { game: 'richman', type: humans >= 2 ? 'human' : 'solo', ts: ts || 0, rounds: g.rounds, unlimited: g.rounds === 0 ? 1 : 0, startCash: normStartCash(g.startCash, g.playerCount), ps: ps };
+    return { game: 'richman', type: humans >= 2 ? 'human' : 'solo', ts: ts || 0, rounds: g.rounds, unlimited: g.rounds === 0 ? 1 : 0, startCash: normStartCash(g.startCash, g.playerCount), priceMult: normPriceMult(g.priceMult), godsEnabled: normGodsEnabled(g.godsEnabled), ps: ps };
   }
   function num(v, max) { return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0; }
   function normRecord(r) {
@@ -950,7 +971,7 @@
         : null;
     }).filter(Boolean);
     if (!ps.length) return null;
-    return { game: 'richman', type: r.type === 'human' ? 'human' : 'solo', ts: r.ts, rounds: (Number(r.rounds) === 0 || r.unlimited) ? 0 : normRounds(r.rounds, 4), unlimited: (Number(r.rounds) === 0 || r.unlimited) ? 1 : 0, startCash: num(r.startCash, START_CASH_MAX), ps: ps };
+    return { game: 'richman', type: r.type === 'human' ? 'human' : 'solo', ts: r.ts, rounds: (Number(r.rounds) === 0 || r.unlimited) ? 0 : normRounds(r.rounds, 4), unlimited: (Number(r.rounds) === 0 || r.unlimited) ? 1 : 0, startCash: num(r.startCash, START_CASH_MAX), priceMult: normPriceMult(r.priceMult), godsEnabled: normGodsEnabled(r.godsEnabled), ps: ps };
   }
   function standings(list, type) {
     var by = Object.create(null);
@@ -975,11 +996,11 @@
 
   return {
     TILE_COUNTS: TILE_COUNTS, START_CASH_BY_COUNT: START_CASH_BY_COUNT, START_CASH_MIN: START_CASH_MIN, START_CASH_MAX: START_CASH_MAX,
-    defaultStartCash: defaultStartCash, normStartCash: normStartCash, ROUNDS_BY_COUNT: ROUNDS_BY_COUNT, ROUNDS_MIN: ROUNDS_MIN, ROUNDS_MAX: ROUNDS_MAX, defaultRounds: defaultRounds, normRounds: normRounds, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, SALARY: SALARY, HOSPITAL_FEE: HOSPITAL_FEE,
+    defaultStartCash: defaultStartCash, normStartCash: normStartCash, ROUNDS_BY_COUNT: ROUNDS_BY_COUNT, ROUNDS_MIN: ROUNDS_MIN, ROUNDS_MAX: ROUNDS_MAX, defaultRounds: defaultRounds, normRounds: normRounds, defaultDiceCount: defaultDiceCount, normDiceCount: normDiceCount, diceStepsRange: diceStepsRange, normPriceMult: normPriceMult, normGodsEnabled: normGodsEnabled, godEnabled: godEnabled, SALARY: SALARY, HOSPITAL_FEE: HOSPITAL_FEE,
     HAND_MAX: HAND_MAX, LOAN_AMOUNT: LOAN_AMOUNT, LOAN_DUE: LOAN_DUE, AI_IDENTITIES: AI_IDENTITIES, GODS: GODS, GOD_NAMES: GOD_NAMES, GOOD_GODS: GOOD_GODS,
     CARDS: CARDS, CARD_NAMES: CARD_NAMES, RENT_MULT: RENT_MULT, CHANCE: CHANCE, FATE: FATE,
     normLevel: normLevel, rand: rand, buildTiles: buildTiles, buildCostOf: buildCostOf,
-    districtComplete: districtComplete, districtProgress: districtProgress, rentOf: rentOf, priceIndex: priceIndex, priceIndexPct: priceIndexPct, priceOf: priceOf, assetsOf: assetsOf, totalOf: totalOf,
+    districtComplete: districtComplete, districtProgress: districtProgress, rentOf: rentOf, priceIndex: priceIndex, priceIndexPct: priceIndexPct, priceOf: priceOf, deedPriceOf: deedPriceOf, assetsOf: assetsOf, totalOf: totalOf,
     newGame: newGame, apply: apply, view: view, legalActions: legalActions,
     think: think, auto: auto, record: record, normRecord: normRecord, standings: standings
   };
