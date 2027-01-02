@@ -110,9 +110,10 @@
 .rm-pawn-hop{animation:rm-hop .42s ease-in-out}
 @keyframes rm-hop{0%{margin-top:0}45%{margin-top:-10px}100%{margin-top:0}}
 /* 地圖控制與小地圖 */
-.rm-mapctl{position:absolute;right:8px;top:8px;z-index:15;display:flex;gap:5px} /* 回到原圖常駐右上（全人數），拖歪一鍵回正 */
-.rm-mapctl button{border:2px solid #d9a441;border-radius:11px;background:rgba(10,58,49,.92);color:#ffe9b0;
-  font-size:14px;font-weight:900;font-family:inherit;padding:7px 8px;touch-action:manipulation}
+/* 鏡頭模式在行動按鈕組裡、資產／歷程下面：固定鏡頭／跟隨目標二選一，選中的亮橘色 */
+.rm-mapctl button{opacity:.72}
+.rm-mapctl button.rm-mapctl-on{background:linear-gradient(180deg,#ffb300,#f08c00);border-color:#b96a00;color:#fff;opacity:1;
+  box-shadow:0 0 0 2px rgba(255,179,0,.55),0 4px 10px rgba(0,0,0,.3)}
 .rm-minimap{position:absolute;right:8px;bottom:8px;z-index:10;width:62px;height:62px;border:2px solid #d9a441;
   border-radius:11px;overflow:hidden;background:#bfe3f2;box-shadow:0 3px 8px rgba(0,0,0,.4)}
 .rm-minimap img{width:100%;height:100%;object-fit:cover;display:block}
@@ -288,7 +289,7 @@
   100%{transform:translate(-50%,-38%) scale(.12) rotate(6deg);opacity:0}}
 
 /* ---------- 地圖選目標（用卡直接點格子/棋子）＋手牌逐張 ---------- */
-.rm-pickbar{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:14;display:flex;align-items:center;gap:9px;
+.rm-pickbar{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:22;display:flex;align-items:center;gap:9px;
   max-width:96%;background:rgba(43,29,14,.94);border:2.5px solid #ffb300;border-radius:999px;padding:7px 8px 7px 15px;
   box-shadow:0 6px 18px rgba(0,0,0,.5)}
 .rm-pickbar b{color:#ffe9b0;font-size:15.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -452,8 +453,8 @@
 .rm-history small{flex:none;font-size:13px;font-weight:900;color:#8a6a35;white-space:nowrap}
 .rm-history span{font-size:17px;line-height:1.45;color:#3d2a06}
 
-/* ---------- 卡片特效（一次版）＋回到原圖 ---------- */
-/* 特效期間（大卡→拉近→格上動畫→回原圖，含陷害警車）中間按鈕組＋回到原圖自動隱藏，不擋動畫；完畢淡回 */
+/* ---------- 卡片特效（一次版）＋鏡頭模式 ---------- */
+/* 特效期間（大卡→效果→回鏡頭基準，含陷害警車）中間按鈕組＋鏡頭按鈕自動隱藏，不擋動畫；完畢淡回 */
 .rm-fabgroup,.rm-mapctl{transition:opacity .25s ease} /* 隱藏立刻生效不擋動畫，恢復時淡入 */
 .rm-fx-hide-btns .rm-fabgroup,.rm-fx-hide-btns .rm-mapctl{opacity:0!important;visibility:hidden;pointer-events:none;animation:none}
 .rm-cardfx-big{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:rgba(10,35,25,.45);cursor:pointer;touch-action:manipulation}
@@ -536,8 +537,12 @@
 .rm-startcard button:disabled{opacity:.32}
 .rm-startcard>div span{min-width:20px;text-align:center;font-size:18px;font-weight:900;color:#6d3b12}
 
-/* 救護車＋中央醫院（醫院無專屬格，住院棋子站這裡，出院回原格） */
-.rm-ambulance-patient{position:absolute;top:14px;z-index:2;width:24px;height:24px;border-radius:50%;overflow:hidden;border:2px solid #e53935;background:#fff}
+/* 救護車（生圖廂型車，白車身紅十字，跟警車分得出來）＋中央醫院（醫院無專屬格，住院棋子站這裡，出院回原格） */
+.rm-ambulance{width:172px;height:92px}
+.rm-ambulance-img{display:block;width:100%;height:auto;filter:drop-shadow(0 5px 6px rgba(0,0,0,.4))}
+.rm-ambulance-fallback{display:flex;align-items:center;justify-content:center;height:100%;background:#fff;border:3px solid #e53935;
+  border-radius:16px;color:#b71c1c;font-size:24px;font-weight:900}
+.rm-ambulance-patient{position:absolute;top:24px;z-index:2;width:24px;height:24px;border-radius:50%;overflow:hidden;border:2px solid #e53935;background:#fff}
 .rm-ambulance-patient .avatar,.rm-ambulance-patient svg{width:100%!important;height:100%!important;display:block}
 .rm-hospital-spot{position:absolute;left:50%;top:19%;transform:translate(-50%,-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none}
 .rm-hospital-sign{background:#fff;border:2px solid #e53935;color:#b71c1c;font-weight:900;font-size:14px;border-radius:999px;padding:2px 10px;box-shadow:0 2px 6px rgba(0,0,0,.35)}

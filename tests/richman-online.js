@@ -623,7 +623,7 @@ async function fixmove(mk) {
   await clean([P], tag);
 }
 
-/* ---------- 修正驗證：兩指縮放＋拖曳順暢、只剩全圖/回到我、選單不被擋 ---------- */
+/* ---------- 修正驗證：兩指縮放＋拖曳順暢、鏡頭固定/跟隨、選單不被擋 ---------- */
 async function pinch(mk) {
   var tag = '縮放：', P = await phone(mk, '縮放甲', 1);
   await P.do('press("setup")'); await P.do('press("pref-players",4)'); await P.do('press("solo")');
@@ -639,7 +639,7 @@ async function pinch(mk) {
     'btns:[].slice.call(document.querySelectorAll(".rm-mapctl button")).map(function(b){return b.textContent})};}}})()');
   await sleep(500);
   var s0 = await P.ev('__pinch.state()');
-  ok(s0.btns.join('/') === '回到我/全圖', tag + '地圖按鈕只剩回到我＋全圖（無＋／−）', s0.btns);
+  ok(s0.btns.join('/') === '固定鏡頭/跟隨目標', tag + '地圖按鈕是固定鏡頭＋跟隨目標（無＋／−）', s0.btns);
   await P.shot('pinch-0-start');
   /* 雙指張開＋中點右上移動，10 步取樣：倍率單調、每步無跳變、中點錨點不漂移 */
   var cx = s0.left + s0.width / 2, cy = s0.top + s0.height / 2, samples = [s0];
@@ -1565,7 +1565,7 @@ async function threefour(mk) {
 }
 
 
-/* ---------- 卡片特效一次版＋回到原圖 ---------- */
+/* ---------- 卡片特效一次版＋鏡頭模式（固定不動／跟隨拉近） ---------- */
 async function cardfx(mk) {
   var tag = '卡片特效：', P = await phone(mk, '特效甲', 20);
   await until(async function () { return await P.ev('!!window.RichmanAssets'); }, 15000);
@@ -1580,31 +1580,40 @@ async function cardfx(mk) {
     'g.players[N.me].cards=["demolish","equalize","turtle"];g.players[N.me].cash=12000;g.players[1-N.me].cash=8000;g.players[1-N.me].cards=["free"];' +
     'N.v=RichmanEngine.view(g,N.me);N.onChange();return lands[0]})()');
   await sleep(500);
-  var reset0 = await P.ev('(function(){var b=document.querySelector("[data-rm=\"map-all\"]");var w=document.querySelector(".rm-mapwrap").getBoundingClientRect();var r=b.getBoundingClientRect();return {text:b.innerText,topRight:r.right>w.right-90&&r.top<w.top+60}})()');
-  ok(/回到原圖/.test(reset0.text) && reset0.topRight, tag + '回到原圖按鈕在地圖右上', reset0);
+  var reset0 = await P.ev('(function(){var bs=[].slice.call(document.querySelectorAll(".rm-mapctl button"));var w=document.querySelector(".rm-mapwrap").getBoundingClientRect();var r=bs[1].getBoundingClientRect();var fab=document.getElementById("rm-fabgroup"),hist=document.querySelector("[data-rm=history]");return {text:bs.map(function(b){return b.innerText}).join("/"),on:bs.map(function(b){return b.getAttribute("aria-pressed")}).join("/"),mode:Richman.debug().map.mode,inFab:!!(fab&&fab.contains(bs[0])),belowHist:!!(hist&&r.top>=hist.getBoundingClientRect().bottom-2)}})()');
+  ok(reset0.text === '固定鏡頭/跟隨目標' && reset0.on === 'true/false' && reset0.mode === 'fixed' && reset0.inFab && reset0.belowHist, tag + '鏡頭按鈕在行動按鈕組資產/歷程下面、預設固定鏡頭', reset0);
+  await P.do('press("map-follow")'); await sleep(600);
+  ok(await P.ev('(function(){var m=Richman.debug().map;return m.mode==="follow"&&m.scale===2})()'), tag + '跟隨目標拉近約一倍（2 倍）置中輪到的人');
+  await P.shot('cardfx-0-follow');
+  await P.do('press("map-fixed")'); await sleep(600);
+  ok(await P.ev('(function(){var m=Richman.debug().map;return m.mode==="fixed"&&m.scale===1&&m.tx===0&&m.ty===0})()'), tag + '固定鏡頭回全圖不動');
+  await P.do('press("map-follow")'); await sleep(600);
   await P.do('press("cards")'); await sleep(300);
   await P.do('press("card","demolish")'); await sleep(300);
+  var pickUi = await P.ev('(function(){var bar=document.querySelector(".rm-pickbar"),ctl=document.querySelector(".rm-mapctl"),cancel=bar?bar.querySelector("button"):null,r=cancel?cancel.getBoundingClientRect():null;return {bar:!!bar,cancel:!!cancel,ctlVis:ctl?getComputedStyle(ctl).visibility:null,top:cancel?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===cancel:false}})()');
+  ok(pickUi.bar && pickUi.cancel && pickUi.top, tag + '選目標時上方取消點得到不被擋', pickUi);
+  await P.shot('cardfx-0-pick-cancel');
   await P.ev('document.querySelector("[data-pick-tile=\"' + target + '\"]").click()');
   var vis = '(function(){var f=document.querySelector(".rm-fabgroup"),c=document.querySelector(".rm-mapctl");return {fab:f?getComputedStyle(f).visibility:null,ctl:c?getComputedStyle(c).visibility:null}})()';
   var big = await until(async function () { return await P.ev('(function(){var e=document.querySelector(".rm-cardfx-big");return e?{text:e.innerText,evcard:!!document.querySelector(".rm-evcard"),fx:Richman.debug().cardFx&&Richman.debug().cardFx.phase}:null})()'); }, 8000);
   ok(big && /拆屋卡/.test(big.text) && !big.evcard && big.fx === 'big', tag + '中央大卡一次、不重複跳事件卡', big);
   var visBig = await P.ev(vis);
-  ok(visBig.fab === 'hidden' && visBig.ctl === 'hidden', tag + '大卡期間中間按鈕組＋回到原圖隱藏', visBig);
+  ok(visBig.fab === 'hidden' && visBig.ctl === 'hidden', tag + '大卡期間中間按鈕組＋鏡頭按鈕隱藏', visBig);
   await P.shot('cardfx-1-big');
   var eff = await until(async function () { return await P.ev('(function(){var S=Richman.debug();var e=document.querySelector(".rm-cardfx-tile");return S.cardFx&&S.cardFx.phase==="effect"&&e?{scale:S.map.scale,cls:e.className,text:e.innerText}:null})()'); }, 15000);
   ok(eff && eff.scale > 1.8 && /demolish/.test(eff.cls), tag + '鏡頭拉近目標格＋格上拆房動畫', eff);
   var visEff = await P.ev(vis);
   ok(visEff.fab === 'hidden' && visEff.ctl === 'hidden', tag + '拉近格上動畫期間按鈕不擋畫面', visEff);
   await P.shot('cardfx-2-zoom-demolish');
-  var back = await until(async function () { return await P.ev('(function(){var S=Richman.debug();return !S.cardFx&&S.map.scale===1&&S.map.tx===0&&S.map.ty===0?{scale:S.map.scale}:null})()'); }, 15000);
-  ok(!!back, tag + '特效完回到原圖滿屏', back);
+  var back = await until(async function () { return await P.ev('(function(){var S=Richman.debug();return !S.cardFx&&S.map.mode==="follow"&&S.map.scale===2?{scale:S.map.scale}:null})()'); }, 15000);
+  ok(!!back, tag + '特效完回到跟隨目標（2 倍置中輪到的人）', back);
   var visBack = await P.ev(vis);
-  ok(visBack.fab === 'visible' && visBack.ctl === 'visible', tag + '回原圖後按鈕恢復', visBack);
+  ok(visBack.fab === 'visible' && visBack.ctl === 'visible', tag + '特效完按鈕恢復', visBack);
   await P.shot('cardfx-3-back');
   /* 拖歪後一鍵回正 */
-  await P.ev('(function(){var S=Richman.debug();S.map={scale:2.4,tx:-160,ty:-220,follow:false};N=RichmanNet.state;N.onChange()})()');
-  await sleep(400); await P.do('press("map-all")'); await sleep(500);
-  ok(await P.ev('(function(){var m=Richman.debug().map;return m.scale===1&&m.tx===0&&m.ty===0})()'), tag + '拖歪縮放後回到原圖一鍵回正');
+  await P.ev('(function(){var S=Richman.debug();S.map.scale=2.4;S.map.tx=-160;S.map.ty=-220;N=RichmanNet.state;N.onChange()})()');
+  await sleep(400); await P.do('press("map-fixed")'); await sleep(500);
+  ok(await P.ev('(function(){var m=Richman.debug().map;return m.mode==="fixed"&&m.scale===1&&m.tx===0&&m.ty===0})()'), tag + '拖歪縮放後固定鏡頭一鍵回全圖');
   /* 無指定目標：均富大卡後點一下跳過 */
   await until(async function () { return !(await P.i()).anim; }, 15000);
   await P.do('press("cards")'); await sleep(300);
@@ -1629,8 +1638,8 @@ async function cardfx(mk) {
   await P.do('press("cards")'); await sleep(300);
   await P.do('press("card","missile")'); await sleep(300);
   await P.ev('document.querySelector("[data-pick-tile=\"' + mtarget + '\"]").click()');
-  var amb = await until(async function () { return await P.ev('(function(){var e=document.getElementById("rm-ambulance-car");return e?{text:e.innerText,phase:Richman.debug().ambulance&&Richman.debug().ambulance.phase}:null})()'); }, 20000);
-  ok(amb && /救護車/.test(amb.text), tag + '飛彈爆炸後救護車開來載人', amb);
+  var amb = await until(async function () { return await P.ev('(function(){var e=document.getElementById("rm-ambulance-car");var img=e&&e.querySelector(".rm-ambulance-img");return e?{alt:img?img.alt:"",img:!!img,phase:Richman.debug().ambulance&&Richman.debug().ambulance.phase}:null})()'); }, 20000);
+  ok(amb && amb.img && /救護車/.test(amb.alt), tag + '飛彈爆炸後生圖救護車開來載人', amb);
   await P.shot('cardfx-4-ambulance');
   var hosp = await until(async function () { return await P.ev('(function(){var N=RichmanNet.state;var spot=document.querySelector(".rm-hospital-spot");var tile=document.querySelector("[data-pick-tile=\"' + mtarget + '\"],[data-info=\"' + mtarget + '\"]");return spot&&!Richman.debug().ambulance?{spot:spot.innerText,hospital:N.g.players[1-N.me].hospital,pawnInTile:!!(tile&&tile.querySelector(".rm-pawn"))}:null})()'); }, 20000);
   ok(hosp && /醫院/.test(hosp.spot) && hosp.hospital === 1 && !hosp.pawnInTile, tag + '傷者棋子到中央醫院、不留在原地', hosp);

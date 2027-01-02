@@ -37,7 +37,8 @@
   };
   var S = { active: false, page: '', panel: false, sheet: '', cardSel: '', lastSeq: null, round: null,
     anim: null, police: null, ambulance: null, opening: null, openingRound: null, animTimers: [], animQueue: [], diceShown: null, evCard: null, cardFx: null, cardFxTimers: [], toast: null, toastTimer: null, roomSig: '', bgm: null, sfxCache: {},
-    map: { scale: 0, tx: 0, ty: 0, follow: false }, drag: null, fabPos: null, fabDrag: null, suppressClick: 0, revealStep: 0, lbType: '', tileInfo: -1, pick: null, deedTile: -1, playerInfo: -1, saveConfirm: null, shopConfirm: null }; // pick={card,kind:'tile'|'player'} 地圖選目標模式；saveConfirm={action:'save'|'load'|'delete',slot}
+    map: { scale: 0, tx: 0, ty: 0, mode: 'fixed', followSeat: -1 }, drag: null, fabPos: null, fabDrag: null, suppressClick: 0, revealStep: 0, lbType: '', tileInfo: -1, pick: null, deedTile: -1, playerInfo: -1, saveConfirm: null, shopConfirm: null }; // pick={card,kind:'tile'|'player'} 地圖選目標模式；saveConfirm={action:'save'|'load'|'delete',slot}
+  var FOLLOW_ZOOM = 2; // 跟隨目標：比全圖（1 倍）拉近約一倍
   function $(id) { return document.getElementById(id); }
   /* 房間設定依人數分開記：2/3/4 人各存上一次（回合/骰子/起始現金/物價/神明/銀行/代表色/難度/秒數），
      切人數自動帶入該人數上次設定、互不覆蓋；衣服全人數共用。舊版單份設定搬進它原本的人數。 */
@@ -91,7 +92,7 @@
     if (window.RichmanAssets || assetsLoading) return;
     assetsLoading = true;
     var sc = document.createElement('script');
-    sc.src = 'richman-assets.js?v=af86e3441';
+    sc.src = 'richman-assets.js?v=83b54527';
     sc.onload = function () { if (S.active) { draw(true); bgmSync(); } };
     sc.onerror = function () { assetsLoading = false; };
     document.head.appendChild(sc);
@@ -309,33 +310,19 @@
       + wheel(40) + wheel(120)
       + '</svg>' + prisoner + '</div>';
   }
-  /* 救護車：比照警車，右邊開進來停在傷者身上 → 載上車 → 往左開走送醫院（醫院無專屬格，住院棋子站在地圖中央醫院位置，出院回原格） */
+  /* 救護車：生圖的廂型救護車（白車身＋紅十字＋紅條紋，車頭朝左），跟警車轎車一眼分得出來；
+     右邊開進來停在傷者身上 → 載上車 → 往左開走送醫院（醫院無專屬格，住院棋子站在地圖中央醫院位置，出院回原格） */
   function ambulanceHTML(v) {
     var am = S.ambulance; if (!am || am.phase === 'wait') return '';
     var patients = am.phase === 'leave' ? am.seats.map(function (seat, k) {
-      return '<span class="rm-ambulance-patient" style="left:' + (58 + k * 24) + 'px">' + BR.avatarSVG(v.players[seat].avatar, 24, v.players[seat].name) + '</span>';
+      return '<span class="rm-ambulance-patient" style="left:' + (66 + k * 26) + 'px">' + BR.avatarSVG(v.players[seat].avatar, 24, v.players[seat].name) + '</span>';
     }).join('') : '';
-    var wheel = function (cx) {
-      return '<g class="rm-wheel"><circle cx="' + cx + '" cy="62" r="13" fill="#20242a"/>'
-        + '<circle cx="' + cx + '" cy="62" r="6" fill="#cfd8dc"/>'
-        + '<path d="M' + (cx - 11) + ' 62 H' + (cx + 11) + ' M' + cx + ' 51 V73" stroke="#78909c" stroke-width="3"/></g>';
-    };
+    var body = hasAsset('fx_ambulance')
+      ? '<img class="rm-ambulance-img" src="' + asset('fx_ambulance') + '" alt="救護車">'
+      : '<span class="rm-ambulance-fallback">🚑 救護車</span>';
     return '<div class="rm-police rm-ambulance rm-police-' + am.phase + '" id="rm-ambulance-car" data-seats="' + am.seats.join(',') + '"'
       + ' style="left:' + am.x + 'px;top:' + am.y + 'px" aria-hidden="true">'
-      + '<svg viewBox="0 0 160 78" width="148" height="72">'
-      + '<ellipse cx="80" cy="74" rx="72" ry="4" fill="rgba(0,0,0,.28)"/>'
-      + '<path d="M34 40 L50 17 Q53 12 61 12 L104 12 Q113 12 119 20 L130 40 Z" fill="#ffffff" stroke="#263238" stroke-width="3"/>'
-      + '<path d="M54 36 L64 18 L80 18 L80 36 Z" fill="#9fd4e8" stroke="#263238" stroke-width="2.5"/>'
-      + '<path d="M85 18 L103 18 Q109 18 113 24 L121 36 L85 36 Z" fill="#9fd4e8" stroke="#263238" stroke-width="2.5"/>'
-      + '<rect x="6" y="38" width="148" height="25" rx="11" fill="#ffffff" stroke="#263238" stroke-width="3"/>'
-      + '<rect x="8" y="50" width="144" height="8" fill="#e53935"/>'
-      + '<rect x="6" y="43" width="10" height="7" rx="3" fill="#ffe082" stroke="#263238" stroke-width="2"/>'
-      + '<path d="M70 41 h7 v4 h4 v7 h-4 v4 h-7 v-4 h-4 v-7 h4 Z" fill="#e53935"/>'
-      + '<text x="102" y="54" text-anchor="middle" font-size="15" font-weight="900" fill="#b71c1c">救護車</text>'
-      + '<g class="rm-siren"><rect x="63" y="3" width="17" height="9" rx="4" fill="#e53935"/>'
-      + '<rect x="80" y="3" width="17" height="9" rx="4" fill="#ffffff"/></g>'
-      + wheel(40) + wheel(120)
-      + '</svg>' + patients + '</div>';
+      + body + patients + '</div>';
   }
   /* 住院棋子站在地圖中央醫院位置（醫院無專屬格；邏輯位置留在原格，出院回原格） */
   function hospitalHTML(v, posOf) {
@@ -444,11 +431,9 @@
     }).join('');
     var mapKey = hasAsset('map' + v.playerCount) ? 'map' + v.playerCount : 'map2'; // 直向景觀三種人數共用
     var route = ''; // 格子相鄰排四邊，路線一看就懂，不再畫虛線穿格
-    return '<section class="rm-mapwrap rm-z-' + labelLevel(v) + ' rm-n' + v.tiles.length + ' rm-p' + v.playerCount + ((S.cardFx || S.police || S.ambulance) ? ' rm-fx-hide-btns' : '') + '" id="rm-mapwrap"><div class="rm-map" id="rm-map">'
+    return '<section class="rm-mapwrap rm-z-' + labelLevel(v) + ' rm-n' + v.tiles.length + ' rm-p' + v.playerCount + ((S.cardFx || S.police || S.ambulance) ? ' rm-fx-hide-btns' : '') + (S.pick ? ' rm-picking' : '') + '" id="rm-mapwrap"><div class="rm-map" id="rm-map">'
       + (hasAsset(mapKey) ? '<img class="rm-mapimg" src="' + asset(mapKey) + '" alt="台北地圖" draggable="false">' : '<div class="rm-mapfallback">台北市</div>')
       + route + tiles + hospitalHTML(v, posOf) + cardFxTileHTML(v) + movingPawnHTML(v) + openingHTML(v) + '</div>'
-      + '<div class="rm-mapctl"><button type="button" data-rm="map-all" aria-label="回到原圖">⌂ 回到原圖</button>'
-      + '<button type="button" data-rm="map-me">回到我</button></div>'
       + bottomHTML(v)
       + (S.pick ? '<div class="rm-pickbar"><b>' + E.CARD_NAMES[S.pick.card] + '：'
           + (S.pick.kind === 'tile' ? '點地圖上亮起來的格子' : '點亮起來的棋子，或點上方玩家') + '</b>'
@@ -608,6 +593,9 @@
       + (isSpec() ? '' : '<button type="button" class="rm-fabbtn" data-rm="cards"' + (mine && v.phase === 'roll' ? '' : ' disabled') + '>🃏 卡片（' + me.cardCount + '）</button>')
       + '</div><div class="rm-fab-row"><button type="button" class="rm-fabbtn rm-fab-assets" data-rm="assets">資產</button>'
       + '<button type="button" class="rm-fabbtn rm-fab-assets" data-rm="history">📜 歷程</button></div>'
+      + '<div class="rm-fab-row rm-mapctl" role="group" aria-label="鏡頭模式">'
+      + '<button type="button" class="rm-fabbtn rm-fab-assets' + (S.map.mode !== 'follow' ? ' rm-mapctl-on' : '') + '" data-rm="map-fixed" aria-pressed="' + (S.map.mode !== 'follow') + '">固定鏡頭</button>'
+      + '<button type="button" class="rm-fabbtn rm-fab-assets' + (S.map.mode === 'follow' ? ' rm-mapctl-on' : '') + '" data-rm="map-follow" aria-pressed="' + (S.map.mode === 'follow') + '">跟隨目標</button></div>'
       + ((me && v.bankEnabled && (me.loan || 0) > 0 && v.phase === 'roll' && !v.pending)
           ? '<button type="button" class="rm-fabbtn" data-rm="bank-repay"' + (mine && me.cash >= me.loan ? '' : ' disabled') + '>🏦 還貸款 ' + money(me.loan) + '</button>' : '')
       + (isSpec() ? specsLine() : '')
@@ -1069,7 +1057,20 @@
       if (c) stages.push({ kind: 'card', card: c }); }
     return stages;
   }
-  function resetMapView() { S.map = { scale: 1, tx: 0, ty: 0, follow: false }; applyMap(true); }
+  function followTargetPos() { // 跟隨目標＝現在輪到誰（移動中跟移動的那位）
+    var v = N.v; if (!v) return 0;
+    var seat = S.anim ? S.anim.seat : v.turn;
+    S.map.followSeat = seat;
+    return v.players[seat] ? v.players[seat].pos : 0;
+  }
+  function resetMapView() { // 回到目前鏡頭模式的基準畫面：固定＝全圖不動，跟隨＝拉近置中輪到的人
+    if (S.map.mode === 'follow') { centerOn(followTargetPos(), FOLLOW_ZOOM, 0.38); return; }
+    S.map.scale = 1; S.map.tx = 0; S.map.ty = 0; applyMap(true);
+  }
+  function setMapMode(mode) {
+    S.map.mode = mode === 'follow' ? 'follow' : 'fixed';
+    draw(true); resetMapView();
+  }
   function playCardFx(st, done) {
     S.sheet = ''; sfx('card');
     var finished = false;
@@ -1077,7 +1078,7 @@
     function finish() {
       if (finished) return; finished = true;
       S.cardFxTimers.forEach(clearTimeout); S.cardFxTimers = [];
-      if (!st.bigOnly && st.card !== 'trap') { // 回原圖過渡期間按鈕繼續藏，回到滿屏才恢復
+      if (!st.bigOnly && st.card !== 'trap') { // 回到鏡頭模式基準的過渡期間按鈕繼續藏，回到位才恢復
         S.cardFx.phase = 'return'; draw(true); resetMapView();
         fxLater(function () { S.cardFx = null; draw(true); done(); }, 380);
       } else { S.cardFx = null; draw(true); done(); } // 陷害接警車（S.police 繼續藏）、遙控接擲骰
@@ -1089,9 +1090,10 @@
       if (finished) return;
       if (st.bigOnly || st.card === 'trap') { finish(); return; }
       S.cardFx.phase = 'effect';
-      if (st.tile !== null && st.tile !== undefined) centerOn(st.tile, 2.2);
+      var fxZoom = S.map.mode === 'follow' && st.tile !== null && st.tile !== undefined; // 固定鏡頭不拉近，畫面不動
+      if (fxZoom) centerOn(st.tile, 2.2);
       sfx(st.card === 'demolish' ? 'build' : st.card === 'deed' || st.card === 'equalize' ? 'buy' : 'card');
-      draw(true); if (st.tile !== null && st.tile !== undefined) centerOn(st.tile, 2.2);
+      draw(true); if (fxZoom) centerOn(st.tile, 2.2);
       fxLater(finish, st.card === 'missile' ? 2300 : 1250); // 飛彈生圖動畫較長：掉下→爆炸→煙塵→廢墟
     }, 1900);
   }
@@ -1148,7 +1150,8 @@
           sfx('step');
         }
       }
-      ensureVisible(c); // 鏡頭不跟隨置中：走出畫面才平移，倍率不變
+      if (S.map.mode === 'follow') { S.map.scale = FOLLOW_ZOOM; centerOnTile(c, 0.38); } // 跟隨目標：鏡頭拉近跟著走的人逐格移動
+      // 固定鏡頭：不管誰移動，地圖都不動
       later(step, teleport ? 340 : 280); // 逐格移動（原400/格）
     }
     later(step, 60);
@@ -1251,9 +1254,10 @@
     S.map.scale = Math.max(fitScale(w), Math.min(3.2, S.map.scale));
     var scale = S.map.scale, scaledW = w.clientWidth * scale, scaledH = w.clientHeight * scale;
     /* 拖曳邊界放寬：任一倍率兩軸都能拖（舊版 scaled<=框寬時 tx 強制置中、橫向拖不動像卡住），
-       允許超出邊界 12% 框寬，放開停在原地不回彈；全圖鈕負責回正 */
+       允許超出邊界 12% 框寬，放開停在原地不回彈；固定鏡頭鈕負責回正全圖 */
     var clampAxis = function (t, view, scaled) {
-      var lo = Math.min(0, view - scaled), hi = Math.max(0, view - scaled), pad = view * 0.12;
+      /* 跟隨目標要能把邊邊的格子置中，放寬到半個畫面；固定/手動拖曳維持 12% 不拖太遠 */
+      var lo = Math.min(0, view - scaled), hi = Math.max(0, view - scaled), pad = view * (S.map.mode === 'follow' ? 0.5 : 0.12);
       return Math.max(lo - pad, Math.min(hi + pad, t));
     };
     S.map.tx = clampAxis(S.map.tx, w.clientWidth, scaledW);
@@ -1268,17 +1272,18 @@
       var lv = 'rm-z-' + labelLevel(N.v);
       if (!w.classList.contains(lv)) { w.classList.remove('rm-z-far', 'rm-z-mid', 'rm-z-near'); w.classList.add(lv); }
     }
-    /* 全圖滿屏不需要小地圖；放大時靠回到我/全圖按鈕 */
+    /* 全圖滿屏不需要小地圖；鏡頭靠行動按鈕組裡固定/跟隨切換 */
   }
-  function centerOnTile(c) {
+  function centerOnTile(c, focusY) { // focusY：目標放在畫面高度的比例（跟隨時放上半部，不被中間操作鈕擋住）
     var w = wrapEl(); if (!w || !c) return;
     if (!S.map.scale) S.map.scale = 1;
     S.map.tx = w.clientWidth / 2 - c.x * w.clientWidth * S.map.scale;
-    S.map.ty = w.clientHeight / 2 - c.y * w.clientHeight * S.map.scale;
+    S.map.ty = w.clientHeight * (focusY || 0.5) - c.y * w.clientHeight * S.map.scale;
     applyMap(true);
   }
   /* 鏡頭穩定：移動不跟隨置中、不縮放；棋子走出可見範圍才平滑平移一點點，倍率不變 */
   function ensureVisible(c) {
+    if (S.map.mode !== 'follow') return false; // 固定鏡頭：自動鏡頭一律不動
     var w = wrapEl(); if (!w || !c || !S.map.scale) return;
     var margin = 56;
     var x = S.map.tx + c.x * w.clientWidth * S.map.scale, y = S.map.ty + c.y * w.clientHeight * S.map.scale, moved = false;
@@ -1289,10 +1294,10 @@
     if (moved) applyMap(true);
     return moved;
   }
-  function centerOn(tileIdx, zoom) {
+  function centerOn(tileIdx, zoom, focusY) {
     var v = N.v, w = wrapEl(); if (!v || !w) return;
     if (zoom) S.map.scale = zoom;
-    centerOnTile(tileCoords(v)[tileIdx]);
+    centerOnTile(tileCoords(v)[tileIdx], focusY);
   }
   function zoomBy(f, cx, cy, smooth) {
     var w = wrapEl(); if (!w) return;
@@ -1315,6 +1320,9 @@
     if (v.phase === 'over' && !S.anim && !S.police && !S.ambulance && !S.diceShown && !S.evCard && !S.cardFx && !S.animQueue.length) root.innerHTML = finalHTML(v);
     else root.innerHTML = appHTML(v);
     applyMap();
+    if (S.map.mode === 'follow' && v.phase !== 'over' && !S.anim && !S.cardFx && !S.police && !S.ambulance && S.map.followSeat !== v.turn) {
+      centerOn(followTargetPos(), FOLLOW_ZOOM, 0.38); // 換人了：鏡頭移到新目標身上
+    }
     if (v.pending && myTurn()) { // 買地/銀行選單出現時地圖變矮，置中該格不被擋
       var pk = v.pending.kind + '@' + v.pending.tile + '/' + v.ply;
       if (S.pendingCenter !== pk) { S.pendingCenter = pk; ensureVisible(tileCoords(v)[v.pending.tile]); }
@@ -1446,7 +1454,7 @@
     showPanel('<h2>玩法說明</h2><div class="st-help rm-help">'
       + '<p>在台北買地蓋房，<b>現金＋地產總資產最高的人贏</b>。人數決定地圖大小（2 人 16 格／3 人 24 格／4 人 32 格），人不夠電腦補到所選人數（2 人就是你＋1 電腦），每人初始資金預設 2 人 $15,000／3 人 $30,000／4 人 $45,000，開房時可以自己改（$5,000～$200,000）。回合數開房自己輸入，預設 2 人 30／3 人 60／4 人 90 回合（可改 5～300），回合到以現金＋資產排名；也可以選不限回合，一直玩到只剩一人沒破產才結算。</p>'
       + '<p>🎲 <b>擲骰子</b>走路（開房選 1 顆或 2 顆，預設 2 人 1 顆、3／4 人 2 顆；2 顆同點再擲一次、連三次同點進監獄），經過或停在起點領初始資金的 15%（預設 2 人 $2,250／3 人 $4,500／4 人 $6,750，起點格上看得到實際金額；財神雙倍、窮神不領）再抽一張卡，停在機會格也會先抽一張卡再抽機會事件。停在空地可以買，停在自己的地可以蓋房（透天厝→小店→大樓→旅館），停在別人的地付過路費（空地約地價一成半，房級越高越貴）。地底下同色小條＝同一區，集滿同一區的地，過路費雙倍。<b>物價指數每 10 回合漲一成</b>（畫面上方看得到），開房可選起始 1／2／3 倍，過路費、地價、蓋房費跟著漲，漲價時會跳公告。</p>'
-      + '<p>🃏 <b>卡片</b>有 14 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、請神送神、陷害、飛彈。飛彈卡打任一格，格上的人送醫院 1 回合、建築夷為平地。<b>只能行動前（擲骰前）用，移動完自動換人不用按結束</b>（全人數）。停留卡行動前用，原地停留一回合直接結束、不擲骰、不觸發腳下格（站在別人地不重付租、自己地不蓋房）；烏龜回合不扣、神明回合照扣，例外是免費卡抵過路費、剛進監獄／醫院的免罪卡會跳出來問你要不要用。選目標直接點地圖上亮起來的格子或棋子。用卡先跳中央大卡、再拉近指定格播效果、最後回到原圖，特效期間中間按鈕自動隱藏不擋動畫（點畫面可跳過）；地圖拖歪按右上「回到原圖」回正滿屏。手牌每張下面有「丟棄」，行動前可丟、不耗回合，手牌上限 10 張，滿手丟掉才能再抽新卡。抽卡來源：開局隨機 1 張（開房可改自己選種類與張數、每人同份最多 10 張，客人跟房主設定）、經過起點、停在機會格、福神附身每回合多 1 張，提示卡會寫明誰因什麼抽卡。<b>所有人的卡片都公開</b>，點上方玩家看得到他有哪些卡。購地卡只能買你站著的這塊別人的地（行動前自己點卡，不會自動跳出問），有房子付地價＋建築價值、房子保留歸買家；移動停別人地照付過路費，下一回合行動前還站在該地就可點卡買下。</p>'
+      + '<p>🃏 <b>卡片</b>有 14 種：遙控骰子、路障、烏龜、停留、拆屋、購地、查封、免費、均富、搶奪、免罪、請神送神、陷害、飛彈。飛彈卡打任一格，格上的人送醫院 1 回合、建築夷為平地。<b>只能行動前（擲骰前）用，移動完自動換人不用按結束</b>（全人數）。停留卡行動前用，原地停留一回合直接結束、不擲骰、不觸發腳下格（站在別人地不重付租、自己地不蓋房）；烏龜回合不扣、神明回合照扣，例外是免費卡抵過路費、剛進監獄／醫院的免罪卡會跳出來問你要不要用。選目標直接點地圖上亮起來的格子或棋子，選到一半想取消按上方「取消」就好。用卡先跳中央大卡、再播效果（跟隨目標時會拉近指定格，固定鏡頭時畫面不動），特效期間中間按鈕自動隱藏不擋動畫（點畫面可跳過）。行動按鈕組裡「資產／歷程」下面有鏡頭模式二選一：「固定鏡頭」全圖固定不動，不管誰移動畫面都不會跑；「跟隨目標」鏡頭拉近約一倍，自動跟著現在輪到的人移動。手牌每張下面有「丟棄」，行動前可丟、不耗回合，手牌上限 10 張，滿手丟掉才能再抽新卡。抽卡來源：開局隨機 1 張（開房可改自己選種類與張數、每人同份最多 10 張，客人跟房主設定）、經過起點、停在機會格、福神附身每回合多 1 張，提示卡會寫明誰因什麼抽卡。<b>所有人的卡片都公開</b>，點上方玩家看得到他有哪些卡。購地卡只能買你站著的這塊別人的地（行動前自己點卡，不會自動跳出問），有房子付地價＋建築價值、房子保留歸買家；移動停別人地照付過路費，下一回合行動前還站在該地就可點卡買下。</p>'
       + '<p>✨ <b>神明</b>開房時逐個勾選會出現哪些（可全選／全不選，沒勾的不會出現，請神送神卡與機會命運也不會請到）。神明在地圖上，停在同一格才附身 5 回合（經過不附身）：財神免過路費、福神蓋房半價＋命運變機會、土地公走到有主的地自動免費蓋一級；窮神過起點沒錢、過路費雙倍，衰神蓋房一半機率失敗。停在別人同一格可以搶他的神明。</p>'
       + '<p>🚔 警察局進監獄 2 回合（不能保釋、一定要做滿，只有免罪卡能提早出來）；醫院由命運事件或飛彈卡觸發，救護車會把人載到地圖中央醫院、住院 1 回合，出院回原格，免罪卡可提早出院。特殊格：起點、機會（一格）、命運（一格）、警察局、卡片商店（開房可選要不要，預設有）；<b>銀行開房自己選要不要</b>（2 人沒有銀行，3／4 人預設無銀行），其他都是可買可蓋房的土地。停在商店可以買賣卡片（賣出半價，價格跟物價漲）；電腦進不進商店開房獨立開關（預設進：簡單不買賣、普通賣重複卡、厲害會買需要的卡賣爛卡；關掉全部電腦不買賣）。錢不夠會賣房賣地（有銀行時會先自動領存款），還是付不出就破產，地產歸銀行。</p>'
       + '<p>🏦 <b>銀行（開房選有銀行才有；2 人沒有）</b>：停下可貸款 $3,000（結算扣本金＋利息 $3,300，也可提前還）；經過銀行可存錢或領錢，存款每次過起點 +10% 利息，存款算入結算資產。</p>'
@@ -1648,7 +1656,7 @@
     if (!S.active || !N.mode) return;
     if (why === 'closed') { NET.leave(); clearAnim(); showReady(); return; }
     if (why === 'leave') { leave(); return; }
-    if (S.round !== N.round) { S.round = N.round; S.lastSeq = null; S.sheet = ''; S.pick = null; S.revealStep = 0; S.map = { scale: 0, tx: 0, ty: 0, follow: false }; }
+    if (S.round !== N.round) { S.round = N.round; S.lastSeq = null; S.sheet = ''; S.pick = null; S.revealStep = 0; S.map = { scale: 0, tx: 0, ty: 0, mode: S.map.mode || 'fixed', followSeat: -1 }; }
     checkEvents();
     if (N.phase === 'room') {
       if (S.page !== 'help' && S.page !== 'avatar' && S.page !== 'invite' && S.page !== 'board') showRoom();
@@ -1834,13 +1842,8 @@
     else if (a === 'deed-back') { S.sheet = 'cards'; draw(true); }
     else if (a === 'tile') { pickTile(Number(b.dataset.pos)); }
     else if (a === 'takeover') { NET.takeover(Number(v)); draw(true); }
-    else if (a === 'map-me') {
-      S.map.follow = true;
-      var seat = N.me >= 0 ? N.me : N.v.turn;
-      var targetPos = N.v.players[seat].pos;
-      draw(true); centerOn(targetPos, Math.max(S.map.scale, 1.7));
-    }
-    else if (a === 'map-all') { resetMapView(); }
+    else if (a === 'map-follow') { setMapMode('follow'); }
+    else if (a === 'map-fixed') { setMapMode('fixed'); }
     else if (a === 'cardfx-skip') { if (S.cardFx && S.cardFx.skip) S.cardFx.skip(); }
     else if (a === 'reveal-next') { S.revealStep++; if (N.v && N.v.standings && S.revealStep >= N.v.standings.length) sfx('victory'); draw(true); }
     else if (a === 'reveal-all') { S.revealStep = 99; sfx('victory'); draw(true); }
@@ -1978,7 +1981,7 @@
           S.map.scale = next;
           S.map.tx = mid.x - rect.left - ax * w.clientWidth * next;
           S.map.ty = mid.y - rect.top - ay * w.clientHeight * next;
-          S.map.follow = false; d.moved = true;
+          d.moved = true;
           d.lastDist = dist;
           applyMap(false);
         } else if (ids.length === 1) {
@@ -1986,7 +1989,7 @@
           if (Math.hypot(e.clientX - (d.startX === undefined ? e.clientX : d.startX),
                          e.clientY - (d.startY === undefined ? e.clientY : d.startY)) > 6) d.moved = true;
           if (d.startX === undefined) { d.startX = e.clientX; d.startY = e.clientY; }
-          if (d.moved) { S.map.tx += dx; S.map.ty += dy; S.map.follow = false; applyMap(false); }
+          if (d.moved) { S.map.tx += dx; S.map.ty += dy; applyMap(false); }
         }
         d.lastMid = mid;
         d.last = pts.map(function (p) { return { x: p.x, y: p.y }; });
