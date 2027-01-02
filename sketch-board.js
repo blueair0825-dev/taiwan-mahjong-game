@@ -69,14 +69,14 @@
   /* ---------- 畫廊 ---------- */
   function day(ts) { var d = new Date(ts); return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate(); }
   function thumb(g, i, sub) {
-    var it = g.items[i]; return '<button type="button" class="sk-thumb" data-g="' + esc(g.id) + '" data-i="' + i + '"><span class="sk-pic">' + (it.pic ? '<canvas width="240" height="240"></canvas>' : '<i>沒有圖</i>') + '</span><b>' + (it.best ? '🏅 ' : '') + esc(it.w) + '</b><small>' + esc(sub) + '</small></button>';
+    var it = g.items[i]; return '<button type="button" class="sk-thumb" data-g="' + esc(g.id) + '" data-i="' + i + '"><span class="sk-pic">' + (it.pic ? '<canvas width="240" height="240"></canvas>' : '<i>沒有圖</i>') + '</span><b>' + (it.best ? '🏅 ' : '') + (it.artBest ? '🎨 ' : '') + esc(it.w) + '</b><small>' + esc(sub) + '</small></button>';
   }
   function render() {
     var all = list(), h = '', title = '🎨 畫廊';
     if (G.view === 'pic') {
       var g = all.filter(function (x) { return x.id === G.id; })[0], it = g && g.items[G.i]; if (!it) { back(); return; }
       var who = g.players[G.i], hit = it.m.reduce(function (a, b) { return a + b; }, 0); title = who.name + ' 畫的';
-      h = '<p class="sk-day">' + day(g.ts) + '</p><div class="sk-big">' + (it.pic ? '<canvas width="700" height="700" data-g="' + esc(g.id) + '" data-i="' + G.i + '"></canvas>' : '<i>沒有圖</i>') + '</div>' + (it.pic ? '<button type="button" class="sk-more" data-a="play">▶ 看他怎麼畫的</button>' : '') + '<p class="sk-ans">題目是「<b>' + esc(it.w) + '</b>」<br>' + (GAME.artistText(who.name, it.g, it.m) || hit + ' 個人猜中') + (it.best ? '<br>🏅 最好笑獎（' + it.v + ' 票）' : '') + '</p><div class="sk-list">' +
+      h = '<p class="sk-day">' + day(g.ts) + '</p><div class="sk-big">' + (it.pic ? '<canvas width="700" height="700" data-g="' + esc(g.id) + '" data-i="' + G.i + '"></canvas>' : '<i>沒有圖</i>') + '</div>' + (it.pic ? '<button type="button" class="sk-more" data-a="play">▶ 看他怎麼畫的</button>' : '') + '<p class="sk-ans">題目是「<b>' + esc(it.w) + '</b>」<br>' + (GAME.artistText(who.name, it.g, it.m) || hit + ' 個人猜中') + (it.best ? '<br>🏅 最好笑獎（' + it.v + ' 票）' : '') + (it.artBest ? '<br>🎨 畫得最好獎（' + it.a + ' 票）' : '') + '</p><div class="sk-list">' +
         g.players.map(function (p, k) { var t = it.g[k], ok = it.m[k]; return k === G.i ? '' : '<div class="' + (ok ? 'yes' : t ? '' : 'none') + '"><span><small>' + esc(p.name) + '</small><b>' + (t ? esc(t) : '沒有猜') + '</b></span>' + (t ? '<i>' + (ok ? '⭕' : '❌') + '<small>' + (ok ? '+1 分' : '沒中') + '</small></i>' : '') + '</div>'; }).join('') + '</div>';
     } else if (G.view === 'person') {
       var r = E.standings(all).filter(function (x) { return x.name === G.name; })[0], mine = []; title = G.name;

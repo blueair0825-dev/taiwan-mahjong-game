@@ -6,7 +6,8 @@
   var MIN = 3, MAX = 8, SIZE = 1000, TEXT = 16;
   var COLORS = ['#111111', '#e02020', '#ff8c00', '#ffd400', '#1f9d3a', '#1e66e0', '#c04be0', '#8a5a2b', '#ffffff']; // 最後一個是橡皮擦
   var WIDTHS = [10, 24, 54], ERASE = 8, INK_MAX = 48000; // 一張圖最多幾個字（傳輸用）
-  var TIMES = { normal: { name: '普通', draw: 90, guess: 45, pick: 45 }, slow: { name: '慢慢來', draw: 180, guess: 90, pick: 90 }, free: { name: '不限時', draw: 0, guess: 0, pick: 0 } };
+  var TIMES = { normal: { name: '普通', draw: 90, guess: 45, pick: 45, vote: 45 }, slow: { name: '慢慢來', draw: 180, guess: 90, pick: 90, vote: 90 }, free: { name: '不限時', draw: 0, guess: 0, pick: 0, vote: 0 } };
+  var AWARD = 1; // 最好笑、畫得最好各加幾分
 
   function normTime(t) { return Object.prototype.hasOwnProperty.call(TIMES, t) ? t : 'normal'; }
   function steps(n) { return n % 2 ? n - 1 : n; }
@@ -14,7 +15,8 @@
   function shift(n, step) { return step + (n % 2); }
   function bookOf(n, step, player) { return ((player - shift(n, step)) % n + n) % n; }   // 這一輪，這個人手上是誰的本子
   function playerOf(n, step, book) { return (book + shift(n, step)) % n; }                // 這一輪，這一本在誰手上
-  function seconds(time, phase, step) { var t = TIMES[normTime(time)]; return phase === 'pick' ? t.pick : t[kind(step)]; }
+  function seconds(time, phase, step) { var t = TIMES[normTime(time)]; return phase === 'pick' ? t.pick : phase === 'vote' || phase === 'vote2' ? t.vote : t[kind(step)]; }
+  function textLen(t) { return Array.from(String(t == null ? '' : t).replace(/\s/g, '')).length; } // 題目幾個字：空格不算
 
   /* 開局擲骰子抓位：每人兩顆，點數大的排前面，點數不會重複。
      order[新位置] = 原本第幾個人；dice[新位置] = 他的兩顆骰子。先決定順序再配點數，每種順序機會一樣 */
@@ -69,11 +71,14 @@
   function newGame(n, time, words) {
     if (n < MIN || n > MAX) return null;
     var pages = []; for (var i = 0; i < n; i++) pages.push([]);
-    return { n: n, time: normTime(time), phase: 'pick', step: 0, steps: steps(n), choices: words, picks: words.map(function () { return -1; }), pages: pages, low: {}, votes: {}, pos: [0, 0] };
+    return { n: n, time: normTime(time), phase: 'pick', step: 0, steps: steps(n), choices: words, picks: words.map(function () { return -1; }), pages: pages, low: {}, votes: {}, pos: [0, 0], funVotes: blank(n), artVotes: blank(n) };
   }
+  function blank(n) { var a = []; for (var i = 0; i < n; i++) a.push(null); return a; }
   function done(g, player) {
     if (g.phase === 'pick') return g.picks[player] >= 0;
     if (g.phase === 'play') return !!g.pages[bookOf(g.n, g.step, player)][g.step];
+    if (g.phase === 'vote') return (g.funVotes || [])[player] !== null && g.funVotes[player] !== undefined;
+    if (g.phase === 'vote2') return (g.artVotes || [])[player] !== null && g.artVotes[player] !== undefined;
     return true;
   }
   function word(g, book) { return g.choices[book][Math.max(0, g.picks[book])]; }
@@ -103,20 +108,60 @@
     g.low[player] = g.pages[b][g.step].v; g.pages[b][g.step] = null; return true;
   }
   function skip(g, player) {
-    if (done(g, player)) return false;
+    if (!(player >= 0 && player < g.n) || done(g, player)) return false;
     if (g.phase === 'pick') g.picks[player] = Math.floor(Math.random() * g.choices[player].length);
-    else g.pages[bookOf(g.n, g.step, player)][g.step] = { v: 999, skip: 1 };
+    else if (g.phase === 'vote') (g.funVotes = g.funVotes || blank(g.n))[player] = -1;
+    else if (g.phase === 'vote2') (g.artVotes = g.artVotes || blank(g.n))[player] = -1;
+    else if (g.phase === 'play') g.pages[bookOf(g.n, g.step, player)][g.step] = { v: 999, skip: 1 };
+    else return false;
     return true;
   }
   function allDone(g) { for (var i = 0; i < g.n; i++) if (!done(g, i)) return false; return true; }
   /* 大家都交了：換本，或開始翻本 */
   function advance(g) {
-    if ((g.phase !== 'pick' && g.phase !== 'play') || !allDone(g)) return false;
+    if (['pick', 'play', 'vote', 'vote2'].indexOf(g.phase) < 0 || !allDone(g)) return false;
     if (g.phase === 'pick') { g.phase = 'play'; g.step = 0; }
+    else if (g.phase === 'vote') g.phase = 'vote2';
+    else if (g.phase === 'vote2') g.phase = 'over';
     else if (g.step + 1 < g.steps) g.step++;
     else { g.phase = 'show'; g.pos = [0, 0]; }
     g.low = {}; return true;
   }
+  /* 最後兩獎：投圖（跟超級猜一猜一樣）。本局所有畫圖頁（非 skip、有圖；lost 是剛換房主、圖還在跟大家要，也算） */
+  function pics(g) {
+    var out = [], get = function (x, s) { return g.pages[x] && g.pages[x][s]; };
+    for (var b = 0; b < g.n; b++) for (var s = 0; s < g.steps; s += 2) {
+      var p = g.pages[b] && g.pages[b][s];
+      if (p && !p.skip && (p.d || p.lost)) out.push({ id: b + '-' + s, b: b, s: s, by: playerOf(g.n, s, b), t: prompt(b, s, word(g, b), get).t });
+    }
+    return out;
+  }
+  function drew(g, i) { return pics(g).some(function (x) { return x.by === i; }); }
+  function drawnCount(g) { var n = 0; for (var i = 0; i < g.n; i++) if (drew(g, i)) n++; return n; }
+  function award(g, player, id) { // id 是圖的 '本子-棒'；自己的圖不能投；同階段可改票，覆寫只算最後一票
+    if ((g.phase !== 'vote' && g.phase !== 'vote2') || !(player >= 0 && player < g.n) || typeof id !== 'string') return false;
+    var pic = pics(g).filter(function (x) { return x.id === id; })[0];
+    if (!pic || pic.by === player) return false;
+    (g.phase === 'vote' ? (g.funVotes = g.funVotes || blank(g.n)) : (g.artVotes = g.artVotes || blank(g.n)))[player] = id; return true;
+  }
+  function picTally(g, votes) { // 每張圖幾票：{ '本子-棒': 票數 }
+    var out = {}, ok = {}; pics(g).forEach(function (x) { ok[x.id] = 1; });
+    (votes || []).forEach(function (id) { if (ok[id]) out[id] = (out[id] || 0) + 1; }); return out;
+  }
+  function winners(g, votes) { // 最高票的圖（同票都算），附票數；沒人投回 []
+    var t = picTally(g, votes), top = 0;
+    Object.keys(t).forEach(function (id) { if (t[id] > top) top = t[id]; });
+    return top ? pics(g).filter(function (x) { return t[x.id] === top; }).map(function (x) { return Object.assign({}, x, { v: top }); }) : [];
+  }
+  function funnyPics(g) { return winners(g, g.funVotes); }
+  function artPics(g) { return winners(g, g.artVotes); }
+  function awardRow(g, votes) { // 得獎作者列：得獎的人是最高票數、其他 0（存檔/結算相容用；同一作者多圖同票也只算一次）
+    var out = blank(g.n).map(function () { return 0; });
+    winners(g, votes).forEach(function (x) { out[x.by] = x.v; }); return out;
+  }
+  function funny(g) { return awardRow(g, g.funVotes); }
+  function art(g) { return awardRow(g, g.artVotes); }
+  function best(votes) { var top = Math.max.apply(null, votes.concat(0)); return votes.map(function (_, i) { return i; }).filter(function (i) { return top > 0 && votes[i] === top; }); } // 最高票，同票都算
   /* 這一棒該看到什麼：猜的人看最近一張圖、畫的人看最近一句話。上一棒沒交就往前找。
      get(book, step) 回傳那一頁（可能還沒收到） */
   function prompt(book, step, theWord, get) {
@@ -142,17 +187,18 @@
   /* 目前翻到的地方為止的分數（還沒翻到的不算，免得先知道答案） */
   function scores(g) {
     var out = []; for (var i = 0; i < g.n; i++) out.push(0);
-    if (g.phase !== 'show' && g.phase !== 'over') return out;
+    if (['show', 'vote', 'vote2', 'over'].indexOf(g.phase) < 0) return out;
     for (var b = 0; b < g.n; b++) for (var s = 1; s < g.steps; s += 2) {
       if (g.phase === 'show' && (b > g.pos[0] || (b === g.pos[0] && s >= g.pos[1]))) continue;
       var j = judge(g, b, s); if (j && j.ok) { out[j.by[0]]++; out[j.by[1]]++; }
     }
+    if (g.phase === 'over') { [g.funVotes, g.artVotes].forEach(function (votes) { var seen = {}; winners(g, votes).forEach(function (x) { if (!seen[x.by]) { seen[x.by] = 1; out[x.by] += AWARD; } }); }); }
     return out;
   }
   /* ---------- 存起來的一局：books[b] 是第 b 個人的本子，w 題目，p 每一棒：{ d: 1 } 有圖、{ t 猜的字, ok 猜對 1 }、{ x: 1 } 沒交 ---------- */
   function record(g, who, ts) {
     if (!g.pages.some(function (b) { return b.some(function (p) { return p && p.d; }); })) return null;
-    return { ts: ts, players: who.map(function (w) { return { name: w.name, avatar: w.avatar }; }),
+    return { ts: ts, fun: funny(g), art: art(g), funPics: picTally(g, g.funVotes), artPics: picTally(g, g.artVotes), players: who.map(function (w) { return { name: w.name, avatar: w.avatar }; }),
       books: g.pages.map(function (pages, b) {
         var l = []; for (var s = 0; s < g.steps; s++) { var p = pages[s], j; if (p && p.d) l.push({ d: 1 }); else if (p && p.t) { j = judge(g, b, s); l.push({ t: p.t, ok: j && j.ok ? 1 : 0 }); } else l.push({ x: 1 }); }
         return { w: word(g, b), p: l };
@@ -161,7 +207,9 @@
   /* 雲端拿回來的先檢查，壞的整局不要。每一頁補上：by 誰做的、k 種類、task 他要畫什麼、from 他猜的是第幾棒的圖（-1 沒有圖） */
   function normGame(r) {
     var n = r && Array.isArray(r.players) ? r.players.length : 0, st = steps(n), i, b, s; if (n < MIN || n > MAX || !(r.ts > 0) || !Array.isArray(r.books) || r.books.length !== n) return null;
-    var out = { ts: Number(r.ts), players: [], books: [], score: [] };
+    var out = { ts: Number(r.ts), players: [], books: [], score: [], fun: [], art: [], funPics: [], artPics: [] };
+    var voteRow = function (a) { var o = []; for (var k = 0; k < n; k++) o.push(a && a[k] > 0 && a[k] < n ? Math.floor(a[k]) : 0); return o; };
+    out.fun = voteRow(r.fun); out.art = voteRow(r.art);
     for (i = 0; i < n; i++) { var p = r.players[i]; if (!p || !cleanText(p.name)) return null; out.players.push({ name: cleanText(p.name), avatar: String(p.avatar || '') }); out.score.push(0); }
     for (b = 0; b < n; b++) {
       var bk = r.books[b], w = bk && cleanText(bk.w), list = [], pic = -1; if (!w || !Array.isArray(bk.p) || bk.p.length !== st) return null; var task = w;
@@ -173,6 +221,23 @@
       }
       out.books.push({ w: w, pages: list });
     }
+    // 投圖版：funPics/artPics 是每張圖票數，最高票圖的作者 +1（同一作者多圖同票只 +1）；舊存檔只有 fun/art 列照舊算
+    [['funPics', 'fun'], ['artPics', 'art']].forEach(function (pair) {
+      var tally = r[pair[0]], top = 0, win = [];
+      if (tally && typeof tally === 'object' && !Array.isArray(tally)) {
+        Object.keys(tally).forEach(function (id) {
+          var m = /^(\d+)-(\d+)$/.exec(id), v = Math.floor(tally[id]);
+          if (!m || !(v > 0 && v <= n)) return;
+          var b = +m[1], s2 = +m[2], page = out.books[b] && out.books[b].pages[s2];
+          if (!page || page.k !== 'd') return;
+          out[pair[0]].push({ b: b, s: s2, by: page.by, t: page.task, v: v });
+          if (v > top) { top = v; win = [page.by]; } else if (v === top && win.indexOf(page.by) < 0) win.push(page.by);
+        });
+        out[pair[0]] = out[pair[0]].filter(function (x) { return x.v === top; });
+        if (top) { out[pair[1]] = out.score.map(function () { return 0; }); win.forEach(function (k) { out[pair[1]][k] = top; out.score[k] += AWARD; }); return; }
+      }
+      best(out[pair[1]]).forEach(function (k) { out.score[k] += AWARD; });
+    });
     return out;
   }
   /* 用名字認人。pts 總分、hits 猜對、tries 猜過、got 自己的圖被猜中、asked 自己的圖被猜過；list 要新的在前（頭像用最新的） */
@@ -207,7 +272,7 @@
     var out = []; for (var k = 0; k < n; k++) out.push(pool.slice(k * 3, k * 3 + 3));
     return out;
   }
-  var api = { record: record, normGame: normGame, standings: standings, roll: roll, goodDice: goodDice, MIN: MIN, MAX: MAX, SIZE: SIZE, TEXT: TEXT, COLORS: COLORS, WIDTHS: WIDTHS, ERASE: ERASE, INK_MAX: INK_MAX, TIMES: TIMES, normTime: normTime, steps: steps, kind: kind, bookOf: bookOf, playerOf: playerOf,
+  var api = { AWARD: AWARD, textLen: textLen, pics: pics, drew: drew, drawnCount: drawnCount, award: award, funny: funny, art: art, funnyPics: funnyPics, artPics: artPics, best: best, record: record, normGame: normGame, standings: standings, roll: roll, goodDice: goodDice, MIN: MIN, MAX: MAX, SIZE: SIZE, TEXT: TEXT, COLORS: COLORS, WIDTHS: WIDTHS, ERASE: ERASE, INK_MAX: INK_MAX, TIMES: TIMES, normTime: normTime, steps: steps, kind: kind, bookOf: bookOf, playerOf: playerOf,
     seconds: seconds, enc: enc, dec: dec, thin: thin, pack: pack, inkSize: inkSize, hasInk: hasInk, goodInk: goodInk, cleanText: cleanText, newGame: newGame, done: done, word: word, pick: pick, own: own, submit: submit,
     reopen: reopen, skip: skip, allDone: allDone, advance: advance, prompt: prompt, judge: judge, vote: vote, scores: scores, turn: turn, deal: deal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DrawEngine = api;

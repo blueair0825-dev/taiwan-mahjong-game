@@ -27,10 +27,12 @@ function helper(port) {
   document.addEventListener('DOMContentLoaded', function () { var E = window.DrawEngine; E.__roll = E.roll; E.roll = function (n) { var r = E.__roll(n); r.order.sort(function (a, b) { return a - b; }); return r; }; });
   window.D = {
     i: function () { var s = DrawGame.debug(), n = DrawNet.state; return { screen: __mjPerf.state.screen, mode: s.mode, wait: !!s.wait, panel: vis($('dw-panel')) ? $('dw-panel').innerText : '', phase: n.phase, step: n.v && n.v.step, me: n.me, joined: n.joined, seats: n.seats.map(function (x) { return x.name + (x.on ? '' : '斷'); }),
-      done: n.v && n.v.done, pos: n.v && n.v.pos, task: $('dw-task').innerText, body: vis($('dw-body')) ? $('dw-body').innerText : '', cap: vis($('dw-cap')) ? $('dw-cap').innerText : '', ans: vis($('dw-ans')) ? $('dw-ans').innerText : '', big: vis($('dw-big')) ? $('dw-big').innerText : '', ink: s.ink.length, note: !!$('dw-task').dataset.lost, time: $('dw-time').innerText, errs: __errs.slice() }; },
+      done: n.v && n.v.done, pos: n.v && n.v.pos, len: vis($('dw-len')) ? $('dw-len').innerText : '', task: $('dw-task').innerText, body: vis($('dw-body')) ? $('dw-body').innerText : '', cap: vis($('dw-cap')) ? $('dw-cap').innerText : '', ans: vis($('dw-ans')) ? $('dw-ans').innerText : '', big: vis($('dw-big')) ? $('dw-big').innerText : '', ink: s.ink.length, note: !!$('dw-task').dataset.lost, time: $('dw-time').innerText, errs: __errs.slice() }; },
     press: function (a, v) { var b = [].slice.call(document.querySelectorAll('#draw [data-dw="' + a + '"]')).filter(function (x) { return vis(x) && !x.disabled && (v == null || x.dataset.v === String(v)); })[0]; if (!b) return false; b.click(); return true; },
     left: function () { var e = $('dw-left'), n = DrawNet.state; return { t: vis(e) ? e.innerText : '', want: n.v ? n.v.done.filter(function (x) { return !x; }).length : 0, mine: !!n.v && n.me >= 0 && !n.v.done[n.me] }; },
     pick: function (k) { var b = document.querySelectorAll('[data-pick]')[k]; if (!vis(b)) return false; b.click(); return true; },
+    award: function (k) { var b = document.querySelector('#draw [data-award' + (k == null ? ']:not(:disabled)' : '="' + k + '"]') + ''); if (!vis(b) || b.disabled) return false; b.click(); var c = document.querySelector('#draw [data-dw="award-confirm"]'); if (!vis(c) || c.disabled) return false; c.click(); return true; },
+    sel: function (k) { var b = document.querySelector('#draw [data-award="' + k + '"]'); if (!vis(b) || b.disabled) return false; b.click(); return document.querySelector('#draw [data-award="' + k + '"]').classList.contains('sel'); },
     click: function (id) { var b = $(id); if (!vis(b) || b.disabled) return false; b.click(); return true; },
     rect: function () { var r = $('dw-canvas').getBoundingClientRect(); return [r.left, r.top, r.width]; },
     own: function (t, only) { var e = $('dw-own'); if (!vis(e)) return false; e.value = t; if (!only) e.form.querySelector('button').click(); return true; },
@@ -41,7 +43,7 @@ function helper(port) {
   };
 }
 async function phone(mk, name, w, h, k) {
-  var P = await mk(name, w || 390, h || 700, k || 8, true); P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')'); await P.pre(STORM.inject);
+  var P = await mk(name, w || 390, h || Number(process.env.TEST_H || 700), k || 8, true); P.name = name; await P.pre('(' + helper + ')(' + fb.address().port + ')'); await P.pre(STORM.inject);
   P.i = function () { return P.ev('D.i()'); }; P.do = function (f) { return P.ev('D.' + f); };
   P.start = async function () { await P.go(); await P.ev('__T.enter(' + JSON.stringify(name) + ')'); await P.hall(); };
   P.hall = async function () { ok(await until(function () { return P.ev('__mjPerf.state.screen==="hall"'); }, 9000), name + '：進得了大廳'); await P.ev('document.getElementById("btn-enter-draw").click()'); };
@@ -61,8 +63,9 @@ function rnd() { return 0.1 + Math.random() * 0.8; }
 async function act(P, note) {
   var i = await P.i(); if (i.err || i.panel) return;
   if (i.mode === 'pick' && P.name === '阿公') await P.do('own("阿公<b>的題目")'); else if (i.mode === 'pick') await P.do('pick(' + Math.floor(Math.random() * 3) + ')');
-  else if (i.mode === 'draw' && !i.wait) { if (note) note(P, i); await P.stroke([[rnd(), rnd()], [rnd(), rnd()], [rnd(), rnd()], [rnd(), rnd()]]); await P.stroke([[rnd(), rnd()], [rnd(), rnd()]]); await P.do('click("dw-done")'); }
-  else if (i.mode === 'guess' && !i.wait) { if (note) note(P, i, await P.do('dots()')); await P.do('guess("' + P.name + '猜' + i.step + '")'); }
+  else if (i.mode === 'draw' && !i.wait) { if (note) await note(P, i); await P.stroke([[rnd(), rnd()], [rnd(), rnd()], [rnd(), rnd()], [rnd(), rnd()]]); await P.stroke([[rnd(), rnd()], [rnd(), rnd()]]); await P.do('click("dw-done")'); }
+  else if (i.mode === 'guess' && !i.wait) { if (note) await note(P, i, await P.do('dots()')); await P.do('guess("' + P.name + '猜' + i.step + '")'); }
+  else if (i.mode === 'vote' || i.mode === 'vote2') await P.do('award()');
 }
 function playUntil(ps, f, ms, note) { return until(async function () { var x = await f(); if (x) return x; await all(ps, function (p) { return act(p, note); }); return null; }, ms || 40000); }
 function phaseIs(P, ph) { return async function () { return (await P.i()).phase === ph; }; }
@@ -74,10 +77,11 @@ async function full(mk, n) {
   var tag = n + ' 人：', names = ['阿公', '阿嬤', '爸爸', '媽媽', '小明', '小美', '姑姑', '舅舅'].slice(0, n), ps = await all(names, function (x) { return phone(mk, x); }), A = ps[0], seen = [];
   ok(await room(ps), tag + '大家都進得了房間'); await A.shot('room-' + n);
   ok(await A.do('press("start")'), tag + '房主按得到開始'); ok(await allAt(ps, function (i) { return i.mode === 'pick' && !i.panel; }), tag + '大家都在選題目'); await A.shot('pick-' + n);
-  var x = await playUntil(ps, phaseIs(A, 'show'), 60000, function (P, i, dots) { seen.push([i.mode, i.task, dots]); });
+  var shotGuess = false; var x = await playUntil(ps, phaseIs(A, 'show'), 60000, async function (P, i, dots) { seen.push([i.mode, i.task, dots, i.len]); if (i.mode === 'guess' && !shotGuess) { shotGuess = true; await P.shot('guess-' + n); } });
   ok(x, tag + '傳到最後一棒', await A.i()); var st = n % 2 ? n - 1 : n;
   ok(seen.filter(function (s) { return s[0] === 'draw'; }).length === n * st / 2 && seen.filter(function (s) { return s[0] === 'guess'; }).length === n * st / 2, tag + '每一棒都是自己交的，沒有人被跳過', seen.length);
   ok(seen.every(function (s) { return s[0] === 'draw' ? s[1].length > 8 : s[2] > 50; }), tag + '畫的人看得到題目、猜的人看得到圖');
+  ok(seen.filter(function (s) { return s[0] === 'guess'; }).every(function (s) { return /^題目 \d+ 個字$/.test(s[3]); }), tag + '猜圖左上角有字數牌', seen.filter(function (s) { return s[0] === 'guess'; }).map(function (s) { return s[3]; }));
   var b = await sameBooks(ps); ok(b, tag + '每支手機拿到的本子完全一樣'); b = JSON.parse(b || '[[],[],[]]');
   ok(b[0][0][b[1][0]] === '阿公<b>的題目' && b[1][0] === 3, tag + '自己出的題目有用到', b[0][0]);
   ok(b[2].every(function (r, k) { return r.every(function (p, s) { return s % 2 ? p === names[(k + s + n % 2) % n] + '猜' + s : Array.isArray(p) && p.length === 2; }); }), tag + '每一頁都是對的人交的', b[2].map(function (r) { return r.map(function (p) { return typeof p === 'string' ? p : 'D'; }); }));
@@ -97,7 +101,26 @@ async function full(mk, n) {
     await A.do('click("dw-next")');
   }
   ok(!wrong.length, tag + '翻完 ' + turns + ' 頁，每支手機都同步、內容正確', wrong.slice(0, 3));
-  ok(await allAt(ps, function (i) { return i.phase === 'over' && /全部看完/.test(i.panel); }), tag + '看完顯示結果');
+  ok(await allAt(ps, function (i) { return i.phase === 'vote' && i.mode === 'vote' && /哪一張最好笑/.test(i.task); }), tag + '翻完先投最好笑的圖');
+  var pics = await A.ev('DrawNet.state.v.pics'), picBy = function (a) { return pics.filter(function (x) { return x.by === a; })[0]; };
+  var cards = await all(ps, function (p) { return p.ev('[].map.call(document.querySelectorAll("[data-award]"),function(b){var c=b.querySelector("canvas"),d=c.getContext("2d").getImageData(0,0,240,240).data,k=0;for(var i=0;i<d.length;i+=4)if(d[i]<100)k++;return [b.dataset.award,b.disabled,b.innerText,k>20]})'); });
+  ok(pics.length === n * st / 2 && cards.every(function (l, j) { return l.length === pics.length && l.every(function (v, k) { return v[0] === pics[k].id && v[3] && v[2].indexOf(pics[k].t) >= 0 && v[2].indexOf(names[pics[k].by] + ' 畫的') >= 0 && (pics[k].by === j ? v[1] && /不能投自己/.test(v[2]) : !v[1]); }); }), tag + '大家的圖全列出來、標題目＋誰畫的、自己圖不能投', cards[0]); await A.shot('vote-' + n);
+  ok(!(await A.do('award("' + picBy(0).id + '")')), tag + '自己那張按不下去');
+  ok(await A.do('sel("' + picBy(2 % n).id + '")') && !(await A.i()).done[0], tag + '點圖只選中、還沒投'); await A.shot('vote-sel-' + n);
+  await A.do('award("' + picBy(2 % n).id + '")'); ok(await until(async function () { var i = await A.i(); return i.mode === 'wait' && /你投了/.test(i.body) && /改投別張/.test(i.body); }), tag + '按就投這張才送出，等待頁顯示投了哪張＋改投鈕'); await A.shot('vote-wait-' + n);
+  await A.do('press("award-change")'); ok(await until(async function () { var i = await A.i(); return i.mode === 'vote' && /你目前投這張/.test(i.body); }), tag + '改投回列圖、目前投的那張有標明'); await A.shot('vote-change-' + n);
+  // 圖多要捲：捲到底，別人投票造成更新也不能跳回最上面
+  await A.do('award("' + picBy(1).id + '")');
+  var scrolled = await ps[1].ev('(function(){var b=document.querySelector("#dw-body .sk-grid");b.scrollTop=b.scrollHeight;return [b.scrollTop,b.scrollHeight,b.clientHeight]})()');
+  await ps[2 % n].do('award("' + picBy(0).id + '")'); await sleep(700);
+  var scrolled2 = await ps[1].ev('document.querySelector("#dw-body .sk-grid").scrollTop');
+  ok(scrolled[1] <= scrolled[2] || (scrolled[0] > 0 && scrolled2 >= scrolled[0] - 2), tag + '捲到底看圖，更新不跳回最上面', [scrolled, scrolled2]);
+  await all(ps.slice(1).filter(function (_, j) { return j + 1 !== 2 % n; }), function (p) { return p.do('award("' + picBy(0).id + '")'); }); want[0]++;
+  ok(await allAt(ps, function (i) { return i.phase === 'vote2' && i.mode === 'vote2' && /哪一張畫得最好看/.test(i.task); }), tag + '投完最好笑換畫得最好看'); await A.shot('vote2-' + n);
+  await all(ps.slice(1), function (p, j) { return p.do('award("' + picBy(j === 0 ? 2 % n : 1).id + '")'); });
+  ok(await A.do('sel("' + picBy(1).id + '")'), tag + '最後一人先選中畫得最好看'); await A.ev('DrawNet.state.deadline=Date.now()-1');
+  ok(await until(async function () { return (await A.i()).phase === 'over'; }), tag + '逾時照選中的投出、直接結算'); want[1]++;
+  ok(await allAt(ps, function (i) { return i.phase === 'over' && /全部看完/.test(i.panel) && /最好笑：「.+」阿公 畫的/.test(i.panel) && /畫得最好看：「.+」阿嬤 畫的/.test(i.panel); }), tag + '看完顯示結果和兩獎（題目＋作者）');
   ok(blocked === n * st / 2, tag + '每一題都要等大家評分完才能翻', blocked); ok(judged === n * st / 2 && !cheat, tag + '每次評分大家都同步，畫的和猜的不能投', [judged, cheat]); var sc = await all(ps, function (p) { return p.ev('JSON.stringify([DrawNet.state.v.score,DrawNet.state.who.map(function(w){return DrawNet.state.total[w.id]})])'); }); ok(sc.every(function (x) { return x === JSON.stringify([want, want]); }), tag + '分數正確、每支手機一樣：' + want.join(' '), sc[0]); ok((await ps[1].i()).panel.indexOf('🏆') >= 0, tag + '顯示最高分'); await A.shot('over-' + n);
   await ps[1].do('press("look")'); await ps[1].do('click("dw-next")'); ok(/畫「/.test((await ps[1].i()).cap), tag + '自己可以再看一次');
   var r = await A.do('rate()'); ok(r.max <= 10, tag + '房主每秒最多 ' + r.max + ' 則（上限 10），最大一則 ' + Math.round(r.big / 1024) + ' KB', r);
@@ -134,7 +157,7 @@ async function trouble(mk) {
   ok(i.pos.join() === '0,2' && await A.ev('document.getElementById("dw-next").disabled&&/評分/.test(document.getElementById("dw-next").textContent)'), tag + '還有人沒評分，房主不能翻頁', i.pos); await A.ev('DrawNet.turn(1)'); ok((await A.i()).pos.join() === '0,2', tag + '硬翻也翻不過去');
   var left = function (P) { return P.ev('[DrawNet.unvoted(),(document.querySelector("#dw-vote p")||{}).innerText||""]'); }, who = (await left(A))[0], ls; ok(who.length > 0 && who.indexOf(3) < 0 && await until(async function () { ls = await all(four, left); return ls.every(function (x) { return Array.isArray(x) && x[0].join() === who.join() && /還沒選/.test(x[1]); }); }), tag + '每個人都看得到誰還沒選，離開的人不用等', ls); await A.shot('unvoted'); await A.do('click("dw-menu")'); ok(await A.do('press("skip-vote")') && await until(async function () { return (await A.i()).pos.join() === '0,3'; }), tag + '有人走開時，房主可以從選單直接翻頁', (await A.i()).pos);
   var voteAll = function () { return all(four, function (p) { return p.ev('(function(){var b=document.querySelector("#dw-vote [data-y]");if(b&&b.offsetParent&&b.getAttribute("aria-pressed")==="false"&&DrawNet.unvoted().indexOf(DrawNet.state.me)>=0)b.click()})()'); }); };
-  ok(await until(async function () { await voteAll(); await A.do('click("dw-next")'); return (await A.i()).phase === 'over'; }, 25000), tag + '大家都評分就能一路翻完', await A.i());
+  ok(await until(async function () { await voteAll(); await all(four, function (p) { return p.do('award()'); }); await A.do('click("dw-next")'); return (await A.i()).phase === 'over'; }, 25000), tag + '大家都評分、投完兩獎就能一路翻完', await A.i());
   ok(await allAt(four, function (x) { return x.phase === 'over'; }), tag + '看完'); await B.reload(); ok(await until(function () { return B.do('press("join")'); }), tag + '結束後重新整理還進得來'); await until(async function () { return (await A.i()).seats.length === 4; });
   await clean(four.concat(M), tag);
 }
@@ -161,7 +184,7 @@ async function board(mk) {
   var tag = '畫廊：', ps = await all(['阿公', '阿嬤', '爸爸'], function (x) { return phone(mk, x); }), A = ps[0], B = ps[1], S = function () { return DB.leaderboard && DB.leaderboard.draw || {}; }, n = function () { return Object.keys(S().games || {}).length; }, EN = require('../draw-engine.js'), i, bad;
   var tap = function (P, q) { return P.ev('(function(){var e=document.querySelector(' + JSON.stringify(q) + ');if(!e||e.offsetParent===null||e.disabled)return false;e.click();return true})()'); }, txt = function (P) { return P.ev('document.getElementById("dw-gallery").classList.contains("hidden")?"":document.querySelector("#dw-gallery .sk-gcard").innerText'); }, count = function (P, q) { return P.ev('document.querySelectorAll(' + JSON.stringify(q) + ').length'); };
   var dark = function (P, q) { return P.ev('[].map.call(document.querySelectorAll(' + JSON.stringify(q) + '),function(c){var d=c.getContext("2d").getImageData(0,0,c.width,c.height).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]<100)n++;return n})'); };
-  var game = async function () { await playUntil(ps, phaseIs(A, 'show'), 40000); return until(async function () { await all(ps, function (p) { return p.ev('(function(){var b=document.querySelector("#dw-vote [data-y]");if(b&&b.offsetParent&&DrawNet.unvoted().indexOf(DrawNet.state.me)>=0)b.click()})()'); }); await A.do('click("dw-next")'); return (await A.i()).phase === 'over'; }, 20000); };
+  var game = async function () { await playUntil(ps, phaseIs(A, 'show'), 40000); return until(async function () { await all(ps, function (p) { return p.ev('(function(){var b=document.querySelector("#dw-vote [data-y]");if(b&&b.offsetParent&&DrawNet.unvoted().indexOf(DrawNet.state.me)>=0)b.click()})()'); }); await all(ps, function (p) { return p.do('award()'); }); await A.do('click("dw-next")'); return (await A.i()).phase === 'over'; }, 20000); };
   await room(ps, 'free'); await A.do('press("start")'); ok(await game(), tag + '玩完第一局'); ok(await until(function () { return n() === 1; }), tag + '房主自動存一次'); var id = Object.keys(S().games)[0], sc = await A.ev('DrawNet.state.v.score'), rec = EN.normGame(S().games[id]);
   ok(rec && JSON.stringify(rec.score) === JSON.stringify(sc) && sc.some(function (x) { return x > 0; }), tag + '存的分數和遊戲裡一樣', [rec && rec.score, sc]); var want = 0; if (rec) rec.books.forEach(function (b) { b.pages.forEach(function (p) { if (p.k === 'd') want++; }); }); ok(want === 3 && Object.keys(S().pics[id]).length === want, tag + '每一張圖都存了', want);
   ok(await A.do('press("gallery")') && await until(async function () { var d = await dark(A, '.dw-cover canvas'); return d.length === 3 && d.every(function (x) { return x > 20; }); }), tag + '結算可以打開畫廊，每人一本、封面有圖'); ok(rec.books.every(function (b) { return true; }) && (await txt(A)).indexOf(rec.books[0].w) >= 0, tag + '封面有題目'); await A.shot('g-list');
@@ -188,7 +211,8 @@ async function storm(mk) {
   var tag = '亂斷線：', ps = await all(['阿公', '阿嬤', '爸爸', '媽媽'], function (x) { return phone(mk, x); }), A = ps[0]; await room(ps, 'normal'); await A.do('press("start")'); await until(async function () { return (await A.i()).mode === 'pick'; });
   var go = function (ms) { return until(async function () {
     var is = await all(ps, function (p) { return p.i(); }); if (is.every(function (x) { return x.phase === 'over'; })) return true; await all(ps, function (p) { return act(p); });
-    if (is[0].phase === 'show') { await all(ps, function (p) { return p.ev('(function(){var b=document.querySelector("#dw-vote [data-y]");if(b&&b.offsetParent&&DrawNet.unvoted().indexOf(DrawNet.state.me)>=0)b.click()})()'); }); await A.do('click("dw-next")'); } return null; }, ms); };
+    if (is[0].phase === 'show') { await all(ps, function (p) { return p.ev('(function(){var b=document.querySelector("#dw-vote [data-y]");if(b&&b.offsetParent&&DrawNet.unvoted().indexOf(DrawNet.state.me)>=0)b.click()})()'); }); await A.do('click("dw-next")'); }
+    if (is[0].phase === 'vote' || is[0].phase === 'vote2') await all(ps, function (p) { return p.do('award()'); }); return null; }, ms); };
   await STORM.test({ ps: ps, net: 'DrawNet', home: async function (P, k) { if (await P.ev('DrawNet.state.phase&&DrawNet.state.phase!=="room"&&DrawNet.state.joined') === true) return true; await P.do(k ? 'press("rejoin")' : 'press("resume")'); return false; }, ok: ok, tag: tag, play: go, info: function () { return all(ps, function (p) { return p.i(); }); } });
   ok(await sameBooks(ps), tag + '每支手機的圖都一樣、沒有缺'); var sc = await all(ps, function (p) { return p.ev('JSON.stringify(DrawNet.state.v.score)'); }); ok(sc.every(function (x) { return x === sc[0]; }), tag + '大家的分數一樣', sc); await clean(ps, tag);
 }
@@ -208,13 +232,13 @@ function pose(m, host) {
   var E = DrawEngine, N = DrawNet.state, S = DrawGame.debug(), n = 8, who = [], i, ink = [[0, 1, E.enc([[60, 60], [940, 60], [940, 940], [60, 940], [60, 60]])], [1, 2, E.enc([[200, 700], [500, 200], [800, 700]])]];
   for (i = 0; i < n; i++) who.push({ id: i ? 'p' + i : __mjPerf.state.clientId, name: '很長的名字測試看' + i, avatar: 'handsome', on: i !== 5 });
   if (__mjPerf.state.screen !== 'draw') DrawGame.open(); S.net = true; S.key = ''; S.browse = false; S.panel = false;
-  var W = '天上掉下來的禮物', g = { n: n, step: m === 'guess' ? 1 : 2, steps: 8, choices: who.map(function () { return [W, '癩蛤蟆吃天鵝肉', '熱鍋上的螞蟻']; }), picks: who.map(function () { return 0; }), pos: [0, m === 'word' ? 0 : m === 'last' ? 8 : 1], score: who.map(function (_, k) { return m === 'over' ? 16 - k : 0; }), now: m === 'last' ? { by: host ? [3, 4] : [0, 4], yes: host ? 5 : 0, no: host ? 2 : 0, votes: {}, ok: !!host } : null, done: who.map(function (_, k) { return m === 'wait' ? +(k < 3) : 0; }), ver: [], pages: [] };
-  N.pages = {}; for (var b = 0; b < n; b++) { g.ver.push([]); g.pages.push([]); for (var s = 0; s < 8; s++) { g.ver[b].push(1); var p = g.pages[b][s] = s % 2 ? { v: 1, t: '一二三四五六七八九十一二三四五六' } : { v: 1, d: ink }; N.pages[b + '-' + s] = p; } }
+  var W = '天上掉下來的禮物', g = { n: n, step: m === 'guess' ? 1 : 2, steps: 8, choices: who.map(function () { return [W, '癩蛤蟆吃天鵝肉', '熱鍋上的螞蟻']; }), picks: who.map(function () { return 0; }), pos: [0, m === 'word' ? 0 : m === 'last' ? 8 : 1], score: who.map(function (_, k) { return m === 'over' ? 16 - k : 0; }), now: m === 'last' ? { by: host ? [3, 4] : [0, 4], yes: host ? 5 : 0, no: host ? 2 : 0, votes: {}, ok: !!host } : null, fun: who.map(function (_, k) { return m === 'over' && !k ? 3 : 0; }), art: who.map(function (_, k) { return m === 'over' && k === 1 ? 3 : 0; }), drawn: who.map(function (_, k) { return k === 6 ? 0 : 1; }), pics: [], funPics: m === 'over' ? [{ b: 0, s: 0, by: 0, t: W, v: 3 }] : [], artPics: m === 'over' ? [{ b: 1, s: 0, by: 1, t: W, v: 3 }] : [], done: who.map(function (_, k) { return m === 'wait' ? +(k < 3) : 0; }), ver: [], pages: [] };
+  N.pages = {}; for (var b = 0; b < n; b++) { g.ver.push([]); g.pages.push([]); for (var s = 0; s < 8; s++) { g.ver[b].push(1); var p = g.pages[b][s] = s % 2 ? { v: 1, t: '一二三四五六七八九十一二三四五六' } : { v: 1, d: ink }; N.pages[b + '-' + s] = p; if (s % 2 === 0) g.pics.push({ id: b + '-' + s, b: b, s: s, by: E.playerOf(n, s, b), t: W }); } }
   N.mode = host ? 'host' : 'guest'; N.joined = true; N.roomName = '很長的名字測試看的房間'; N.hostId = who[host ? 0 : 1].id; N.who = who; N.seats = who; N.me = 0; N.round = 1; N.v = g; N.g = g; N.lastHost = Date.now() + 1e9; N.deadline = Date.now() + 9e5;
-  N.phase = { room: 'room', roll: 'pick', pick: 'pick', over: 'over' }[m] || (m === 'word' || m === 'pic' || m === 'last' ? 'show' : 'play'); N.lost = ""; N.dice = m === 'roll' ? E.roll(n).dice : null; N.rollEnd = Date.now() + 3300; N.onChange(); return true;
+  N.phase = { room: 'room', roll: 'pick', pick: 'pick', over: 'over', vote: 'vote', vote2: 'vote2' }[m] || (m === 'word' || m === 'pic' || m === 'last' ? 'show' : 'play'); N.lost = ""; N.dice = m === 'roll' ? E.roll(n).dice : null; N.rollEnd = Date.now() + 3300; N.onChange(); return true;
 }
 function check(m) {
-  var out = [], W = innerWidth, H = innerHeight, r = function (e) { return e.getBoundingClientRect(); }, vis = function (e) { return e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden'; }, pn = document.getElementById('dw-panel'), panel = vis(pn), root = panel ? pn : document.getElementById('draw');
+  var out = [], W = innerWidth, H = innerHeight, r = function (e) { var q = e.getBoundingClientRect(), g = e.closest && e.closest('.sk-grid'); if (!g || g === e) return q; var c = g.getBoundingClientRect(); return { left: Math.max(q.left, c.left), right: Math.min(q.right, c.right), top: Math.max(q.top, c.top), bottom: Math.min(q.bottom, c.bottom), width: q.width, height: q.height }; }, vis = function (e) { return e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden'; }, pn = document.getElementById('dw-panel'), panel = vis(pn), root = panel ? pn : document.getElementById('draw');
   var els = [].slice.call(root.querySelectorAll('button,input,canvas,#dw-left,#dw-task b,#dw-cap,#dw-ans,#dw-big b')).filter(vis), scroller = panel ? pn : document.getElementById('dw-body');
   els.forEach(function (e) {
     var q = r(e), id = e.id || e.textContent.slice(0, 8), roll = scroller.contains(e); if (q.left < -1 || q.right > W + 1 || (!roll && (q.top < -1 || q.bottom > H + 1))) out.push(id + ' 超出 ' + [q.left, q.top, q.right, q.bottom].map(Math.round));
@@ -233,7 +257,7 @@ async function view(mk, part) {
   var P = await phone(mk, '版面' + part, 390, 760, 1), list = [['iPhone 直', 393, 659], ['iPhone 直 115%', 342, 573], ['iPhone App', 393, 759], ['iPhone App 115%', 342, 660], ['115% 記錄值', 374, 810], ['小手機', 360, 560], ['小手機 115%', 320, 500], ['大手機', 440, 780], ['手機橫', 852, 345], ['手機橫 115%', 741, 300], ['小手機橫', 667, 320],
     ['iPad 直', 768, 954], ['iPad 橫', 1024, 698], ['iPad App 直', 768, 1004], ['iPad App 橫', 1024, 748], ['電腦', 1366, 768], ['iPhone 打字', 393, 400], ['iPhone 打字 115%', 342, 330], ['你的手機', 430, 739], ['你的手機 115%', 374, 643], ['你的手機 App', 430, 880], ['你的手機 App 115%', 374, 765]].filter(function (_, i) { return i % 4 === part; });
   for (var x of list) {
-    await P.size(x[1], x[2]); await sleep(200); var res = [], modes = /打字/.test(x[0]) ? ['guess', 'pick'] : ['room', 'roll', 'pick', 'draw', 'guess', 'wait', 'word', 'pic', 'last', 'over'], side = 0;
+    await P.size(x[1], x[2]); await sleep(200); var res = [], modes = /打字/.test(x[0]) ? ['guess', 'pick'] : ['room', 'roll', 'pick', 'draw', 'guess', 'wait', 'word', 'pic', 'last', 'vote', 'vote2', 'over'], side = 0;
     for (var m of modes) for (var host of /^(room|wait|roll|over)$/.test(m) ? [0, 1, 2] : [0, 1]) { // 2：每個人都是房主＋代打（最擠）
       await P.ev('window.__tags=' + require('./host-tag.js') + ';window.__ha=window.__ha||__drawBridge.hostAvatar;__drawBridge.hostAvatar=' + (host === 2 ? 'function(s){return __ha(s,true,true)}' : '__ha'));
       var e = await P.ev('(' + pose + ')("' + m + '",' + host + ')'); await sleep(110); var f = await P.ev('(' + check + ')("' + m + '")'); if (e !== true || !f || f.err) res.push(m + ' ' + JSON.stringify([e, f])); else { f.bad.forEach(function (t) { res.push(m + ['', '(房主)', '(房主代打)'][host] + ' ' + t); }); if (m === 'draw' || m === 'guess') side = f.side; }

@@ -26,7 +26,7 @@ window.DrawRoll = (function () {
   var ROLL = window.DrawRoll, E = window.DrawEngine, NET = window.DrawNet, BR = window.__drawBridge;
   if (!E || !NET || !BR) return;
   var DRAFT = 'catmj-draw-draft', PAPER = '#ffffff', NAMES = ['黑色', '紅色', '橘色', '黃色', '綠色', '藍色', '紫色', '咖啡色', '橡皮擦'], THICK = ['細', '中', '粗'];
-  var S = { active: false, net: false, page: '', mode: '', key: '', ink: [], cur: null, pid: null, color: 0, last: 0, width: 1, auto: '', look: null, seen: '', sec: -1 };
+  var S = { active: false, net: false, page: '', mode: '', key: '', ink: [], cur: null, pid: null, color: 0, last: 0, width: 1, auto: '', look: null, seen: '', sec: -1, sel: null, changing: false, myVote: null };
   function $(id) { return document.getElementById(id); }
   function esc(t) { return BR.esc(t); }
   function html(el, h) { if (el._h !== h) { el._h = h; el.innerHTML = h; } }
@@ -48,10 +48,19 @@ window.DrawRoll = (function () {
     ink.forEach(function (s) { if (s[0] === -1) { c.fillStyle = PAPER; c.fillRect(0, 0, cv.width, cv.height); } else line(c, k, s, E.dec(s[2])); });
     if (S.cur) line(c, k, S.cur, S.cur[2]);
   }
+  function paintTo(cv, ink) { // 投票縮圖用（照超級猜一猜）
+    var c = cv.getContext('2d'); c.fillStyle = PAPER; c.fillRect(0, 0, cv.width, cv.height);
+    (ink || []).forEach(function (x) { if (x[0] !== -1) line(c, cv.width / E.SIZE, x, E.dec(x[2])); });
+  }
+  function lenBadge(n) { // 猜圖左上角字數牌；n 是 0 就收起來。只給字數，不洩漏題目
+    S.len = n || 0; var el = $('dw-len'); if (!el) return;
+    el.textContent = n ? '題目 ' + n + ' 個字' : ''; el.classList.toggle('hidden', !n);
+    $('dw-stage').classList.toggle('has-len', !!n);
+  }
   function layout() {
     var box = $('draw'); if (!S.active || !box.clientWidth) return;
     box.classList.toggle('dw-land', box.clientWidth > box.clientHeight * 1.05);
-    var st = $('dw-stage'), cv = $('dw-canvas'), side = Math.floor(Math.min(st.clientWidth, st.clientHeight)); if (side < 20) return;
+    var st = $('dw-stage'), cv = $('dw-canvas'), side = Math.floor(Math.min(st.clientWidth, st.clientHeight - (S.len ? 46 : 0))); if (side < 20) return;
     var px = Math.round(side * Math.min(2, window.devicePixelRatio || 1));
     cv.style.width = cv.style.height = side + 'px';
     if (cv.width !== px) { cv.width = cv.height = px; paint(); }
@@ -126,9 +135,10 @@ window.DrawRoll = (function () {
   function tickClock() {
     var th = document.getElementById('dw-think'); if (th && BR.thinkSecs) th.textContent = '已等 ' + BR.thinkSecs(S.thinkKey || '') + ' 秒';
     if (!S.active || !S.net) return;
-    var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && !NET.rolling() && (st.phase === 'pick' || st.phase === 'play');
+    var st = NET.state, left = st.deadline ? Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)) : -1, on = left >= 0 && !NET.rolling() && ['pick', 'play', 'vote', 'vote2'].indexOf(st.phase) >= 0;
     if (on && (S.mode === 'draw' || S.mode === 'guess') && Date.now() >= st.deadline && S.auto !== S.key && !S.wait) { S.auto = S.key; BR.toast('時間到，幫你交出去了'); hidePanel(); submit(true); }
     if (on && S.mode === 'pick' && Date.now() >= st.deadline && S.auto !== S.key) { S.auto = S.key; sendOwn(true); } // 題目打到一半時間到：就用打好的
+    if (on && (S.mode === 'vote' || S.mode === 'vote2') && Date.now() >= st.deadline && S.sel && S.myVote !== S.sel && S.auto !== S.key + '/' + S.sel) { S.auto = S.key + '/' + S.sel; BR.toast('時間到，照你選的投出去了'); confirmVote(); } // 選好還沒按確認，時間到照選的投
     var t = on ? String(left) : ''; if (S.sec === t) return; S.sec = t;
     var el = $('dw-time'); el.textContent = on ? '⏰ ' + t : ''; el.classList.toggle('hidden', !on); el.classList.toggle('hot', on && left <= 10);
     if (on && left <= 5 && left > 0 && (S.mode === 'draw' || S.mode === 'guess')) BR.sfx('st-tick');
@@ -139,7 +149,7 @@ window.DrawRoll = (function () {
     if (S.mode === 'draw' && m !== 'draw' && S.cur) { S.cur = null; S.pid = null; }
     S.mode = m; $('draw').dataset.mode = m; show('dw-left', false);
     show('dw-stage', m === 'draw' || m === 'guess' || m === 'show'); show('dw-tools', m === 'draw'); show('dw-guess', m === 'guess');
-    show('dw-body', m === 'pick' || m === 'wait' || m === 'roll'); show('dw-show', m === 'show');
+    show('dw-body', m === 'pick' || m === 'wait' || m === 'roll' || m === 'vote' || m === 'vote2'); show('dw-show', m === 'show'); if (m !== 'guess') lenBadge(0);
     if (m !== 'show') { show('dw-cap', false); show('dw-ans', false); show('dw-big', false); $('dw-canvas').style.visibility = ''; }
   }
   function task(big, small) { html($('dw-task'), (small ? '<small>' + small + '</small>' : '') + '<b>' + big + '</b>'); }
@@ -148,9 +158,9 @@ window.DrawRoll = (function () {
     if (BR.seatWatch && NET.state.seats) BR.seatWatch(NET.state.seats);
     if (!S.active || !S.net) return;
     var st = NET.state, g = st.v; if (!g) return;
-    var key = [st.token, st.round, st.phase === 'pick' ? (NET.rolling() ? 'roll' : 'pick') : st.phase === 'play' ? g.step : 'show'].join('/'), fresh = key !== S.key;
+    var key = [st.token, st.round, st.phase === 'pick' ? (NET.rolling() ? 'roll' : 'pick') : st.phase === 'play' ? g.step : st.phase].join('/'), fresh = key !== S.key;
     if (fresh) {
-      var d = draft(); S.key = key; S.look = null; S.sure = 0;
+      var d = draft(); S.key = key; S.look = null; S.sure = 0; S.sel = null; S.changing = false; S.myVote = null;
       S.cur = null; S.pid = null; S.ink = d.key === key && Array.isArray(d.ink) ? d.ink.filter(function (s) { return s[0] === -1 || E.goodInk([s]); }) : [];
       $('dw-input').value = d.key === key ? d.text || '' : ''; S.pic = null;
       if (st.phase !== 'over') { hidePanel(); if (st.phase === 'pick') window.DrawBoard.close(); } // 下一局開始了，畫廊先收起來
@@ -158,8 +168,20 @@ window.DrawRoll = (function () {
     lostNote();
     if (NET.rolling()) { rollView(); S.sec = -1; tickClock(); return; } S.rolled = -1;
     if (st.phase === 'show' || st.phase === 'over') { showBook(); return; }
-    var mine = st.me >= 0 && !g.done[st.me] && !NET.pending(), was = S.mode; S.wait = false;
+    var voting = st.phase === 'vote' || st.phase === 'vote2';
+    var mine = st.me >= 0 && !NET.pending() && (!g.done[st.me] || (voting && S.changing)), was = S.mode; S.wait = false;
     if (!mine) { setMode('wait'); waiting(); }
+    else if (st.phase === 'vote' || st.phase === 'vote2') {
+      var art = st.phase === 'vote2'; setMode(st.phase);
+      task(art ? '哪一張畫得最好看？' : '哪一張最好笑？', '點圖選好，再按「就投這張」・不能投自己畫的，最高 +' + E.AWARD + ' 分');
+      var pics = g.pics || [], body = $('dw-body'), grid0 = body.querySelector('.sk-grid'), top = grid0 ? grid0.scrollTop : 0;
+      html(body, '<div class="vote-wrap"><div class="sk-grid dw-pics">' + pics.map(function (x) {
+        var mine = x.by === st.me, sel = x.id === S.sel, cur = S.changing && x.id === S.myVote;
+        return '<button type="button" class="sk-thumb' + (sel ? ' sel' : '') + '" data-award="' + x.id + '" aria-pressed="' + sel + '"' + (mine ? ' disabled' : '') + '><span class="sk-pic"><canvas width="240" height="240"></canvas></span><b>' + esc(x.t) + '</b><small>' + esc(name(x.by)) + ' 畫的</small>' + (mine ? '<small class="no">不能投自己</small>' : cur ? '<small class="cur">你目前投這張</small>' : sel ? '<small class="sel">✓ 選這張</small>' : '') + '</button>';
+      }).join('') + '</div><div class="vote-bar"><button type="button" data-dw="award-confirm"' + (!S.sel ? ' disabled' : '') + '>' + (!S.sel ? '先選一張圖' : '就投這張') + '</button></div></div>');
+      var grid1 = body.querySelector('.sk-grid'); if (grid1 && grid1.scrollTop !== top && !fresh) grid1.scrollTop = top; // 別人投票/圖送到時重畫，不跳回最上面
+      [].forEach.call(body.querySelectorAll('[data-award]'), function (b) { var x = pics.filter(function (y) { return y.id === b.dataset.award; })[0], pg = x && NET.page(x.b, x.s); paintTo(b.querySelector('canvas'), pg && pg.d || []); });
+    }
     else if (st.phase === 'pick') {
       setMode('pick'); task('選一個題目', '也可以自己出題，不要說出來');
       html($('dw-body'), '<div class="dw-pick"><div class="dw-words">' + g.choices[st.me].map(function (w, i) { return '<button type="button" class="btn btn-pink" data-pick="' + i + '">' + esc(w) + '</button>'; }).join('') + '</div><form class="dw-guess dw-own" autocomplete="off"><input id="dw-own" type="text" maxlength="' + E.TEXT + '" placeholder="自己出題…" aria-label="自己出題" autocomplete="off" enterkeyhint="send"><button type="submit">用這個</button></form></div>');
@@ -169,6 +191,8 @@ window.DrawRoll = (function () {
       if (k === 'draw') { task(p.wait ? '收題目中…' : esc(p.t), baton() + '・把它畫出來'); tools(); }
       else {
         S.pic = p.d || []; task(p.wait ? '收圖中…' : p.none ? '沒有圖，自己編一個！' : '這是什麼？', baton() + '・寫下你猜的');
+        var src = !p.wait && !p.none && p.from >= 0 ? find(book(), p.from) : null;
+        lenBadge(src && !src.wait && src.t ? E.textLen(src.t) : 0); // 上一棒畫的那個題目/猜字有幾個字
       }
       $('dw-done').disabled = $('dw-send').disabled = S.wait;
     }
@@ -189,17 +213,25 @@ window.DrawRoll = (function () {
   function leftLine() {
     var st = NET.state, g = st.v, l = []; if (!g) return;
     st.who.forEach(function (w, i) { if (g.done[i]) return; var a = Array.from(w.name), t = i === st.me ? '你' : esc(a.length > 5 ? a.slice(0, 4).join('') + '…' : w.name) + (NET.online(i) ? '' : '（斷線）'); if (i === st.me) l.unshift(t); else l.push(t); });
-    var el = $('dw-left'), word = st.phase === 'pick' ? '選題目' : E.kind(g.step) === 'draw' ? '畫好' : '猜';
+    var el = $('dw-left'), word = st.phase === 'pick' ? '選題目' : st.phase === 'vote' || st.phase === 'vote2' ? '投票' : E.kind(g.step) === 'draw' ? '畫好' : '猜';
     html(el, '<b>' + (l.length === 1 && st.me >= 0 && !g.done[st.me] ? '只剩你還沒' + word + '，大家在等你' : '還沒' + word + ' ' + l.length + ' 人：' + l.join('、')) + '</b>'); el.classList.toggle('last', l.length === 1); show('dw-left', l.length > 0);
+  }
+  function confirmVote() { // 按「就投這張」才送出；改票也是覆寫自己那票
+    if (!S.sel) return false;
+    if (NET.act('award', { b: S.sel })) { S.myVote = S.sel; S.changing = false; update(); return true; }
+    return false;
   }
   function waiting() {
     S.thinkKey = NET.state.round + '/' + NET.state.phase + '/' + (NET.state.v ? NET.state.v.at : ''); if (BR.thinkSecs) BR.thinkSecs(S.thinkKey);
     var st = NET.state, g = st.v, me = st.me, todo = st.who.filter(function (_, i) { return !g.done[i]; }), late = st.deadline && Date.now() >= st.deadline;
-    task(me < 0 ? '這一局先看' : NET.pending() ? '送出中…' : '交出去了！', st.phase === 'pick' ? '大家選題目' : baton());
-    html($('dw-body'), '<div class="dw-wait"><p>' + (me < 0 ? '下一局就會跟大家一起玩。' : '') + (todo.length ? '還在等 ' + todo.length + ' 個人（' + (BR.paceThink ? BR.paceThink() : '思考中') + '，<span id="dw-think"></span>）' : '換下一棒…') + '</p><div class="dw-people">' + st.who.map(function (w, i) {
+    task(me < 0 ? '這一局先看' : NET.pending() ? '送出中…' : st.phase === 'vote' || st.phase === 'vote2' ? '投好了！' : '交出去了！',
+      st.phase === 'pick' ? '大家選題目' : st.phase === 'vote' ? '大家選最好笑的圖' : st.phase === 'vote2' ? '大家選畫得最好看的圖' : baton());
+    var myPic = (st.phase === 'vote' || st.phase === 'vote2') && me >= 0 && g.done[me] && S.myVote ? (g.pics || []).filter(function (x) { return x.id === S.myVote; })[0] : null;
+    html($('dw-body'), '<div class="dw-wait"><p>' + (me < 0 ? '下一局就會跟大家一起玩。' : myPic ? '你投了「' + esc(myPic.t) + '」' + esc(name(myPic.by)) + ' 畫的<br>' : '') + (todo.length ? '還在等 ' + todo.length + ' 個人（' + (BR.paceThink ? BR.paceThink() : '思考中') + '，<span id="dw-think"></span>）' : '換下一棒…') + '</p><div class="dw-people">' + st.who.map(function (w, i) {
       var on = NET.online(i);
-      return '<div class="' + (g.done[i] ? 'ok' : on ? '' : 'off') + '">' + king(BR.avatarSVG(w.avatar, 44), w.id) + '<span>' + esc(w.name) + '</span><small>' + (g.done[i] ? '✓ 好了' : !on ? '斷線' : st.phase === 'pick' ? '選題目' : E.kind(g.step) === 'draw' ? '畫圖中' : '思考中') + '</small></div>';
+      return '<div class="' + (g.done[i] ? 'ok' : on ? '' : 'off') + '">' + king(BR.avatarSVG(w.avatar, 44), w.id) + '<span>' + esc(w.name) + '</span><small>' + (g.done[i] ? '✓ 好了' : !on ? '斷線' : st.phase === 'pick' ? '選題目' : st.phase === 'vote' || st.phase === 'vote2' ? '投票中' : E.kind(g.step) === 'draw' ? '畫圖中' : '思考中') + '</small></div>';
     }).join('') + '</div>' + (me >= 0 && st.phase === 'play' && g.done[me] && todo.length && !late ? '<button type="button" class="dw-soft" data-dw="reopen">✏️ 我要再改一下</button>' : '') +
+      (me >= 0 && (st.phase === 'vote' || st.phase === 'vote2') && g.done[me] && todo.length && !late ? '<button type="button" class="dw-soft" data-dw="award-change">改投別張</button>' : '') +
       (NET.isHost() && todo.length ? '<button type="button" class="dw-soft" data-dw="hurry">' + (S.sure ? '再按一次：大家馬上交' : '不等了，進下一棒') + '</button>' : '') + '</div>');
   }
 
@@ -288,10 +320,11 @@ window.DrawRoll = (function () {
     S.page = 'help';
     showPanel('<h2>玩法說明</h2><div class="st-help dw-help"><p><b>抓位：</b>每一局先擲骰子，點數大的排前面，照順序傳。</p><p><b>1.</b> 每人有一本，先選一個題目，或<b>自己出題</b>，不要說出來。</p><p><b>2.</b> 照題目畫圖，傳給下一位。</p><p><b>3.</b> 下一位只看得到圖，寫下他猜的。</p>' +
       '<p><b>4.</b> 再下一位只看得到字，照著畫。就這樣一直傳。</p><p><b>5.</b> 最後一起翻本子，看題目怎麼歪掉。</p><p><b>計分：</b>猜中他畫的東西，<b>猜的人和畫的人各得 1 分</b>。翻本時由其他人按「猜對／沒猜對」，都按完才能翻頁；平手，字一樣才算對。</p>' +
+       '<p><b>6.</b> 翻完把大家的畫全部列出來，先投<b>哪一張最好笑</b>、下一頁再投<b>哪一張畫得最好看</b>，每獎一人一票、不能投自己畫的，點圖選好再按「就投這張」，投完大家還沒投完前可以改投別張，最高票的圖作者各 +1 分。猜圖時左上角會告訴你題目有幾個字。</p>' +
       '<p>圖裡<b>不要寫字</b>。單數人玩的時候，題目會直接給下一位畫。</p></div><button class="btn btn-pink" data-dw="' + (S.net ? 'menu' : 'rooms') + '">知道了</button>');
   }
   function menu() {
-    var st = NET.state, busy = NET.isHost() && (st.phase === 'pick' || st.phase === 'play'), slow = NET.isHost() && NET.unvoted().length; S.page = 'menu'; S.boss = st.hostId;
+    var st = NET.state, busy = NET.isHost() && ['pick', 'play', 'vote', 'vote2'].indexOf(st.phase) >= 0, slow = NET.isHost() && NET.unvoted().length; S.page = 'menu'; S.boss = st.hostId;
     showPanel('<h2>選單</h2>' + BR.hostLine(st) + '<button class="btn btn-pink" data-dw="close">繼續玩</button><div class="st-voice"></div>' +
       '<div class="st-sub"><button data-dw="music">音樂：' + (BR.state.musicOn ? '開' : '關') + '</button><button data-dw="sfx">音效：' + (BR.state.sfxOn ? '開' : '關') + '</button></div>' +
       (busy ? '<div class="st-sub"><button data-dw="hurry-menu">不等了，大家馬上交</button></div>' : '') +
@@ -311,7 +344,8 @@ window.DrawRoll = (function () {
     list.sort(function (a, b) { return b.n - a.n; });
     var win = list.filter(function (x) { return x.n === top; }).map(function (x) { return esc(x.w.name); });
     var late = st.seats.filter(function (s) { return !st.who.some(function (w) { return w.id === s.id; }); });
-    return '<p class="dw-win">' + (top ? '🏆 ' + win.join('、') + '　' + top + ' 分' : '這局沒有人得分') + '</p><div class="st-seats dw-seats">' + list.map(function (x) {
+    var one = function (icon, label, list) { return list && list.length ? '<p class="sk-fun">' + icon + ' ' + label + '：<b>' + list.map(function (x) { return '「' + esc(x.t) + '」' + esc(name(x.by)) + ' 畫的'; }).join('、') + '</b>（' + list[0].v + ' 票）+' + E.AWARD + ' 分</p>' : ''; };
+    return '<p class="dw-win">' + (top ? '🏆 ' + win.join('、') + '　' + top + ' 分' : '這局沒有人得分') + '</p>' + one('🏅', '最好笑', st.v.funPics) + one('🎨', '畫得最好看', st.v.artPics) + '<div class="st-seats dw-seats">' + list.map(function (x) {
       return '<div class="' + (top && x.n === top ? 'win' : '') + (x.on ? '' : ' off') + '">' + king(BR.avatarSVG(x.w.avatar, 40), x.w.id) + '<span>' + esc(x.w.name) + '</span><b>' + x.n + ' 分</b><small>' + (x.on ? '累計 ' + (st.total[x.w.id] | 0) : '離開了') + '</small></div>';
     }).join('') + late.map(function (s) { return '<div>' + king(BR.avatarSVG(s.avatar, 40), s.id) + '<span>' + esc(s.name) + '</span><small>下一局加入</small></div>'; }).join('') + '</div>';
   }
@@ -334,7 +368,7 @@ window.DrawRoll = (function () {
       '做法：\n' +
       '1. 第一次先把遊戲專案 clone 到你的 workspace：git clone https://github.com/blueair0825-dev/taiwan-mahjong-game（已經有了就 git pull 更新）。\n' +
       '2. 進 taiwan-mahjong-game/tools/muse-player，先 npm install（裝過可跳過），再背景啟動：node bot.js --game draw --room-name "' + st.roomName + '" --host-name "' + hostName + '" --pace ' + (BR.invitePace ? BR.invitePace() : 'fast') + ' --name "你自己的名字"。\n' +
-      '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等需要你動作，再照提示選題（pick）或自己出題（own）、照題目或上一棒猜的字畫圖（preview 先看預覽再 draw）、看圖寫下你猜的（看 state 的 imagePng 再 guess）、翻本時評分（vote yes 或 vote no）。細節看 tools/muse-player/DRAW.md。\n' +
+      '3. 用同資料夾的 cmd.js 操作：node cmd.js wait 等需要你動作，再照提示選題（pick）或自己出題（own）、照題目或上一棒猜的字畫圖（preview 先看預覽再 draw）、看圖寫下你猜的（看 state 的 imagePng 再 guess）、翻本時評分（vote yes 或 vote no）、最後兩獎投票（vote <圖編號> 投兩次：先最好笑的圖、再畫得最好看的圖，不能投自己畫的）。細節看 tools/muse-player/DRAW.md。\n' +
       '4. 選題、畫圖、猜圖、評分都自己決定，不要把你的題目告訴任何人，圖裡不要寫字。\n' +
       '5. 這次邀請只玩這一間房：房主離開、房間關閉，或這局結束房主不再開下一局，你就離開房間回大廳、結束小程式（node cmd.js leave，然後 quit），不要跟去其他房間，等下一次邀請再進來。房主關房或房間結束時小程式會自己退出，你把 state 裡的原因告訴我即可。\n' +
       '6. 同名房間有兩間時，小程式會驗房主、進最新開的那間；找不到房間它找滿 90 秒會停下來，你把原因告訴我，不要亂進別人的房。這段提示詞如果缺遊戲、房主或房間名稱，先問我重新複製，不要自己猜。';
@@ -418,9 +452,12 @@ window.DrawRoll = (function () {
     else if (act === 'hall') leave();
   }
   function onBody(e) {
-    var b = e.target.closest('[data-pick],[data-dw]'); if (!b) return;
+    var b = e.target.closest('[data-pick],[data-award],[data-dw]'); if (!b) return;
     BR.ensureAudio(); BR.sfx('click');
     if (b.dataset.dw === 'skip-roll') NET.skipRoll();
+    else if (b.dataset.dw === 'award-confirm') confirmVote();
+    else if (b.dataset.dw === 'award-change') { S.changing = true; S.sel = S.myVote; update(); }
+    else if (b.dataset.award) { S.sel = b.dataset.award; update(); } // 先選中，按「就投這張」才送出
     else if (b.dataset.pick) NET.act('pick', { c: Number(b.dataset.pick) });
     else if (b.dataset.dw === 'reopen') NET.act('reopen');
     else if (b.dataset.dw === 'hurry') {
@@ -430,6 +467,7 @@ window.DrawRoll = (function () {
   }
   function bind() {
     buildTools();
+    var len = document.createElement('div'); len.id = 'dw-len'; len.className = 'dw-len hidden'; $('dw-stage').appendChild(len);
     $('btn-enter-draw').addEventListener('click', function () { BR.ensureAudio(); BR.sfx('click'); open(); });
     var cv = $('dw-canvas');
     cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);

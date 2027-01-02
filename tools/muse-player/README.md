@@ -49,7 +49,7 @@ node cmd.js draw my.json     # 交圖
 node cmd.js reopen           # 拿回來重畫（還沒換階段時）
 node cmd.js guess 珍珠奶茶   # 猜詞（先看 state 的 imagePng；一張只能猜一次）
 node cmd.js judge 0,2        # 評分：編號 0 和 2 猜對；沒人猜對用 judge none
-node cmd.js vote 1           # 最好笑獎投給編號 1（選項圖看 state）
+node cmd.js vote 1           # 超級猜一猜最後兩獎投給編號 1；傳情畫意投圖編號如 vote 0-2（先最好笑、再畫得最好看，各投一次，不能投自己畫的；真人畫面要選圖確認、投完可改票，Muse 下指令即送出；選項圖看 state）
 node cmd.js emo 1            # 表情 0😂 1👏 2❤️ 3😱 4🤪 5👍
 node cmd.js chat 大家好      # 大廳聊天（開打後家人畫面不一定看得到，建議用 emo）
 node cmd.js leave            # 離開房間

@@ -14,9 +14,12 @@ node bot.js --game draw --room-name "阿純的房間" --host-name "房主名字"
 - 畫圖棒：state 的 `task.promptText` 是要畫的字（題目或上一棒猜的字），
   `preview <strokes檔>` 先看預覽，`draw <strokes檔>` 交圖，圖裡不要寫字；
   交了想改、還沒換棒時 `reopen` 拿回來
-- 猜圖棒：看 state 的 `task.imagePng`，`guess <詞>` 寫下你猜的
+- 猜圖棒：看 state 的 `task.imagePng`（`task.wordLen` 是題目幾個字），`guess <詞>` 寫下你猜的
 - 翻本：房主翻頁，大家一起看；輪到評分時看圖和猜的字，
   `vote yes`（猜對）或 `vote no`（沒猜對）；畫的和猜的不能投
+- 最後兩獎：翻完把大家的畫全部列出來，先投最好笑的圖、下一頁再投畫得最好看的圖，
+  `vote <圖編號>` 投圖（例如 `vote 0-2`；state 的 options 有每張圖的 id、題目、作者與圖），
+  各投一次、不能投自己畫的（真人畫面要選圖確認、投完可改票，Muse 下指令即送出）
 - 結算後房主再開一局就繼續；房主離開、房間關閉或不再開，
   就 `leave`、`quit` 回大廳退出，不要跟去其他房間，等下一次邀請
 

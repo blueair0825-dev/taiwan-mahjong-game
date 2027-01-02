@@ -203,3 +203,13 @@
 .dw-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;user-select:text}
 .dw-invite-note{min-height:26px;margin:4px 0;font-size:18px;font-weight:900;color:#1d7a3a}
 @media (orientation:landscape) and (max-height:600px){.dw-invite-text{height:120px}}
+/* 猜圖字數牌：畫面左上角常駐，stage 上方預留高度，不擋圖 */
+.dw-len{position:absolute;top:6px;left:6px;z-index:3;padding:5px 12px;border-radius:999px;border:2px solid #fff;background:#c62828;color:#fff;font-size:19px;font-weight:900;line-height:1.2;white-space:nowrap;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.dw-stage.has-len{padding-top:46px;box-sizing:border-box}
+@media (max-height:480px){.dw-len{font-size:16px;padding:3px 10px}.dw-stage.has-len{padding-top:38px}}
+/* 最後兩獎投圖格（傳情畫意，版型照超級猜一猜投票頁：兩欄大圖、可捲動） */
+.dw-pics{margin:0 auto;width:min(560px,100%);max-width:100%;box-sizing:border-box;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;padding-bottom:8px}
+.dw-land .dw-pics{grid-template-columns:repeat(4,minmax(0,1fr));width:min(900px,100%)}
+.dw-land[data-mode="vote"] .dw-body,.dw-land[data-mode="vote2"] .dw-body{grid-row:4/7}
+.dw-land[data-mode="vote"] .dw-left,.dw-land[data-mode="vote2"] .dw-left{grid-column:1/3}
+#dw-panel .sk-fun{margin:0;font-size:18px;font-weight:700;color:#8a4b00}

@@ -2307,7 +2307,10 @@ test('傳情畫意：存一局、分數和遊戲裡一樣、壞資料擋掉、�
   for (var n = 3; n <= 8; n++) {
     var who = Array.from({ length: n }, function (_, i) { return { name: '人' + i, avatar: 'a' }; }), g = DW.newGame(n, 'x', DW.deal(n, DWW)), i, k = 0; for (i = 0; i < n; i++) DW.pick(g, i, 0); DW.advance(g);
     while (g.phase === 'play') { for (i = 0; i < n; i++) { if ((i * 7 + g.step * 3) % 5 === 4) DW.skip(g, i); else { var b = DW.bookOf(n, g.step, i), get = function (x, s) { return g.pages[x][s]; }, q = DW.prompt(b, g.step - 1, DW.word(g, b), get); DW.submit(g, i, DW.kind(g.step) === 'draw' ? { v: 1, step: g.step, d: dwInk(++k) } : { v: 1, step: g.step, t: k++ % 2 && q && q.t ? q.t : '亂猜' + k }); } } DW.advance(g); }
-    g.phase = 'over'; var r = JSON.parse(JSON.stringify(DW.record(g, who, 9))), m = DW.normGame(r); eq(m.score, DW.scores(g), n + ' 人'); eq(m.books.map(function (b) { return b.w; }), g.picks.map(function (_, b) { return DW.word(g, b); }));
+    g.phase = 'vote'; var allPics = DW.pics(g), t1 = allPics[0], t2 = allPics.filter(function (x) { return x.by !== t1.by; })[0];
+    for (i = 0; i < n; i++) DW.award(g, i, i === t1.by ? t2.id : t1.id); DW.advance(g); eq(g.phase, 'vote2');
+    for (i = 0; i < n; i++) DW.award(g, i, i === t2.by ? t1.id : t2.id); DW.advance(g); eq(g.phase, 'over');
+    var r = JSON.parse(JSON.stringify(DW.record(g, who, 9))), m = DW.normGame(r); eq(m.score, DW.scores(g), n + ' 人存檔分數含兩獎'); eq([r.fun[t1.by], r.art[t2.by]], [n - 1, n - 1]); eq([m.funPics[0].b, m.artPics[0].b], [t1.b, t2.b], '存檔記得得獎圖'); eq(m.books.map(function (b) { return b.w; }), g.picks.map(function (_, b) { return DW.word(g, b); }));
     m.books.forEach(function (bk, b) { bk.pages.forEach(function (p, s) { var o = g.pages[b][s]; eq(p.k, o.skip ? 'x' : o.d ? 'd' : 't'); eq(p.by, DW.playerOf(n, s, b)); if (p.k === 't') eq(p.t, o.t); if (p.k === 'd') eq(p.task, DW.prompt(b, s, DW.word(g, b), function (x, y) { return g.pages[x][y]; }).t); }); });
     var st = DW.standings([m, m]); eq(st.length, n); eq(st.reduce(function (a, x) { return a + x.pts; }, 0), 2 * m.score.reduce(function (a, x) { return a + x; }, 0)); eq(st.reduce(function (a, x) { return a + x.hits - x.got; }, 0), 0); st.forEach(function (x) { eq(x.games, 2); assert(x.hits <= x.tries && x.got <= x.asked); });
   }
@@ -2336,8 +2339,10 @@ test('超級猜一猜：3～8 人從選題目玩到看完，畫的人給分才�
       var hit = 0; m.forEach(function (x, k) { if (k !== at) { want[k] += x; hit += x; } }); want[at] += hit === n - 1 ? 2 : hit ? 0 : -1; eq(SK.scores(g), want); cards++; assert(SK.next(g));
     }
     eq(cards, n); eq(g.phase, 'vote'); eq(SK.scores(g), want); assert(!SK.vote(g, 0, 0), '不能投自己'); assert(!SK.vote(g, 0, n)); assert(!SK.vote(g, 0, 0.5));
-    for (i = 0; i < n; i++) { assert(!SK.advance(g)); assert(SK.vote(g, i, i ? 0 : 1)); assert(!SK.vote(g, i, i === 2 ? 1 : 2), '一人一票'); } eq(SK.funny(g)[0], n - 1);
-    assert(SK.advance(g)); eq(g.phase, 'over'); want[0]++; eq(SK.scores(g), want, '最好笑獎 +1');
+    for (i = 0; i < n; i++) { assert(!SK.advance(g)); assert(SK.vote(g, i, i ? 0 : 1)); assert(SK.vote(g, i, i === 2 ? 1 : 2), '同階段可以改票'); assert(SK.vote(g, i, i ? 0 : 1), '改回來'); } eq(SK.funny(g)[0], n - 1, '計票只算最後一票'); assert(!SK.vote(g, 0, 0), '改投自己也被擋');
+    assert(SK.advance(g)); eq(g.phase, 'vote2', '投完最好笑換畫得最好'); assert(!SK.vote(g, 1, 1), '畫得最好也不能投自己');
+    for (i = 0; i < n; i++) assert(SK.vote(g, i, i === 1 ? 2 : 1)); eq(SK.art(g)[1], n - 1);
+    assert(SK.advance(g)); eq(g.phase, 'over'); want[0]++; want[1]++; eq(SK.scores(g), want, '兩獎各 +1');
   }
   eq(SK.newGame(2, 'x', []), null); eq(SK.newGame(9, 'x', []), null);
 });
@@ -2350,17 +2355,17 @@ test('超級猜一猜：沒畫、沒猜、沒評分都不會卡住，晚到的�
   assert(SK.submit(g, 0, { v: 5, d: dwInk(1) })); assert(!SK.submit(g, 0, { v: 5, d: dwInk(2) })); assert(SK.reopen(g, 0)); assert(!SK.submit(g, 0, { v: 5, d: dwInk(1) })); assert(SK.submit(g, 0, { v: 6, d: dwInk(3) }));
   assert(SK.submit(g, 1, { v: 1, d: [[8, 0, '0000']] })); assert(SK.submit(g, 2, { v: 1, d: dwInk(4) })); assert(!SK.submit(g, 7, { v: 1, d: dwInk(1) })); assert(SK.advance(g));
   SK.guess(g, 1, SK.word(g, 0)); SK.skip(g, 2); SK.advance(g); eq(g.phase, 'judge'); assert(!SK.judge(g, 0, [1])); SK.skip(g, 0); eq(g.phase, 'reveal'); eq(SK.scores(g), [2, 1, 0], '沒評分就照勾好的');
-  SK.next(g); eq(g.phase + g.at, 'reveal1', '沒畫到的直接公布'); SK.next(g); eq(g.phase + g.at, 'guess2'); SK.guess(g, 0, '  '); SK.skip(g, 1); SK.advance(g); eq(g.phase, 'reveal', '都沒人猜不用評分'); SK.next(g); eq(g.phase, 'vote'); assert(!SK.next(g)); assert(!SK.vote(g, 0, 1), '沒畫的不能投'); assert(SK.vote(g, 0, 2)); assert(SK.vote(g, 1, 0)); SK.skip(g, 2); eq(g.votes, [2, 0, -1]); SK.advance(g); eq(g.phase, 'over'); eq(SK.scores(g), [3, 1, 1], '同票都算');
+  SK.next(g); eq(g.phase + g.at, 'reveal1', '沒畫到的直接公布'); SK.next(g); eq(g.phase + g.at, 'guess2'); SK.guess(g, 0, '  '); SK.skip(g, 1); SK.advance(g); eq(g.phase, 'reveal', '都沒人猜不用評分'); SK.next(g); eq(g.phase, 'vote'); assert(!SK.next(g)); assert(!SK.vote(g, 0, 1), '沒畫的不能投'); assert(SK.vote(g, 0, 2)); assert(SK.vote(g, 1, 0)); SK.skip(g, 2); eq(g.votes, [2, 0, -1]); SK.advance(g); eq(g.phase, 'vote2'); assert(!SK.vote(g, 2, 1), '畫得最好沒畫的也不能投'); SK.vote(g, 0, 2); SK.vote(g, 1, 0); SK.skip(g, 2); SK.advance(g); eq(g.phase, 'over'); eq(SK.scores(g), [4, 1, 2], '兩獎同票都算、同一人可雙得');
   g = SK.newGame(3, 'x', SK.deal(3, DWW)); for (i = 0; i < 3; i++) SK.skip(g, i); SK.advance(g); for (i = 0; i < 3; i++) SK.submit(g, i, { v: 1, d: dwInk(i) }); SK.advance(g); SK.skip(g, 1); SK.guess(g, 2, '貓'); SK.advance(g); SK.judge(g, 0, [1, 1, 1]); eq(SK.scores(g), [2, 0, 1], '沒猜的不能給分');
 });
 test('超級猜一猜：存一局、壞資料擋掉、累計排名', function () {
   var who = [{ name: '阿公', avatar: 'a' }, { name: '阿嬤', avatar: 'b' }, { name: '爸爸', avatar: 'c' }], g = SK.newGame(3, 'x', SK.deal(3, DWW)), i;
   for (i = 0; i < 3; i++) SK.pick(g, i, 0); SK.advance(g); SK.submit(g, 0, { v: 1, d: dwInk(1) }); SK.submit(g, 1, { v: 1, d: dwInk(2) }); SK.skip(g, 2); SK.advance(g);
-  SK.guess(g, 1, '甲'); SK.guess(g, 2, '乙'); SK.advance(g); SK.judge(g, 0, [0, 1, 0]); SK.next(g); SK.guess(g, 0, '丙'); SK.skip(g, 2); SK.advance(g); SK.judge(g, 1, [1, 0, 0]); SK.next(g); SK.next(g); eq(g.phase, 'vote'); SK.vote(g, 0, 1); SK.skip(g, 1); SK.vote(g, 2, 1); SK.advance(g); eq(g.phase, 'over');
+  SK.guess(g, 1, '甲'); SK.guess(g, 2, '乙'); SK.advance(g); SK.judge(g, 0, [0, 1, 0]); SK.next(g); SK.guess(g, 0, '丙'); SK.skip(g, 2); SK.advance(g); SK.judge(g, 1, [1, 0, 0]); SK.next(g); SK.next(g); eq(g.phase, 'vote'); SK.vote(g, 0, 1); SK.skip(g, 1); SK.vote(g, 2, 1); SK.advance(g); eq(g.phase, 'vote2'); SK.vote(g, 0, 1); SK.vote(g, 1, 0); SK.vote(g, 2, 0); SK.advance(g); eq(g.phase, 'over');
   var r = JSON.parse(JSON.stringify(SK.record(g, who, 5))), n = SK.normGame(r); eq(n.score, SK.scores(g)); eq(n.items.map(function (x) { return x.pic; }), [1, 1, 0]); eq(n.items[0].g, ['', '甲', '乙']);
-  var s = SK.standings([n, n]); eq(s.map(function (x) { return [x.name, x.rank, x.pts, x.hits, x.tries, x.games, x.got, x.asked]; }).sort(), [['爸爸', 3, 0, 0, 2, 2, 0, 0], ['阿公', 2, 2, 2, 2, 2, 2, 4], ['阿嬤', 1, 8, 2, 2, 2, 2, 2]].sort());
+  var s = SK.standings([n, n]); eq(s.map(function (x) { return [x.name, x.rank, x.pts, x.hits, x.tries, x.games, x.got, x.asked]; }).sort(), [['爸爸', 3, 0, 0, 2, 2, 0, 0], ['阿公', 2, 4, 2, 2, 2, 2, 4], ['阿嬤', 1, 8, 2, 2, 2, 2, 2]].sort());
   [null, {}, { ts: 1, players: [1, 2, 3], items: [1, 2, 3] }, Object.assign({}, r, { items: [] }), Object.assign({}, r, { ts: 'x' })].forEach(function (x) { eq(SK.normGame(x), null); });
-  eq(n.items.map(function (x) { return [x.v, x.best]; }), [[0, 0], [2, 1], [0, 0]]); eq(s.filter(function (x) { return x.name === '阿嬤'; })[0].fun, 2);
+  eq(n.items.map(function (x) { return [x.v, x.best, x.a, x.artBest]; }), [[0, 0, 2, 1], [2, 1, 1, 0], [0, 0, 0, 0]]); eq(s.filter(function (x) { return x.name === '阿嬤'; })[0].fun, 2); eq(s.filter(function (x) { return x.name === '阿公'; })[0].art, 2);
   r.items[0].v = 'x'; r.items[1].v = 99; eq(SK.normGame(r).items.map(function (x) { return x.best; }), [0, 0, 0], '壞掉的票數不算');
   r.items[0].m = [1, 1, 1]; r.items[0].g[2] = ''; eq(SK.normGame(r).items[0].m, [0, 1, 0], '畫的人、沒猜的不能有分'); r.players[0].name = '__proto__'; eq(SK.standings([SK.normGame(r)]).length, 3);
   g = SK.newGame(3, 'x', SK.deal(3, DWW)); eq(SK.record(g, who, 1), null, '都沒畫不存');
@@ -2376,6 +2381,40 @@ test('超級猜一猜：主題題庫夠用、家人的題目優先、只有一�
   var d = SK.dealOwn(3, T.home.words, ['甲', '乙', '丙', '丁'], ['甲']); assert([].concat.apply([], d).indexOf('甲') < 0, '剛玩過的先不要');
   eq(SK.normWords({ b: { t: '乙', ts: 2 }, a: { t: ' 甲 ', ts: 1 }, c: { t: '乙', ts: 3 }, d: null, e: { t: 5 }, f: { t: '' } }).map(function (x) { return x.id + x.t; }), ['a甲', 'b乙']); eq(SK.normWords(null), []); eq(SK.normWords('x'), []);
   var g = SK.newGame(3, 'x', SK.deal(3, DWW)), i; for (i = 0; i < 3; i++) SK.skip(g, i); SK.advance(g); SK.submit(g, 0, { v: 1, d: dwInk(1) }); SK.skip(g, 1); SK.skip(g, 2); SK.advance(g); SK.skip(g, 1); SK.skip(g, 2); SK.advance(g); SK.next(g); SK.next(g); SK.next(g); eq(g.phase, 'over');
+});
+test('兩獎與字數：textLen 空格不算、傳情投圖不能投自己/skip 圖不列、同票並列、同一作者多圖同票只 +1、雙得', function () {
+  eq(DW.textLen('珍珠 奶茶'), 4); eq(DW.textLen('Hello Kitty'), 10); eq(DW.textLen('  '), 0); eq(DW.textLen(null), 0); eq(SK.textLen('阿公<b>的題目'), 8);
+  var g = DW.newGame(4, 'free', [['貓', 'x', 'y'], ['狗', 'x', 'y'], ['鳥', 'x', 'y'], ['魚', 'x', 'y']]), i;
+  for (i = 0; i < 4; i++) DW.pick(g, i, 0); DW.advance(g);
+  while (g.phase === 'play') { for (i = 0; i < 4; i++) { var b = DW.bookOf(4, g.step, i); if (i === 3 && DW.kind(g.step) === 'draw') DW.skip(g, i); else DW.submit(g, i, DW.kind(g.step) === 'draw' ? { step: g.step, v: 1, d: dwInk(1) } : { step: g.step, v: 1, t: '猜' }); } DW.advance(g); }
+  eq(g.phase, 'show'); eq([0, 1, 2, 3].map(function (x) { return DW.drew(g, x); }), [true, true, true, false], '沒畫的人分得出來'); eq(DW.drawnCount(g), 3);
+  var pics = DW.pics(g), by = function (a) { return pics.filter(function (x) { return x.by === a; }); };
+  assert(pics.length === 6 && !by(3).length, 'skip 的圖不列：' + pics.length);
+  assert(pics.every(function (x) { return x.id === x.b + '-' + x.s && x.t; }), '每張圖有 id 和題目');
+  g.phase = 'vote'; assert(!DW.award(g, 0, by(0)[0].id), '不能投自己的圖'); assert(!DW.award(g, 0, '9-9'), '不存在的圖不能投'); assert(!DW.award(g, 0, 1), '投人編號不算');
+  assert(DW.award(g, 0, by(1)[0].id)); assert(DW.award(g, 0, by(2)[0].id), '同階段可以改票'); assert(DW.award(g, 0, by(1)[0].id), '改回來'); assert(!DW.award(g, 0, by(0)[0].id), '改投自己圖也被擋');
+  DW.award(g, 1, by(0)[0].id); DW.award(g, 2, by(0)[0].id); DW.skip(g, 3);
+  eq(DW.funnyPics(g).map(function (x) { return [x.id, x.v]; }), [[by(0)[0].id, 2]], '最好笑最高票圖');
+  eq(DW.funny(g), [2, 0, 0, 0]); assert(DW.advance(g)); eq(g.phase, 'vote2');
+  DW.award(g, 0, by(1)[0].id); DW.award(g, 1, by(0)[0].id); DW.award(g, 2, by(1)[0].id); DW.award(g, 3, by(0)[0].id);
+  eq(DW.art(g), [2, 2, 0, 0], '同票並列'); assert(DW.advance(g)); eq(g.phase, 'over');
+  var sc = DW.scores(g); eq(sc[0] >= 2 && sc[1] >= 2, true, '同一人可雙得（另有猜對分）');
+  var who = [0, 1, 2, 3].map(function (x) { return { name: '人' + x, avatar: 'a' }; });
+  var m = DW.normGame(JSON.parse(JSON.stringify(DW.record(g, who, 3)))); eq(m.score, sc, '存檔還原分數含兩獎'); eq([m.fun, m.art], [[2, 0, 0, 0], [2, 2, 0, 0]]);
+  eq(m.funPics.map(function (x) { return x.by; }), [0]); eq(m.artPics.map(function (x) { return x.by; }).sort(), [0, 1]);
+  // 同一作者兩張圖同票最高：只 +1 一次
+  var g2 = DW.newGame(4, 'free', [['貓', 'x', 'y'], ['狗', 'x', 'y'], ['鳥', 'x', 'y'], ['魚', 'x', 'y']]);
+  for (i = 0; i < 4; i++) DW.pick(g2, i, 0); DW.advance(g2);
+  while (g2.phase === 'play') { for (i = 0; i < 4; i++) DW.submit(g2, i, DW.kind(g2.step) === 'draw' ? { step: g2.step, v: 1, d: dwInk(1) } : { step: g2.step, v: 1, t: '猜' }); DW.advance(g2); }
+  var p2 = DW.pics(g2), a0 = p2.filter(function (x) { return x.by === 0; });
+  eq(a0.length, 2); g2.phase = 'vote';
+  DW.award(g2, 1, a0[0].id); DW.award(g2, 2, a0[1].id); DW.award(g2, 3, p2.filter(function (x) { return x.by === 1; })[0].id); DW.award(g2, 0, p2.filter(function (x) { return x.by === 2; })[0].id);
+  eq(DW.funnyPics(g2).length, 4, '四張各 1 票同票'); DW.advance(g2);
+  for (i = 0; i < 4; i++) DW.skip(g2, i); DW.advance(g2); eq(g2.phase, 'over');
+  var before = DW.scores(g2); g2.funVotes = [null, null, null, null]; eq(DW.scores(g2).map(function (x, k) { return before[k] - x; }), [1, 1, 1, 0], '同一作者多圖同票只 +1');
+  var m2 = DW.normGame(JSON.parse(JSON.stringify(DW.record(Object.assign(g2, { funVotes: [p2.filter(function (x) { return x.by === 2; })[0].id, a0[0].id, a0[1].id, p2.filter(function (x) { return x.by === 1; })[0].id] }), who, 4))));
+  eq(m2.score, before, '存檔還原同一作者多圖同票只 +1');
+  eq(DW.seconds('normal', 'vote', 0), 45); eq(DW.seconds('slow', 'vote2', 0), 90); eq(SK.seconds('normal', 'vote2'), 45);
 });
 test('畫圖遊戲發題：題目快抽完只回收最舊的、連玩多局不提早重複、題庫太小不出現 undefined', function () {
   var T = require(path.join(__dirname, '..', 'sketch-words.js')), i, g, used, flat;

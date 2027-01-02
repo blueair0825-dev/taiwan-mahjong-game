@@ -19,7 +19,7 @@
   var heir = BR.roomHeir(N, { game: 'draw', care: care, snap: snap, take: take, down: down, sync: function () { toHost('sync'); }, leave: function () { N.onChange('leave'); }, hold: function () { return pause.box(); } });
   /* 斷線就停住等他（app.js 的 roomPause，共用）：大家照做自己的，只剩斷線的人才停 */
   var pause = BR.roomPause(N, { text: '跳過他', due: function () { return N.deadline; }, go: function () { changed(); tick(); }, step: function () {
-    var g = N.g; if (!g || !(N.phase === 'pick' || N.phase === 'play') || rolling()) return null;
+    var g = N.g; if (!g || ['pick', 'play', 'vote', 'vote2'].indexOf(N.phase) < 0 || rolling()) return null;
     return { key: [N.round, N.phase, g.step].join('/'), full: E.seconds(N.time, N.phase, g.step) * 1000, ids: N.who.filter(function (_, i) { return !E.done(g, i); }).map(function (w) { return w.id; }) };
   } });
   var KEPT = ['seats', 'who', 'round', 'time', 'phase', 'g', 'pause'];
@@ -32,15 +32,16 @@
     KEPT.forEach(function (k) { N[k] = s[k]; }); N.total = s.total || {}; N.rev = s.rev + 5; N.me = playerOf(myId()); N.mine = null; N.out = []; N.emoBox = []; N.hold = 0; N.sentRev = 0;
     if (!rolling()) N.dice = null;
     pause.carry(l); forget(); drop(LAST);
-    if (N.g) N.g.pages = book.take(s.ver, have);
-    if (N.phase !== 'pick' && N.phase !== 'play') N.deadline = 0; else if (!E.seconds(N.time, N.phase, N.g.step)) N.deadline = 0; else if (l > 0) N.deadline = Date.now() + Math.max(20000, l); else setClock();
+    if (N.g) { N.g.pages = book.take(s.ver, have); N.g.funVotes = N.g.funVotes || N.who.map(function () { return null; }); N.g.artVotes = N.g.artVotes || N.who.map(function () { return null; }); }
+    if (['pick', 'play', 'vote', 'vote2'].indexOf(N.phase) < 0) N.deadline = 0; else if (!E.seconds(N.time, N.phase, N.g.step)) N.deadline = 0; else if (l > 0) N.deadline = Date.now() + Math.max(20000, l); else setClock();
     if (!playing()) N.seats = N.seats.filter(function (x) { return x.on; });
-    changed(); publishAd(); if (mine) hostDo(myId(), 'submit', mine.m); tick(); book.again();
+    changed(); publishAd(); if (mine) hostDo(myId(), mine.type || 'submit', mine.m); tick(); book.again();
   }
   function down() { // 我不是房主了：手上的圖留著，新房主可能會跟我要；斷線時交的再交一次
     clearTimeout(N.sendTimer); clearTimeout(N.outTimer); clearTimeout(N.emoTimer); book.stop(); N.sendTimer = N.outTimer = N.emoTimer = 0;
     var g = N.g, b, p; N.mine = null; N.pages = book.down(g);
-    if (g && g.phase === 'play' && N.me >= 0) { b = E.bookOf(g.n, g.step, N.me); p = N.pages[b + '-' + g.step]; if (p) N.mine = { m: Object.assign({ r: N.round, step: g.step }, p), at: 0 }; }
+    if (g && g.phase === 'play' && N.me >= 0) { b = E.bookOf(g.n, g.step, N.me); p = N.pages[b + '-' + g.step]; if (p) N.mine = { type: 'submit', m: Object.assign({ r: N.round, step: g.step }, p), at: 0 }; }
+    else if (g && (g.phase === 'vote' || g.phase === 'vote2') && N.me >= 0) { var av = g.phase === 'vote' ? g.funVotes : g.artVotes; if (av && typeof av[N.me] === 'string') N.mine = { type: 'award', m: { r: N.round, k: g.phase, b: av[N.me] }, at: 0 }; }
     N.out = []; N.g = null; N.rev = 0; N.hold = N.deadline = 0; forget(); N.onChange(); knock(N.token, 0);
   }
   /* 保住大家的圖（app.js 的 roomPages，跟超級猜一猜共用） */
@@ -63,7 +64,7 @@
   function seatOf(id) { return N.seats.filter(function (s) { return s.id === id; })[0]; }
   function playerOf(id) { for (var i = 0; i < N.who.length; i++) if (N.who[i].id === id) return i; return -1; }
   function online(i) { var s = N.who[i] && seatOf(N.who[i].id); return !!(s && s.on); }
-  function playing() { return N.phase === 'pick' || N.phase === 'play' || N.phase === 'show'; }
+  function playing() { return ['pick', 'play', 'show', 'vote', 'vote2'].indexOf(N.phase) >= 0; }
   function toHost(type, extra, qos) { return BR.mqttPublish(BR.topicToHost(), heir.stamp(Object.assign({ game: 'draw', type: type, id: myId() }, extra)), qos); }
   function toGuest(id, type, extra, qos) { return BR.mqttPublish(BR.topicGuest(id), heir.stamp(Object.assign({ game: 'draw', type: type }, extra)), qos); }
 
@@ -140,7 +141,7 @@
     enter('host', s.token, s.roomName);
     N.hostId = myId(); N.joined = true;
     KEPT.forEach(function (k) { N[k] = s[k]; }); N.epoch = s.epoch || 0;
-    N.total = s.total || {}; N.rev = s.rev + 5; N.me = playerOf(myId()); N.g.pages = [];
+    N.total = s.total || {}; N.rev = s.rev + 5; N.me = playerOf(myId()); N.g.funVotes = N.g.funVotes || N.who.map(function () { return null; }); N.g.artVotes = N.g.artVotes || N.who.map(function () { return null; }); N.g.pages = [];
     for (var b = 0; b < N.g.n; b++) {
       N.g.pages.push([]);
       for (var i = 0; i < N.g.steps; i++) {
@@ -169,7 +170,7 @@
       if (!N.joined) toHost('join', myInfo(), 0);
       else {
         toHost('ping', { need: missing() }, 0);
-        if (N.mine && now - N.mine.at > 4000) { N.mine.at = now; toHost('submit', N.mine.m); } // 交了還沒收到回覆：再送一次
+        if (N.mine && now - N.mine.at > 4000) { N.mine.at = now; toHost(N.mine.type || 'submit', N.mine.m); } // 交了還沒收到回覆：再送一次
       }
       if (care.guest(now) && !playing() && !heir.can()) { drop(LAST); BR.toast('房主離線了，回到大廳'); N.onChange('closed'); }
     } else if (N.mode === 'host') {
@@ -192,7 +193,10 @@
     return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, stop: pause.held(), time: N.time, total: N.total, who: N.who, left: left(), dice: rolling() ? N.dice : null, roll: rolling() ? N.rollEnd - Date.now() : 0,
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on }; }),
       g: g && { n: g.n, step: g.step, steps: g.steps, choices: g.choices, picks: g.picks, pos: g.pos, done: d, score: E.scores(g), now: g.phase === 'show' ? E.judge(g, g.pos[0], g.pos[1] - 1) : null,
-        ver: vers(g) } };
+        fun: g.phase === 'over' ? E.funny(g) : g.picks.map(function () { return 0; }), art: g.phase === 'over' ? E.art(g) : g.picks.map(function () { return 0; }),
+        pics: ['vote', 'vote2', 'over'].indexOf(g.phase) >= 0 ? E.pics(g) : [], // 翻完才給圖清單（含題目），免得先洩漏
+        funPics: g.phase === 'over' ? E.funnyPics(g) : [], artPics: g.phase === 'over' ? E.artPics(g) : [],
+        drawn: g.picks.map(function (_, i) { return E.drew(g, i) ? 1 : 0; }), ver: vers(g) } };
   }
   /* 有變動：自己馬上更新；給大家的合併起來，最快 0.4 秒一次 */
   function changed() {
@@ -220,7 +224,7 @@
   function rolling() { return N.phase === 'pick' && !!N.dice && Date.now() < N.rollEnd; }
   function skipRoll() { if (N.mode !== 'host' || !rolling()) return; N.dice = null; setClock(); changed(); }
   function setClock() {
-    var sec = N.phase === 'pick' || N.phase === 'play' ? E.seconds(N.time, N.phase, N.g.step) : 0;
+    var sec = ['pick', 'play', 'vote', 'vote2'].indexOf(N.phase) >= 0 ? E.seconds(N.time, N.phase, N.g.step) : 0;
     N.deadline = sec ? (rolling() ? N.rollEnd : Date.now()) + sec * 1000 + 1000 : 0;
   }
   function start() {
@@ -237,17 +241,17 @@
   /* 離開的馬上跳過；房主說不等了的，等別人都好了就跳過；時間到了，在線上的再多等 10 秒讓他的圖送到；只剩斷線的人就停住等他（不限時也一樣） */
   function tick() {
     var g = N.g, now = Date.now(), n = 0, busy;
-    if (N.mode !== 'host' || (N.phase !== 'pick' && N.phase !== 'play') || care.wait()) return;
+    if (N.mode !== 'host' || ['pick', 'play', 'vote', 'vote2'].indexOf(N.phase) < 0 || care.wait()) return;
     busy = pause.left().length; // 還有別人在做：「不等了」的人先留著，他趕回來還能交
     for (var i = 0; i < g.n; i++) {
       if (E.done(g, i)) continue;
       var id = N.who[i].id, over = N.deadline && now >= N.deadline;
-      if (!seatOf(id) || (!busy && pause.off(id) === 1) || (over && online(i) && !pause.quiet(id) && (now >= N.deadline + (N.phase === 'pick' ? 2000 : GRACE)))) {
+      if (!seatOf(id) || (!busy && pause.off(id) === 1) || (over && online(i) && !pause.quiet(id) && (now >= N.deadline + (N.phase === 'pick' || N.phase === 'vote' || N.phase === 'vote2' ? 2000 : GRACE)))) {
         E.skip(g, i); n++; if (N.phase === 'play') keep(E.bookOf(g.n, g.step, i), g.step);
       }
     }
-    if (E.advance(g)) { N.phase = g.phase; setClock(); n++; }
-    if (n) { changed(); tick(); return; }
+    if (E.advance(g)) { N.phase = g.phase; if (N.phase === 'over') finish(); else setClock(); n++; }
+    if (n) { changed(); if (N.phase === 'over') { drop(SAVE); publishAd(); } else tick(); return; }
     if (pause.stuck(N.deadline)) { if (N.deadline) { N.deadline = 0; changed(); } }
     else if (!N.deadline && pause.step() && pause.step().full) { N.deadline = now + (pause.pick() || pause.step().full); changed(); } // 停過又有人在做：要有倒數
   }
@@ -263,13 +267,14 @@
     }
     else if (type === 'reopen') { if (!E.reopen(g, i, m.step)) return false; keep(E.bookOf(g.n, g.step, i), g.step); }
     else if (type === 'vote') { if (!E.vote(g, i, m.b, m.s, m.y)) return false; }
+    else if (type === 'award') { if (m.k !== g.phase || !E.award(g, i, m.b)) return false; }
     else return false;
     changed(); tick(); return true;
   }
   /* 房主專用：不等了（大家手上的馬上交出來）、翻頁、看完了 */
   function hurry() {
     if (rolling()) { skipRoll(); return; }
-    if (N.mode !== 'host' || (N.phase !== 'pick' && N.phase !== 'play')) return;
+    if (N.mode !== 'host' || ['pick', 'play', 'vote', 'vote2'].indexOf(N.phase) < 0) return;
     pause.skip(true); N.deadline = Date.now(); changed(); tick();
   }
   /* 這一頁還沒評分的人（第幾個玩家）。畫的、猜的不能投；斷線、離開的不等，免得卡住 */
@@ -277,12 +282,17 @@
     var j = N.phase === 'show' && N.v && N.v.now, l = []; if (!j || !Array.isArray(j.by)) return l;
     N.who.forEach(function (_, i) { if (j.by.indexOf(i) < 0 && online(i) && !(j.votes && j.votes[i])) l.push(i); }); return l;
   }
+  function finish() { // 結算：存成績、算累計（只做一次）
+    if (N.phase === 'over' && N.finished === N.round) return;
+    N.phase = N.g.phase = 'over'; N.finished = N.round; N.deadline = 0; forget(); N.onOver(N.g, N.who);
+    E.scores(N.g).forEach(function (n, i) { var id = N.who[i].id; N.total[id] = (N.total[id] || 0) + n; });
+  }
   function turn(dir, force) {
     if (N.mode !== 'host' || N.phase !== 'show' || (dir > 0 && !force && unvoted().length)) return;
     var p = E.turn(N.g.pos, dir, N.g.n);
     if (p) N.g.pos = p; else if (dir > 0) {
-      N.phase = N.g.phase = 'over'; forget(); N.onOver(N.g, N.who);
-      E.scores(N.g).forEach(function (n, i) { var id = N.who[i].id; N.total[id] = (N.total[id] || 0) + n; });
+      if (E.pics(N.g).length > 1) { N.phase = N.g.phase = 'vote'; setClock(); } // 翻完先投最好笑的圖、再投畫得最好看的圖；可投的圖不到 2 張直接結算
+      else finish();
     } else return;
     changed(); if (N.phase === 'over') { drop(SAVE); publishAd(); }
   }
@@ -359,12 +369,13 @@
   }
   function goodG(g, n) {
     return !!g && g.n === n && n >= E.MIN && n <= E.MAX && g.steps === E.steps(n) && g.step >= 0 && g.step < g.steps && Array.isArray(g.pos) && g.pos[0] >= 0 && g.pos[0] < n && g.pos[1] >= 0 && g.pos[1] <= g.steps &&
-      [g.choices, g.picks, g.done, g.ver, g.score].every(function (a) { return Array.isArray(a) && a.length === n; }) &&
+      [g.choices, g.picks, g.done, g.ver, g.score, g.fun, g.art, g.drawn].every(function (a) { return Array.isArray(a) && a.length === n; }) &&
+      (!g.pics || (Array.isArray(g.pics) && g.pics.every(function (x) { return x && typeof x.id === 'string' && x.by >= 0 && x.by < n; }))) &&
       g.choices.every(function (c) { return Array.isArray(c) && (c.length === 3 || c.length === 4); }) && g.ver.every(function (r) { return Array.isArray(r) && r.length === g.steps; });
   }
   function gotView(v) {
     if (!v || !Array.isArray(v.seats) || !Array.isArray(v.who) || (N.joined && v.rev < N.rev)) return false;
-    var phase = ['pick', 'play', 'show', 'over'].indexOf(v.phase) >= 0 ? v.phase : 'room';
+    var phase = ['pick', 'play', 'show', 'vote', 'vote2', 'over'].indexOf(v.phase) >= 0 ? v.phase : 'room';
     if (phase !== 'room' && !goodG(v.g, v.who.length)) return false;
     // 名單裡沒有我（還沒登記好）：先不算進房間
     if (!v.seats.some(function (s) { return s && s.id === myId(); })) return false;
@@ -373,8 +384,8 @@
     N.seats = v.seats.slice(0, E.MAX).map(function (s) { return Object.assign(clean(s), { on: !!s.on }); });
     N.who = v.who.slice(0, E.MAX).map(clean); N.me = playerOf(myId()); N.v = phase === 'room' ? null : v.g; pause.read(v.stop); clock(v.left);
     N.dice = phase === 'pick' && v.roll > 0 && E.goodDice(v.dice, N.who.length) ? v.dice : null; N.rollEnd = N.dice ? Date.now() + Math.min(ROLL, v.roll) : 0;
-    if (N.mine && N.v) book.own(E.bookOf(N.v.n, N.mine.m.step, N.me), N.mine.m.step, N.mine.m); // 自己也留一份，換房主時才不會不見
-    if (N.mine && (phase !== 'play' || N.mine.m.step !== N.v.step || N.v.done[N.me])) N.mine = null;
+    if (N.mine && N.v && N.mine.type !== 'award') book.own(E.bookOf(N.v.n, N.mine.m.step, N.me), N.mine.m.step, N.mine.m); // 自己也留一份，換房主時才不會不見
+    if (N.mine && (N.mine.type === 'award' ? (phase !== N.mine.m.k || N.v.done[N.me]) : (phase !== 'play' || N.mine.m.step !== N.v.step || N.v.done[N.me]))) N.mine = null;
     if (playing()) write(LAST, { id: myId(), ts: Date.now(), room: { roomId: N.token, hostId: N.hostId, name: N.roomName } });
     BR.syncVoiceScope(); N.onChange(); return true;
   }
@@ -385,8 +396,9 @@
     var m = Object.assign({ r: N.round }, extra);
     if (type === 'submit') { m.step = N.v.step; m.v = Date.now(); }
     if (type === 'reopen') m.step = N.v.step;
+    if (type === 'award') m.k = N.phase;
     if (N.mode === 'host') return hostDo(myId(), type, m);
-    if (type === 'submit') { N.mine = { m: m, at: Date.now() }; toHost(type, m); return true; }
+    if (type === 'submit' || type === 'award') { N.mine = { type: type, m: m, at: Date.now() }; toHost(type, m); return true; }
     if (type === 'reopen') N.mine = null;
     if (!toHost(type, m)) { BR.toast('連線中，等一下再試'); return false; }
     return true;

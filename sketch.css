@@ -113,3 +113,15 @@
 .sk-invite-text{width:100%;box-sizing:border-box;height:190px;padding:10px;border-radius:12px;border:3px solid #d9a441;background:#fff8ec;color:#3b2a1a;font-family:inherit;font-size:16px;line-height:1.5;resize:none;-webkit-user-select:text;user-select:text}
 .sk-invite-note{min-height:26px;margin:4px 0;font-size:18px;font-weight:900;color:#1d7a3a}
 @media (orientation:landscape) and (max-height:600px){.sk-invite-text{height:120px}}
+.sk-vote{margin:auto;width:min(680px,100%)}
+.sk-thumb:disabled{opacity:.45;border-color:#9fb4c8;background:#e8edf2}
+.sk-thumb small.no{color:#b03a2e;font-weight:900}
+/* 投票選中確認＋改投 */
+.vote-wrap{width:100%;flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.vote-wrap .sk-grid{flex:1;min-height:0;overflow-y:auto;align-content:start}
+.sk-thumb.sel{border-color:#ffe100;background:#fff3cf;box-shadow:0 0 0 3px #ff8f00}
+.sk-thumb small.sel{color:#b03a2e;font-weight:900}
+.sk-thumb small.cur{color:#1d6fb8;font-weight:900}
+.vote-bar{flex:none;padding:2px 0 calc(4px + env(safe-area-inset-bottom))}
+.vote-bar button{width:100%;min-height:60px;border-radius:14px;border:2px solid #b9822e;background:linear-gradient(180deg,#fff3cf,#f3d488);color:#5a3418;font-size:24px;font-weight:900;font-family:inherit}
+.vote-bar button:disabled{opacity:.55}

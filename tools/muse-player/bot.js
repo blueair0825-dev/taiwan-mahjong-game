@@ -215,7 +215,7 @@ function gotView(v) {
     toHost('leg-ack', { r: S.round, ply: S.v.ply });
   }
   S.dice = v.dice || null; S.rollEnd = v.roll > 0 ? Date.now() + v.roll : 0;
-  if (S.mine && (S.phase === 'room' || (IS_BANQI ? (!S.v || S.v.ply !== S.mine.m.ply) : IS_DRAW ? (S.phase !== 'play' || S.mine.m.step !== (S.v && S.v.step)) : S.mine.m.k !== stage()) || (S.v && S.v.done && S.v.done[S.me]))) S.mine = null;
+  if (S.mine && (S.phase === 'room' || (IS_BANQI ? (!S.v || S.v.ply !== S.mine.m.ply) : IS_DRAW ? (S.mine.type === 'award' ? (S.phase !== S.mine.m.k) : (S.phase !== 'play' || S.mine.m.step !== (S.v && S.v.step))) : S.mine.m.k !== stage()) || (S.v && S.v.done && S.v.done[S.me]))) S.mine = null;
   renderTaskImages();
   writeState();
 }
@@ -367,10 +367,11 @@ function renderTaskImages() {
   if (IS_DRAW) {
     if (S.phase === 'play' && S.me >= 0 && D.kind(S.v.step) === 'guess') { const pr = drawPrompt(); if (pr && pr.d) renderPage(D.bookOf(S.v.n, S.v.step, S.me), pr.from, 'guess'); }
     if (S.phase === 'show' || S.phase === 'over') { const [b, pg] = S.v.pos; if (pg > 0) renderPage(b, pg - 1, 'show'); }
+    if (S.phase === 'vote' || S.phase === 'vote2') (S.v.pics || []).forEach(x => { if (x.by !== S.me) renderPage(x.b, x.s, 'award'); });
     return;
   }
   if (['guess', 'judge', 'reveal'].includes(S.phase)) renderPage(S.v.at, 0, 'guess');
-  if (S.phase === 'vote') for (let b = 0; b < S.v.n; b++) if (b !== S.me) renderPage(b, 0, 'vote');
+  if (S.phase === 'vote' || S.phase === 'vote2') for (let b = 0; b < S.v.n; b++) if (b !== S.me) renderPage(b, 0, 'vote');
 }
 /* 傳情畫意：這一棒要看的東西（照 draw.js 的 find）。只回傳畫面本來就看得到的，不洩漏其他人的題目 */
 function pageOf(b, st) {
@@ -386,6 +387,21 @@ function drawPrompt(book, step) {
 }
 
 /* ---------- 狀態檔：Muse 看這份就知道現在要做什麼。別人的題目不寫進來（畫面本來就看不到） ---------- */
+function drawAwardOptions(v, me) { // 投圖（跟超級猜一猜一樣）：本局所有畫列出來，自己畫的不列，決定由 Muse 自己做
+  return (v.pics || []).filter(x => x.by !== me).map(x => ({
+    index: x.id, id: x.id, title: x.t, author: S.who[x.by] ? S.who[x.by].name : '?',
+    name: '「' + x.t + '」' + (S.who[x.by] ? S.who[x.by].name : '?') + ' 畫的',
+    imagePng: renderPage(x.b, x.s, 'award')
+  }));
+}
+function awardNames(v) {
+  if (v.funPics || v.artPics) { // 傳情畫意投圖：得獎圖題目＋作者
+    const one = list => (list || []).map(x => '「' + x.t + '」' + (S.who[x.by] ? S.who[x.by].name : '?') + ' 畫的（' + x.v + ' 票）');
+    return { funny: one(v.funPics), art: one(v.artPics) };
+  }
+  const one = votes => { const top = Math.max.apply(null, (votes || [0]).concat(0)); return top > 0 ? S.who.filter((w, i) => votes[i] === top).map(w => w.name) : []; };
+  return { funny: one(v.fun), art: one(v.art) };
+}
 function drawTaskInfo(v, me) {
   const done = v.done[me], baton = '第 ' + (v.step + 1) + '／' + v.steps + ' 棒';
   if (S.phase === 'pick') {
@@ -399,13 +415,21 @@ function drawTaskInfo(v, me) {
     const pr = drawPrompt(book, v.step);
     if (pr.wait) return { kind: 'wait', step: v.step, hint: baton + (kind === 'draw' ? '收題目中…' : '收圖中…') };
     if (kind === 'draw') return { kind: 'draw', step: v.step, promptText: pr.t, hint: baton + '，畫「' + pr.t + '」：先 cmd preview <strokes檔> 看預覽，再 cmd draw <strokes檔>（圖裡不要寫字）' };
-    return { kind: 'guess', step: v.step, imagePng: pr.d ? renderPage(book, pr.from, 'guess') : null,
-      hint: baton + (pr.none ? '，沒有圖，自己編一個：cmd guess <詞>' : '，看 imagePng 寫下你猜的：cmd guess <詞>') };
+    const src = pr.d && pr.from >= 0 ? drawPrompt(book, pr.from) : null;
+    const wordLen = src && !src.wait && src.t ? D.textLen(src.t) : null;
+    return { kind: 'guess', step: v.step, wordLen, imagePng: pr.d ? renderPage(book, pr.from, 'guess') : null,
+      hint: baton + (pr.none ? '，沒有圖，自己編一個：cmd guess <詞>' : '，題目 ' + wordLen + ' 個字，看 imagePng 寫下你猜的：cmd guess <詞>') };
+  }
+  if (S.phase === 'vote' || S.phase === 'vote2') {
+    const art = S.phase === 'vote2';
+    return done ? { kind: 'wait', hint: '已投票，等大家投完' }
+      : { kind: 'vote', award: art ? 'art' : 'funny', options: drawAwardOptions(v, me),
+          hint: '投' + (art ? '畫得最好看' : '最好笑') + '的圖：看 options 每張圖（題目＋誰畫的），cmd vote <圖編號>，例如 cmd vote 0-2（不能投自己畫的）' };
   }
   if (S.phase === 'show' || S.phase === 'over') {
     const [b, pg] = v.pos, step = pg - 1, owner = S.who[b] ? S.who[b].name : '?';
     const base = { book: b, page: pg, owner, pos: v.pos };
-    if (S.phase === 'over') return Object.assign(base, { kind: 'over', hint: '這局結束，等房主再開一局（不再開就 leave、quit）',
+    if (S.phase === 'over') return Object.assign(base, { kind: 'over', hint: '這局結束，等房主再開一局（不再開就 leave、quit）', awards: awardNames(v),
       standings: S.who.map((w, i) => ({ name: w.name, score: v.score[i], total: S.total[w.id] || 0 })).sort((a, b2) => b2.score - a.score) });
     if (pg === 0) return Object.assign(base, { kind: 'show', hint: '翻本：' + owner + ' 的本子，題目公布中，等房主翻頁' });
     const page = pageOf(b, step);
@@ -1402,7 +1426,8 @@ function taskInfo() {
     if (v.at === me) return { kind: 'wait', hint: '大家在猜我的圖，等他們猜完' };
     return done
       ? { kind: 'wait', hint: '已猜，等大家猜完' }
-      : { kind: 'guess', artist: S.who[v.at].name, imagePng: renderPage(v.at, 0, 'guess'), hint: '看 imagePng 猜詞：cmd guess <詞>（只能猜一次）' };
+      : { kind: 'guess', artist: S.who[v.at].name, wordLen: D.textLen(v.choices[v.at][v.picks[v.at]]), imagePng: renderPage(v.at, 0, 'guess'),
+          hint: '題目 ' + D.textLen(v.choices[v.at][v.picks[v.at]]) + ' 個字，看 imagePng 猜詞：cmd guess <詞>（只能猜一次）' };
   }
   if (S.phase === 'judge') {
     if (v.at !== me) return { kind: 'wait', hint: S.who[v.at].name + ' 在評分' };
@@ -1414,11 +1439,12 @@ function taskInfo() {
     word: v.choices[v.at][v.picks[v.at]], imagePng: renderPage(v.at, 0, 'guess'),
     guesses: v.guesses[v.at].map((t, i) => i === v.at ? null : { index: i, name: S.who[i].name, text: t || '', correct: v.marks[v.at][i] === 1 }).filter(Boolean),
     hint: '公布中，等房主換下一張' };
-  if (S.phase === 'vote') return done
+  if (S.phase === 'vote' || S.phase === 'vote2') { const art = S.phase === 'vote2'; return done
     ? { kind: 'wait', hint: '已投票，等大家投完' }
-    : { kind: 'vote', options: S.who.map((w, b) => b === me ? null : { index: b, name: w.name, imagePng: renderPage(b, 0, 'vote') }).filter(o => o && o.imagePng),
-        hint: '投最好笑：看 options 的圖，cmd vote <編號>（不能投自己）' };
-  if (S.phase === 'over') return { kind: 'over', hint: '這局結束，等房主再開一局',
+    : { kind: 'vote', award: art ? 'art' : 'funny',
+        options: S.who.map((w, b) => b === me || !(v.ver[b][0] > 0) ? null : { index: b, name: w.name, word: v.choices[b][v.picks[b]], imagePng: renderPage(b, 0, 'vote') }).filter(o => o && o.imagePng),
+        hint: '投' + (art ? '畫得最好' : '最好笑') + '：看 options 的圖，cmd vote <編號>（不能投自己、沒畫的不能投）' }; }
+  if (S.phase === 'over') return { kind: 'over', hint: '這局結束，等房主再開一局', awards: awardNames(v),
     standings: S.who.map((w, i) => ({ name: w.name, score: v.score[i], total: S.total[w.id] || 0 })).sort((a, b) => b.score - a.score) };
   return { kind: S.phase, hint: '' };
 }
@@ -1623,8 +1649,9 @@ function log(s) { console.log(new Date().toISOString() + ' ' + s); }
 function act(type, extra) {
   const m = Object.assign(IS_BANQI ? { r: S.round, ply: S.v ? S.v.ply : 0 } : IS_DRAW ? { r: S.round } : { r: S.round, k: stage() }, extra || {});
   if (IS_DRAW && (type === 'submit' || type === 'reopen')) m.step = S.v.step;
+  if (IS_DRAW && type === 'award') m.k = S.phase;
   if (type === 'submit') m.v = Date.now();
-  if (IS_BANQI ? type === 'move' : IS_DRAW ? type === 'submit' : ['submit', 'guess', 'judge', 'vote'].includes(type)) S.mine = { type, m, at: Date.now() };
+  if (IS_BANQI ? type === 'move' : IS_DRAW ? (type === 'submit' || type === 'award') : ['submit', 'guess', 'judge', 'vote'].includes(type)) S.mine = { type, m, at: Date.now() };
   if (type === 'reopen') S.mine = null;
   toHost(type, m);
 }
@@ -1695,6 +1722,12 @@ function doCommand(cmd) {
         return done(true, '已評分公布');
       }
       case 'vote': {
+        if (IS_DRAW && (S.phase === 'vote' || S.phase === 'vote2')) {
+          const id = String(cmd.b == null ? '' : cmd.b), pic = (S.v.pics || []).filter(x => x.id === id)[0];
+          if (S.me < 0 || !pic || pic.by === S.me) return done(false, '不能投自己畫的，或圖編號不對（看 state options 的 id）');
+          if (S.v.done[S.me]) return done(false, '這一獎已經投過了');
+          act('award', { b: id }); return done(true, '已投「' + pic.t + '」' + S.who[pic.by].name + ' 畫的（' + (S.phase === 'vote2' ? '畫得最好看' : '最好笑') + '）');
+        }
         if (IS_DRAW) {
           const j = S.v && S.v.now;
           if (S.phase !== 'show' || S.me < 0 || !j || j.by.indexOf(S.me) >= 0) return done(false, '現在不是我評分（' + S.phase + '）');
@@ -1703,10 +1736,11 @@ function doCommand(cmd) {
           act('vote', { b: S.v.pos[0], s: S.v.pos[1] - 1, y });
           return done(true, y === 1 ? '已投猜對 ⭕' : '已投沒猜對 ❌');
         }
-        if (S.phase !== 'vote' || S.me < 0) return done(false, '現在不是投票階段（' + S.phase + '）');
+        if ((S.phase !== 'vote' && S.phase !== 'vote2') || S.me < 0) return done(false, '現在不是投票階段（' + S.phase + '）');
         const b = Number(cmd.b);
-        if (b === S.me || !(b >= 0 && b < S.who.length)) return done(false, '不能投自己或編號不對');
-        act('vote', { b }); return done(true, '已投給 ' + S.who[b].name);
+        if (b === S.me || !(b >= 0 && b < S.who.length) || !(S.v.ver[b][0] > 0)) return done(false, '不能投自己、沒畫的，或編號不對');
+        if (S.v.done[S.me]) return done(false, '這一獎已經投過了');
+        act('vote', { b }); return done(true, '已投給 ' + S.who[b].name + '（' + (S.phase === 'vote2' ? '畫得最好' : '最好笑') + '）');
       }
       case 'move': {
         if (!IS_BANQI) return done(false, 'move 是暗棋指令（bot 要 --game banqi）');

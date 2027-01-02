@@ -7,7 +7,7 @@
   if (!E || !BR) return;
   var SAVE = 'catmj-sketch-room', PAGE = 'catmj-sketch-pg-', LAST = 'catmj-sketch-last';
   var KEEP = 15 * 60000, ROLL = 6000, GRACE = 10000, GAP = 260, EMOS = ['😂', '👏', '❤️', '😱', '🤪', '👍'];
-  var PHASES = ['pick', 'draw', 'guess', 'judge', 'reveal', 'vote'], THEMES = window.SketchThemes;
+  var PHASES = ['pick', 'draw', 'guess', 'judge', 'reveal', 'vote', 'vote2'], THEMES = window.SketchThemes;
   var N = { mode: null, rooms: {}, onChange: function () {}, onRooms: function () {}, onEmo: function () {}, onOver: function () {} };
   /* 房主不見時別人要能接手：view 附進度備份 b（不含圖，畫面上不能顯示） */
   /* 斷線照顧（app.js 的 roomCare）：房主自己斷線或手機睡著時倒數先停，回來接著倒數，至少給 REST 秒 */
@@ -48,6 +48,7 @@
       else if (g.phase === 'guess' && g.guesses[g.at][i]) mine = ['guess', g.phase, { t: g.guesses[g.at][i] }];
       else if (g.phase === 'reveal' && g.at === i) mine = ['judge', 'judge', { l: g.marks[i] }];
       else if (g.phase === 'vote' && g.votes[i] >= 0 && g.votes[i] !== null) mine = ['vote', g.phase, { b: g.votes[i] }];
+      else if (g.phase === 'vote2' && g.votes2 && g.votes2[i] >= 0 && g.votes2[i] !== null) mine = ['vote', g.phase, { b: g.votes2[i] }];
       if (mine) N.mine = { type: mine[0], m: Object.assign({ r: N.round, k: mine[1] + '/' + g.at }, mine[2]), at: 0 };
     }
     N.out = []; N.g = null; N.rev = 0; N.hold = N.deadline = 0; forget(); N.onChange(); knock(N.token, 0);
@@ -145,7 +146,7 @@
     enter('host', s.token, s.roomName);
     N.hostId = myId(); N.joined = true;
     KEPT.forEach(function (k) { N[k] = s[k]; }); N.epoch = s.epoch || 0;
-    N.theme = normTheme(s.theme); N.g.votes = N.g.votes || N.who.map(function () { return null; }); N.total = s.total || {}; N.rev = s.rev + 5; N.me = playerOf(myId()); N.g.pages = [];
+    N.theme = normTheme(s.theme); N.g.votes = N.g.votes || N.who.map(function () { return null; }); N.g.votes2 = N.g.votes2 || N.who.map(function () { return null; }); N.total = s.total || {}; N.rev = s.rev + 5; N.me = playerOf(myId()); N.g.pages = [];
     for (var b = 0; b < N.g.n; b++) {
       var p = read(PAGE + b + '-0');
       if (!p && N.phase !== 'pick' && N.phase !== 'draw') p = { v: 999, skip: 1 }; // 手機空間滿了沒存到：當作沒交
@@ -193,7 +194,7 @@
     if (g) for (var i = 0; i < g.n; i++) d.push(E.done(g, i) ? 1 : 0);
     return { rev: N.rev, phase: N.phase, round: N.round, name: N.roomName, host: N.hostId, stop: pause.held(), time: N.time, theme: N.theme, total: N.total, who: N.who, left: left(), dice: rolling() ? N.dice : null, roll: rolling() ? N.rollEnd - Date.now() : 0,
       seats: N.seats.map(function (s) { return { id: s.id, name: s.name, avatar: s.avatar, on: s.on }; }),
-      g: g && { n: g.n, phase: g.phase, at: g.at, choices: g.choices, picks: g.picks, guesses: g.guesses, marks: g.marks, done: d, score: E.scores(g), fun: g.phase === 'over' ? E.funny(g) : g.picks.map(function () { return 0; }), ver: vers(g) } };
+      g: g && { n: g.n, phase: g.phase, at: g.at, choices: g.choices, picks: g.picks, guesses: g.guesses, marks: g.marks, done: d, score: E.scores(g), fun: g.phase === 'over' ? E.funny(g) : g.picks.map(function () { return 0; }), art: g.phase === 'over' ? E.art(g) : g.picks.map(function () { return 0; }), ver: vers(g) } };
   }
   /* 有變動：自己馬上更新；給大家的合併起來，最快 0.4 秒一次 */
   function changed() {
@@ -244,7 +245,7 @@
     for (var i = 0; i < g.n; i++) {
       if (E.done(g, i)) continue;
       var id = N.who[i].id, over = N.deadline && now >= N.deadline;
-      if (!seatOf(id) || (!busy && pause.off(id) === 1) || (over && online(i) && !pause.quiet(id) && (now >= N.deadline + (N.phase === 'pick' || N.phase === 'vote' ? 2000 : GRACE)))) {
+      if (!seatOf(id) || (!busy && pause.off(id) === 1) || (over && online(i) && !pause.quiet(id) && (now >= N.deadline + (N.phase === 'pick' || N.phase === 'vote' || N.phase === 'vote2' ? 2000 : GRACE)))) {
         E.skip(g, i); n++; if (N.phase === 'draw') keep(i, 0);
       }
     }
@@ -361,7 +362,7 @@
   }
   function goodG(g, n) {
     return !!g && g.n === n && n >= E.MIN && n <= E.MAX && g.at >= 0 && g.at < n && g.at % 1 === 0 &&
-      [g.choices, g.picks, g.done, g.ver, g.score, g.fun, g.guesses, g.marks].every(function (a) { return Array.isArray(a) && a.length === n; }) &&
+      [g.choices, g.picks, g.done, g.ver, g.score, g.fun, g.art, g.guesses, g.marks].every(function (a) { return Array.isArray(a) && a.length === n; }) &&
       g.choices.every(function (c) { return Array.isArray(c) && (c.length === 3 || c.length === 4); }) && g.ver.every(function (r) { return Array.isArray(r) && r.length === 1; }) &&
       g.guesses.concat(g.marks).every(function (r) { return Array.isArray(r) && r.length === n; });
   }

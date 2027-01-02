@@ -6,7 +6,7 @@
    node cmd.js pick 0|1|2       選題目      node cmd.js own <題目>   自己出題
    node cmd.js preview <檔>     預覽我的圖  node cmd.js draw <檔>    交圖
    node cmd.js reopen           拿回來重畫  node cmd.js guess <詞>   猜詞
-   node cmd.js judge 1,3|none   超級猜一猜評分  node cmd.js vote <編號>  最好笑／傳情畫意 vote yes|no 翻本評分
+   node cmd.js judge 1,3|none   超級猜一猜評分  node cmd.js vote <編號>  最後兩獎（先最好笑、再畫得最好）／傳情畫意 vote yes|no 翻本評分
    node cmd.js move flip b3     暗棋翻棋    node cmd.js move a1 a2  暗棋走棋/吃棋（move stop 連吃停手）
    node cmd.js bet 10|50|100 / hit / open / stand / ready / refill   十一點半
    node cmd.js play <牌> [對象] [想要的牌] / drawcard / nope / give <牌> / place <位置>  爆炸貓
@@ -105,7 +105,7 @@ async function send(cmd) {
     case 'reopen': await send({ cmd: 'reopen' }); break;
     case 'guess': await send({ cmd: 'guess', text: rest.join(' ') }); break;
     case 'judge': await send({ cmd: 'judge', correct: rest[0] === 'none' || !rest[0] ? [] : rest[0].split(',').map(Number) }); break;
-    case 'vote': await send(rest[0] === 'yes' || rest[0] === 'no' ? { cmd: 'vote', y: rest[0] } : { cmd: 'vote', b: Number(rest[0]) }); break;
+    case 'vote': await send(rest[0] === 'yes' || rest[0] === 'no' ? { cmd: 'vote', y: rest[0] } : { cmd: 'vote', b: /-/.test(rest[0] || '') ? rest[0] : Number(rest[0]) }); break; // 傳情畫意投圖編號如 0-2，超級猜一猜投人編號
     case 'move':
       if (rest[0] === 'flip') await send({ cmd: 'move', flip: rest[1] });
       else if (rest[0] === 'stop') await send({ cmd: 'move', stop: true });

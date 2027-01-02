@@ -3,16 +3,16 @@
 (function (root) {
   'use strict';
   var D = typeof module !== 'undefined' && module.exports ? require('./draw-engine.js') : root.DrawEngine;
-  var MIN = 3, MAX = 8, ALL_HIT = 2, ALL_MISS = -1, FUNNY = 1, WORDS = 200; // 全部猜對畫的人加幾分、全部猜錯扣幾分、最好笑獎加幾分
+  var MIN = 3, MAX = 8, ALL_HIT = 2, ALL_MISS = -1, FUNNY = 1, ART = 1, WORDS = 200; // 全部猜對畫的人加幾分、全部猜錯扣幾分、最好笑獎加幾分
   var TIMES = { normal: { name: '普通', pick: 45, draw: 90, guess: 45, judge: 60, vote: 45 }, slow: { name: '慢慢來', pick: 90, draw: 180, guess: 90, judge: 90, vote: 90 }, free: { name: '不限時', pick: 0, draw: 0, guess: 0, judge: 0, vote: 0 } };
-  function seconds(time, phase) { return TIMES[D.normTime(time)][phase] || 0; }
+  function seconds(time, phase) { return TIMES[D.normTime(time)][phase === 'vote2' ? 'vote' : phase] || 0; }
 
-  /* phase：pick 選題目 → draw 大家同時畫 →（每張圖）guess 其他人同時猜 → judge 畫的人評分 → reveal 公布 → vote 全部看完投最好笑的 → over
-     at：正在猜誰的圖。pages[人] = [{ v, d } 或 { v, skip: 1 }]；guesses[圖][人] = 字，'' 是沒猜；marks[圖][人] = 1 猜對；votes[人] = 投給誰的圖，-1 沒投 */
+  /* phase：pick 選題目 → draw 大家同時畫 →（每張圖）guess 其他人同時猜 → judge 畫的人評分 → reveal 公布 → vote 投最好笑的 → vote2 投畫得最好的 → over
+     at：正在猜誰的圖。pages[人] = [{ v, d } 或 { v, skip: 1 }]；guesses[圖][人] = 字，'' 是沒猜；marks[圖][人] = 1 猜對；votes[人] = 最好笑投給誰的圖、votes2[人] = 畫得最好投給誰的圖，-1 沒投 */
   function newGame(n, time, words) {
     if (n < MIN || n > MAX) return null;
     var row = function () { var a = []; for (var i = 0; i < n; i++) a.push([]); return a; };
-    return { n: n, time: D.normTime(time), phase: 'pick', at: 0, choices: words, picks: words.map(function () { return -1; }), pages: row(), low: {}, guesses: words.map(function () { return blank(n); }), marks: words.map(function () { return zeros(n); }), votes: blank(n) };
+    return { n: n, time: D.normTime(time), phase: 'pick', at: 0, choices: words, picks: words.map(function () { return -1; }), pages: row(), low: {}, guesses: words.map(function () { return blank(n); }), marks: words.map(function () { return zeros(n); }), votes: blank(n), votes2: blank(n) };
   }
   function blank(n) { var a = []; for (var i = 0; i < n; i++) a.push(null); return a; }
   function zeros(n) { return blank(n).map(function () { return 0; }); }
@@ -25,6 +25,7 @@
     if (g.phase === 'guess') return i === g.at || g.guesses[g.at][i] !== null;
     if (g.phase === 'judge') return i !== g.at;
     if (g.phase === 'vote') return g.votes[i] !== null;
+    if (g.phase === 'vote2') return (g.votes2 || [])[i] !== null && g.votes2[i] !== undefined;
     return true;
   }
   function pick(g, i, c) {
@@ -56,13 +57,15 @@
     g.marks[g.at] = marks.map(function (x, k) { return x === 1 && k !== g.at && g.guesses[g.at][k] ? 1 : 0; });
     g.phase = 'reveal'; return true;
   }
-  /* 最好笑獎：一人一票，不能投自己，也不能投沒畫的 */
+  /* 最好笑、畫得最好：一人一票，不能投自己，也不能投沒畫的；同階段可改票，覆寫只算最後一票 */
   function drawn(g, i) { var p = g.pages[i][0]; return !!p && (!!p.d || (!!p.lost && !p.skip)); } // lost：剛換房主，這張正在跟大家要
   function vote(g, i, b) {
-    if (g.phase !== 'vote' || !inGame(g, i) || done(g, i) || b % 1 || !inGame(g, b) || b === i || !drawn(g, b)) return false;
-    g.votes[i] = b; return true;
+    if ((g.phase !== 'vote' && g.phase !== 'vote2') || !inGame(g, i) || b % 1 || !inGame(g, b) || b === i || !drawn(g, b)) return false;
+    (g.phase === 'vote' ? g.votes : (g.votes2 = g.votes2 || blank(g.n)))[i] = b; return true;
   }
-  function funny(g) { var out = zeros(g.n); g.votes.forEach(function (b) { if (b >= 0 && b !== null) out[b]++; }); return out; } // 每張圖幾票
+  function tally(votes, n) { var out = zeros(n); (votes || []).forEach(function (b) { if (b >= 0 && b !== null) out[b]++; }); return out; }
+  function funny(g) { return tally(g.votes, g.n); } // 每張圖幾票
+  function art(g) { return tally(g.votes2, g.n); }
   function best(votes) { var top = Math.max.apply(null, votes); return votes.map(function (_, i) { return i; }).filter(function (i) { return top > 0 && votes[i] === top; }); } // 最高票，同票都算
   function skip(g, i) {
     if (!inGame(g, i) || done(g, i)) return false;
@@ -70,6 +73,7 @@
     else if (g.phase === 'draw') g.pages[i][0] = { v: 999, skip: 1 };
     else if (g.phase === 'guess') g.guesses[g.at][i] = '';
     else if (g.phase === 'vote') g.votes[i] = -1;
+    else if (g.phase === 'vote2') (g.votes2 = g.votes2 || blank(g.n))[i] = -1;
     else judge(g, i, g.marks[g.at]); // 沒評分：照電腦先勾好的公布
     return true;
   }
@@ -77,10 +81,11 @@
   function allDone(g) { for (var i = 0; i < g.n; i++) if (!done(g, i)) return false; return true; }
   function show(g, at) { g.at = at; g.phase = g.pages[at][0].skip ? 'reveal' : 'guess'; } // 沒畫到的直接公布，不用猜
   function advance(g) {
-    if (['pick', 'draw', 'guess', 'vote'].indexOf(g.phase) < 0 || !allDone(g)) return false;
+    if (['pick', 'draw', 'guess', 'vote', 'vote2'].indexOf(g.phase) < 0 || !allDone(g)) return false;
     if (g.phase === 'pick') g.phase = 'draw';
     else if (g.phase === 'draw') show(g, 0);
-    else if (g.phase === 'vote') g.phase = 'over';
+    else if (g.phase === 'vote') g.phase = 'vote2';
+    else if (g.phase === 'vote2') g.phase = 'over';
     else {
       g.marks[g.at] = g.guesses[g.at].map(function (t) { return t && same(t, word(g, g.at)) ? 1 : 0; }); // 字一樣的先勾好
       g.phase = g.guesses[g.at].some(Boolean) ? 'judge' : 'reveal'; // 都沒人猜就不用評分
@@ -100,9 +105,9 @@
   }
   /* 已經公布的才算分 */
   function scores(g) {
-    var out = zeros(g.n), upto = g.phase === 'over' || g.phase === 'vote' ? g.n : g.phase === 'reveal' ? g.at + 1 : ['guess', 'judge'].indexOf(g.phase) >= 0 ? g.at : 0;
+    var out = zeros(g.n), upto = ['over', 'vote', 'vote2'].indexOf(g.phase) >= 0 ? g.n : g.phase === 'reveal' ? g.at + 1 : ['guess', 'judge'].indexOf(g.phase) >= 0 ? g.at : 0;
     for (var p = 0; p < upto; p++) { g.marks[p].forEach(function (x, i) { out[i] += x; }); out[p] += artist(g.guesses[p], g.marks[p]); }
-    if (g.phase === 'over') best(funny(g)).forEach(function (i) { out[i] += FUNNY; });
+    if (g.phase === 'over') { best(funny(g)).forEach(function (i) { out[i] += FUNNY; }); best(art(g)).forEach(function (i) { out[i] += ART; }); }
     return out;
   }
   /* 家人自己寫的題目優先：每人先分一題，還有就再分；不夠的用題庫補 */
@@ -120,12 +125,12 @@
     return Object.keys(d).map(function (id) { var x = d[id] || {}; return { id: id, t: typeof x.t === 'string' ? D.cleanText(x.t) : '', ts: Number(x.ts) || 0 }; })
       .sort(function (a, b) { return a.ts - b.ts; }).filter(function (x) { if (!x.t || seen.indexOf(x.t) >= 0) return false; seen.push(x.t); return true; }).slice(0, WORDS);
   }
-  /* ---------- 存起來的一局：items[i] 是第 i 個人的圖，w 題目、pic 有沒有圖、g 每個人猜的、m 猜對 1、v 最好笑幾票 ---------- */
+  /* ---------- 存起來的一局：items[i] 是第 i 個人的圖，w 題目、pic 有沒有圖、g 每個人猜的、m 猜對 1、v 最好笑幾票、a 畫得最好幾票 ---------- */
   function record(g, who, ts) {
     if (!g.pages.some(function (p) { return p[0] && p[0].d; })) return null;
-    var fun = funny(g);
+    var fun = funny(g), av = art(g);
     return { ts: ts, players: who.map(function (w) { return { name: w.name, avatar: w.avatar }; }),
-      items: g.pages.map(function (p, i) { return { w: word(g, i), pic: p[0] && p[0].d ? 1 : 0, g: g.guesses[i].map(function (t) { return t || ''; }), m: g.marks[i].slice(), v: fun[i] }; }) };
+      items: g.pages.map(function (p, i) { return { w: word(g, i), pic: p[0] && p[0].d ? 1 : 0, g: g.guesses[i].map(function (t) { return t || ''; }), m: g.marks[i].slice(), v: fun[i], a: av[i] }; }) };
   }
   /* 雲端拿回來的先檢查，壞的整局不要 */
   function normGame(r) {
@@ -136,9 +141,10 @@
       out.players.push({ name: D.cleanText(p.name), avatar: String(p.avatar || '') });
       var gs = [], ms = []; for (var k = 0; k < n; k++) { var t = k === i ? '' : D.cleanText(it.g && it.g[k]); gs.push(t); ms.push(t && it.m && it.m[k] === 1 ? 1 : 0); out.score[k] += ms[k]; }
       out.score[i] += artist(gs, ms);
-      out.items.push({ w: D.cleanText(it.w), pic: it.pic === 1 ? 1 : 0, g: gs, m: ms, v: it.v > 0 && it.v < n ? Math.floor(it.v) : 0, best: 0 });
+      out.items.push({ w: D.cleanText(it.w), pic: it.pic === 1 ? 1 : 0, g: gs, m: ms, v: it.v > 0 && it.v < n ? Math.floor(it.v) : 0, a: it.a > 0 && it.a < n ? Math.floor(it.a) : 0, best: 0, artBest: 0 });
     }
     best(out.items.map(function (x) { return x.v; })).forEach(function (k) { out.items[k].best = 1; out.score[k] += FUNNY; });
+    best(out.items.map(function (x) { return x.a; })).forEach(function (k) { out.items[k].artBest = 1; out.score[k] += ART; });
     return out;
   }
   /* 用名字認人。pts 總分（含畫的加減分）、hits 猜對、tries 猜過、fun 得幾次最好笑獎、got 自己的圖被猜中、asked 自己的圖被猜過；list 要新的在前（頭像用最新的） */
@@ -147,8 +153,8 @@
     list.forEach(function (g) {
       var seen = Object.create(null);
       g.players.forEach(function (p, i) {
-        var r = by[p.name]; if (!r) { r = by[p.name] = { name: p.name, avatar: p.avatar, games: 0, pts: 0, hits: 0, tries: 0, fun: 0, got: 0, asked: 0 }; out.push(r); }
-        if (!seen[p.name]) { seen[p.name] = 1; r.games++; } r.pts += g.score[i]; r.fun += g.items[i].best;
+        var r = by[p.name]; if (!r) { r = by[p.name] = { name: p.name, avatar: p.avatar, games: 0, pts: 0, hits: 0, tries: 0, fun: 0, art: 0, got: 0, asked: 0 }; out.push(r); }
+        if (!seen[p.name]) { seen[p.name] = 1; r.games++; } r.pts += g.score[i]; r.fun += g.items[i].best; r.art += g.items[i].artBest || 0;
         g.items.forEach(function (it, b) { if (it.g[i]) r.tries++; r.hits += it.m[i]; if (b === i) it.g.forEach(function (t, k) { if (t) r.asked++; r.got += it.m[k]; }); });
       });
     });
@@ -156,7 +162,7 @@
     out.forEach(function (r) { r.rank = 1 + out.filter(function (x) { return x.pts > r.pts; }).length; });
     return out;
   }
-  var api = Object.assign({}, D, { MIN: MIN, MAX: MAX, ALL_HIT: ALL_HIT, ALL_MISS: ALL_MISS, FUNNY: FUNNY, WORDS: WORDS, vote: vote, funny: funny, best: best, dealOwn: dealOwn, normWords: normWords, artist: artist, TIMES: TIMES, seconds: seconds, newGame: newGame, stage: stage, word: word, done: done, pick: pick, own: own, submit: submit, reopen: reopen, guess: guess, judge: judge,
+  var api = Object.assign({}, D, { MIN: MIN, MAX: MAX, ALL_HIT: ALL_HIT, ALL_MISS: ALL_MISS, FUNNY: FUNNY, ART: ART, WORDS: WORDS, vote: vote, funny: funny, art: art, drawn: drawn, best: best, dealOwn: dealOwn, normWords: normWords, artist: artist, TIMES: TIMES, seconds: seconds, newGame: newGame, stage: stage, word: word, done: done, pick: pick, own: own, submit: submit, reopen: reopen, guess: guess, judge: judge,
     skip: skip, same: same, record: record, normGame: normGame, standings: standings, allDone: allDone, advance: advance, next: next, scores: scores });
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SketchEngine = api;
 })(typeof window !== 'undefined' ? window : this);
